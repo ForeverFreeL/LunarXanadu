@@ -256,15 +256,35 @@ function check(condition, name, detail = '') {
     'sidebar background color preset applies',
     `${siderVar}/${siderBg}`,
   );
+  await page.locator('[data-testid="sidebar-text-color-ffd666"]').click();
+  await page.waitForTimeout(250);
+  const siderTextVar = await page.evaluate(() =>
+    document.documentElement.style.getPropertyValue('--lx-sider-text'),
+  );
+  const siderTextColor = await page
+    .locator('.sider-menu .ant-menu-item')
+    .first()
+    .evaluate((el) => getComputedStyle(el).color);
+  check(
+    siderTextVar === '#ffd666' && siderTextColor === 'rgb(255, 214, 102)',
+    'sidebar text color preset applies',
+    `${siderTextVar}/${siderTextColor}`,
+  );
   await page.locator('[data-testid="theme-reset"]').click();
   await page.waitForTimeout(300);
   const resetMode = await page.evaluate(() => document.documentElement.dataset.theme);
   const resetColor = await page.evaluate(() => document.documentElement.style.getPropertyValue('--lx-primary'));
   const resetSider = await page.evaluate(() => document.documentElement.style.getPropertyValue('--lx-sider-bg'));
+  const resetSiderText = await page.evaluate(() =>
+    document.documentElement.style.getPropertyValue('--lx-sider-text'),
+  );
   check(
-    resetMode === 'light' && resetColor === '#1677ff' && resetSider === '#001529',
+    resetMode === 'light' &&
+      resetColor === '#1677ff' &&
+      resetSider === '#001529' &&
+      resetSiderText === '#d9d9d9',
     'theme reset restores defaults',
-    `${resetMode}/${resetColor}/${resetSider}`,
+    `${resetMode}/${resetColor}/${resetSider}/${resetSiderText}`,
   );
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);

@@ -125,6 +125,32 @@
                     @input="(event) => themeStore.setSiderColor(event.target.value)"
                   />
                 </div>
+                <div class="theme-row">
+                  <span>{{ t('layout.sidebarTextColor', '菜单栏字体颜色') }}</span>
+                </div>
+                <div class="theme-colors">
+                  <button
+                    v-for="preset in sidebarTextPresets"
+                    :key="preset.value"
+                    type="button"
+                    class="theme-color-btn"
+                    :class="{ active: themeStore.siderTextColor === preset.value }"
+                    :style="{ backgroundColor: preset.value }"
+                    :title="preset.name"
+                    :data-testid="`sidebar-text-color-${preset.value.replace('#', '')}`"
+                    @click="themeStore.setSiderTextColor(preset.value)"
+                  />
+                </div>
+                <div class="sidebar-custom-row">
+                  <span class="sidebar-custom-label">{{ t('layout.sidebarCustomTextColor', '自定义字体颜色') }}</span>
+                  <input
+                    type="color"
+                    class="sidebar-color-input"
+                    :value="themeStore.siderTextColor"
+                    data-testid="sidebar-text-color-custom"
+                    @input="(event) => themeStore.setSiderTextColor(event.target.value)"
+                  />
+                </div>
                 <a-button size="small" block class="theme-reset" data-testid="theme-reset" @click="themeStore.reset()">
                   {{ t('layout.resetTheme') }}
                 </a-button>
@@ -277,7 +303,7 @@ import {
 import SideMenu from './SideMenu.vue';
 import { useUserStore } from '../stores/user';
 import { useNotificationStore } from '../stores/notification';
-import { useThemeStore, themePresets, sidebarPresets } from '../stores/theme';
+import { useThemeStore, themePresets, sidebarPresets, sidebarTextPresets } from '../stores/theme';
 import { useLocaleStore } from '../stores/locale';
 import { changePassword } from '../api/auth';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
@@ -526,6 +552,18 @@ async function handleChangePasswordOk() {
 .sider-menu :deep(.ant-menu-item-selected) {
   background-color: var(--lx-primary) !important;
 }
+.sider-menu :deep(.ant-menu-item),
+.sider-menu :deep(.ant-menu-submenu-title),
+.sider-menu :deep(.ant-menu-item a) {
+  color: var(--lx-sider-text, #d9d9d9) !important;
+}
+.sider-menu :deep(.ant-menu-item-selected),
+.sider-menu :deep(.ant-menu-item-selected a),
+.sider-menu :deep(.ant-menu-item:hover),
+.sider-menu :deep(.ant-menu-submenu-title:hover),
+.sider-menu :deep(.ant-menu-submenu-arrow) {
+  color: var(--lx-sider-text, #d9d9d9) !important;
+}
 .logo {
   height: 56px;
   display: flex;
@@ -552,6 +590,7 @@ async function handleChangePasswordOk() {
   font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.5px;
+  color: var(--lx-sider-text, #d9d9d9);
 }
 .header {
   height: 56px;
@@ -626,6 +665,9 @@ async function handleChangePasswordOk() {
 }
 .theme-panel {
   width: 252px;
+  max-height: 520px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 .theme-row {
   display: flex;

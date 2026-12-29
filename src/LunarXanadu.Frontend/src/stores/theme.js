@@ -3,6 +3,7 @@ import { theme } from 'ant-design-vue';
 
 export const THEME_STORAGE_KEY = 'lunarxanadu_theme_prefs';
 export const DEFAULT_SIDER_COLOR = '#001529';
+export const DEFAULT_SIDER_TEXT_COLOR = '#d9d9d9';
 
 export const themePresets = [
   { name: '拂晓蓝', value: '#1677ff' },
@@ -32,6 +33,19 @@ export const sidebarPresets = [
   { name: '藏蓝', value: '#102a43' },
 ];
 
+export const sidebarTextPresets = [
+  { name: '云雾白', value: '#d9d9d9' },
+  { name: '纯白', value: '#ffffff' },
+  { name: '暖金', value: '#ffd666' },
+  { name: '薄荷绿', value: '#b7eb8f' },
+  { name: '天空蓝', value: '#91d5ff' },
+  { name: '丁香紫', value: '#d3adf7' },
+  { name: '樱花粉', value: '#ffadd2' },
+  { name: '杏橙', value: '#ffc069' },
+  { name: '水青', value: '#87e8de' },
+  { name: '珊瑚红', value: '#ff7875' },
+];
+
 function isValidColor(value) {
   return typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value);
 }
@@ -52,12 +66,16 @@ const initialColor = themePresets.some((item) => item.value === initial.color)
   ? initial.color
   : themePresets[0].value;
 const initialSiderColor = isValidColor(initial.siderColor) ? initial.siderColor : DEFAULT_SIDER_COLOR;
+const initialSiderTextColor = isValidColor(initial.siderTextColor)
+  ? initial.siderTextColor
+  : DEFAULT_SIDER_TEXT_COLOR;
 
 export const useThemeStore = defineStore('theme', {
   state: () => ({
     mode: initialMode,
     primaryColor: initialColor,
     siderColor: initialSiderColor,
+    siderTextColor: initialSiderTextColor,
     compact: initial.compact === true,
   }),
   getters: {
@@ -85,6 +103,7 @@ export const useThemeStore = defineStore('theme', {
             mode: this.mode,
             color: this.primaryColor,
             siderColor: this.siderColor,
+            siderTextColor: this.siderTextColor,
             compact: this.compact,
           }),
         );
@@ -96,6 +115,7 @@ export const useThemeStore = defineStore('theme', {
       document.documentElement.dataset.theme = this.mode;
       document.documentElement.style.setProperty('--lx-primary', this.primaryColor);
       document.documentElement.style.setProperty('--lx-sider-bg', this.siderColor);
+      document.documentElement.style.setProperty('--lx-sider-text', this.siderTextColor);
       document.documentElement.style.colorScheme = this.mode;
       this.persist();
     },
@@ -120,6 +140,13 @@ export const useThemeStore = defineStore('theme', {
       this.siderColor = color;
       this.apply();
     },
+    setSiderTextColor(color) {
+      if (!isValidColor(color)) {
+        return;
+      }
+      this.siderTextColor = color;
+      this.apply();
+    },
     setCompact(value) {
       this.compact = !!value;
       this.apply();
@@ -128,6 +155,7 @@ export const useThemeStore = defineStore('theme', {
       this.mode = 'light';
       this.primaryColor = themePresets[0].value;
       this.siderColor = DEFAULT_SIDER_COLOR;
+      this.siderTextColor = DEFAULT_SIDER_TEXT_COLOR;
       this.compact = false;
       this.apply();
     },
