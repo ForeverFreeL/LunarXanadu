@@ -583,6 +583,10 @@ $forbiddenExtensions = Invoke-Api -Method GET -Path "/api/system/extensions/tena
 Assert-True ($forbiddenExtensions.Status -eq 403) "forbidden public extensions returns 403" "actual=$($forbiddenExtensions.Status)"
 $forbiddenSms = Invoke-Api -Method POST -Path "/api/system/sms/send" -Token $smokeToken2 -Body @{ phone = "13800138000"; content = "denied" }
 Assert-True ($forbiddenSms.Status -eq 403) "forbidden sms send returns 403" "actual=$($forbiddenSms.Status)"
+$forbiddenApproval = Invoke-Api -Method GET -Path "/api/approval/flows?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenApproval.Status -eq 403) "forbidden approval flow list returns 403" ("actual=$($forbiddenApproval.Status)")
+$forbiddenForm = Invoke-Api -Method GET -Path "/api/system/forms?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenForm.Status -eq 403) "forbidden online form list returns 403" ("actual=$($forbiddenForm.Status)")
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1516,6 +1520,43 @@ $robotTest = Invoke-Api -Method POST -Path "/api/system/robots/test" -Token $adm
 Assert-True ($robotTest.Status -eq 200 -and $robotTest.Json.data.mode -eq "Log") "robot notify log mode"
 $robotBad = Invoke-Api -Method POST -Path "/api/system/robots/test" -Token $adminToken -Body @{ channel = "unknown"; content = "bad" }
 Assert-True ($robotBad.Status -eq 400) "robot unknown channel rejected"
+
+# V13: approval workflow and online forms
+$approvalBadFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{ name = "Bad Flow"; code = "smoke_bad_$suffix"; nodesJson = "not-json"; status = 1 }
+Assert-True ($approvalBadFlow.Status -eq 400) "invalid approval nodes rejected" ("actual=$($approvalBadFlow.Status)")
+$approvalNodes = '[{"name":"部门审批","mode":"all","approvers":[1],"cc":[]}]'
+$approvalFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{ name = "Smoke 请假流程"; code = "smoke_leave_$suffix"; description = "smoke"; nodesJson = $approvalNodes; status = 1 }
+Assert-True ($approvalFlow.Status -eq 200 -and $approvalFlow.Json.data -gt 0) "create approval flow" ("status=$($approvalFlow.Status) content=$($approvalFlow.Content)")
+$approvalFlowId = $approvalFlow.Json.data
+$approvalFlowList = Invoke-Api -Method GET -Path "/api/approval/flows?pageIndex=1&pageSize=10&keyword=smoke_leave" -Token $adminToken
+Assert-True ($approvalFlowList.Status -eq 200 -and $approvalFlowList.Json.data.total -ge 1) "query approval flows"
+$approvalStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $approvalFlowId; title = "Smoke 审批申请"; content = "smoke content" }
+Assert-True ($approvalStart.Status -eq 200 -and $approvalStart.Json.data.status -eq 0) "start approval instance" ("status=$($approvalStart.Status) content=$($approvalStart.Content)")
+$approvalInstanceId = $approvalStart.Json.data.id
+$approvalTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=50" -Token $adminToken
+$approvalTask = $approvalTasks.Json.data.items | Where-Object { $_.instanceId -eq $approvalInstanceId } | Select-Object -First 1
+Assert-True ($approvalTasks.Status -eq 200 -and $null -ne $approvalTask) "approval task assigned"
+$approvalHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($approvalTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "同意" }
+Assert-True ($approvalHandle.Status -eq 200 -and $approvalHandle.Json.data.instance.status -eq 1) "approve task completes instance" ("status=$($approvalHandle.Status) content=$($approvalHandle.Content)")
+$approvalDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$approvalInstanceId" -Token $adminToken
+Assert-True ($approvalDetail.Status -eq 200 -and $approvalDetail.Json.data.records.Count -ge 2) "approval detail records"
+$approvalMine = Invoke-Api -Method GET -Path "/api/approval/instances/mine?pageIndex=1&pageSize=10" -Token $adminToken
+Assert-True ($approvalMine.Status -eq 200 -and $approvalMine.Json.data.total -ge 1) "my approvals listed"
+$approvalStart2 = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $approvalFlowId; title = "Smoke 撤回申请"; content = "to withdraw" }
+$approvalWithdraw = Invoke-Api -Method POST -Path "/api/approval/instances/$($approvalStart2.Json.data.id)/withdraw" -Token $adminToken
+Assert-True ($approvalWithdraw.Status -eq 200) "withdraw approval instance"
+$formSchema = '[{"key":"userName","label":"姓名","type":"text","required":true,"options":[]},{"key":"age","label":"年龄","type":"number","required":false,"options":[]},{"key":"level","label":"级别","type":"select","required":false,"options":["A","B"]}]'
+$formCreate = Invoke-Api -Method POST -Path "/api/system/forms" -Token $adminToken -Body @{ name = "Smoke 登记表"; code = "smoke_form_$suffix"; description = "smoke"; schemaJson = $formSchema; status = 1 }
+Assert-True ($formCreate.Status -eq 200 -and $formCreate.Json.data -gt 0) "create online form" ("status=$($formCreate.Status) content=$($formCreate.Content)")
+$formId = $formCreate.Json.data
+$formList = Invoke-Api -Method GET -Path "/api/system/forms?pageIndex=1&pageSize=10&keyword=smoke_form" -Token $adminToken
+Assert-True ($formList.Status -eq 200 -and $formList.Json.data.total -ge 1) "query online forms"
+$formSubmitBad = Invoke-Api -Method POST -Path "/api/system/forms/$formId/data" -Token $adminToken -Body @{ data = @{ age = 18 } }
+Assert-True ($formSubmitBad.Status -eq 400) "required form field validated" ("actual=$($formSubmitBad.Status)")
+$formSubmit = Invoke-Api -Method POST -Path "/api/system/forms/$formId/data" -Token $adminToken -Body @{ data = @{ userName = "Smoke User"; age = 18; level = "A" } }
+Assert-True ($formSubmit.Status -eq 200 -and $formSubmit.Json.data.dataJson -match "Smoke User") "submit online form data" ("status=$($formSubmit.Status) content=$($formSubmit.Content)")
+$formDataList = Invoke-Api -Method GET -Path "/api/system/forms/data?pageIndex=1&pageSize=10&formId=$formId" -Token $adminToken
+Assert-True ($formDataList.Status -eq 200 -and $formDataList.Json.data.total -ge 1) "query online form data"
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

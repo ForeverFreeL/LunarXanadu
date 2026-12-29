@@ -411,10 +411,39 @@
 
 内置示例服务：`GET /api/dynamic/catalog`，`POST /api/dynamic/demo/echo`（`{ "text": "hello" }`）。
 
-## 30. 后续阶段模块
+## 30. 审批流 `/api/approval`
 
-- `/api/system/tenants`：租户管理
-- `/api/plugins`：插件管理
-- `/api/workflow`：审批流
-- `/api/oauth`：第三方登录
-- 对象存储：OSS/COS/MinIO 适配后续批次提供
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/flows` | `approval:flow:list` | 流程定义分页（关键字、状态） |
+| GET | `/flows/enabled` | `approval:instance:create` | 已启用流程列表（发起申请用） |
+| GET | `/flows/{id}` | `approval:flow:list` | 流程定义详情 |
+| POST | `/flows` | `approval:flow:create` | 新增流程，校验节点 JSON 与用户有效性 |
+| PUT | `/flows/{id}` | `approval:flow:update` | 编辑流程 |
+| DELETE | `/flows/{id}` | `approval:flow:delete` | 删除流程 |
+| POST | `/instances` | `approval:instance:create` | 发起申请，创建首节点任务并发送站内消息 |
+| GET | `/instances/mine` | `approval:instance:list` | 我发起的申请分页 |
+| GET | `/instances/{id}` | `approval:instance:list` | 申请详情（任务与流转记录；仅申请人、审批人或超管可查看） |
+| POST | `/instances/{id}/withdraw` | `approval:instance:create` | 撤回进行中的申请（仅申请人） |
+| GET | `/tasks/mine` | `approval:approve` | 我的待办任务分页 |
+| POST | `/tasks/{id}/handle` | `approval:approve` | 通过/驳回任务；或签任一通过推进节点，会签需全部通过，驳回结束流程，节点完成后自动进入下一节点并通知审批人/抄送人/申请人 |
+
+节点定义示例：`[{"name":"部门审批","mode":"all","approvers":[1],"cc":[2]}]`。
+
+## 31. 在线表单 `/api/system/forms`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:form:list` | 表单定义分页（关键字、状态） |
+| GET | `/enabled` | `system:form:submit` | 已启用表单列表 |
+| GET | `/{id}` | `system:form:list` | 表单定义详情 |
+| POST | `` | `system:form:create` | 新增表单，校验字段定义（text/textarea/number/select/date/switch） |
+| PUT | `/{id}` | `system:form:update` | 编辑表单 |
+| DELETE | `/{id}` | `system:form:delete` | 删除表单（已有提交数据时需改为停用） |
+| POST | `/{id}/data` | `system:form:submit` | 提交表单数据，按字段定义校验必填、类型、下拉选项与日期 |
+| GET | `/data` | `system:form:data` | 表单提交数据分页（按 formId、关键字筛选） |
+
+## 32. 后续阶段模块
+
+- 可视化工作流、微信/支付宝、MQTT、打印模板/PDF、国密算法等 V4 后续批次
+- 对象存储：OSS/COS/MinIO 已按 S3 兼容端点适配

@@ -216,6 +216,8 @@ builder.Services.AddScoped<TotpService>();
 builder.Services.AddScoped<SmsService>();
 builder.Services.AddScoped<OAuthService>();
 builder.Services.AddScoped<RobotNotifyService>();
+builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddScoped<FormService>();
 builder.Services.AddSingleton<RabbitMqEventPublisher>();
 builder.Services.AddScoped<ElasticsearchService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();

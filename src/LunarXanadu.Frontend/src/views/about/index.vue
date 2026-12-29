@@ -3,7 +3,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">4.1.0（V4 第三方集成与机器人通知）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">4.2.0（V4 业务扩展：审批流与在线表单）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
@@ -71,7 +71,9 @@ const v3Features = [
   'TOTP 双因素认证：密钥生成、otpauth URI、启用/关闭与登录动态验证码校验',
   '第三方登录：GitHub/Gitee OAuth2 授权码流程',
   '钉钉/企业微信机器人通知：Log 模拟 / Webhook 真实调用、钉钉加签',
-  '接口文档切换为 Swagger UI，数据库迁移 V003-V008 与菜单权限幂等补齐',
+  '审批流：流程定义（或签/会签/抄送）、发起申请、待办审批、撤回、流转记录与站内消息通知',
+  '在线表单：字段构建器（文本/多行/数字/下拉/日期/开关）、动态填写与提交数据查看',
+  '接口文档切换为 Swagger UI，数据库迁移 V003-V013 与菜单权限幂等补齐',
 ];
 
 const v2Features = [

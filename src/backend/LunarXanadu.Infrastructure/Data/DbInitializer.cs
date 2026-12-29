@@ -66,6 +66,12 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysSmsLog>();
             db.CodeFirst.InitTables<SysUserTotp>();
             db.CodeFirst.InitTables<SysOAuthUser>();
+            db.CodeFirst.InitTables<SysApprovalFlow>();
+            db.CodeFirst.InitTables<SysApprovalInstance>();
+            db.CodeFirst.InitTables<SysApprovalTask>();
+            db.CodeFirst.InitTables<SysApprovalRecord>();
+            db.CodeFirst.InitTables<SysFormDef>();
+            db.CodeFirst.InitTables<SysFormData>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
@@ -92,6 +98,86 @@ public static class DbInitializer
         await EnsureV8SeedAsync(db);
         await EnsureV9SeedAsync(db);
         await EnsureV10SeedAsync(db);
+        await EnsureV11SeedAsync(db);
+    }
+
+    private static async Task EnsureV11SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
+            var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
+
+            async Task AddButtonAsync(long parentId, string name, string code, int sort)
+            {
+                var buttonId = await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId, Name = name, Type = 3, PermissionCode = code, Sort = sort,
+                    Visible = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                if (superRole is not null)
+                {
+                    await db.Insertable(new SysRoleMenu { RoleId = superRole.Id, MenuId = buttonId, CreateTime = now }).ExecuteCommandAsync();
+                }
+            }
+
+            async Task<long> AddMenuAsync(string name, string path, string component, string permissionCode, string icon, int sort)
+            {
+                var menuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = systemDir?.Id ?? 0, Name = name, Type = 2, Path = path, Component = component,
+                    PermissionCode = permissionCode, Icon = icon, Sort = sort, Visible = true, KeepAlive = true,
+                    IsExternal = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                if (superRole is not null)
+                {
+                    await db.Insertable(new SysRoleMenu { RoleId = superRole.Id, MenuId = menuId, CreateTime = now }).ExecuteCommandAsync();
+                }
+
+                return menuId;
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.FlowList && !x.IsDeleted))
+            {
+                var flowMenu = await AddMenuAsync("审批流程", "/approval/flow", "approval/flow/index", PermissionCodes.Approval.FlowList, "ApartmentOutlined", 18);
+                await AddButtonAsync(flowMenu, "新增流程", PermissionCodes.Approval.FlowCreate, 1);
+                await AddButtonAsync(flowMenu, "编辑流程", PermissionCodes.Approval.FlowUpdate, 2);
+                await AddButtonAsync(flowMenu, "删除流程", PermissionCodes.Approval.FlowDelete, 3);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.InstanceList && !x.IsDeleted))
+            {
+                var instanceMenu = await AddMenuAsync("审批中心", "/approval/instance", "approval/instance/index", PermissionCodes.Approval.InstanceList, "AuditOutlined", 19);
+                await AddButtonAsync(instanceMenu, "发起申请", PermissionCodes.Approval.InstanceCreate, 1);
+                await AddButtonAsync(instanceMenu, "审批处理", PermissionCodes.Approval.Approve, 2);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Form.List && !x.IsDeleted))
+            {
+                var formMenu = await AddMenuAsync("在线表单", "/system/form", "system/form/index", PermissionCodes.Form.List, "FormOutlined", 20);
+                await AddButtonAsync(formMenu, "新增表单", PermissionCodes.Form.Create, 1);
+                await AddButtonAsync(formMenu, "编辑表单", PermissionCodes.Form.Update, 2);
+                await AddButtonAsync(formMenu, "删除表单", PermissionCodes.Form.Delete, 3);
+                await AddButtonAsync(formMenu, "提交数据", PermissionCodes.Form.Submit, 4);
+                await AddButtonAsync(formMenu, "查看数据", PermissionCodes.Form.Data, 5);
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "4.2.0")
+            {
+                versionConfig.ConfigValue = "4.2.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureV10SeedAsync(ISqlSugarClient db)

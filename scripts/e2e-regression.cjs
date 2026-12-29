@@ -162,7 +162,10 @@ function check(condition, name, detail = '') {
       dashboardText.includes('IP归属地') &&
       dashboardText.includes('数据备份') &&
       dashboardText.includes('平台扩展') &&
-      dashboardText.includes('短信发送'),
+      dashboardText.includes('短信发送') &&
+      dashboardText.includes('审批流程') &&
+      dashboardText.includes('审批中心') &&
+      dashboardText.includes('在线表单'),
     'dynamic sidebar menus rendered',
   );
 
@@ -185,6 +188,9 @@ function check(condition, name, detail = '') {
     ['/system/email-template', '邮件模板'],
     ['/system/sms', '短信发送'],
     ['/system/robot', '机器人通知'],
+    ['/system/form', '在线表单'],
+    ['/approval/flow', '审批流程'],
+    ['/approval/instance', '审批中心'],
     ['/system/ip-location', 'IP归属地'],
     ['/system/extension', '平台扩展'],
     ['/message', '消息中心'],
@@ -846,6 +852,33 @@ function check(condition, name, detail = '') {
     check((await page.locator('[data-testid="robot-result"]').innerText()).includes('Log'), 'robot notify test via UI');
   } catch (error) {
     fail('robot notify UI scenario', error.message);
+  }
+
+  // 在线表单：创建定义、动态填写并提交、查看数据
+  try {
+    await page.goto(`${frontendUrl}/system/form`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="form-create"]').click();
+    await page.locator('[data-testid="form-name"]').fill('E2E 在线表单');
+    await page.locator('[data-testid="form-code"]').fill(`e2e_form_${Date.now()}`);
+    await page.locator('[data-testid="form-field-key-0"]').fill('f_name');
+    await page.locator('[data-testid="form-field-label-0"]').fill('姓名');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('新增成功'), 'online form created via UI');
+    const formRow = page.locator('tbody tr', { hasText: 'E2E 在线表单' }).first();
+    await formRow.waitFor({ state: 'visible', timeout: 8000 });
+    await formRow.locator('[data-testid="form-fill"]').click();
+    await page.locator('[data-testid="form-input-f_name"]').fill('E2E 表单用户');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('提交成功'), 'online form data submitted via UI');
+    await page.waitForTimeout(500);
+    await formRow.locator('[data-testid="form-data"]').click();
+    const dataModal = page.locator('.ant-modal:visible');
+    await dataModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(700);
+    check((await dataModal.innerText()).includes('E2E 表单用户'), 'online form data visible via UI');
+  } catch (error) {
+    fail('online form UI scenario', error.message);
   }
 
   // V8：平台扩展页面

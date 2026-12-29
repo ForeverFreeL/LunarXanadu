@@ -151,6 +151,27 @@ public static class PermissionCodes
         public const string Send = "system:robot:send";
     }
 
+    public static class Approval
+    {
+        public const string FlowList = "approval:flow:list";
+        public const string FlowCreate = "approval:flow:create";
+        public const string FlowUpdate = "approval:flow:update";
+        public const string FlowDelete = "approval:flow:delete";
+        public const string InstanceCreate = "approval:instance:create";
+        public const string InstanceList = "approval:instance:list";
+        public const string Approve = "approval:approve";
+    }
+
+    public static class Form
+    {
+        public const string List = "system:form:list";
+        public const string Create = "system:form:create";
+        public const string Update = "system:form:update";
+        public const string Delete = "system:form:delete";
+        public const string Submit = "system:form:submit";
+        public const string Data = "system:form:data";
+    }
+
     public static class Extension
     {
         public const string TenantList = "system:tenant:list";
