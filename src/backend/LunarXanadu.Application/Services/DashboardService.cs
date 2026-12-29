@@ -20,6 +20,7 @@ public class DashboardService
 
         var userCount = await _db.Queryable<SysUser>().Where(x => !x.IsDeleted).CountAsync();
         var roleCount = await _db.Queryable<SysRole>().Where(x => !x.IsDeleted).CountAsync();
+        var positionCount = await _db.Queryable<SysPosition>().Where(x => !x.IsDeleted).CountAsync();
         var menuCount = await _db.Queryable<SysMenu>().Where(x => !x.IsDeleted).CountAsync();
         var orgCount = await _db.Queryable<SysOrg>().Where(x => !x.IsDeleted).CountAsync();
         var todayLoginCount = await _db.Queryable<SysLoginLog>()
@@ -39,6 +40,7 @@ public class DashboardService
         {
             UserCount = userCount,
             RoleCount = roleCount,
+            PositionCount = positionCount,
             MenuCount = menuCount,
             OrgCount = orgCount,
             TodayLoginCount = todayLoginCount,

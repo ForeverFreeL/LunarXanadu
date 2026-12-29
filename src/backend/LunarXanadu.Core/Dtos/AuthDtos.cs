@@ -11,6 +11,26 @@ public class LoginRequest
     [Required(ErrorMessage = "密码不能为空")]
     [StringLength(128, ErrorMessage = "密码长度不能超过 128")]
     public string Password { get; set; } = string.Empty;
+
+    public string? CaptchaId { get; set; }
+    public string? CaptchaCode { get; set; }
+}
+
+public class CaptchaResultDto
+{
+    public bool Enabled { get; set; }
+    public string? CaptchaId { get; set; }
+    public string? Image { get; set; }
+}
+
+public class ChangePasswordRequest
+{
+    [Required(ErrorMessage = "原密码不能为空")]
+    public string OldPassword { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "新密码不能为空")]
+    [StringLength(64, MinimumLength = 8, ErrorMessage = "密码长度需为 8-64 位")]
+    public string NewPassword { get; set; } = string.Empty;
 }
 
 public class RefreshTokenRequest

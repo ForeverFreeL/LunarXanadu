@@ -17,6 +17,13 @@
       </a-col>
       <a-col :xs="24" :sm="12" :xl="8">
         <a-card :loading="loading">
+          <a-statistic title="职位总数" :value="summary.positionCount" suffix="个">
+            <template #prefix><IdcardOutlined style="color: #2f54eb" /></template>
+          </a-statistic>
+        </a-card>
+      </a-col>
+      <a-col :xs="24" :sm="12" :xl="8">
+        <a-card :loading="loading">
           <a-statistic title="菜单与按钮" :value="summary.menuCount" suffix="项">
             <template #prefix><MenuOutlined style="color: #722ed1" /></template>
           </a-statistic>
@@ -72,6 +79,7 @@ import { onMounted, reactive, ref } from 'vue';
 import {
   ApartmentOutlined,
   AuditOutlined,
+  IdcardOutlined,
   LoginOutlined,
   MenuOutlined,
   TeamOutlined,
@@ -84,6 +92,7 @@ const loading = ref(false);
 const summary = reactive({
   userCount: 0,
   roleCount: 0,
+  positionCount: 0,
   menuCount: 0,
   orgCount: 0,
   todayLoginCount: 0,

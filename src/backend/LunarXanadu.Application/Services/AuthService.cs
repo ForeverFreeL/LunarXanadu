@@ -15,6 +15,9 @@ public class AuthService
     private readonly PermissionService _permissionService;
     private readonly LogService _logService;
     private readonly JwtSettings _jwtSettings;
+    private readonly PasswordPolicyService _passwordPolicy;
+    private readonly CaptchaService _captchaService;
+    private readonly SecuritySettings _securitySettings;
 
     public AuthService(
         ISqlSugarClient db,
@@ -22,7 +25,10 @@ public class AuthService
         ITokenService tokenService,
         PermissionService permissionService,
         LogService logService,
-        JwtSettings jwtSettings)
+        JwtSettings jwtSettings,
+        PasswordPolicyService passwordPolicy,
+        CaptchaService captchaService,
+        SecuritySettings securitySettings)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -30,19 +36,62 @@ public class AuthService
         _permissionService = permissionService;
         _logService = logService;
         _jwtSettings = jwtSettings;
+        _passwordPolicy = passwordPolicy;
+        _captchaService = captchaService;
+        _securitySettings = securitySettings;
     }
+
+    public async Task<CaptchaResultDto> GetCaptchaAsync()
+        => await _captchaService.CreateResultAsync();
 
     public async Task<LoginResult> LoginAsync(LoginRequest request, string? ip, string? userAgent, string? traceId)
     {
         var account = request.Account.Trim();
+
+        if (await _captchaService.IsEnabledAsync() && !_captchaService.Validate(request.CaptchaId, request.CaptchaCode))
+        {
+            await _logService.WriteLoginAsync(account, null, ip, userAgent, false, "验证码错误或已过期", traceId);
+            throw new BusinessException("验证码错误或已过期");
+        }
+
         var user = await _db.Queryable<SysUser>()
             .Where(x => x.Account == account && !x.IsDeleted)
             .FirstAsync();
 
-        if (user is null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
+        if (user is null)
         {
-            await _logService.WriteLoginAsync(account, user?.Name, ip, userAgent, false, "账号或密码错误", traceId);
+            await _logService.WriteLoginAsync(account, null, ip, userAgent, false, "账号或密码错误", traceId);
             throw new BusinessException("账号或密码错误");
+        }
+
+        if (user.LockoutEndTime.HasValue && user.LockoutEndTime.Value <= DateTime.Now)
+        {
+            user.LockoutEndTime = null;
+            user.FailedLoginCount = 0;
+        }
+
+        if (user.LockoutEndTime.HasValue && user.LockoutEndTime.Value > DateTime.Now)
+        {
+            var remainingMinutes = Math.Max(1, (int)Math.Ceiling((user.LockoutEndTime.Value - DateTime.Now).TotalMinutes));
+            await _logService.WriteLoginAsync(account, user.Name, ip, userAgent, false, "账号已锁定", traceId);
+            throw new BusinessException($"账号已锁定，请 {remainingMinutes} 分钟后重试", 423);
+        }
+
+        if (!_passwordHasher.Verify(request.Password, user.PasswordHash))
+        {
+            user.FailedLoginCount++;
+            var maxAttempts = Math.Max(1, _securitySettings.Login.MaxFailedAttempts);
+            var message = "账号或密码错误";
+            var isLocked = user.FailedLoginCount >= maxAttempts;
+            if (isLocked)
+            {
+                user.LockoutEndTime = DateTime.Now.AddMinutes(Math.Max(1, _securitySettings.Login.LockoutMinutes));
+                message = $"密码错误次数过多，账号已锁定 {_securitySettings.Login.LockoutMinutes} 分钟";
+            }
+
+            await _db.Updateable(user).ExecuteCommandAsync();
+            await _logService.WriteLoginAsync(account, user.Name, ip, userAgent, false, message, traceId);
+            throw new BusinessException(message, isLocked ? 423 : 400);
         }
 
         if (user.Status != 1)
@@ -53,6 +102,8 @@ public class AuthService
 
         var result = await IssueTokensAsync(user);
 
+        user.FailedLoginCount = 0;
+        user.LockoutEndTime = null;
         user.LastLoginTime = DateTime.Now;
         user.LastLoginIp = ip;
         await _db.Updateable(user).ExecuteCommandAsync();
@@ -105,10 +156,46 @@ public class AuthService
 
     public async Task LogoutAsync(long userId)
     {
-        await _db.Updateable<SysRefreshToken>()
-            .SetColumns(x => new SysRefreshToken { IsRevoked = true, RevokedAt = DateTime.Now })
-            .Where(x => x.UserId == userId && !x.IsRevoked)
-            .ExecuteCommandAsync();
+        await RevokeAllRefreshTokensAsync(userId);
+    }
+
+    public async Task ChangePasswordAsync(long userId, ChangePasswordRequest request)
+    {
+        var user = await _db.Queryable<SysUser>()
+            .Where(x => x.Id == userId && !x.IsDeleted)
+            .FirstAsync();
+
+        if (user is null)
+        {
+            throw new BusinessException("用户不存在或已删除", 401);
+        }
+
+        if (user.Status != 1)
+        {
+            throw new BusinessException("账号已被禁用", 403);
+        }
+
+        if (!_passwordHasher.Verify(request.OldPassword, user.PasswordHash))
+        {
+            throw new BusinessException("原密码错误");
+        }
+
+        if (_passwordHasher.Verify(request.NewPassword, user.PasswordHash))
+        {
+            throw new BusinessException("新密码不能与原密码相同");
+        }
+
+        _passwordPolicy.ValidateOrThrow(request.NewPassword);
+
+        user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        user.FailedLoginCount = 0;
+        user.LockoutEndTime = null;
+        user.UpdateBy = user.Account;
+        user.UpdateTime = DateTime.Now;
+        await _db.Updateable(user).ExecuteCommandAsync();
+
+        // 修改密码后撤销全部刷新令牌，要求重新登录。
+        await RevokeAllRefreshTokensAsync(userId);
     }
 
     public async Task<UserProfileDto> GetProfileAsync(long userId)
@@ -256,6 +343,14 @@ public class AuthService
         await _db.Updateable<SysRefreshToken>()
             .SetColumns(x => new SysRefreshToken { IsRevoked = true, RevokedAt = DateTime.Now })
             .Where(x => x.Id == token.Id)
+            .ExecuteCommandAsync();
+    }
+
+    private async Task RevokeAllRefreshTokensAsync(long userId)
+    {
+        await _db.Updateable<SysRefreshToken>()
+            .SetColumns(x => new SysRefreshToken { IsRevoked = true, RevokedAt = DateTime.Now })
+            .Where(x => x.UserId == userId && !x.IsRevoked)
             .ExecuteCommandAsync();
     }
 }

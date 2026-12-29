@@ -38,9 +38,11 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/login` | 匿名 | 账号密码登录 |
+| GET | `/captcha` | 匿名（限流） | 获取图形验证码开关、captchaId、SVG 图片 |
+| POST | `/login` | 匿名（限流） | 账号密码登录，验证码开启时需携带 captchaId/captchaCode |
 | POST | `/refresh` | 匿名 | 使用 Refresh Token 刷新 |
 | POST | `/logout` | 登录 | 退出登录，撤销全部 Refresh Token |
+| POST | `/change-password` | 登录 | 修改当前用户密码，成功后撤销全部 Refresh Token |
 | GET | `/profile` | 登录 | 当前用户信息、角色、权限码 |
 | GET | `/menus` | 登录 | 当前用户菜单树（动态路由） |
 
@@ -49,9 +51,18 @@
 ```json
 {
   "account": "admin",
-  "password": "Admin@123456"
+  "password": "Admin@123456",
+  "captchaId": "可选，验证码开启时必填",
+  "captchaCode": "可选，验证码开启时必填"
 }
 ```
+
+说明：
+
+- 登录失败次数达到 `Security:Login:MaxFailedAttempts`（默认 5 次）后锁定账号 `LockoutMinutes`（默认 15 分钟），返回 HTTP 423。
+- 登录接口按 IP 固定窗口限流（默认 20 次 / 60 秒，可通过 `Security:RateLimit` 配置），超限返回 HTTP 429。
+- 密码策略通过 `Security:Password` 配置，默认 8-64 位且包含大小写字母、数字和特殊字符。
+- 图形验证码通过系统配置 `system.login.captcha.enabled` 开关控制，默认关闭。
 
 ### 2.2 登录响应
 
@@ -87,9 +98,9 @@
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `` | `system:user:list` | 分页列表，支持 keyword、status、orgId |
-| GET | `/{id}` | `system:user:list` | 详情（含角色 ID） |
-| POST | `` | `system:user:create` | 新增用户 |
-| PUT | `/{id}` | `system:user:update` | 修改用户 |
+| GET | `/{id}` | `system:user:list` | 详情（含角色 ID 与职位 ID） |
+| POST | `` | `system:user:create` | 新增用户（支持 roleIds、positionIds） |
+| PUT | `/{id}` | `system:user:update` | 修改用户（支持 roleIds、positionIds） |
 | DELETE | `/{id}` | `system:user:delete` | 删除用户（软删除） |
 | POST | `/{id}/reset-password` | `system:user:reset-password` | 重置密码 |
 | PUT | `/{id}/roles` | `system:user:assign-role` | 分配角色 |
@@ -126,6 +137,17 @@
 | POST | `` | `system:org:create` | 新增 |
 | PUT | `/{id}` | `system:org:update` | 修改 |
 | DELETE | `/{id}` | `system:org:delete` | 删除（有子机构或用户禁止） |
+
+### 6.1 职位管理 `/api/system/positions`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:position:list` | 职位分页，支持 keyword、status |
+| GET | `/all` | 登录 | 所有启用职位（用户表单下拉使用） |
+| GET | `/{id}` | `system:position:list` | 详情 |
+| POST | `` | `system:position:create` | 新增职位 |
+| PUT | `/{id}` | `system:position:update` | 修改职位 |
+| DELETE | `/{id}` | `system:position:delete` | 删除（已分配给用户禁止） |
 
 ## 7. 字典管理 `/api/system/dicts`
 
@@ -168,7 +190,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/summary` | `dashboard:view` | 统计卡片与最近登录日志 |
+| GET | `/summary` | `dashboard:view` | 统计卡片（含 positionCount）与最近登录日志 |
 
 ## 11. 系统
 
@@ -179,7 +201,6 @@
 ## 12. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
-- `/api/system/positions`：职位管理
 - `/api/system/notices`：公告管理
 - `/api/system/files`：文件管理
 - `/api/system/jobs`：定时任务

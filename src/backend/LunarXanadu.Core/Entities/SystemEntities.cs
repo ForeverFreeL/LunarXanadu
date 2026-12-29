@@ -65,6 +65,12 @@ public class SysUser : EntityBase
 
     [SugarColumn(ColumnName = "last_login_ip", Length = 64, IsNullable = true)]
     public string? LastLoginIp { get; set; }
+
+    [SugarColumn(ColumnName = "failed_login_count", IsNullable = false)]
+    public int FailedLoginCount { get; set; }
+
+    [SugarColumn(ColumnName = "lockout_end_time", IsNullable = true)]
+    public DateTime? LockoutEndTime { get; set; }
 }
 
 [SugarTable("sys_role")]
@@ -164,6 +170,43 @@ public class SysOrg : EntityBase
 
     [SugarColumn(ColumnName = "remark", Length = 512, IsNullable = true)]
     public string? Remark { get; set; }
+}
+
+[SugarTable("sys_position")]
+[SugarIndex("ux_sys_position_code", nameof(Code), OrderByType.Asc, true)]
+public class SysPosition : EntityBase
+{
+    [SugarColumn(ColumnName = "name", Length = 64, IsNullable = false)]
+    public string Name { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "code", Length = 64, IsNullable = false)]
+    public string Code { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "sort", IsNullable = false)]
+    public int Sort { get; set; }
+
+    [SugarColumn(ColumnName = "status", IsNullable = false)]
+    public int Status { get; set; } = 1;
+
+    [SugarColumn(ColumnName = "remark", Length = 512, IsNullable = true)]
+    public string? Remark { get; set; }
+}
+
+[SugarTable("sys_user_position")]
+[SugarIndex("ux_sys_user_position", nameof(UserId), OrderByType.Asc, nameof(PositionId), OrderByType.Asc, true)]
+public class SysUserPosition
+{
+    [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
+    public long Id { get; set; }
+
+    [SugarColumn(ColumnName = "user_id", IsNullable = false)]
+    public long UserId { get; set; }
+
+    [SugarColumn(ColumnName = "position_id", IsNullable = false)]
+    public long PositionId { get; set; }
+
+    [SugarColumn(ColumnName = "create_time", IsNullable = false)]
+    public DateTime CreateTime { get; set; } = DateTime.Now;
 }
 
 [SugarTable("sys_user_role")]

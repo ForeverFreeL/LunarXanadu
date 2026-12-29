@@ -30,6 +30,15 @@ public class UserDto
     public DateTime CreateTime { get; set; }
     public List<RoleSimpleDto> Roles { get; set; } = [];
     public List<long> RoleIds { get; set; } = [];
+    public List<PositionSimpleDto> Positions { get; set; } = [];
+    public List<long> PositionIds { get; set; } = [];
+}
+
+public class PositionSimpleDto
+{
+    public long Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
 }
 
 public class CreateUserRequest
@@ -39,7 +48,7 @@ public class CreateUserRequest
     public string Account { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "密码不能为空")]
-    [StringLength(64, MinimumLength = 6, ErrorMessage = "密码长度需为 6-64 位")]
+    [StringLength(64, MinimumLength = 8, ErrorMessage = "密码长度需为 8-64 位")]
     public string Password { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "姓名不能为空")]
@@ -65,6 +74,8 @@ public class CreateUserRequest
     public string? Remark { get; set; }
 
     public List<long> RoleIds { get; set; } = [];
+
+    public List<long> PositionIds { get; set; } = [];
 }
 
 public class UpdateUserRequest
@@ -92,12 +103,14 @@ public class UpdateUserRequest
     public string? Remark { get; set; }
 
     public List<long> RoleIds { get; set; } = [];
+
+    public List<long> PositionIds { get; set; } = [];
 }
 
 public class ResetPasswordRequest
 {
     [Required(ErrorMessage = "新密码不能为空")]
-    [StringLength(64, MinimumLength = 6, ErrorMessage = "密码长度需为 6-64 位")]
+    [StringLength(64, MinimumLength = 8, ErrorMessage = "密码长度需为 8-64 位")]
     public string NewPassword { get; set; } = string.Empty;
 }
 
@@ -375,6 +388,49 @@ public class CreateDictDataRequest
 }
 
 public class UpdateDictDataRequest : CreateDictDataRequest
+{
+}
+
+#endregion
+
+#region Positions
+
+public class PositionQuery : PagedQuery
+{
+    public int? Status { get; set; }
+}
+
+public class PositionDto
+{
+    public long Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Code { get; set; } = string.Empty;
+    public int Sort { get; set; }
+    public int Status { get; set; }
+    public string? Remark { get; set; }
+    public DateTime CreateTime { get; set; }
+}
+
+public class CreatePositionRequest
+{
+    [Required(ErrorMessage = "职位名称不能为空")]
+    [StringLength(64, ErrorMessage = "职位名称长度不能超过 64")]
+    public string Name { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "职位编码不能为空")]
+    [RegularExpression("^[a-zA-Z0-9_:-]{2,64}$", ErrorMessage = "职位编码需为 2-64 位字母、数字、下划线、冒号或短横线")]
+    public string Code { get; set; } = string.Empty;
+
+    public int Sort { get; set; }
+
+    [Range(0, 1, ErrorMessage = "状态取值不正确")]
+    public int Status { get; set; } = 1;
+
+    [StringLength(512, ErrorMessage = "备注长度不能超过 512")]
+    public string? Remark { get; set; }
+}
+
+public class UpdatePositionRequest : CreatePositionRequest
 {
 }
 

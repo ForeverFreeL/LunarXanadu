@@ -63,6 +63,14 @@ public static class PermissionCodes
         public const string Delete = "system:org:delete";
     }
 
+    public static class Position
+    {
+        public const string List = "system:position:list";
+        public const string Create = "system:position:create";
+        public const string Update = "system:position:update";
+        public const string Delete = "system:position:delete";
+    }
+
     public static class Dict
     {
         public const string List = "system:dict:list";

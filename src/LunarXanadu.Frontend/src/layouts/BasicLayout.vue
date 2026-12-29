@@ -40,6 +40,10 @@
             </span>
             <template #overlay>
               <a-menu @click="onUserMenuClick">
+                <a-menu-item key="changePassword">
+                  <KeyOutlined />
+                  修改密码
+                </a-menu-item>
                 <a-menu-item key="about">
                   <InfoCircleOutlined />
                   关于项目
@@ -59,14 +63,40 @@
       </a-layout-content>
     </a-layout>
   </a-layout>
+
+  <a-modal
+    v-model:open="passwordModal.open"
+    title="修改密码"
+    :confirm-loading="passwordModal.saving"
+    :width="460"
+    destroy-on-close
+    @ok="handleChangePasswordOk"
+  >
+    <a-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" layout="vertical">
+      <a-form-item label="原密码" name="oldPassword">
+        <a-input-password v-model:value="passwordForm.oldPassword" placeholder="请输入原密码" />
+      </a-form-item>
+      <a-form-item label="新密码" name="newPassword">
+        <a-input-password
+          v-model:value="passwordForm.newPassword"
+          placeholder="8-64 位，包含大小写字母、数字和特殊字符"
+        />
+      </a-form-item>
+      <a-form-item label="确认新密码" name="confirmPassword">
+        <a-input-password v-model:value="passwordForm.confirmPassword" placeholder="请再次输入新密码" />
+      </a-form-item>
+    </a-form>
+    <div class="password-tip">修改成功后会自动退出登录，请使用新密码重新登录。</div>
+  </a-modal>
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { nextTick, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Modal } from 'ant-design-vue';
+import { message, Modal } from 'ant-design-vue';
 import {
   InfoCircleOutlined,
+  KeyOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -74,6 +104,7 @@ import {
 } from '@ant-design/icons-vue';
 import SideMenu from './SideMenu.vue';
 import { useUserStore } from '../stores/user';
+import { changePassword } from '../api/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -99,6 +130,10 @@ function onMenuClick({ key }) {
 }
 
 function onUserMenuClick({ key }) {
+  if (key === 'changePassword') {
+    openChangePassword();
+    return;
+  }
   if (key === 'about') {
     router.push('/about');
     return;
@@ -114,6 +149,68 @@ function onUserMenuClick({ key }) {
         window.location.href = '/login';
       },
     });
+  }
+}
+
+const passwordModal = reactive({ open: false, saving: false });
+const passwordFormRef = ref();
+const passwordForm = reactive({
+  oldPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+});
+
+const passwordRules = {
+  oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { min: 8, max: 64, message: '密码长度需为 8-64 位', trigger: 'blur' },
+  ],
+  confirmPassword: [
+    { required: true, message: '请再次输入新密码', trigger: 'blur' },
+    {
+      validator: (_, value) => {
+        if (!value) {
+          return Promise.resolve();
+        }
+        return value === passwordForm.newPassword
+          ? Promise.resolve()
+          : Promise.reject(new Error('两次输入的密码不一致'));
+      },
+      trigger: 'blur',
+    },
+  ],
+};
+
+function openChangePassword() {
+  passwordForm.oldPassword = '';
+  passwordForm.newPassword = '';
+  passwordForm.confirmPassword = '';
+  passwordModal.open = true;
+  nextTick(() => passwordFormRef.value?.clearValidate());
+}
+
+async function handleChangePasswordOk() {
+  try {
+    await passwordFormRef.value.validate();
+  } catch {
+    return;
+  }
+
+  passwordModal.saving = true;
+  try {
+    await changePassword({
+      oldPassword: passwordForm.oldPassword,
+      newPassword: passwordForm.newPassword,
+    });
+    message.success('密码修改成功，请重新登录');
+    passwordModal.open = false;
+    await userStore.logout();
+    window.location.href = '/login';
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    passwordModal.saving = false;
   }
 }
 </script>
@@ -185,5 +282,9 @@ function onUserMenuClick({ key }) {
   background: #fff;
   border-radius: 8px;
   overflow: auto;
+}
+.password-tip {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
 }
 </style>

@@ -33,6 +33,14 @@ export const createOrg = (data) => http.post('/system/orgs', data);
 export const updateOrg = (id, data) => http.put(`/system/orgs/${id}`, data);
 export const deleteOrg = (id) => http.delete(`/system/orgs/${id}`);
 
+// Positions
+export const getPositions = (params) => http.get('/system/positions', { params });
+export const getAllPositions = () => http.get('/system/positions/all');
+export const getPosition = (id) => http.get(`/system/positions/${id}`);
+export const createPosition = (data) => http.post('/system/positions', data);
+export const updatePosition = (id, data) => http.put(`/system/positions/${id}`, data);
+export const deletePosition = (id) => http.delete(`/system/positions/${id}`);
+
 // Dictionaries
 export const getDictTypes = (params) => http.get('/system/dicts/types', { params });
 export const getAllDictTypes = () => http.get('/system/dicts/types/all');

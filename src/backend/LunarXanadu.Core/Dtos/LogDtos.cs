@@ -51,6 +51,7 @@ public class DashboardSummaryDto
 {
     public long UserCount { get; set; }
     public long RoleCount { get; set; }
+    public long PositionCount { get; set; }
     public long MenuCount { get; set; }
     public long OrgCount { get; set; }
     public long TodayLoginCount { get; set; }

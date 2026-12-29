@@ -21,6 +21,8 @@ public static class DbInitializer
         db.CodeFirst.InitTables<SysRole>();
         db.CodeFirst.InitTables<SysMenu>();
         db.CodeFirst.InitTables<SysOrg>();
+        db.CodeFirst.InitTables<SysPosition>();
+        db.CodeFirst.InitTables<SysUserPosition>();
         db.CodeFirst.InitTables<SysUserRole>();
         db.CodeFirst.InitTables<SysRoleMenu>();
         db.CodeFirst.InitTables<SysDictType>();
@@ -30,15 +32,141 @@ public static class DbInitializer
         db.CodeFirst.InitTables<SysLoginLog>();
         db.CodeFirst.InitTables<SysOperationLog>();
 
-        if (await db.Queryable<SysUser>().AnyAsync())
+        if (!await db.Queryable<SysUser>().AnyAsync())
         {
-            return;
+            await db.Ado.BeginTranAsync();
+            try
+            {
+                await SeedAsync(db, passwordHasher);
+                await db.Ado.CommitTranAsync();
+            }
+            catch
+            {
+                await db.Ado.RollbackTranAsync();
+                throw;
+            }
         }
 
+        await EnsureV2SeedAsync(db);
+    }
+
+    private static async Task EnsureV2SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
         await db.Ado.BeginTranAsync();
         try
         {
-            await SeedAsync(db, passwordHasher);
+            var adminPositionId = await db.Queryable<SysPosition>()
+                .Where(x => x.Code == "admin")
+                .Select(x => x.Id)
+                .FirstAsync();
+
+            if (adminPositionId == 0)
+            {
+                adminPositionId = await db.Insertable(new SysPosition
+                {
+                    Name = "系统管理员",
+                    Code = "admin",
+                    Sort = 1,
+                    Status = 1,
+                    Remark = "系统初始化职位",
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+
+            if (!await db.Queryable<SysPosition>().AnyAsync(x => x.Code == "staff"))
+            {
+                await db.Insertable(new SysPosition
+                {
+                    Name = "普通员工",
+                    Code = "staff",
+                    Sort = 2,
+                    Status = 1,
+                    Remark = "系统初始化职位",
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteCommandAsync();
+            }
+
+            var adminUser = await db.Queryable<SysUser>()
+                .Where(x => x.Account == DefaultAdminAccount && !x.IsDeleted)
+                .FirstAsync();
+
+            if (adminUser is not null && !await db.Queryable<SysUserPosition>()
+                    .AnyAsync(x => x.UserId == adminUser.Id && x.PositionId == adminPositionId))
+            {
+                await db.Insertable(new SysUserPosition
+                {
+                    UserId = adminUser.Id,
+                    PositionId = adminPositionId,
+                    CreateTime = now
+                }).ExecuteCommandAsync();
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Position.List && !x.IsDeleted))
+            {
+                var systemDir = await db.Queryable<SysMenu>()
+                    .Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted)
+                    .FirstAsync();
+                var parentId = systemDir?.Id ?? 0;
+                var newMenuIds = new List<long>();
+
+                var positionMenuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = "职位管理",
+                    Type = 2,
+                    Path = "/system/position",
+                    Component = "system/position/index",
+                    PermissionCode = PermissionCodes.Position.List,
+                    Icon = "IdcardOutlined",
+                    Sort = 5,
+                    Visible = true,
+                    KeepAlive = true,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                newMenuIds.Add(positionMenuId);
+
+                async Task AddButton(string name, string permissionCode, int sort)
+                {
+                    var id = await db.Insertable(new SysMenu
+                    {
+                        ParentId = positionMenuId,
+                        Name = name,
+                        Type = 3,
+                        PermissionCode = permissionCode,
+                        Sort = sort,
+                        Visible = false,
+                        Status = 1,
+                        CreateBy = "system",
+                        CreateTime = now
+                    }).ExecuteReturnBigIdentityAsync();
+                    newMenuIds.Add(id);
+                }
+
+                await AddButton("新增职位", PermissionCodes.Position.Create, 1);
+                await AddButton("编辑职位", PermissionCodes.Position.Update, 2);
+                await AddButton("删除职位", PermissionCodes.Position.Delete, 3);
+
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is not null)
+                {
+                    var links = newMenuIds.Select(menuId => new SysRoleMenu
+                    {
+                        RoleId = superRole.Id,
+                        MenuId = menuId,
+                        CreateTime = now
+                    }).ToList();
+                    await db.Insertable(links).ExecuteCommandAsync();
+                }
+            }
+
             await db.Ado.CommitTranAsync();
         }
         catch

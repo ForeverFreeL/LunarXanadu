@@ -17,6 +17,24 @@
             <template #prefix><LockOutlined /></template>
           </a-input-password>
         </a-form-item>
+        <a-form-item v-if="captcha.enabled" label="验证码" name="captchaCode">
+          <div class="captcha-row">
+            <a-input
+              v-model:value="form.captchaCode"
+              size="large"
+              placeholder="请输入验证码"
+              :maxlength="6"
+              autocomplete="off"
+            />
+            <img
+              :src="captcha.image"
+              alt="验证码"
+              title="点击刷新验证码"
+              class="captcha-image"
+              @click="loadCaptcha"
+            />
+          </div>
+        </a-form-item>
         <a-button type="primary" html-type="submit" size="large" block :loading="loading">
           登 录
         </a-button>
@@ -27,11 +45,12 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { LockOutlined, UserOutlined } from '@ant-design/icons-vue';
 import { useUserStore } from '../../stores/user';
+import { getCaptcha } from '../../api/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -41,26 +60,70 @@ const loading = ref(false);
 const form = reactive({
   account: 'admin',
   password: '',
+  captchaCode: '',
+});
+
+const captcha = reactive({
+  enabled: false,
+  id: '',
+  image: '',
 });
 
 const rules = {
   account: [{ required: true, message: '请输入账号', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+  captchaCode: [
+    {
+      validator: (_, value) => {
+        if (!captcha.enabled) {
+          return Promise.resolve();
+        }
+        return value && value.trim() ? Promise.resolve() : Promise.reject(new Error('请输入验证码'));
+      },
+      trigger: 'blur',
+    },
+  ],
 };
+
+async function loadCaptcha() {
+  try {
+    const data = await getCaptcha();
+    captcha.enabled = !!data?.enabled;
+    captcha.id = data?.captchaId || '';
+    captcha.image = data?.image || '';
+    if (!captcha.enabled) {
+      form.captchaCode = '';
+    }
+  } catch {
+    captcha.enabled = false;
+    captcha.id = '';
+    captcha.image = '';
+  }
+}
 
 async function onSubmit() {
   loading.value = true;
   try {
-    await userStore.login({ account: form.account.trim(), password: form.password });
+    const payload = {
+      account: form.account.trim(),
+      password: form.password,
+      captchaId: captcha.enabled ? captcha.id : undefined,
+      captchaCode: captcha.enabled ? form.captchaCode.trim() : undefined,
+    };
+    await userStore.login(payload);
     message.success('登录成功');
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
     router.replace(redirect.startsWith('/') ? redirect : '/');
   } catch {
-    // 错误提示已由 http 拦截器统一展示。
+    // 登录失败后刷新验证码，错误提示已由 http 拦截器统一展示。
+    form.captchaCode = '';
+    await loadCaptcha();
   } finally {
     loading.value = false;
   }
 }
+
+onMounted(loadCaptcha);
 </script>
 
 <style scoped>
@@ -111,5 +174,19 @@ async function onSubmit() {
   text-align: center;
   color: rgba(0, 0, 0, 0.45);
   font-size: 12px;
+}
+.captcha-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.captcha-image {
+  width: 120px;
+  height: 40px;
+  flex: 0 0 120px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  cursor: pointer;
+  object-fit: cover;
 }
 </style>

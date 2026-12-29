@@ -21,7 +21,7 @@ D:\LunarXanadu
 │  ├─ LunarXanadu.Application\     业务服务
 │  ├─ LunarXanadu.Infrastructure\  SqlSugar、JWT、密码哈希、种子数据
 │  └─ LunarXanadu.Api\             Web API、控制器、过滤器、中间件
-├─ src\LunarXanadu.Frontend\               Vue 3 管理端
+├─ src\LunarXanadu.Frontend\    Vue 3 管理端
 └─ scripts\                    验证脚本
 ```
 
@@ -63,13 +63,20 @@ npm run dev
 - 开发代理：`/api` -> `http://localhost:5080`
 - 构建验证：`npm run build`
 
-## 第一版已实现功能
+## 已实现功能（V1 + V2 第一批）
 
 - 登录、刷新 Token、退出登录、个人资料
 - JWT 认证 + 后端按钮权限校验
 - 动态菜单路由
-- 用户管理（分页、新增、编辑、删除、重置密码、分配角色、启停用）
+- 图形验证码（可配置开关）
+- 密码策略（长度、大小写、数字、特殊字符可配置）
+- 登录失败次数锁定（默认 5 次 / 15 分钟）
+- 登录接口按 IP 限流
+- 安全响应头（CSP、X-Frame-Options 等）
+- 用户自行修改密码（成功后强制重新登录）
+- 用户管理（分页、新增、编辑、删除、重置密码、分配角色、分配职位、启停用）
 - 角色管理（新增、编辑、删除、分配菜单权限）
+- 职位管理（新增、编辑、删除）
 - 菜单管理（目录、菜单、按钮三级类型，树形结构）
 - 机构管理（树形结构）
 - 字典管理（字典类型、字典数据）
@@ -102,7 +109,7 @@ npm run dev
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：39 项接口冒烟测试全部通过
-- 浏览器验证：登录、9 个页面、用户新增弹窗、角色分配菜单弹窗均正常
+- `scripts/smoke-test.ps1`：64 项接口冒烟测试全部通过
+- 浏览器验证：登录、职位等管理页面、修改密码弹窗、验证码登录页渲染均正常
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$BaseUrl = "http://localhost:5080"
 )
 
@@ -47,7 +47,7 @@ function Invoke-Api {
         $content = $response.Content
         $json = $null
         try { $json = $content | ConvertFrom-Json } catch { }
-        return [pscustomobject]@{ Status = [int]$response.StatusCode; Json = $json; Content = $content }
+        return [pscustomobject]@{ Status = [int]$response.StatusCode; Json = $json; Content = $content; Headers = $response.Headers }
     } catch {
         $status = 0
         $content = ""
@@ -64,7 +64,7 @@ function Invoke-Api {
         }
         $json = $null
         try { $json = $content | ConvertFrom-Json } catch { }
-        return [pscustomobject]@{ Status = $status; Json = $json; Content = $content }
+        return [pscustomobject]@{ Status = $status; Json = $json; Content = $content; Headers = @{} }
     }
 }
 
@@ -82,16 +82,23 @@ function Flatten-Menus {
 
 $suffix = Get-Date -Format "yyyyMMddHHmmss"
 $roleId = $null
+$positionId = $null
 $smokeUserId = $null
 $createdUserId = $null
+$lockUserId = $null
+$pwdUserId = $null
 $dictTypeId = $null
 $configId = $null
 
-Write-Host "=== LunarXanadu V1 Smoke Test ==="
+Write-Host "=== LunarXanadu V2 Smoke Test ==="
 Write-Host "BaseUrl: $BaseUrl"
 
 $health = Invoke-Api -Method GET -Path "/health"
 Assert-True ($health.Status -eq 200 -and $health.Json.status -eq "healthy") "health check"
+Assert-True (($health.Headers["X-Content-Type-Options"] -join ",") -eq "nosniff" -and ($health.Headers["X-Frame-Options"] -join ",") -eq "DENY") "security headers"
+
+$captchaDefault = Invoke-Api -Method GET -Path "/api/auth/captcha"
+Assert-True ($captchaDefault.Status -eq 200 -and $captchaDefault.Json.data.enabled -eq $false) "captcha disabled by default"
 
 $unauth = Invoke-Api -Method GET -Path "/api/auth/profile"
 Assert-True ($unauth.Status -eq 401) "unauthenticated profile returns 401" "actual=$($unauth.Status)"
@@ -134,6 +141,29 @@ $assign1 = Invoke-Api -Method PUT -Path "/api/system/roles/$roleId/menus" -Token
 }
 Assert-True ($assign1.Status -eq 200) "assign role menus"
 
+$positionCode = "smoke_pos_$suffix"
+$positionCreate = Invoke-Api -Method POST -Path "/api/system/positions" -Token $adminToken -Body @{
+    name = "Smoke Position"
+    code = $positionCode
+    sort = 99
+    status = 1
+    remark = "smoke test position"
+}
+Assert-True ($positionCreate.Status -eq 200 -and $positionCreate.Json.data -gt 0) "create position"
+$positionId = $positionCreate.Json.data
+
+$positionUpdate = Invoke-Api -Method PUT -Path "/api/system/positions/$positionId" -Token $adminToken -Body @{
+    name = "Smoke Position Updated"
+    code = $positionCode
+    sort = 100
+    status = 1
+    remark = "smoke updated"
+}
+Assert-True ($positionUpdate.Status -eq 200) "update position"
+
+$positionList = Invoke-Api -Method GET -Path "/api/system/positions?pageIndex=1&pageSize=10&keyword=$positionCode" -Token $adminToken
+Assert-True ($positionList.Status -eq 200 -and $positionList.Json.data.total -eq 1 -and $positionList.Json.data.items[0].name -eq "Smoke Position Updated") "query position"
+
 $smokeAccount = "smoke_user_$suffix"
 $smokePassword = "Smoke@123456"
 $userCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
@@ -143,10 +173,18 @@ $userCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminTok
     gender = 0
     status = 1
     roleIds = @([long]$roleId)
+    positionIds = @([long]$positionId)
     remark = "smoke test user"
 }
 Assert-True ($userCreate.Status -eq 200 -and $userCreate.Json.data -gt 0) "create user"
 $smokeUserId = $userCreate.Json.data
+
+$userDetail = Invoke-Api -Method GET -Path "/api/system/users/$smokeUserId" -Token $adminToken
+$detailPositionIds = @($userDetail.Json.data.positionIds | ForEach-Object { [long]$_ })
+Assert-True ($userDetail.Status -eq 200 -and ($detailPositionIds -contains [long]$positionId)) "user position assigned"
+
+$assignedPositionDelete = Invoke-Api -Method DELETE -Path "/api/system/positions/$positionId" -Token $adminToken
+Assert-True ($assignedPositionDelete.Status -eq 400) "assigned position cannot be deleted" "actual=$($assignedPositionDelete.Status)"
 
 $duplicate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
     account = $smokeAccount
@@ -225,6 +263,86 @@ Assert-True ($logout.Status -eq 200) "logout"
 $refreshAfterLogout = Invoke-Api -Method POST -Path "/api/auth/refresh" -Body @{ refreshToken = $smokeRefresh2 }
 Assert-True ($refreshAfterLogout.Status -eq 401) "refresh after logout rejected" "actual=$($refreshAfterLogout.Status)"
 
+# 登录失败锁定测试
+$lockAccount = "lock_user_$suffix"
+$lockPassword = "Lock@123456"
+$lockCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $lockAccount
+    password = $lockPassword
+    name = "Lock User"
+    gender = 0
+    status = 1
+    roleIds = @()
+    positionIds = @()
+}
+Assert-True ($lockCreate.Status -eq 200 -and $lockCreate.Json.data -gt 0) "create lockout test user"
+$lockUserId = $lockCreate.Json.data
+$lastWrongStatus = 0
+for ($i = 1; $i -le 5; $i++) {
+    $wrong = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $lockAccount; password = "Wrong@123456" }
+    $lastWrongStatus = $wrong.Status
+}
+Assert-True ($lastWrongStatus -eq 423) "account locked after max failed attempts" "actual=$lastWrongStatus"
+$lockedCorrect = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $lockAccount; password = $lockPassword }
+Assert-True ($lockedCorrect.Status -eq 423) "locked account rejects correct password" "actual=$($lockedCorrect.Status)"
+
+# 修改密码测试
+$pwdAccount = "pwd_user_$suffix"
+$pwdOld = "Pwd@123456"
+$pwdNew = "New@123456"
+$pwdCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $pwdAccount
+    password = $pwdOld
+    name = "Password User"
+    gender = 0
+    status = 1
+    roleIds = @()
+    positionIds = @()
+}
+Assert-True ($pwdCreate.Status -eq 200 -and $pwdCreate.Json.data -gt 0) "create change-password test user"
+$pwdUserId = $pwdCreate.Json.data
+
+$pwdLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $pwdAccount; password = $pwdOld }
+Assert-True ($pwdLogin.Status -eq 200) "change-password user login"
+$pwdToken = $pwdLogin.Json.data.accessToken
+$pwdRefresh = $pwdLogin.Json.data.refreshToken
+
+$badOldChange = Invoke-Api -Method POST -Path "/api/auth/change-password" -Token $pwdToken -Body @{ oldPassword = "Wrong@123456"; newPassword = $pwdNew }
+Assert-True ($badOldChange.Status -eq 400) "change password rejects wrong old password" "actual=$($badOldChange.Status)"
+$goodChange = Invoke-Api -Method POST -Path "/api/auth/change-password" -Token $pwdToken -Body @{ oldPassword = $pwdOld; newPassword = $pwdNew }
+Assert-True ($goodChange.Status -eq 200) "change password success"
+$refreshAfterChange = Invoke-Api -Method POST -Path "/api/auth/refresh" -Body @{ refreshToken = $pwdRefresh }
+Assert-True ($refreshAfterChange.Status -eq 401) "refresh token rejected after change password" "actual=$($refreshAfterChange.Status)"
+$oldPasswordLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $pwdAccount; password = $pwdOld }
+Assert-True ($oldPasswordLogin.Status -eq 400) "old password rejected after change" "actual=$($oldPasswordLogin.Status)"
+$newPasswordLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $pwdAccount; password = $pwdNew }
+Assert-True ($newPasswordLogin.Status -eq 200) "new password login success"
+
+# 图形验证码开关测试
+$captchaCfgList = Invoke-RestMethod -Method Get -Uri "$BaseUrl/api/system/configs?pageIndex=1&pageSize=50" -Headers @{ Authorization = "Bearer $adminToken" }
+$captchaConfig = @($captchaCfgList.data.items) | Where-Object { $_.configKey -eq "system.login.captcha.enabled" } | Select-Object -First 1
+Assert-True ($null -ne $captchaConfig) "captcha config exists"
+$captchaOn = Invoke-Api -Method PUT -Path "/api/system/configs/$($captchaConfig.id)" -Token $adminToken -Body @{
+    name = $captchaConfig.name
+    configKey = $captchaConfig.configKey
+    configValue = "true"
+    groupName = $captchaConfig.groupName
+    remark = $captchaConfig.remark
+}
+Assert-True ($captchaOn.Status -eq 200) "enable captcha config"
+$captchaEnabled = Invoke-Api -Method GET -Path "/api/auth/captcha"
+Assert-True ($captchaEnabled.Status -eq 200 -and $captchaEnabled.Json.data.enabled -eq $true -and $captchaEnabled.Json.data.image -like "data:image/svg+xml;base64,*") "captcha enabled returns svg"
+$noCaptchaLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = "admin"; password = "Admin@123456" }
+Assert-True ($noCaptchaLogin.Status -eq 400) "login without captcha rejected when enabled" "actual=$($noCaptchaLogin.Status)"
+$captchaOff = Invoke-Api -Method PUT -Path "/api/system/configs/$($captchaConfig.id)" -Token $adminToken -Body @{
+    name = $captchaConfig.name
+    configKey = $captchaConfig.configKey
+    configValue = "false"
+    groupName = $captchaConfig.groupName
+    remark = $captchaConfig.remark
+}
+Assert-True ($captchaOff.Status -eq 200) "restore captcha config"
+
 $dictCode = "smoke_dict_$suffix"
 $dictType = Invoke-Api -Method POST -Path "/api/system/dicts/types" -Token $adminToken -Body @{
     name = "Smoke Dict"
@@ -296,6 +414,18 @@ if ($createdUserId) {
 if ($smokeUserId) {
     $deleteSmoke = Invoke-Api -Method DELETE -Path "/api/system/users/$smokeUserId" -Token $adminToken
     Assert-True ($deleteSmoke.Status -eq 200) "cleanup smoke user"
+}
+if ($lockUserId) {
+    $deleteLock = Invoke-Api -Method DELETE -Path "/api/system/users/$lockUserId" -Token $adminToken
+    Assert-True ($deleteLock.Status -eq 200) "cleanup lockout user"
+}
+if ($pwdUserId) {
+    $deletePwd = Invoke-Api -Method DELETE -Path "/api/system/users/$pwdUserId" -Token $adminToken
+    Assert-True ($deletePwd.Status -eq 200) "cleanup password user"
+}
+if ($positionId) {
+    $deletePosition = Invoke-Api -Method DELETE -Path "/api/system/positions/$positionId" -Token $adminToken
+    Assert-True ($deletePosition.Status -eq 200) "cleanup smoke position"
 }
 if ($roleId) {
     $deleteRole = Invoke-Api -Method DELETE -Path "/api/system/roles/$roleId" -Token $adminToken

@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using LunarXanadu.Api.Filters;
 using LunarXanadu.Api.Middleware;
@@ -36,7 +38,10 @@ if (Encoding.UTF8.GetByteCount(jwtSettings.SecretKey) < 32)
     throw new InvalidOperationException("Jwt:SecretKey 长度不足，至少需要 32 字节。");
 }
 
+var securitySettings = builder.Configuration.GetSection("Security").Get<SecuritySettings>() ?? new SecuritySettings();
+
 builder.Services.AddSingleton(jwtSettings);
+builder.Services.AddSingleton(securitySettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -74,15 +79,41 @@ builder.Services.AddSingleton<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
 builder.Services.AddSingleton<PermissionService>();
+builder.Services.AddSingleton<PasswordPolicyService>();
+builder.Services.AddSingleton<CaptchaService>();
 builder.Services.AddScoped<LogService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<RoleService>();
 builder.Services.AddScoped<MenuService>();
 builder.Services.AddScoped<OrgService>();
+builder.Services.AddScoped<PositionService>();
 builder.Services.AddScoped<DictService>();
 builder.Services.AddScoped<ConfigService>();
 builder.Services.AddScoped<DashboardService>();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        var result = ApiResult<object?>.Fail(429, "请求过于频繁，请稍后再试");
+        result.TraceId = context.HttpContext.TraceIdentifier;
+        await context.HttpContext.Response.WriteAsJsonAsync(result, new JsonSerializerOptions(JsonSerializerDefaults.Web), token);
+    };
+    options.AddPolicy("LoginRateLimit", context =>
+    {
+        var partitionKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Math.Max(1, securitySettings.RateLimit.LoginPermitLimit),
+            Window = TimeSpan.FromSeconds(Math.Max(1, securitySettings.RateLimit.WindowSeconds)),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+});
 
 var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey));
 builder.Services
@@ -125,7 +156,9 @@ await DbInitializer.InitializeAsync(app.Services);
 
 app.UseMiddleware<TraceIdMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseCors("Default");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

@@ -54,6 +54,7 @@ public class ExceptionHandlingMiddleware
             context.Response.Clear();
             context.Response.StatusCode = statusCode;
             context.Response.ContentType = "application/json; charset=utf-8";
+            SecurityHeadersMiddleware.ApplyHeaders(context.Response);
 
             var result = ApiResult<object?>.Fail(statusCode, message);
             result.TraceId = context.TraceIdentifier;

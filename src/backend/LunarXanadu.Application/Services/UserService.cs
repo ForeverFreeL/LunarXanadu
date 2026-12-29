@@ -12,12 +12,18 @@ public class UserService
     private readonly ISqlSugarClient _db;
     private readonly IPasswordHasher _passwordHasher;
     private readonly PermissionService _permissionService;
+    private readonly PasswordPolicyService _passwordPolicy;
 
-    public UserService(ISqlSugarClient db, IPasswordHasher passwordHasher, PermissionService permissionService)
+    public UserService(
+        ISqlSugarClient db,
+        IPasswordHasher passwordHasher,
+        PermissionService permissionService,
+        PasswordPolicyService passwordPolicy)
     {
         _db = db;
         _passwordHasher = passwordHasher;
         _permissionService = permissionService;
+        _passwordPolicy = passwordPolicy;
     }
 
     public async Task<PageResult<UserDto>> GetPageAsync(UserQuery query)
@@ -37,13 +43,16 @@ public class UserService
             .OrderBy(x => x.Id, OrderByType.Asc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
 
-        var userRoles = await LoadUserRolesAsync(users.Select(x => x.Id).ToList());
+        var userIds = users.Select(x => x.Id).ToList();
+        var userRoles = await LoadUserRolesAsync(userIds);
+        var userPositions = await LoadUserPositionsAsync(userIds);
         var orgNames = await LoadOrgNamesAsync(users.Where(x => x.OrgId.HasValue).Select(x => x.OrgId!.Value).ToList());
 
         var items = users.Select(u => ToDto(
             u,
             u.OrgId.HasValue && orgNames.TryGetValue(u.OrgId.Value, out var orgName) ? orgName : null,
-            userRoles.TryGetValue(u.Id, out var roles) ? roles : [])).ToList();
+            userRoles.TryGetValue(u.Id, out var roles) ? roles : [],
+            userPositions.TryGetValue(u.Id, out var positions) ? positions : [])).ToList();
 
         return new PageResult<UserDto>
         {
@@ -58,6 +67,7 @@ public class UserService
     {
         var user = await GetEntityAsync(id);
         var roles = await LoadRolesOfUserAsync(user.Id);
+        var positions = await LoadPositionsOfUserAsync(user.Id);
         string? orgName = null;
         if (user.OrgId.HasValue)
         {
@@ -65,7 +75,7 @@ public class UserService
             orgName = org?.Name;
         }
 
-        return ToDto(user, orgName, roles);
+        return ToDto(user, orgName, roles, positions);
     }
 
     public async Task<long> CreateAsync(CreateUserRequest request, string currentAccount)
@@ -77,8 +87,10 @@ public class UserService
             throw new BusinessException("账号已存在", 409);
         }
 
+        _passwordPolicy.ValidateOrThrow(request.Password);
         await ValidateOrgAsync(request.OrgId);
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
+        var positionIds = await NormalizePositionIdsAsync(request.PositionIds);
 
         var user = new SysUser
         {
@@ -101,6 +113,7 @@ public class UserService
         {
             userId = await _db.Insertable(user).ExecuteReturnBigIdentityAsync();
             await ReplaceUserRolesAsync(userId, roleIds);
+            await ReplaceUserPositionsAsync(userId, positionIds);
         });
 
         return userId;
@@ -122,6 +135,7 @@ public class UserService
 
         await ValidateOrgAsync(request.OrgId);
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
+        var positionIds = await NormalizePositionIdsAsync(request.PositionIds);
 
         user.Name = request.Name.Trim();
         user.Email = TrimToNull(request.Email);
@@ -137,6 +151,7 @@ public class UserService
         {
             await _db.Updateable(user).ExecuteCommandAsync();
             await ReplaceUserRolesAsync(user.Id, roleIds);
+            await ReplaceUserPositionsAsync(user.Id, positionIds);
             if (user.Status != 1)
             {
                 await RevokeUserTokensAsync(user.Id);
@@ -167,6 +182,7 @@ public class UserService
         {
             await _db.Updateable(user).ExecuteCommandAsync();
             await _db.Deleteable<SysUserRole>().Where(x => x.UserId == id).ExecuteCommandAsync();
+            await _db.Deleteable<SysUserPosition>().Where(x => x.UserId == id).ExecuteCommandAsync();
             await RevokeUserTokensAsync(id);
         });
 
@@ -176,7 +192,11 @@ public class UserService
     public async Task ResetPasswordAsync(long id, ResetPasswordRequest request, string currentAccount)
     {
         var user = await GetEntityAsync(id);
+        _passwordPolicy.ValidateOrThrow(request.NewPassword);
+
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        user.FailedLoginCount = 0;
+        user.LockoutEndTime = null;
         user.UpdateBy = currentAccount;
         user.UpdateTime = DateTime.Now;
 
@@ -270,6 +290,27 @@ public class UserService
         return ids;
     }
 
+    private async Task<List<long>> NormalizePositionIdsAsync(List<long>? positionIds)
+    {
+        var ids = (positionIds ?? []).Where(x => x > 0).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var existingIds = await _db.Queryable<SysPosition>()
+            .Where(x => ids.Contains(x.Id) && !x.IsDeleted)
+            .Select(x => x.Id)
+            .ToListAsync();
+
+        if (existingIds.Count != ids.Count)
+        {
+            throw new BusinessException("包含无效的职位");
+        }
+
+        return ids;
+    }
+
     private async Task ReplaceUserRolesAsync(long userId, List<long> roleIds)
     {
         await _db.Deleteable<SysUserRole>().Where(x => x.UserId == userId).ExecuteCommandAsync();
@@ -283,6 +324,25 @@ public class UserService
         {
             UserId = userId,
             RoleId = roleId,
+            CreateTime = now
+        }).ToList();
+
+        await _db.Insertable(links).ExecuteCommandAsync();
+    }
+
+    private async Task ReplaceUserPositionsAsync(long userId, List<long> positionIds)
+    {
+        await _db.Deleteable<SysUserPosition>().Where(x => x.UserId == userId).ExecuteCommandAsync();
+        if (positionIds.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        var links = positionIds.Select(positionId => new SysUserPosition
+        {
+            UserId = userId,
+            PositionId = positionId,
             CreateTime = now
         }).ToList();
 
@@ -340,6 +400,49 @@ public class UserService
         return map.TryGetValue(userId, out var roles) ? roles : [];
     }
 
+    private async Task<Dictionary<long, List<PositionSimpleDto>>> LoadUserPositionsAsync(List<long> userIds)
+    {
+        if (userIds.Count == 0)
+        {
+            return [];
+        }
+
+        var links = await _db.Queryable<SysUserPosition>()
+            .Where(x => userIds.Contains(x.UserId))
+            .ToListAsync();
+
+        if (links.Count == 0)
+        {
+            return [];
+        }
+
+        var positionIds = links.Select(x => x.PositionId).Distinct().ToList();
+        var positions = await _db.Queryable<SysPosition>()
+            .Where(x => positionIds.Contains(x.Id))
+            .ToListAsync();
+        var positionMap = positions.ToDictionary(x => x.Id);
+
+        return links
+            .GroupBy(x => x.UserId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => x.PositionId)
+                    .Where(positionMap.ContainsKey)
+                    .Distinct()
+                    .Select(positionId =>
+                    {
+                        var position = positionMap[positionId];
+                        return new PositionSimpleDto { Id = position.Id, Code = position.Code, Name = position.Name };
+                    })
+                    .ToList());
+    }
+
+    private async Task<List<PositionSimpleDto>> LoadPositionsOfUserAsync(long userId)
+    {
+        var map = await LoadUserPositionsAsync([userId]);
+        return map.TryGetValue(userId, out var positions) ? positions : [];
+    }
+
     private async Task<Dictionary<long, string>> LoadOrgNamesAsync(List<long> orgIds)
     {
         if (orgIds.Count == 0)
@@ -354,7 +457,11 @@ public class UserService
         return orgs.ToDictionary(x => x.Id, x => x.Name);
     }
 
-    private static UserDto ToDto(SysUser user, string? orgName, List<RoleSimpleDto> roles) => new()
+    private static UserDto ToDto(
+        SysUser user,
+        string? orgName,
+        List<RoleSimpleDto> roles,
+        List<PositionSimpleDto> positions) => new()
     {
         Id = user.Id,
         Account = user.Account,
@@ -372,7 +479,9 @@ public class UserService
         LastLoginIp = user.LastLoginIp,
         CreateTime = user.CreateTime,
         Roles = roles,
-        RoleIds = roles.Select(x => x.Id).ToList()
+        RoleIds = roles.Select(x => x.Id).ToList(),
+        Positions = positions,
+        PositionIds = positions.Select(x => x.Id).ToList()
     };
 
     private static string? TrimToNull(string? value)

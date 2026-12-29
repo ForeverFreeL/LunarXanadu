@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using LunarXanadu.Api.Common;
+using LunarXanadu.Api.Filters;
 using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
@@ -22,8 +24,15 @@ public class AuthController : ControllerBase
         _currentUser = currentUser;
     }
 
+    [HttpGet("captcha")]
+    [AllowAnonymous]
+    [EnableRateLimiting("LoginRateLimit")]
+    public async Task<ApiResult<CaptchaResultDto>> Captcha()
+        => ApiResult<CaptchaResultDto>.Ok(await _authService.GetCaptchaAsync());
+
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting("LoginRateLimit")]
     public async Task<ApiResult<LoginResult>> Login([FromBody] LoginRequest request)
     {
         var result = await _authService.LoginAsync(
@@ -53,4 +62,12 @@ public class AuthController : ControllerBase
     [HttpGet("menus")]
     public async Task<ApiResult<List<MenuDto>>> Menus()
         => ApiResult<List<MenuDto>>.Ok(await _authService.GetMenusAsync(_currentUser.RequireUserId()));
+
+    [HttpPost("change-password")]
+    [OperationLog("认证", "修改密码")]
+    public async Task<ApiResult<object?>> ChangePassword([FromBody] ChangePasswordRequest request)
+    {
+        await _authService.ChangePasswordAsync(_currentUser.RequireUserId(), request);
+        return ApiResult.Ok(null, "密码修改成功，请重新登录");
+    }
 }
