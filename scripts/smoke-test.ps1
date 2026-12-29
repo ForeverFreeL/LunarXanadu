@@ -398,6 +398,13 @@ foreach ($perm in $v7Permissions) {
 }
 Assert-True ($missingV7Permissions.Count -eq 0) "V7 permission menus exist" ("missing=" + ($missingV7Permissions -join ","))
 
+$v8Permissions = @(
+    "system:tenant:list", "system:tenant:manage", "system:plugin:list", "system:plugin:update",
+    "system:integration:list", "system:integration:manage"
+)
+$missingV8 = @($v8Permissions | Where-Object { $p = $_; -not ($allMenus | Where-Object { $_.permissionCode -eq $p }) })
+Assert-True ($missingV8.Count -eq 0) "V8 permission menus exist" ("missing=" + ($missingV8 -join ","))
+
 $orgTree = Invoke-Api -Method GET -Path "/api/system/orgs/tree" -Token $adminToken
 Assert-True ($orgTree.Status -eq 200 -and $orgTree.Json.data.Count -gt 0) "org tree"
 $hqOrg = $orgTree.Json.data | Where-Object { $_.code -eq "HQ" } | Select-Object -First 1
@@ -572,6 +579,8 @@ $forbiddenIpLocations = Invoke-Api -Method GET -Path "/api/system/ip-locations?p
 Assert-True ($forbiddenIpLocations.Status -eq 403) "forbidden ip locations returns 403" "actual=$($forbiddenIpLocations.Status)"
 $forbiddenBackups = Invoke-Api -Method GET -Path "/api/monitor/backups?pageIndex=1&pageSize=10" -Token $smokeToken2
 Assert-True ($forbiddenBackups.Status -eq 403) "forbidden database backups returns 403" "actual=$($forbiddenBackups.Status)"
+$forbiddenExtensions = Invoke-Api -Method GET -Path "/api/system/extensions/tenants?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenExtensions.Status -eq 403) "forbidden public extensions returns 403" "actual=$($forbiddenExtensions.Status)"
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1419,6 +1428,41 @@ $backupListAfter = Invoke-Api -Method GET -Path "/api/monitor/backups?pageIndex=
 Assert-True ($markerDelete2.Status -eq 200 -and $backupDelete.Status -eq 200 -and $backupListAfter.Json.data.total -eq 0) "delete backup and marker config" ("delete=$($backupDelete.Status) total=$($backupListAfter.Json.data.total)")
 $backupDownloadAfter = Invoke-Api -Method GET -Path "/api/monitor/backups/$backupId/download" -Token $adminToken
 Assert-True ($backupDownloadAfter.Status -eq 404) "deleted backup download returns 404" ("actual=$($backupDownloadAfter.Status)")
+
+# V8: tenants, packages, plugins, integrations
+$pkgCreate = Invoke-Api -Method POST -Path "/api/system/extensions/packages" -Token $adminToken -Body @{ name = "Smoke Package"; code = "smoke_pkg_$suffix"; description = "smoke"; status = 1 }
+Assert-True ($pkgCreate.Status -eq 200 -and $pkgCreate.Json.data -gt 0) "create tenant package" ("status=$($pkgCreate.Status) content=$($pkgCreate.Content)")
+$pkgId = $pkgCreate.Json.data
+$packages = Invoke-Api -Method GET -Path "/api/system/extensions/packages" -Token $adminToken
+Assert-True ($packages.Status -eq 200 -and ($packages.Json.data | Where-Object { $_.code -eq "smoke_pkg_$suffix" })) "query tenant packages" ("status=$($packages.Status)")
+$tenantCreate = Invoke-Api -Method POST -Path "/api/system/extensions/tenants" -Token $adminToken -Body @{ name = "Smoke Tenant"; code = "smoke_tenant_$suffix"; packageId = $pkgId; status = 1; remark = "smoke" }
+Assert-True ($tenantCreate.Status -eq 200 -and $tenantCreate.Json.data -gt 0) "create tenant" ("status=$($tenantCreate.Status) content=$($tenantCreate.Content)")
+$tenantId = $tenantCreate.Json.data
+$tenantList = Invoke-Api -Method GET -Path "/api/system/extensions/tenants?pageIndex=1&pageSize=10&keyword=smoke_tenant_$suffix" -Token $adminToken
+Assert-True ($tenantList.Status -eq 200 -and $tenantList.Json.data.total -eq 1 -and $tenantList.Json.data.items[0].packageName -eq "Smoke Package") "query tenant" ("status=$($tenantList.Status)")
+$tenantDelete = Invoke-Api -Method DELETE -Path "/api/system/extensions/tenants/$tenantId" -Token $adminToken
+$pkgDelete = Invoke-Api -Method DELETE -Path "/api/system/extensions/packages/$pkgId" -Token $adminToken
+Assert-True ($tenantDelete.Status -eq 200 -and $pkgDelete.Status -eq 200) "delete tenant and package" ("tenant=$($tenantDelete.Status) package=$($pkgDelete.Status)")
+
+$pluginList = Invoke-Api -Method GET -Path "/api/system/extensions/plugins" -Token $adminToken
+$realtimePlugin = $pluginList.Json.data.items | Where-Object { $_.code -eq "realtime" } | Select-Object -First 1
+Assert-True ($pluginList.Status -eq 200 -and $null -ne $realtimePlugin) "builtin plugins discovered" ("status=$($pluginList.Status)")
+$pluginToggle = Invoke-Api -Method POST -Path "/api/system/extensions/plugins/$($realtimePlugin.id)/toggle" -Token $adminToken -Body @{ enabled = $false }
+$pluginList2 = Invoke-Api -Method GET -Path "/api/system/extensions/plugins" -Token $adminToken
+$realtimeAfter = $pluginList2.Json.data.items | Where-Object { $_.code -eq "realtime" } | Select-Object -First 1
+Assert-True ($pluginToggle.Status -eq 200 -and $realtimeAfter.enabled -eq $false) "toggle plugin" ("status=$($pluginToggle.Status)")
+$pluginToggleBack = Invoke-Api -Method POST -Path "/api/system/extensions/plugins/$($realtimePlugin.id)/toggle" -Token $adminToken -Body @{ enabled = $true }
+Assert-True ($pluginToggleBack.Status -eq 200) "restore plugin enabled"
+
+$invalidIntegration = Invoke-Api -Method POST -Path "/api/system/extensions/integrations" -Token $adminToken -Body @{ name = "Bad"; category = "storage"; provider = "minio"; configJson = "not-json"; status = 1 }
+Assert-True ($invalidIntegration.Status -eq 400) "invalid integration json rejected" ("actual=$($invalidIntegration.Status)")
+$integrationCreate = Invoke-Api -Method POST -Path "/api/system/extensions/integrations" -Token $adminToken -Body @{ name = "Smoke MinIO"; category = "storage"; provider = "minio"; configJson = '{"endpoint":"localhost:9000"}'; status = 1; remark = "smoke" }
+Assert-True ($integrationCreate.Status -eq 200 -and $integrationCreate.Json.data -gt 0) "create integration config" ("status=$($integrationCreate.Status) content=$($integrationCreate.Content)")
+$integrationId = $integrationCreate.Json.data
+$integrationList = Invoke-Api -Method GET -Path "/api/system/extensions/integrations?pageIndex=1&pageSize=10&keyword=Smoke%20MinIO" -Token $adminToken
+Assert-True ($integrationList.Status -eq 200 -and $integrationList.Json.data.total -eq 1) "query integration config" ("status=$($integrationList.Status)")
+$integrationDelete = Invoke-Api -Method DELETE -Path "/api/system/extensions/integrations/$integrationId" -Token $adminToken
+Assert-True ($integrationDelete.Status -eq 200) "delete integration config"
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

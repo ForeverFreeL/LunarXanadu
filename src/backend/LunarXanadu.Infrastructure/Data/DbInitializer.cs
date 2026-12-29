@@ -59,6 +59,10 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysIpLocation>();
             db.CodeFirst.InitTables<SysLogArchive>();
             db.CodeFirst.InitTables<SysDbBackup>();
+            db.CodeFirst.InitTables<SysTenant>();
+            db.CodeFirst.InitTables<SysTenantPackage>();
+            db.CodeFirst.InitTables<SysPlugin>();
+            db.CodeFirst.InitTables<SysIntegrationConfig>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
@@ -82,6 +86,79 @@ public static class DbInitializer
         await EnsureV5SeedAsync(db);
         await EnsureV6SeedAsync(db);
         await EnsureV7SeedAsync(db);
+        await EnsureV8SeedAsync(db);
+    }
+
+    private static async Task EnsureV8SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Extension.TenantList && !x.IsDeleted))
+            {
+                var systemDir = await db.Queryable<SysMenu>()
+                    .Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
+                var menuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = systemDir?.Id ?? 0,
+                    Name = "平台扩展",
+                    Type = 2,
+                    Path = "/system/extension",
+                    Component = "system/extension/index",
+                    PermissionCode = PermissionCodes.Extension.TenantList,
+                    Icon = "AppstoreOutlined",
+                    Sort = 15,
+                    Visible = true,
+                    KeepAlive = true,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                var ids = new List<long> { menuId };
+                var perms = new[]
+                {
+                    PermissionCodes.Extension.TenantManage,
+                    PermissionCodes.Extension.PluginList,
+                    PermissionCodes.Extension.PluginUpdate,
+                    PermissionCodes.Extension.IntegrationList,
+                    PermissionCodes.Extension.IntegrationManage
+                };
+                var sort = 1;
+                foreach (var perm in perms)
+                {
+                    var btnId = await db.Insertable(new SysMenu
+                    {
+                        ParentId = menuId, Name = perm, Type = 3, PermissionCode = perm, Sort = sort++,
+                        Visible = false, Status = 1, CreateBy = "system", CreateTime = now
+                    }).ExecuteReturnBigIdentityAsync();
+                    ids.Add(btnId);
+                }
+
+                var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
+                if (superRole is not null)
+                {
+                    await db.Insertable(ids.Select(id => new SysRoleMenu { RoleId = superRole.Id, MenuId = id, CreateTime = now }).ToList()).ExecuteCommandAsync();
+                }
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "3.5.0")
+            {
+                versionConfig.ConfigValue = "3.5.0";
+                versionConfig.UpdateBy = "system";
+                versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureV7SeedAsync(ISqlSugarClient db)

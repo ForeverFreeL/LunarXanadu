@@ -139,6 +139,16 @@ public static class PermissionCodes
         public const string Delete = "monitor:backup:delete";
     }
 
+    public static class Extension
+    {
+        public const string TenantList = "system:tenant:list";
+        public const string TenantManage = "system:tenant:manage";
+        public const string PluginList = "system:plugin:list";
+        public const string PluginUpdate = "system:plugin:update";
+        public const string IntegrationList = "system:integration:list";
+        public const string IntegrationManage = "system:integration:manage";
+    }
+
     public static class CodeGen
     {
         public const string List = "system:codegen:list";

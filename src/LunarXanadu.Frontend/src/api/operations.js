@@ -53,6 +53,22 @@ export const updateIpLocation = (id, data) => http.put(`/system/ip-locations/${i
 export const deleteIpLocation = (id) => http.delete(`/system/ip-locations/${id}`);
 export const lookupIpLocation = (ip) => http.get('/system/ip-locations/lookup', { params: { ip } });
 
+// 平台扩展：多租户、插件、集成配置
+export const getTenants = (params) => http.get('/system/extensions/tenants', { params });
+export const createTenant = (data) => http.post('/system/extensions/tenants', data);
+export const updateTenant = (id, data) => http.put(`/system/extensions/tenants/${id}`, data);
+export const deleteTenant = (id) => http.delete(`/system/extensions/tenants/${id}`);
+export const getTenantPackages = () => http.get('/system/extensions/packages');
+export const createTenantPackage = (data) => http.post('/system/extensions/packages', data);
+export const updateTenantPackage = (id, data) => http.put(`/system/extensions/packages/${id}`, data);
+export const deleteTenantPackage = (id) => http.delete(`/system/extensions/packages/${id}`);
+export const getPlugins = (params) => http.get('/system/extensions/plugins', { params });
+export const togglePlugin = (id, enabled) => http.post(`/system/extensions/plugins/${id}/toggle`, { enabled });
+export const getIntegrations = (params) => http.get('/system/extensions/integrations', { params });
+export const createIntegration = (data) => http.post('/system/extensions/integrations', data);
+export const updateIntegration = (id, data) => http.put(`/system/extensions/integrations/${id}`, data);
+export const deleteIntegration = (id) => http.delete(`/system/extensions/integrations/${id}`);
+
 // 数据备份
 export const getDbBackups = (params) => http.get('/monitor/backups', { params });
 export const createDbBackup = (data) => http.post('/monitor/backups', data);

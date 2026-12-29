@@ -160,7 +160,8 @@ function check(condition, name, detail = '') {
       dashboardText.includes('日志归档') &&
       dashboardText.includes('邮件模板') &&
       dashboardText.includes('IP归属地') &&
-      dashboardText.includes('数据备份'),
+      dashboardText.includes('数据备份') &&
+      dashboardText.includes('平台扩展'),
     'dynamic sidebar menus rendered',
   );
 
@@ -182,6 +183,7 @@ function check(condition, name, detail = '') {
     ['/system/email', '邮件发送'],
     ['/system/email-template', '邮件模板'],
     ['/system/ip-location', 'IP归属地'],
+    ['/system/extension', '平台扩展'],
     ['/message', '消息中心'],
     ['/monitor/online', '在线用户'],
     ['/monitor/server', '服务监控'],
@@ -815,6 +817,21 @@ function check(condition, name, detail = '') {
     check(backupText.includes('下载') && backupText.includes('恢复') && backupText.includes('删除'), 'backup row actions rendered');
   } catch (error) {
     fail('database backup UI scenario', error.message);
+  }
+
+  // V8：平台扩展页面
+  try {
+    await page.goto(`${frontendUrl}/system/extension`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const extText = await page.locator('[data-testid="extension-page"]').innerText();
+    check(extText.includes('租户管理') && extText.includes('插件管理') && extText.includes('集成配置'), 'extension page tabs rendered');
+    await page.locator('[data-testid="tenant-create"]').click();
+    await page.locator('[data-testid="tenant-name"]').fill('E2E 租户');
+    await page.locator('[data-testid="tenant-code"]').fill(`e2e_tenant_${Date.now()}`);
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('保存成功'), 'tenant created via UI');
+  } catch (error) {
+    fail('extension UI scenario', error.message);
   }
 
   // 验证码 UI 场景

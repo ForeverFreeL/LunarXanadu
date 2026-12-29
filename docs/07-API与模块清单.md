@@ -392,7 +392,17 @@
 | POST | `/{id}/restore` | `monitor:backup:restore` | 使用备份文件恢复当前 SQLite 数据库 |
 | DELETE | `/{id}` | `monitor:backup:delete` | 软删除备份记录并清理备份文件 |
 
-## 28. 后续阶段模块
+## 28. 平台扩展 `/api/system/extensions`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET/POST/PUT/DELETE | `/tenants` | `system:tenant:list/manage` | 租户分页、新增、编辑、删除 |
+| GET/POST/PUT/DELETE | `/packages` | `system:tenant:list/manage` | 租户套餐列表、新增、编辑、删除（被租户使用不可删） |
+| GET | `/plugins` | `system:plugin:list` | 内置插件自动注册与列表查询 |
+| POST | `/plugins/{id}/toggle` | `system:plugin:update` | 启用/禁用插件 |
+| GET/POST/PUT/DELETE | `/integrations` | `system:integration:list/manage` | 对象存储/MQ/Elasticsearch 集成配置 CRUD，校验 JSON 与分类 |
+
+## 29. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
 - `/api/plugins`：插件管理
