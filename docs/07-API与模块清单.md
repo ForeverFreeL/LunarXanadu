@@ -400,7 +400,7 @@
 | GET/POST/PUT/DELETE | `/packages` | `system:tenant:list/manage` | 租户套餐列表、新增、编辑、删除（被租户使用不可删） |
 | GET | `/plugins` | `system:plugin:list` | 内置插件自动注册与列表查询 |
 | POST | `/plugins/{id}/toggle` | `system:plugin:update` | 启用/禁用插件 |
-| GET/POST/PUT/DELETE | `/integrations` | `system:integration:list/manage` | 对象存储/MQ/Elasticsearch 集成配置 CRUD，校验 JSON 与分类 |
+| GET/POST/PUT/DELETE | `/integrations` | `system:integration:list/manage` | 对象存储/MQ/Elasticsearch 集成配置 CRUD，校验 JSON 与分类；同一分类启用新配置时自动停用旧配置，运行时适配器动态读取生效配置 |
 
 ## 29. 动态 API `/api/dynamic`
 

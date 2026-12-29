@@ -142,17 +142,38 @@ public class IntegrationConfigService
         return new PageResult<IntegrationDto> { Items = list.Select(ToDto).ToList(), Total = total, PageIndex = q.NormalizedPageIndex, PageSize = q.NormalizedPageSize };
     }
 
+    public async Task<IntegrationDto?> GetActiveAsync(string category)
+    {
+        var row = await _db.Queryable<SysIntegrationConfig>()
+            .Where(x => !x.IsDeleted && x.Status == 1 && x.Category == category)
+            .OrderBy(x => x.Id, OrderByType.Desc)
+            .FirstAsync();
+        return row is null ? null : ToDto(row);
+    }
+
     public async Task<long> CreateAsync(SaveIntegrationRequest r, string account)
     {
         Validate(r);
-        return await _db.Insertable(new SysIntegrationConfig { Name = r.Name.Trim(), Category = r.Category.Trim().ToLowerInvariant(), Provider = r.Provider.Trim(), ConfigJson = r.ConfigJson.Trim(), Status = r.Status, Remark = r.Remark?.Trim(), CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
+        var category = r.Category.Trim().ToLowerInvariant();
+        if (r.Status == 1)
+        {
+            await _db.Updateable<SysIntegrationConfig>().SetColumns(x => new SysIntegrationConfig { Status = 0 }).Where(x => !x.IsDeleted && x.Status == 1 && x.Category == category).ExecuteCommandAsync();
+        }
+
+        return await _db.Insertable(new SysIntegrationConfig { Name = r.Name.Trim(), Category = category, Provider = r.Provider.Trim(), ConfigJson = r.ConfigJson.Trim(), Status = r.Status, Remark = r.Remark?.Trim(), CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
     }
 
     public async Task UpdateAsync(long id, SaveIntegrationRequest r, string account)
     {
         Validate(r);
         var e = await _db.Queryable<SysIntegrationConfig>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("集成配置不存在", 404);
-        e.Name = r.Name.Trim(); e.Category = r.Category.Trim().ToLowerInvariant(); e.Provider = r.Provider.Trim(); e.ConfigJson = r.ConfigJson.Trim(); e.Status = r.Status; e.Remark = r.Remark?.Trim(); e.UpdateBy = account; e.UpdateTime = DateTime.Now;
+        var category = r.Category.Trim().ToLowerInvariant();
+        if (r.Status == 1)
+        {
+            await _db.Updateable<SysIntegrationConfig>().SetColumns(x => new SysIntegrationConfig { Status = 0 }).Where(x => !x.IsDeleted && x.Id != id && x.Status == 1 && x.Category == category).ExecuteCommandAsync();
+        }
+
+        e.Name = r.Name.Trim(); e.Category = category; e.Provider = r.Provider.Trim(); e.ConfigJson = r.ConfigJson.Trim(); e.Status = r.Status; e.Remark = r.Remark?.Trim(); e.UpdateBy = account; e.UpdateTime = DateTime.Now;
         await _db.Updateable(e).ExecuteCommandAsync();
     }
 

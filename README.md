@@ -45,8 +45,11 @@ dotnet run
 
 - `Cache:Provider`：`Memory`（默认）或 `Redis`，Redis 连接串为 `Cache:RedisConfiguration`
 - `FileStorage:Provider`：`Local`（默认）或 `Minio/S3/Oss/Cos`（S3 兼容端点）；连接参数为 `MinioEndpoint`、`MinioAccessKey`、`MinioSecretKey`、`MinioBucket`、`MinioUseSsl`
-- `RabbitMQ:Enabled`、`Host/Port/UserName/Password/VirtualHost/Exchange/Queue`：开启后领域事件同步发布到 RabbitMQ
-- `Elasticsearch:Enabled`、`Url/Index/UserName/Password/ApiKey`：开启后登录/操作日志写入 ES，并提供 `/api/monitor/elasticsearch/search`
+- 集成配置（对象存储 / RabbitMQ / Elasticsearch）支持在「系统管理 → 平台扩展 → 集成配置」前端页面直接维护并启用；启用后运行时动态读取数据库配置，无需重启：
+  - 对象存储：Storage 配置（Local/MinIO/S3/OSS/COS S3兼容端点）
+  - RabbitMQ：Host/Port/UserName/Password/VirtualHost/Exchange/Queue，领域事件实时发布
+  - Elasticsearch：Url/Index/UserName/Password/ApiKey，登录/操作日志写入与 `/api/monitor/elasticsearch/search` 检索
+- `RabbitMQ:*`、`Elasticsearch:*`、`FileStorage:*` 仍保留 appsettings/环境变量默认值作为未配置时的兜底
 - `RemoteHttp:BaseAddress`、`RemoteHttp:AllowedHosts`：远程请求封装的基地址与 Host 白名单
 - `Snowflake:WorkerId`、`Snowflake:DatacenterId`、`Snowflake:EpochUtc`：雪花 ID 参数
 - `CodeGen:WriteFiles`、`CodeGen:OutputPath`：代码生成是否落盘及输出目录（默认 `Data/generated`）

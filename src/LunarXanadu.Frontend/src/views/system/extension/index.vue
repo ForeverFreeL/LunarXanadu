@@ -94,8 +94,46 @@
       <a-form :model="integrationForm" layout="vertical">
         <a-form-item label="配置名称" required><a-input v-model:value="integrationForm.name" data-testid="integration-name" /></a-form-item>
         <a-form-item label="分类" required><a-select v-model:value="integrationForm.category" :options="categoryOptions" data-testid="integration-category" /></a-form-item>
-        <a-form-item label="Provider" required><a-input v-model:value="integrationForm.provider" placeholder="local / minio / oss / cos / rabbitmq / elasticsearch" data-testid="integration-provider" /></a-form-item>
-        <a-form-item label="配置 JSON" required><a-textarea v-model:value="integrationForm.configJson" :rows="5" data-testid="integration-config" /></a-form-item>
+        <a-form-item label="Provider" required>
+          <a-select
+            v-if="integrationForm.category === 'storage'"
+            v-model:value="integrationForm.provider"
+            :options="[{ value: 'local', label: 'Local 本地存储' }, { value: 'minio', label: 'MinIO' }, { value: 's3', label: 'S3 兼容' }, { value: 'oss', label: '阿里云 OSS（S3兼容端点）' }, { value: 'cos', label: '腾讯云 COS（S3兼容端点）' }]"
+          />
+          <a-select
+            v-else-if="integrationForm.category === 'mq'"
+            v-model:value="integrationForm.provider"
+            :options="[{ value: 'rabbitmq', label: 'RabbitMQ' }]"
+          />
+          <a-select
+            v-else
+            v-model:value="integrationForm.provider"
+            :options="[{ value: 'http', label: 'Elasticsearch HTTP REST' }]"
+          />
+        </a-form-item>
+        <template v-if="integrationForm.category === 'storage'">
+          <a-form-item v-if="integrationForm.provider !== 'local'" label="Endpoint"><a-input v-model:value="integrationForm.endpoint" placeholder="http://localhost:9000" /></a-form-item>
+          <a-form-item v-if="integrationForm.provider !== 'local'" label="AccessKey"><a-input v-model:value="integrationForm.accessKey" /></a-form-item>
+          <a-form-item v-if="integrationForm.provider !== 'local'" label="SecretKey"><a-input-password v-model:value="integrationForm.secretKey" /></a-form-item>
+          <a-form-item v-if="integrationForm.provider !== 'local'" label="Bucket"><a-input v-model:value="integrationForm.bucket" /></a-form-item>
+          <a-form-item v-if="integrationForm.provider !== 'local'" label="使用 SSL"><a-switch v-model:checked="integrationForm.useSsl" /></a-form-item>
+        </template>
+        <template v-else-if="integrationForm.category === 'mq'">
+          <a-form-item label="Host"><a-input v-model:value="integrationForm.mqHost" placeholder="localhost" /></a-form-item>
+          <a-form-item label="Port"><a-input-number v-model:value="integrationForm.mqPort" :min="1" :max="65535" style="width: 100%" /></a-form-item>
+          <a-form-item label="用户名"><a-input v-model:value="integrationForm.mqUserName" /></a-form-item>
+          <a-form-item label="密码"><a-input-password v-model:value="integrationForm.mqPassword" /></a-form-item>
+          <a-form-item label="VirtualHost"><a-input v-model:value="integrationForm.mqVirtualHost" /></a-form-item>
+          <a-form-item label="Exchange"><a-input v-model:value="integrationForm.mqExchange" /></a-form-item>
+          <a-form-item label="Queue"><a-input v-model:value="integrationForm.mqQueue" /></a-form-item>
+        </template>
+        <template v-else>
+          <a-form-item label="Elasticsearch URL"><a-input v-model:value="integrationForm.esUrl" placeholder="http://localhost:9200" /></a-form-item>
+          <a-form-item label="索引"><a-input v-model:value="integrationForm.esIndex" /></a-form-item>
+          <a-form-item label="用户名"><a-input v-model:value="integrationForm.esUserName" /></a-form-item>
+          <a-form-item label="密码"><a-input-password v-model:value="integrationForm.esPassword" /></a-form-item>
+          <a-form-item label="ApiKey"><a-input v-model:value="integrationForm.esApiKey" /></a-form-item>
+        </template>
         <a-form-item label="状态"><a-select v-model:value="integrationForm.status" :options="statusOptions" /></a-form-item>
         <a-form-item label="备注"><a-input v-model:value="integrationForm.remark" /></a-form-item>
       </a-form>
@@ -167,7 +205,13 @@ const tenantForm = reactive({ name: '', code: '', packageId: null, status: 1, re
 const packageModal = reactive({ open: false, saving: false, id: null });
 const packageForm = reactive({ name: '', code: '', description: '', status: 1 });
 const integrationModal = reactive({ open: false, saving: false, id: null });
-const integrationForm = reactive({ name: '', category: 'storage', provider: 'local', configJson: '{}', status: 1, remark: '' });
+const emptyIntegrationForm = () => ({
+  name: '', category: 'storage', provider: 'local', status: 1, remark: '',
+  endpoint: '', accessKey: '', secretKey: '', bucket: 'lunarxanadu', useSsl: false,
+  mqHost: 'localhost', mqPort: 5672, mqUserName: 'guest', mqPassword: 'guest', mqVirtualHost: '/', mqExchange: 'lunarxanadu.events', mqQueue: 'lunarxanadu.events',
+  esUrl: 'http://localhost:9200', esIndex: 'lunarxanadu-logs', esUserName: '', esPassword: '', esApiKey: '',
+});
+const integrationForm = reactive(emptyIntegrationForm());
 
 async function loadTenants() {
   loading.value = true;
@@ -227,14 +271,54 @@ async function handleTogglePlugin(record, checked) {
 }
 function openIntegration(record) {
   integrationModal.id = record?.id || null;
-  Object.assign(integrationForm, record ? { name: record.name, category: record.category, provider: record.provider, configJson: record.configJson, status: record.status, remark: record.remark || '' } : { name: '', category: 'storage', provider: 'local', configJson: '{}', status: 1, remark: '' });
+  Object.assign(integrationForm, emptyIntegrationForm());
+  if (record) {
+    Object.assign(integrationForm, { name: record.name, category: record.category, provider: record.provider, status: record.status, remark: record.remark || '' });
+    try {
+      const cfg = JSON.parse(record.configJson || '{}');
+      if (record.category === 'storage') {
+        Object.assign(integrationForm, { endpoint: cfg.endpoint || '', accessKey: cfg.accessKey || '', secretKey: cfg.secretKey || '', bucket: cfg.bucket || 'lunarxanadu', useSsl: !!cfg.useSsl });
+      } else if (record.category === 'mq') {
+        Object.assign(integrationForm, { mqHost: cfg.host || 'localhost', mqPort: Number(cfg.port) || 5672, mqUserName: cfg.userName || 'guest', mqPassword: cfg.password || '', mqVirtualHost: cfg.virtualHost || '/', mqExchange: cfg.exchange || 'lunarxanadu.events', mqQueue: cfg.queue || 'lunarxanadu.events' });
+      } else {
+        Object.assign(integrationForm, { esUrl: cfg.url || 'http://localhost:9200', esIndex: cfg.index || 'lunarxanadu-logs', esUserName: cfg.userName || '', esPassword: cfg.password || '', esApiKey: cfg.apiKey || '' });
+      }
+    } catch {}
+  }
   integrationModal.open = true;
+}
+function buildIntegrationConfigJson() {
+  if (integrationForm.category === 'storage') {
+    return JSON.stringify({
+      provider: integrationForm.provider, endpoint: integrationForm.endpoint, accessKey: integrationForm.accessKey,
+      secretKey: integrationForm.secretKey, bucket: integrationForm.bucket, useSsl: integrationForm.useSsl,
+    });
+  }
+  if (integrationForm.category === 'mq') {
+    return JSON.stringify({
+      enabled: integrationForm.status === 1, host: integrationForm.mqHost, port: integrationForm.mqPort,
+      userName: integrationForm.mqUserName, password: integrationForm.mqPassword, virtualHost: integrationForm.mqVirtualHost,
+      exchange: integrationForm.mqExchange, queue: integrationForm.mqQueue,
+    });
+  }
+  return JSON.stringify({
+    enabled: integrationForm.status === 1, url: integrationForm.esUrl, index: integrationForm.esIndex,
+    userName: integrationForm.esUserName, password: integrationForm.esPassword, apiKey: integrationForm.esApiKey,
+  });
 }
 async function saveIntegration() {
   if (!integrationForm.name.trim() || !integrationForm.provider.trim()) { message.warning('请填写配置名称和 Provider'); return; }
   integrationModal.saving = true;
+  const payload = {
+    name: integrationForm.name.trim(),
+    category: integrationForm.category,
+    provider: integrationForm.provider,
+    configJson: buildIntegrationConfigJson(),
+    status: integrationForm.status,
+    remark: integrationForm.remark,
+  };
   try {
-    if (integrationModal.id) await updateIntegration(integrationModal.id, integrationForm); else await createIntegration(integrationForm);
+    if (integrationModal.id) await updateIntegration(integrationModal.id, payload); else await createIntegration(payload);
     message.success('保存成功'); integrationModal.open = false; loadIntegrations();
   } catch {} finally { integrationModal.saving = false; }
 }
