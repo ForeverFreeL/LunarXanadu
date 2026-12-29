@@ -32,6 +32,7 @@ public class TenantPackageDto
     public string Name { get; set; } = string.Empty;
     public string Code { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public List<long> MenuIds { get; set; } = [];
     public int Status { get; set; }
     public DateTime CreateTime { get; set; }
 }
@@ -40,6 +41,7 @@ public class SaveTenantPackageRequest
     [Required] [StringLength(64)] public string Name { get; set; } = string.Empty;
     [Required] [StringLength(64)] public string Code { get; set; } = string.Empty;
     [StringLength(256)] public string? Description { get; set; }
+    public List<long> MenuIds { get; set; } = [];
     [Range(0, 1)] public int Status { get; set; } = 1;
 }
 public class PluginQuery : PagedQuery { }

@@ -55,13 +55,13 @@ public class TenantService
 
     public async Task<List<TenantPackageDto>> GetPackagesAsync()
         => (await _db.Queryable<SysTenantPackage>().Where(x => !x.IsDeleted).OrderBy(x => x.Id).ToListAsync())
-            .Select(x => new TenantPackageDto { Id = x.Id, Name = x.Name, Code = x.Code, Description = x.Description, Status = x.Status, CreateTime = x.CreateTime }).ToList();
+            .Select(x => new TenantPackageDto { Id = x.Id, Name = x.Name, Code = x.Code, Description = x.Description, MenuIds = ParseMenuIds(x.MenuIds), Status = x.Status, CreateTime = x.CreateTime }).ToList();
 
     public async Task<long> CreatePackageAsync(SaveTenantPackageRequest r, string account)
     {
         var code = r.Code.Trim();
         if (await _db.Queryable<SysTenantPackage>().AnyAsync(x => !x.IsDeleted && x.Code == code)) throw new BusinessException("套餐编码已存在");
-        return await _db.Insertable(new SysTenantPackage { Name = r.Name.Trim(), Code = code, Description = r.Description?.Trim(), Status = r.Status, CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
+        return await _db.Insertable(new SysTenantPackage { Name = r.Name.Trim(), Code = code, Description = r.Description?.Trim(), MenuIds = SerializeMenuIds(r.MenuIds), Status = r.Status, CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
     }
 
     public async Task UpdatePackageAsync(long id, SaveTenantPackageRequest r, string account)
@@ -69,9 +69,15 @@ public class TenantService
         var e = await _db.Queryable<SysTenantPackage>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("套餐不存在", 404);
         var code = r.Code.Trim();
         if (await _db.Queryable<SysTenantPackage>().AnyAsync(x => !x.IsDeleted && x.Code == code && x.Id != id)) throw new BusinessException("套餐编码已存在");
-        e.Name = r.Name.Trim(); e.Code = code; e.Description = r.Description?.Trim(); e.Status = r.Status; e.UpdateBy = account; e.UpdateTime = DateTime.Now;
+        e.Name = r.Name.Trim(); e.Code = code; e.Description = r.Description?.Trim(); e.MenuIds = SerializeMenuIds(r.MenuIds); e.Status = r.Status; e.UpdateBy = account; e.UpdateTime = DateTime.Now;
         await _db.Updateable(e).ExecuteCommandAsync();
     }
+
+    private static string SerializeMenuIds(IEnumerable<long>? ids)
+        => string.Join(',', (ids ?? []).Where(x => x > 0).Distinct());
+
+    private static List<long> ParseMenuIds(string? value)
+        => string.IsNullOrWhiteSpace(value) ? [] : value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => long.TryParse(x, out var id) ? id : 0).Where(x => x > 0).ToList();
 
     public async Task DeletePackageAsync(long id, string account)
     {

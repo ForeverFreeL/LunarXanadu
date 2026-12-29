@@ -30,6 +30,9 @@ public class SysTenantPackage : GlobalEntityBase
     [SugarColumn(ColumnName = "description", Length = 256, IsNullable = true)]
     public string? Description { get; set; }
 
+    [SugarColumn(ColumnName = "menu_ids", Length = 2000, IsNullable = true)]
+    public string? MenuIds { get; set; }
+
     [SugarColumn(ColumnName = "status", IsNullable = false)]
     public int Status { get; set; } = 1;
 }

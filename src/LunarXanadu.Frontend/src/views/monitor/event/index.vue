@@ -1,5 +1,14 @@
 <template>
   <div data-testid="event-page">
+    <a-card class="page-card" :bordered="false" title="Elasticsearch 日志检索">
+      <div class="es-row">
+        <span class="es-status">状态：{{ esEnabled ? '已启用' : '未启用（请在平台扩展 → 集成配置中启用）' }}</span>
+        <a-input v-model:value="esQuery" placeholder="输入检索关键字" allow-clear style="width: 260px" @press-enter="handleEsSearch" />
+        <a-button type="primary" :loading="esLoading" @click="handleEsSearch">检索</a-button>
+      </div>
+      <pre v-if="esResult" class="es-result">{{ esResult }}</pre>
+    </a-card>
+
     <a-card class="page-card" :bordered="false">
       <div class="toolbar">
         <div class="toolbar-left">
@@ -64,7 +73,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
-import { getDomainEvents } from '../../../api/operations';
+import { getDomainEvents, getElasticsearchStatus, searchElasticsearch } from '../../../api/operations';
 import { formatTime } from '../../../utils/format';
 
 const loading = ref(false);
@@ -130,11 +139,50 @@ function handleReset() {
   loadData();
 }
 
-onMounted(loadData);
+const esEnabled = ref(false);
+const esQuery = ref('');
+const esLoading = ref(false);
+const esResult = ref('');
+async function loadEsStatus() {
+  try { esEnabled.value = !!(await getElasticsearchStatus())?.enabled; } catch { esEnabled.value = false; }
+}
+async function handleEsSearch() {
+  esLoading.value = true;
+  try {
+    const data = await searchElasticsearch({ q: esQuery.value || undefined, size: 20 });
+    esResult.value = typeof data?.raw === 'string' ? data.raw : JSON.stringify(data, null, 2);
+  } catch (error) {
+    esResult.value = error?.message || '检索失败';
+  } finally {
+    esLoading.value = false;
+  }
+}
+onMounted(() => {
+  loadData();
+  loadEsStatus();
+});
 </script>
 
 <style scoped>
 .event-error {
   color: #ff4d4f;
+}
+.es-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.es-status {
+  color: var(--lx-text-secondary);
+  margin-right: 8px;
+}
+.es-result {
+  margin-top: 12px;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
 }
 </style>

@@ -79,6 +79,8 @@ export const deleteDbBackup = (id) => http.delete(`/monitor/backups/${id}`);
 
 // 事件日志
 export const getDomainEvents = (params) => http.get('/monitor/events', { params });
+export const getElasticsearchStatus = () => http.get('/monitor/elasticsearch/status');
+export const searchElasticsearch = (params) => http.get('/monitor/elasticsearch/search', { params });
 
 // 日志归档
 export const archiveLogs = (data) => http.post('/system/logs/archive', data);

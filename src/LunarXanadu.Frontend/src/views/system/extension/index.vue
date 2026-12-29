@@ -86,6 +86,17 @@
         <a-form-item label="套餐名称" required><a-input v-model:value="packageForm.name" data-testid="package-name" /></a-form-item>
         <a-form-item label="套餐编码" required><a-input v-model:value="packageForm.code" data-testid="package-code" /></a-form-item>
         <a-form-item label="说明"><a-textarea v-model:value="packageForm.description" :rows="3" /></a-form-item>
+        <a-form-item label="授权菜单">
+          <a-tree-select
+            v-model:value="packageForm.menuIds"
+            :tree-data="menuTreeData"
+            multiple
+            tree-checkable
+            allow-clear
+            placeholder="选择套餐可访问的菜单"
+            style="width: 100%"
+          />
+        </a-form-item>
         <a-form-item label="状态"><a-select v-model:value="packageForm.status" :options="statusOptions" /></a-form-item>
       </a-form>
     </a-modal>
@@ -150,7 +161,16 @@ import {
   deleteTenantPackage, getIntegrations, getPlugins, getTenantPackages, getTenants,
   togglePlugin, updateIntegration, updateTenant, updateTenantPackage,
 } from '../../../api/operations';
+import { getMenuTree } from '../../../api/system';
 import { formatTime } from '../../../utils/format';
+
+function toTreeOptions(nodes) {
+  return (nodes || []).map((item) => ({
+    value: item.id,
+    title: item.name,
+    children: item.children?.length ? toTreeOptions(item.children) : undefined,
+  }));
+}
 
 const activeKey = ref('tenant');
 const loading = ref(false);
@@ -203,7 +223,11 @@ const integrationColumns = [
 const tenantModal = reactive({ open: false, saving: false, id: null });
 const tenantForm = reactive({ name: '', code: '', packageId: null, status: 1, remark: '' });
 const packageModal = reactive({ open: false, saving: false, id: null });
-const packageForm = reactive({ name: '', code: '', description: '', status: 1 });
+const packageForm = reactive({ name: '', code: '', description: '', menuIds: [], status: 1 });
+const menuTreeData = ref([]);
+async function loadMenuTree() {
+  try { menuTreeData.value = toTreeOptions(await getMenuTree()); } catch { menuTreeData.value = []; }
+}
 const integrationModal = reactive({ open: false, saving: false, id: null });
 const emptyIntegrationForm = () => ({
   name: '', category: 'storage', provider: 'local', status: 1, remark: '',
@@ -252,7 +276,7 @@ function removeTenant(record) {
 }
 function openPackage(record) {
   packageModal.id = record?.id || null;
-  Object.assign(packageForm, record ? { name: record.name, code: record.code, description: record.description || '', status: record.status } : { name: '', code: '', description: '', status: 1 });
+  Object.assign(packageForm, record ? { name: record.name, code: record.code, description: record.description || '', menuIds: record.menuIds || [], status: record.status } : { name: '', code: '', description: '', menuIds: [], status: 1 });
   packageModal.open = true;
 }
 async function savePackage() {
@@ -327,7 +351,7 @@ function removeIntegration(record) {
 }
 
 onMounted(async () => {
-  await Promise.all([loadTenants(), loadPackages(), loadPlugins(), loadIntegrations()]);
+  await Promise.all([loadTenants(), loadPackages(), loadPlugins(), loadIntegrations(), loadMenuTree()]);
 });
 </script>
 

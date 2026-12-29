@@ -220,6 +220,7 @@ builder.Services.AddScoped<BackgroundTaskService>();
 builder.Services.AddScoped<JobService>();
 builder.Services.AddHostedService<BackgroundTaskWorker>();
 builder.Services.AddHostedService<JobSchedulerHostedService>();
+builder.Services.AddHostedService<RabbitMqConsumerHostedService>();
 builder.Services.AddSingleton<IUserIdProvider, SubUserIdProvider>();
 builder.Services.AddSingleton<IRealtimeNotifier, SignalRRealtimeNotifier>();
 
