@@ -1,0 +1,191 @@
+# 07 API 与模块清单
+
+## 1. 通用约定
+
+- Base URL：`/api`
+- 认证方式：`Authorization: Bearer <accessToken>`
+- 请求/响应：`application/json`
+- 统一响应：`ApiResult<T>`
+- 分页响应：`ApiResult<PageResult<T>>`
+- 权限码在接口表中“权限”列标注；未标注表示仅需登录。
+
+### 1.1 分页请求参数
+
+| 参数 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| pageIndex | int | 1 | 页码，从 1 开始 |
+| pageSize | int | 20 | 每页条数，最大 200 |
+| keyword | string | - | 关键字 |
+
+### 1.2 分页响应
+
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "items": [],
+    "total": 0,
+    "pageIndex": 1,
+    "pageSize": 20
+  },
+  "traceId": "...",
+  "timestamp": 1767000000000
+}
+```
+
+## 2. 认证模块 `/api/auth`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/login` | 匿名 | 账号密码登录 |
+| POST | `/refresh` | 匿名 | 使用 Refresh Token 刷新 |
+| POST | `/logout` | 登录 | 退出登录，撤销全部 Refresh Token |
+| GET | `/profile` | 登录 | 当前用户信息、角色、权限码 |
+| GET | `/menus` | 登录 | 当前用户菜单树（动态路由） |
+
+### 2.1 登录请求
+
+```json
+{
+  "account": "admin",
+  "password": "Admin@123456"
+}
+```
+
+### 2.2 登录响应
+
+```json
+{
+  "accessToken": "...",
+  "refreshToken": "...",
+  "expiresIn": 7200,
+  "tokenType": "Bearer"
+}
+```
+
+### 2.3 个人信息响应
+
+```json
+{
+  "id": 1,
+  "account": "admin",
+  "name": "超级管理员",
+  "avatar": "",
+  "email": "",
+  "phone": "",
+  "orgId": 1,
+  "orgName": "总公司",
+  "isSuperAdmin": true,
+  "roles": [{ "id": 1, "code": "super_admin", "name": "超级管理员" }],
+  "permissions": ["system:user:list", "..."]
+}
+```
+
+## 3. 用户管理 `/api/system/users`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:user:list` | 分页列表，支持 keyword、status、orgId |
+| GET | `/{id}` | `system:user:list` | 详情（含角色 ID） |
+| POST | `` | `system:user:create` | 新增用户 |
+| PUT | `/{id}` | `system:user:update` | 修改用户 |
+| DELETE | `/{id}` | `system:user:delete` | 删除用户（软删除） |
+| POST | `/{id}/reset-password` | `system:user:reset-password` | 重置密码 |
+| PUT | `/{id}/roles` | `system:user:assign-role` | 分配角色 |
+| PUT | `/{id}/status` | `system:user:update` | 启用/禁用 |
+
+## 4. 角色管理 `/api/system/roles`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:role:list` | 分页列表 |
+| GET | `/all` | 登录 | 所有启用角色（下拉框使用） |
+| GET | `/{id}` | `system:role:list` | 详情（含菜单 ID 集合） |
+| POST | `` | `system:role:create` | 新增角色 |
+| PUT | `/{id}` | `system:role:update` | 修改角色 |
+| DELETE | `/{id}` | `system:role:delete` | 删除角色 |
+| PUT | `/{id}/menus` | `system:role:assign-menu` | 分配菜单权限 |
+
+## 5. 菜单管理 `/api/system/menus`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/tree` | `system:menu:list` | 菜单树（含按钮） |
+| GET | `/{id}` | `system:menu:list` | 详情 |
+| POST | `` | `system:menu:create` | 新增菜单/按钮 |
+| PUT | `/{id}` | `system:menu:update` | 修改 |
+| DELETE | `/{id}` | `system:menu:delete` | 删除（有子节点禁止） |
+
+## 6. 机构管理 `/api/system/orgs`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/tree` | `system:org:list` | 机构树 |
+| GET | `/{id}` | `system:org:list` | 详情 |
+| POST | `` | `system:org:create` | 新增 |
+| PUT | `/{id}` | `system:org:update` | 修改 |
+| DELETE | `/{id}` | `system:org:delete` | 删除（有子机构或用户禁止） |
+
+## 7. 字典管理 `/api/system/dicts`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/types` | `system:dict:list` | 字典类型分页 |
+| GET | `/types/all` | 登录 | 所有启用字典类型 |
+| GET | `/types/{id}` | `system:dict:list` | 类型详情 |
+| POST | `/types` | `system:dict:create` | 新增类型 |
+| PUT | `/types/{id}` | `system:dict:update` | 修改类型 |
+| DELETE | `/types/{id}` | `system:dict:delete` | 删除类型及数据 |
+| GET | `/data?typeCode=` | `system:dict:list` 或登录 | 按类型编码查询数据 |
+| GET | `/data/{id}` | `system:dict:list` | 数据详情 |
+| POST | `/data` | `system:dict:create` | 新增数据 |
+| PUT | `/data/{id}` | `system:dict:update` | 修改数据 |
+| DELETE | `/data/{id}` | `system:dict:delete` | 删除数据 |
+
+说明：`GET /api/system/dicts/data?typeCode=xxx` 允许登录用户访问，用于业务页面读取字典；其他管理接口需要 `system:dict:*` 权限。
+
+## 8. 系统配置 `/api/system/configs`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:config:list` | 分页列表 |
+| GET | `/{id}` | `system:config:list` | 详情 |
+| POST | `` | `system:config:create` | 新增 |
+| PUT | `/{id}` | `system:config:update` | 修改 |
+| DELETE | `/{id}` | `system:config:delete` | 删除（内置配置禁止） |
+
+## 9. 日志管理 `/api/system/logs`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/login` | `system:log:login` | 登录日志分页 |
+| DELETE | `/login` | `system:log:clear` | 清空登录日志 |
+| GET | `/operation` | `system:log:operation` | 操作日志分页 |
+| DELETE | `/operation` | `system:log:clear` | 清空操作日志 |
+
+## 10. 首页 `/api/dashboard`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/summary` | `dashboard:view` | 统计卡片与最近登录日志 |
+
+## 11. 系统
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/health` | 匿名 | 健康检查 |
+
+## 12. 后续阶段模块
+
+- `/api/system/tenants`：租户管理
+- `/api/system/positions`：职位管理
+- `/api/system/notices`：公告管理
+- `/api/system/files`：文件管理
+- `/api/system/jobs`：定时任务
+- `/api/system/online`：在线用户
+- `/api/codegen`：代码生成
+- `/api/plugins`：插件管理
+- `/api/workflow`：审批流
+- `/api/messages`：站内消息
+- `/api/oauth`：第三方登录

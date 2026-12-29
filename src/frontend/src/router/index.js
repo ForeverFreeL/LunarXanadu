@@ -1,0 +1,112 @@
+import { createRouter, createWebHistory } from 'vue-router';
+import { useUserStore } from '../stores/user';
+
+const viewModules = import.meta.glob('../views/**/*.vue');
+
+const routes = [
+  {
+    path: '/login',
+    name: 'Login',
+    component: () => import('../views/login/index.vue'),
+    meta: { title: '登录' },
+  },
+  {
+    path: '/',
+    name: 'Root',
+    component: () => import('../layouts/BasicLayout.vue'),
+    redirect: '/dashboard',
+    children: [],
+  },
+  {
+    path: '/404',
+    name: 'NotFound',
+    component: () => import('../views/error/404.vue'),
+    meta: { title: '页面不存在' },
+  },
+  {
+    // 初始占位，动态路由注册后优先匹配具体路径；未匹配的路径最终落到 404 页面。
+    path: '/:pathMatch(.*)*',
+    name: 'CatchAll',
+    component: () => import('../views/error/404.vue'),
+    meta: { title: '页面不存在' },
+  },
+];
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+});
+
+function flattenMenus(menus, result = []) {
+  for (const menu of menus || []) {
+    if (menu.type === 2) {
+      result.push(menu);
+    }
+    if (menu.children?.length) {
+      flattenMenus(menu.children, result);
+    }
+  }
+  return result;
+}
+
+function resolveView(component) {
+  if (!component) {
+    return null;
+  }
+  const key = `../views/${component}.vue`;
+  return viewModules[key] || null;
+}
+
+export function installDynamicRoutes(menus) {
+  for (const menu of flattenMenus(menus)) {
+    if (!menu.path) {
+      continue;
+    }
+    const component = resolveView(menu.component);
+    if (!component) {
+      // 后端配置了不存在的前端组件时跳过，不影响其他菜单加载。
+      console.warn('[router] view component not found:', menu.component);
+      continue;
+    }
+    router.addRoute('Root', {
+      path: menu.path,
+      name: `Menu_${menu.id}`,
+      component,
+      meta: {
+        title: menu.name,
+        icon: menu.icon,
+        keepAlive: menu.keepAlive,
+        permissionCode: menu.permissionCode,
+      },
+    });
+  }
+}
+
+router.beforeEach(async (to) => {
+  const userStore = useUserStore();
+  const isLogin = to.path === '/login';
+  const isNotFound = to.name === 'CatchAll' || to.path === '/404';
+
+  if (isLogin) {
+    return userStore.accessToken ? '/' : true;
+  }
+
+  if (!userStore.accessToken) {
+    return isNotFound ? true : { path: '/login', query: { redirect: to.fullPath } };
+  }
+
+  if (!userStore.routesLoaded) {
+    try {
+      await userStore.loadUserContext();
+      installDynamicRoutes(userStore.menus);
+      return { path: to.path, query: to.query, hash: to.hash, replace: true };
+    } catch {
+      userStore.clearAuth();
+      return { path: '/login', query: { redirect: to.fullPath } };
+    }
+  }
+
+  return true;
+});
+
+export default router;

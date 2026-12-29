@@ -1,0 +1,88 @@
+namespace MyAdmin.Core.Common;
+
+public class BusinessException : Exception
+{
+    public int Code { get; }
+
+    public BusinessException(string message, int code = 400) : base(message)
+    {
+        Code = code;
+    }
+}
+
+public class JwtSettings
+{
+    public string Issuer { get; set; } = "MyAdmin";
+    public string Audience { get; set; } = "MyAdmin.Client";
+    public string SecretKey { get; set; } = string.Empty;
+    public int AccessTokenMinutes { get; set; } = 120;
+    public int RefreshTokenDays { get; set; } = 7;
+}
+
+public static class RoleCodes
+{
+    public const string SuperAdmin = "super_admin";
+}
+
+public static class PermissionCodes
+{
+    public const string DashboardView = "dashboard:view";
+
+    public static class User
+    {
+        public const string List = "system:user:list";
+        public const string Create = "system:user:create";
+        public const string Update = "system:user:update";
+        public const string Delete = "system:user:delete";
+        public const string ResetPassword = "system:user:reset-password";
+        public const string AssignRole = "system:user:assign-role";
+    }
+
+    public static class Role
+    {
+        public const string List = "system:role:list";
+        public const string Create = "system:role:create";
+        public const string Update = "system:role:update";
+        public const string Delete = "system:role:delete";
+        public const string AssignMenu = "system:role:assign-menu";
+    }
+
+    public static class Menu
+    {
+        public const string List = "system:menu:list";
+        public const string Create = "system:menu:create";
+        public const string Update = "system:menu:update";
+        public const string Delete = "system:menu:delete";
+    }
+
+    public static class Org
+    {
+        public const string List = "system:org:list";
+        public const string Create = "system:org:create";
+        public const string Update = "system:org:update";
+        public const string Delete = "system:org:delete";
+    }
+
+    public static class Dict
+    {
+        public const string List = "system:dict:list";
+        public const string Create = "system:dict:create";
+        public const string Update = "system:dict:update";
+        public const string Delete = "system:dict:delete";
+    }
+
+    public static class Config
+    {
+        public const string List = "system:config:list";
+        public const string Create = "system:config:create";
+        public const string Update = "system:config:update";
+        public const string Delete = "system:config:delete";
+    }
+
+    public static class Log
+    {
+        public const string Login = "system:log:login";
+        public const string Operation = "system:log:operation";
+        public const string Clear = "system:log:clear";
+    }
+}

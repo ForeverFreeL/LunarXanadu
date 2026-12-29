@@ -1,0 +1,142 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.IdentityModel.Tokens;
+using MyAdmin.Api.Filters;
+using MyAdmin.Api.Middleware;
+using MyAdmin.Application.Services;
+using MyAdmin.Core.Abstractions;
+using MyAdmin.Core.Common;
+using MyAdmin.Infrastructure.Data;
+using MyAdmin.Infrastructure.Security;
+using Scalar.AspNetCore;
+using SqlSugar;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var configuredUrls = builder.Configuration["Urls"];
+if (!string.IsNullOrWhiteSpace(configuredUrls))
+{
+    builder.WebHost.UseUrls(configuredUrls);
+}
+
+var jwtSection = builder.Configuration.GetSection("Jwt");
+var jwtSettings = new JwtSettings
+{
+    Issuer = jwtSection["Issuer"] ?? "MyAdmin",
+    Audience = jwtSection["Audience"] ?? "MyAdmin.Client",
+    SecretKey = jwtSection["SecretKey"] ?? string.Empty,
+    AccessTokenMinutes = int.TryParse(jwtSection["AccessTokenMinutes"], out var accessMinutes) ? accessMinutes : 120,
+    RefreshTokenDays = int.TryParse(jwtSection["RefreshTokenDays"], out var refreshDays) ? refreshDays : 7
+};
+
+if (Encoding.UTF8.GetByteCount(jwtSettings.SecretKey) < 32)
+{
+    throw new InvalidOperationException("Jwt:SecretKey 长度不足，至少需要 32 字节。");
+}
+
+builder.Services.AddSingleton(jwtSettings);
+builder.Services.AddControllers(options =>
+{
+    options.Filters.Add<TraceIdResultFilter>();
+});
+
+builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var errors = context.ModelState
+            .Where(kv => kv.Value?.Errors.Count > 0)
+            .SelectMany(kv => kv.Value!.Errors.Select(e =>
+                string.IsNullOrWhiteSpace(e.ErrorMessage) ? "参数格式不正确" : e.ErrorMessage))
+            .ToList();
+
+        var message = errors.FirstOrDefault() ?? "参数校验失败";
+        return new BadRequestObjectResult(ApiResult<object?>.Fail(400, message));
+    };
+});
+
+builder.Services.AddOpenApi();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddCors(options =>
+{
+    var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? ["http://localhost:5173"];
+    options.AddPolicy("Default", policy => policy
+        .WithOrigins(origins)
+        .AllowAnyHeader()
+        .AllowAnyMethod());
+});
+
+builder.Services.AddSingleton<ISqlSugarClient>(SqlSugarSetup.Create);
+builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+builder.Services.AddSingleton<ITokenService, JwtTokenService>();
+builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
+
+builder.Services.AddSingleton<PermissionService>();
+builder.Services.AddScoped<LogService>();
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<RoleService>();
+builder.Services.AddScoped<MenuService>();
+builder.Services.AddScoped<OrgService>();
+builder.Services.AddScoped<DictService>();
+builder.Services.AddScoped<ConfigService>();
+builder.Services.AddScoped<DashboardService>();
+
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey));
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtSettings.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwtSettings.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = signingKey,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                if (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    context.Response.ContentType = "application/json; charset=utf-8";
+                    var result = ApiResult<object?>.Fail(401, "未登录或登录已过期");
+                    result.TraceId = context.HttpContext.TraceIdentifier;
+                    await context.Response.WriteAsJsonAsync(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                }
+            }
+        };
+    });
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+
+await DbInitializer.InitializeAsync(app.Services);
+
+app.UseMiddleware<TraceIdMiddleware>();
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseCors("Default");
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapOpenApi();
+app.MapScalarApiReference();
+app.MapControllers();
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "healthy",
+    application = "MyAdmin",
+    timestamp = DateTimeOffset.UtcNow
+}));
+
+app.Run();

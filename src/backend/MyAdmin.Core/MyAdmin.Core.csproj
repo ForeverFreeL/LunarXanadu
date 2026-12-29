@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>MyAdmin.Core</RootNamespace>
+    <AssemblyName>MyAdmin.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SqlSugarCore" Version="5.1.4.221" />
+    <!-- 覆盖 SqlSugar 传递依赖的旧版 Pkcs，修复 CVE-2026-84008 / CVE-2026-70162 -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+  </ItemGroup>
+</Project>
