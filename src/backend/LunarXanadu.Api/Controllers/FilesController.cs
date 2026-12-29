@@ -30,7 +30,7 @@ public class FilesController : ControllerBase
     [HttpPost("upload")]
     [Permission(PermissionCodes.File.Upload)]
     [OperationLog("文件管理", "上传文件")]
-    public async Task<ApiResult<FileDto>> Upload([FromForm] IFormFile? file)
+    public async Task<ApiResult<FileDto>> Upload(IFormFile? file)
     {
         if (file is null || file.Length == 0)
         {

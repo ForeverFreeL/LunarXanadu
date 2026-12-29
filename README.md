@@ -38,7 +38,7 @@ dotnet run
 - 首次启动会执行内嵌 SQL 迁移脚本（`V001`、`V002`、`V003`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
-- OpenAPI 文档：`http://localhost:5080/scalar/v1`
+- Swagger UI 接口文档：`http://localhost:5080/swagger`
 - 健康检查：`http://localhost:5080/health`
 
 可选配置（`appsettings.json` 或环境变量）：
@@ -129,7 +129,7 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：153 项全部通过
+- 接口冒烟：155 项全部通过
 - 浏览器 E2E：62 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -139,7 +139,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：153 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：155 项接口冒烟测试全部通过
 - `scripts/e2e-regression.cjs`：62 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 

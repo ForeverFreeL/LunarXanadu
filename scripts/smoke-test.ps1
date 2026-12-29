@@ -256,6 +256,11 @@ $health = Invoke-Api -Method GET -Path "/health"
 Assert-True ($health.Status -eq 200 -and $health.Json.status -eq "healthy") "health check"
 Assert-True (($health.Headers["X-Content-Type-Options"] -join ",") -eq "nosniff" -and ($health.Headers["X-Frame-Options"] -join ",") -eq "DENY") "security headers"
 
+$swaggerUi = Invoke-Api -Method GET -Path "/swagger/index.html"
+Assert-True ($swaggerUi.Status -eq 200 -and $swaggerUi.Content -match "Swagger UI") "swagger ui available" "status=$($swaggerUi.Status)"
+$swaggerJson = Invoke-Api -Method GET -Path "/swagger/v1/swagger.json"
+Assert-True ($swaggerJson.Status -eq 200 -and $swaggerJson.Content -match "/api/auth/login" -and $swaggerJson.Content -match "/api/system/files/upload") "swagger json available" "status=$($swaggerJson.Status)"
+
 $captchaDefault = Invoke-Api -Method GET -Path "/api/auth/captcha"
 Assert-True ($captchaDefault.Status -eq 200 -and $captchaDefault.Json.data.enabled -eq $false) "captcha disabled by default"
 

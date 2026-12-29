@@ -16,7 +16,6 @@ using LunarXanadu.Infrastructure.Cache;
 using LunarXanadu.Infrastructure.Clients;
 using LunarXanadu.Infrastructure.Data;
 using LunarXanadu.Infrastructure.Security;
-using Scalar.AspNetCore;
 using SqlSugar;
 using StackExchange.Redis;
 using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
@@ -104,7 +103,8 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
     };
 });
 
-builder.Services.AddOpenApi();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
 builder.Services.AddSignalR();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddCors(options =>
@@ -259,8 +259,12 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapOpenApi();
-app.MapScalarApiReference();
+app.UseSwagger();
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/swagger/v1/swagger.json", "LunarXanadu API v1");
+    options.RoutePrefix = "swagger";
+});
 app.MapControllers();
 app.MapHub<NotificationHub>("/hubs/notifications");
 app.MapGet("/health", () => Results.Ok(new

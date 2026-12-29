@@ -97,7 +97,7 @@ public class UsersController : ControllerBase
     [Permission(PermissionCodes.User.Import)]
     [OperationLog("用户管理", "导入用户")]
     [RequestSizeLimit(6 * 1024 * 1024)]
-    public async Task<ApiResult<UserImportResultDto>> Import([FromForm] IFormFile? file)
+    public async Task<ApiResult<UserImportResultDto>> Import(IFormFile? file)
     {
         if (file is null || file.Length == 0)
         {
