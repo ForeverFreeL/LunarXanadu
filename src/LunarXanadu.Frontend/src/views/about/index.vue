@@ -3,7 +3,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">3.1.0（V3 实时通信与运维能力）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">3.2.0（V3 集成与审计增强）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
@@ -58,7 +58,11 @@ const v3Features = [
   '服务监控：CPU、内存、磁盘、进程与运行时信息',
   '敏感词管理：词库 CRUD、文本检测与公告/消息内容校验',
   '小工具集：Base64、URL 编解码、哈希、UUID 与雪花 ID',
-  '接口文档切换为 Swagger UI，数据库迁移 V003/V004 与菜单权限幂等补齐',
+  '进程内事件总线：领域事件持久化与订阅分发，覆盖登录、公告、消息、任务与邮件事件',
+  '邮件发送：SMTP/日志模拟双模式、发送记录与页面发送/查询',
+  '页面水印：按系统配置开启，叠加当前用户与自定义水印文本',
+  '日志归档：登录/操作日志按天归档为 JSON 文件、支持列表与下载',
+  '接口文档切换为 Swagger UI，数据库迁移 V003-V005 与菜单权限幂等补齐',
 ];
 
 const v2Features = [

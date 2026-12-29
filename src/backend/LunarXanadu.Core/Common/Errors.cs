@@ -101,6 +101,18 @@ public static class PermissionCodes
         public const string Login = "system:log:login";
         public const string Operation = "system:log:operation";
         public const string Clear = "system:log:clear";
+        public const string Archive = "system:log:archive";
+    }
+
+    public static class Email
+    {
+        public const string List = "system:email:list";
+        public const string Send = "system:email:send";
+    }
+
+    public static class DomainEvent
+    {
+        public const string List = "monitor:event:list";
     }
 
     public static class CodeGen

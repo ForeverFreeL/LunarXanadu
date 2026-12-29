@@ -146,6 +146,10 @@
     </a-layout>
   </a-layout>
 
+  <div v-if="watermarkEnabled" class="watermark-layer" data-testid="watermark-layer" aria-hidden="true">
+    <span v-for="n in 24" :key="n" class="watermark-item">{{ watermarkText }}</span>
+  </div>
+
   <a-modal
     v-model:open="passwordModal.open"
     :title="t('layout.changePassword')"
@@ -338,6 +342,13 @@ const breadcrumbTitle = computed(() => {
   return localeStore.t(`menu.${route.path}`, fallback);
 });
 
+const watermarkEnabled = computed(() => !!userStore.userInfo?.watermarkEnabled);
+const watermarkText = computed(() => {
+  const user = userStore.userInfo?.name || userStore.userInfo?.account || '';
+  const extra = userStore.userInfo?.watermarkText || 'LunarXanadu';
+  return user ? `${user} · ${extra}` : extra;
+});
+
 function collectDirKeys(menus, result = []) {
   for (const menu of menus || []) {
     if (menu.children?.length) {
@@ -451,6 +462,24 @@ async function handleChangePasswordOk() {
 </script>
 
 <style scoped>
+.watermark-layer {
+  position: fixed;
+  inset: -20%;
+  z-index: 9999;
+  pointer-events: none;
+  user-select: none;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-content: space-around;
+  transform: rotate(-22deg);
+  opacity: 0.08;
+}
+.watermark-item {
+  font-size: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--lx-text);
+}
 .layout {
   min-height: 100vh;
   background: var(--lx-bg-layout);

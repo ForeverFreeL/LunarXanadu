@@ -200,6 +200,9 @@
 | DELETE | `/login` | `system:log:clear` | 清空登录日志 |
 | GET | `/operation` | `system:log:operation` | 操作日志分页 |
 | DELETE | `/operation` | `system:log:clear` | 清空操作日志 |
+| POST | `/archive` | `system:log:archive` | 按日志类型与天数归档为 JSON 文件并从数据库删除，返回归档记录 |
+| GET | `/archives` | `system:log:archive` | 归档记录分页，支持 `logType`、`keyword` 筛选 |
+| GET | `/archives/{id}/download` | `system:log:archive` | 下载归档 JSON 文件（路径越界校验） |
 
 ## 10. 首页 `/api/dashboard`
 
@@ -337,9 +340,27 @@
 | GET | `/uuid?count=N` | `tools:use` | 批量生成 UUID，1-100 个 |
 | GET | `/snowflake?count=N` | `tools:use` | 批量生成雪花 ID，1-100 个 |
 
-## 23. 后续阶段模块
+## 23. 邮件发送 `/api/system/emails`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/config` | `system:email:list` | 查询当前邮件发送模式、SMTP 主机/端口与发件人（不返回密码） |
+| GET | `` | `system:email:list` | 邮件发送日志分页，支持 `keyword`、`status` 筛选 |
+| GET | `/{id}` | `system:email:list` | 邮件日志详情 |
+| POST | `/send` | `system:email:send` | 发送邮件；`Email:Mode=Log` 记录模拟成功，`Smtp` 通过 SMTP 发送；结果写入 `sys_email_log` 并发布 `EmailSentEvent` |
+
+## 24. 事件日志 `/api/monitor/events`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `monitor:event:list` | 领域事件分页，支持 `keyword`、`eventName`、`status` 筛选 |
+
+事件总线当前覆盖事件：`LoginSucceededEvent`、`NoticePublishedEvent`、`MessageSentEvent`、`BackgroundTaskFinishedEvent`、`JobExecutedEvent`、`EmailSentEvent`；发布时写入 `sys_domain_event` 并分发给注册的 `IEventHandler<TEvent>` 订阅者，订阅者异常不会影响主流程。
+
+## 25. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
 - `/api/plugins`：插件管理
 - `/api/workflow`：审批流
 - `/api/oauth`：第三方登录
+- 对象存储：OSS/COS/MinIO 适配后续批次提供

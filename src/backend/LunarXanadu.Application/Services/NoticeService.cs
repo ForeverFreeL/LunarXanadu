@@ -11,12 +11,18 @@ public class NoticeService
     private readonly ISqlSugarClient _db;
     private readonly IRealtimeNotifier _notifier;
     private readonly SensitiveWordService _sensitiveWordService;
+    private readonly IEventBus _eventBus;
 
-    public NoticeService(ISqlSugarClient db, IRealtimeNotifier notifier, SensitiveWordService sensitiveWordService)
+    public NoticeService(
+        ISqlSugarClient db,
+        IRealtimeNotifier notifier,
+        SensitiveWordService sensitiveWordService,
+        IEventBus eventBus)
     {
         _db = db;
         _notifier = notifier;
         _sensitiveWordService = sensitiveWordService;
+        _eventBus = eventBus;
     }
 
     public async Task<PageResult<NoticeDto>> GetPageAsync(NoticeQuery query)
@@ -147,7 +153,7 @@ public class NoticeService
             throw;
         }
 
-        await _notifier.NotifyNoticePublishedAsync(new NoticePublishedEvent
+        var publishedEvent = new NoticePublishedEvent
         {
             NoticeId = entity.Id,
             Title = entity.Title,
@@ -155,7 +161,9 @@ public class NoticeService
             Content = entity.Content,
             IsPinned = entity.IsPinned,
             PublishTime = now
-        });
+        };
+        await _notifier.NotifyNoticePublishedAsync(publishedEvent);
+        await _eventBus.PublishAsync(publishedEvent);
 
         return ToDto(entity);
     }

@@ -67,4 +67,6 @@ public class UserProfileDto
     public bool IsSuperAdmin { get; set; }
     public List<RoleSimpleDto> Roles { get; set; } = [];
     public List<string> Permissions { get; set; } = [];
+    public bool WatermarkEnabled { get; set; }
+    public string? WatermarkText { get; set; }
 }

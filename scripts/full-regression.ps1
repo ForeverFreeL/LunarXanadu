@@ -118,6 +118,7 @@ try {
 $dbPath = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-regression-" + [Guid]::NewGuid().ToString("N") + ".db")
 $uploadRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-uploads-" + [Guid]::NewGuid().ToString("N"))
 $codegenRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-generated-" + [Guid]::NewGuid().ToString("N"))
+$archiveRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-archives-" + [Guid]::NewGuid().ToString("N"))
 $apiLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".out.log")
 $apiErrLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".err.log")
 $frontLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-front-" + [Guid]::NewGuid().ToString("N") + ".out.log")
@@ -126,6 +127,7 @@ $frontErrLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-front-"
 $oldConnectionString = $env:ConnectionStrings__Default
 $oldFileStorageRoot = $env:FileStorage__RootPath
 $oldCodeGenOutput = $env:CodeGen__OutputPath
+$oldLogArchiveOutput = $env:LogArchive__OutputPath
 $oldRemoteHttpBase = $env:RemoteHttp__BaseAddress
 $oldLoginPermitLimit = $env:Security__RateLimit__LoginPermitLimit
 $apiProcess = $null
@@ -137,6 +139,7 @@ try {
     $env:ConnectionStrings__Default = "Data Source=$dbPath"
     $env:FileStorage__RootPath = $uploadRoot
     $env:CodeGen__OutputPath = $codegenRoot
+    $env:LogArchive__OutputPath = $archiveRoot
     $env:RemoteHttp__BaseAddress = "$apiBase/"
     # Smoke and E2E run against the same instance; relax login rate limit to avoid interference.
     $env:Security__RateLimit__LoginPermitLimit = "200"
@@ -196,6 +199,9 @@ try {
     if (Test-Path $codegenRoot) {
         Remove-Item -Path $codegenRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if (Test-Path $archiveRoot) {
+        Remove-Item -Path $archiveRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($null -eq $oldConnectionString) {
         Remove-Item Env:ConnectionStrings__Default -ErrorAction SilentlyContinue
     } else {
@@ -210,6 +216,11 @@ try {
         Remove-Item Env:CodeGen__OutputPath -ErrorAction SilentlyContinue
     } else {
         $env:CodeGen__OutputPath = $oldCodeGenOutput
+    }
+    if ($null -eq $oldLogArchiveOutput) {
+        Remove-Item Env:LogArchive__OutputPath -ErrorAction SilentlyContinue
+    } else {
+        $env:LogArchive__OutputPath = $oldLogArchiveOutput
     }
     if ($null -eq $oldRemoteHttpBase) {
         Remove-Item Env:RemoteHttp__BaseAddress -ErrorAction SilentlyContinue

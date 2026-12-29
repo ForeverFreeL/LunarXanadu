@@ -32,6 +32,20 @@ export const updateSensitiveWord = (id, data) => http.put(`/system/sensitive-wor
 export const deleteSensitiveWord = (id) => http.delete(`/system/sensitive-words/${id}`);
 export const checkSensitiveText = (data) => http.post('/system/sensitive-words/check', data);
 
+// 邮件发送
+export const getEmailConfig = () => http.get('/system/emails/config');
+export const getEmailLogs = (params) => http.get('/system/emails', { params });
+export const sendEmail = (data) => http.post('/system/emails/send', data);
+
+// 事件日志
+export const getDomainEvents = (params) => http.get('/monitor/events', { params });
+
+// 日志归档
+export const archiveLogs = (data) => http.post('/system/logs/archive', data);
+export const getLogArchives = (params) => http.get('/system/logs/archives', { params });
+export const downloadLogArchive = (id) =>
+  http.get(`/system/logs/archives/${id}/download`, { responseType: 'blob' });
+
 // 小工具
 export const encodeBase64 = (data) => http.post('/tools/base64/encode', data);
 export const decodeBase64 = (data) => http.post('/tools/base64/decode', data);

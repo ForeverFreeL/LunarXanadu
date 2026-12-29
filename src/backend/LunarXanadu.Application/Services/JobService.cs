@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Abstractions;
@@ -10,11 +11,19 @@ namespace LunarXanadu.Application.Services;
 public class JobService
 {
     private readonly ISqlSugarClient _db;
+    private readonly IEventBus _eventBus;
+    private readonly ILogger<JobService> _logger;
     private readonly Dictionary<string, ITaskHandler> _handlers;
 
-    public JobService(ISqlSugarClient db, IEnumerable<ITaskHandler> handlers)
+    public JobService(
+        ISqlSugarClient db,
+        IEventBus eventBus,
+        ILogger<JobService> logger,
+        IEnumerable<ITaskHandler> handlers)
     {
         _db = db;
+        _eventBus = eventBus;
+        _logger = logger;
         _handlers = handlers.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -254,6 +263,24 @@ public class JobService
         }
 
         await _db.Updateable(job).ExecuteCommandAsync();
+
+        try
+        {
+            await _eventBus.PublishAsync(new JobExecutedEvent
+            {
+                JobId = job.Id,
+                JobName = job.Name,
+                Handler = job.Handler,
+                Success = status == 1,
+                Error = error,
+                ExecutedTime = endTime
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "发布定时任务事件失败 JobId={JobId}", job.Id);
+        }
+
         return log;
     }
 

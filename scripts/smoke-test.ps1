@@ -349,6 +349,21 @@ foreach ($perm in $v4Permissions) {
 }
 Assert-True ($missingV4Permissions.Count -eq 0) "V4 permission menus exist" ("missing=" + ($missingV4Permissions -join ","))
 
+$v5Permissions = @(
+    "system:email:list",
+    "system:email:send",
+    "system:log:archive",
+    "monitor:event:list"
+)
+$missingV5Permissions = @()
+foreach ($perm in $v5Permissions) {
+    $found = $allMenus | Where-Object { $_.permissionCode -eq $perm } | Select-Object -First 1
+    if ($null -eq $found) {
+        $missingV5Permissions += $perm
+    }
+}
+Assert-True ($missingV5Permissions.Count -eq 0) "V5 permission menus exist" ("missing=" + ($missingV5Permissions -join ","))
+
 $orgTree = Invoke-Api -Method GET -Path "/api/system/orgs/tree" -Token $adminToken
 Assert-True ($orgTree.Status -eq 200 -and $orgTree.Json.data.Count -gt 0) "org tree"
 $hqOrg = $orgTree.Json.data | Where-Object { $_.code -eq "HQ" } | Select-Object -First 1
@@ -511,6 +526,12 @@ $forbiddenSensitive = Invoke-Api -Method GET -Path "/api/system/sensitive-words?
 Assert-True ($forbiddenSensitive.Status -eq 403) "forbidden sensitive word list returns 403" "actual=$($forbiddenSensitive.Status)"
 $forbiddenTools = Invoke-Api -Method POST -Path "/api/tools/base64/encode" -Token $smokeToken2 -Body @{ text = "hello" }
 Assert-True ($forbiddenTools.Status -eq 403) "forbidden tools returns 403" "actual=$($forbiddenTools.Status)"
+$forbiddenEmails = Invoke-Api -Method GET -Path "/api/system/emails?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenEmails.Status -eq 403) "forbidden email list returns 403" "actual=$($forbiddenEmails.Status)"
+$forbiddenEvents = Invoke-Api -Method GET -Path "/api/monitor/events?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenEvents.Status -eq 403) "forbidden domain events returns 403" "actual=$($forbiddenEvents.Status)"
+$forbiddenArchives = Invoke-Api -Method GET -Path "/api/system/logs/archives?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenArchives.Status -eq 403) "forbidden log archives returns 403" "actual=$($forbiddenArchives.Status)"
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1192,6 +1213,63 @@ Assert-True ($operationLogs.Status -eq 200 -and $operationLogs.Json.data.total -
 
 $dashboard = Invoke-Api -Method GET -Path "/api/dashboard/summary" -Token $adminToken
 Assert-True ($dashboard.Status -eq 200 -and $dashboard.Json.data.userCount -gt 0) "dashboard summary"
+
+# V5: domain events, email, page watermark, log archive
+$emailConfig = Invoke-Api -Method GET -Path "/api/system/emails/config" -Token $adminToken
+Assert-True ($emailConfig.Status -eq 200 -and $emailConfig.Json.data.mode -eq "Log") "email config available" ("status=$($emailConfig.Status)")
+$emailSubject = "Smoke Email $suffix"
+$emailSend = Invoke-Api -Method POST -Path "/api/system/emails/send" -Token $adminToken -Body @{
+    to = "smoke@example.com"
+    subject = $emailSubject
+    body = "hello from smoke"
+    isHtml = $false
+}
+Assert-True ($emailSend.Status -eq 200 -and $emailSend.Json.data.status -eq 1 -and $emailSend.Json.data.mode -eq "Log") "send email in log mode" ("status=$($emailSend.Status) content=$($emailSend.Content)")
+$emailBad = Invoke-Api -Method POST -Path "/api/system/emails/send" -Token $adminToken -Body @{
+    to = "not-an-email"
+    subject = "bad"
+    body = "bad"
+    isHtml = $false
+}
+Assert-True ($emailBad.Status -eq 400) "invalid email recipient rejected" ("actual=$($emailBad.Status)")
+$emailList = Invoke-Api -Method GET -Path "/api/system/emails?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($emailSubject))" -Token $adminToken
+Assert-True ($emailList.Status -eq 200 -and $emailList.Json.data.total -eq 1 -and $emailList.Json.data.items[0].status -eq 1) "query email log" ("status=$($emailList.Status) total=$($emailList.Json.data.total)")
+
+$events = Invoke-Api -Method GET -Path "/api/monitor/events?pageIndex=1&pageSize=100" -Token $adminToken
+$eventNames = @($events.Json.data.items | ForEach-Object { $_.eventName })
+Assert-True ($events.Status -eq 200 -and ($eventNames -contains "LoginSucceededEvent") -and ($eventNames -contains "NoticePublishedEvent") -and ($eventNames -contains "MessageSentEvent") -and ($eventNames -contains "BackgroundTaskFinishedEvent") -and ($eventNames -contains "EmailSentEvent")) "domain events logged and dispatched" ("status=$($events.Status) events=" + (($eventNames | Select-Object -Unique) -join ","))
+
+$watermarkConfigList = Invoke-Api -Method GET -Path "/api/system/configs?pageIndex=1&pageSize=50" -Token $adminToken
+$watermarkConfig = @($watermarkConfigList.Json.data.items) | Where-Object { $_.configKey -eq "system.watermark.enabled" } | Select-Object -First 1
+Assert-True ($null -ne $watermarkConfig) "watermark config exists"
+if ($null -ne $watermarkConfig) {
+    $watermarkOn = Invoke-Api -Method PUT -Path "/api/system/configs/$($watermarkConfig.id)" -Token $adminToken -Body @{
+        name = $watermarkConfig.name
+        configKey = $watermarkConfig.configKey
+        configValue = "true"
+        groupName = $watermarkConfig.groupName
+        remark = $watermarkConfig.remark
+    }
+    $profileWatermarkOn = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $adminToken
+    Assert-True ($watermarkOn.Status -eq 200 -and $profileWatermarkOn.Json.data.watermarkEnabled -eq $true -and $profileWatermarkOn.Json.data.watermarkText) "watermark enabled in profile" ("enabled=$($profileWatermarkOn.Json.data.watermarkEnabled)")
+    $watermarkOff = Invoke-Api -Method PUT -Path "/api/system/configs/$($watermarkConfig.id)" -Token $adminToken -Body @{
+        name = $watermarkConfig.name
+        configKey = $watermarkConfig.configKey
+        configValue = "false"
+        groupName = $watermarkConfig.groupName
+        remark = $watermarkConfig.remark
+    }
+    $profileWatermarkOff = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $adminToken
+    Assert-True ($watermarkOff.Status -eq 200 -and $profileWatermarkOff.Json.data.watermarkEnabled -eq $false) "watermark disabled in profile" ("enabled=$($profileWatermarkOff.Json.data.watermarkEnabled)")
+}
+
+$archiveLogs = Invoke-Api -Method POST -Path "/api/system/logs/archive" -Token $adminToken -Body @{ logType = "operation"; beforeDays = 0 }
+Assert-True ($archiveLogs.Status -eq 200 -and $archiveLogs.Json.data.recordCount -gt 0 -and $archiveLogs.Json.data.fileName -like "*.json") "archive operation logs" ("status=$($archiveLogs.Status) content=$($archiveLogs.Content)")
+$archiveId = $archiveLogs.Json.data.id
+$archiveList = Invoke-Api -Method GET -Path "/api/system/logs/archives?pageIndex=1&pageSize=10&logType=operation" -Token $adminToken
+Assert-True ($archiveList.Status -eq 200 -and $archiveList.Json.data.total -ge 1) "query log archives" ("status=$($archiveList.Status) total=$($archiveList.Json.data.total)")
+$archiveDownload = Invoke-Api -Method GET -Path "/api/system/logs/archives/$archiveId/download" -Token $adminToken
+Assert-True ($archiveDownload.Status -eq 200 -and $archiveDownload.Content -match '"module"' -and $archiveDownload.Content -match '"httpMethod"') "download archived log file" ("status=$($archiveDownload.Status) length=$($archiveDownload.Content.Length)")
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

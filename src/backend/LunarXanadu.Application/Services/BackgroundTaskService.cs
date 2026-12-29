@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
@@ -10,15 +11,21 @@ public class BackgroundTaskService
 {
     private readonly ISqlSugarClient _db;
     private readonly IBackgroundTaskQueue _queue;
+    private readonly IEventBus _eventBus;
+    private readonly ILogger<BackgroundTaskService> _logger;
     private readonly Dictionary<string, ITaskHandler> _handlers;
 
     public BackgroundTaskService(
         ISqlSugarClient db,
         IBackgroundTaskQueue queue,
+        IEventBus eventBus,
+        ILogger<BackgroundTaskService> logger,
         IEnumerable<ITaskHandler> handlers)
     {
         _db = db;
         _queue = queue;
+        _eventBus = eventBus;
+        _logger = logger;
         _handlers = handlers.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -169,7 +176,7 @@ public class BackgroundTaskService
 
         if (!_handlers.TryGetValue(task.TaskType, out var handler))
         {
-            await MarkFailedAsync(taskId, $"未找到任务处理器：{task.TaskType}", startedAt);
+            await MarkFailedAsync(task, $"未找到任务处理器：{task.TaskType}", startedAt);
             return;
         }
 
@@ -187,6 +194,7 @@ public class BackgroundTaskService
                 })
                 .Where(x => x.Id == taskId)
                 .ExecuteCommandAsync();
+            await PublishFinishedAsync(task, true, null, finishedAt);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -202,11 +210,11 @@ public class BackgroundTaskService
         }
         catch (Exception ex)
         {
-            await MarkFailedAsync(taskId, ex.Message, startedAt);
+            await MarkFailedAsync(task, ex.Message, startedAt);
         }
     }
 
-    private async Task MarkFailedAsync(long taskId, string error, DateTime startedAt)
+    private async Task MarkFailedAsync(SysBackgroundTask task, string error, DateTime startedAt)
     {
         var finishedAt = DateTime.Now;
         await _db.Updateable<SysBackgroundTask>()
@@ -216,8 +224,28 @@ public class BackgroundTaskService
                 Error = Truncate(error, 2000),
                 FinishedAt = finishedAt
             })
-            .Where(x => x.Id == taskId)
+            .Where(x => x.Id == task.Id)
             .ExecuteCommandAsync();
+        await PublishFinishedAsync(task, false, error, finishedAt);
+    }
+
+    private async Task PublishFinishedAsync(SysBackgroundTask task, bool success, string? error, DateTime finishedAt)
+    {
+        try
+        {
+            await _eventBus.PublishAsync(new BackgroundTaskFinishedEvent
+            {
+                TaskId = task.Id,
+                TaskType = task.TaskType,
+                Success = success,
+                Error = error,
+                FinishedTime = finishedAt
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "发布后台任务事件失败 TaskId={TaskId}", task.Id);
+        }
     }
 
     private async Task<SysBackgroundTask> FindAsync(long id)

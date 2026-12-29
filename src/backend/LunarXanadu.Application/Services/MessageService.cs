@@ -11,12 +11,18 @@ public class MessageService
     private readonly ISqlSugarClient _db;
     private readonly IRealtimeNotifier _notifier;
     private readonly SensitiveWordService _sensitiveWordService;
+    private readonly IEventBus _eventBus;
 
-    public MessageService(ISqlSugarClient db, IRealtimeNotifier notifier, SensitiveWordService sensitiveWordService)
+    public MessageService(
+        ISqlSugarClient db,
+        IRealtimeNotifier notifier,
+        SensitiveWordService sensitiveWordService,
+        IEventBus eventBus)
     {
         _db = db;
         _notifier = notifier;
         _sensitiveWordService = sensitiveWordService;
+        _eventBus = eventBus;
     }
 
     public async Task<PageResult<MessageDto>> GetMyPageAsync(long userId, MyMessageQuery query)
@@ -170,6 +176,14 @@ public class MessageService
                 CreateTime = message.CreateTime
             });
         }
+
+        await _eventBus.PublishAsync(new MessageSentEvent
+        {
+            Title = title,
+            ReceiverCount = messages.Count,
+            SenderId = senderId,
+            SentTime = now
+        });
 
         return messages.Count;
     }

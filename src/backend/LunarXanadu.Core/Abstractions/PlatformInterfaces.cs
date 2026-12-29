@@ -61,3 +61,14 @@ public interface ITaskHandler
     string Description { get; }
     Task<string?> ExecuteAsync(string? payload, CancellationToken cancellationToken = default);
 }
+
+/// <summary>进程内领域事件总线。</summary>
+public interface IEventBus
+{
+    Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default);
+}
+
+public interface IEventHandler<in TEvent>
+{
+    Task HandleAsync(TEvent @event, CancellationToken cancellationToken = default);
+}

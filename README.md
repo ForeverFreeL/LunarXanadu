@@ -35,7 +35,7 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会执行内嵌 SQL 迁移脚本（`V001`、`V002`、`V003`、`V004`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`、`V002`、`V003`、`V004`、`V005`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
 - Swagger UI 接口文档：`http://localhost:5080/swagger`
@@ -71,7 +71,7 @@ npm run dev
 - 开发代理：`/api`、`/hubs`（WebSocket）-> `http://localhost:5080`
 - 构建验证：`npm run build`
 
-## 已实现功能（V1 + V2 全部完成，V3 实时通信与系统运维能力已交付）
+## 已实现功能（V1 + V2 全部完成，V3 实时通信、运维与集成能力已交付）
 
 - 登录、刷新 Token、退出登录、个人资料
 - JWT 认证 + 后端按钮权限校验
@@ -95,7 +95,7 @@ npm run dev
 - 首页统计
 - 前端主题设置（主题色预设、暗色模式、紧凑模式，本地持久化）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
-- 平台能力：数据库迁移脚本体系（`V001`/`V002`/`V003`/`V004`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 平台能力：数据库迁移脚本体系（`V001`-`V005`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
 - 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
 - SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
@@ -105,6 +105,10 @@ npm run dev
 - 服务监控：CPU、内存、磁盘、进程与运行时信息
 - 敏感词管理：词库 CRUD、文本检测/脱敏，公告与站内消息内容校验拦截
 - 小工具集：Base64/URL 编解码、MD5/SHA1/SHA256/SHA512、UUID 与雪花 ID
+- 进程内事件总线：登录、公告、消息、任务、邮件等事件持久化与订阅分发，事件日志页面可查
+- 邮件发送：SMTP/Log 模拟双模式、发送记录与页面发送/查询
+- 页面水印：系统配置开关与文本，叠加当前用户信息
+- 日志归档：登录/操作日志按天归档为 JSON 文件，归档列表与下载
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
 - SQLite 迁移脚本建库与幂等种子数据
@@ -135,8 +139,8 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：193 项全部通过
-- 浏览器 E2E：76 项全部通过，无控制台报错
+- 接口冒烟：208 项全部通过
+- 浏览器 E2E：87 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -145,8 +149,8 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：193 项接口冒烟测试全部通过
-- `scripts/e2e-regression.cjs`：76 项浏览器回归全部通过
+- `scripts/smoke-test.ps1`：208 项接口冒烟测试全部通过
+- `scripts/e2e-regression.cjs`：87 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

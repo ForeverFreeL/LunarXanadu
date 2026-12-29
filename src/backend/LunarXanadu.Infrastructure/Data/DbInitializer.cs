@@ -53,6 +53,9 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysJobLog>();
             db.CodeFirst.InitTables<SysBackgroundTask>();
             db.CodeFirst.InitTables<SysSensitiveWord>();
+            db.CodeFirst.InitTables<SysDomainEvent>();
+            db.CodeFirst.InitTables<SysEmailLog>();
+            db.CodeFirst.InitTables<SysLogArchive>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
@@ -73,6 +76,176 @@ public static class DbInitializer
         await EnsureV2SeedAsync(db);
         await EnsureV3SeedAsync(db);
         await EnsureV4SeedAsync(db);
+        await EnsureV5SeedAsync(db);
+    }
+
+    private static async Task EnsureV5SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
+            {
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is null)
+                {
+                    return;
+                }
+
+                foreach (var menuId in menuIds)
+                {
+                    var linked = await db.Queryable<SysRoleMenu>()
+                        .AnyAsync(x => x.RoleId == superRole.Id && x.MenuId == menuId);
+                    if (!linked)
+                    {
+                        await db.Insertable(new SysRoleMenu
+                        {
+                            RoleId = superRole.Id,
+                            MenuId = menuId,
+                            CreateTime = now
+                        }).ExecuteCommandAsync();
+                    }
+                }
+            }
+
+            async Task<long> AddButtonAsync(long parentId, string name, string permissionCode, int sort)
+            {
+                return await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = name,
+                    Type = 3,
+                    PermissionCode = permissionCode,
+                    Sort = sort,
+                    Visible = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+
+            async Task<long> AddMenuAsync(
+                long parentId,
+                string name,
+                string path,
+                string component,
+                string permissionCode,
+                string icon,
+                int sort)
+            {
+                return await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = name,
+                    Type = 2,
+                    Path = path,
+                    Component = component,
+                    PermissionCode = permissionCode,
+                    Icon = icon,
+                    Sort = sort,
+                    Visible = true,
+                    KeepAlive = true,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+
+            var systemDir = await db.Queryable<SysMenu>()
+                .Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted)
+                .FirstAsync();
+            var systemDirId = systemDir?.Id ?? 0;
+
+            // V5：邮件发送
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Email.List && !x.IsDeleted))
+            {
+                var emailMenuId = await AddMenuAsync(
+                    systemDirId, "邮件发送", "/system/email", "system/email/index",
+                    PermissionCodes.Email.List, "MailOutlined", 12);
+                var ids = new List<long> { emailMenuId };
+                ids.Add(await AddButtonAsync(emailMenuId, "发送邮件", PermissionCodes.Email.Send, 1));
+                await BindSuperRoleAsync(ids);
+            }
+
+            // V5：日志归档
+            var logDir = await db.Queryable<SysMenu>()
+                .Where(x => x.ParentId == 0 && x.Type == 1 && x.Path == "/log" && !x.IsDeleted)
+                .FirstAsync();
+            var logDirId = logDir?.Id ?? 0;
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Log.Archive && !x.IsDeleted))
+            {
+                var archiveMenuId = await AddMenuAsync(
+                    logDirId, "日志归档", "/log/archive", "system/log/archive",
+                    PermissionCodes.Log.Archive, "InboxOutlined", 3);
+                await BindSuperRoleAsync([archiveMenuId]);
+            }
+
+            // V5：事件日志
+            var monitorDir = await db.Queryable<SysMenu>()
+                .Where(x => x.ParentId == 0 && x.Type == 1 && x.Path == "/monitor" && !x.IsDeleted)
+                .FirstAsync();
+            var monitorDirId = monitorDir?.Id ?? 0;
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.DomainEvent.List && !x.IsDeleted))
+            {
+                var eventMenuId = await AddMenuAsync(
+                    monitorDirId, "事件日志", "/monitor/event", "monitor/event/index",
+                    PermissionCodes.DomainEvent.List, "ThunderboltOutlined", 4);
+                await BindSuperRoleAsync([eventMenuId]);
+            }
+
+            // 水印配置
+            if (!await db.Queryable<SysConfig>().AnyAsync(x => x.ConfigKey == "system.watermark.enabled" && !x.IsDeleted))
+            {
+                await db.Insertable(new SysConfig
+                {
+                    Name = "页面水印开关",
+                    ConfigKey = "system.watermark.enabled",
+                    ConfigValue = "false",
+                    GroupName = "system",
+                    IsBuiltIn = true,
+                    Remark = "true 开启页面水印，false 关闭",
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteCommandAsync();
+            }
+
+            if (!await db.Queryable<SysConfig>().AnyAsync(x => x.ConfigKey == "system.watermark.text" && !x.IsDeleted))
+            {
+                await db.Insertable(new SysConfig
+                {
+                    Name = "页面水印文本",
+                    ConfigKey = "system.watermark.text",
+                    ConfigValue = "LunarXanadu",
+                    GroupName = "system",
+                    IsBuiltIn = true,
+                    Remark = "页面水印附加文本，实际文本会拼接当前用户姓名",
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteCommandAsync();
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>()
+                .Where(x => x.ConfigKey == "system.version" && !x.IsDeleted)
+                .FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "3.2.0")
+            {
+                versionConfig.ConfigValue = "3.2.0";
+                versionConfig.UpdateBy = "system";
+                versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureV4SeedAsync(ISqlSugarClient db)

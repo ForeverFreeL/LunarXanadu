@@ -19,6 +19,7 @@ public class AuthService
     private readonly CaptchaService _captchaService;
     private readonly SecuritySettings _securitySettings;
     private readonly OnlineSessionService _onlineSessionService;
+    private readonly IEventBus _eventBus;
 
     public AuthService(
         ISqlSugarClient db,
@@ -30,8 +31,10 @@ public class AuthService
         PasswordPolicyService passwordPolicy,
         CaptchaService captchaService,
         SecuritySettings securitySettings,
-        OnlineSessionService onlineSessionService)
+        OnlineSessionService onlineSessionService,
+        IEventBus eventBus)
     {
+        _eventBus = eventBus;
         _db = db;
         _passwordHasher = passwordHasher;
         _tokenService = tokenService;
@@ -112,6 +115,13 @@ public class AuthService
         await _db.Updateable(user).ExecuteCommandAsync();
 
         await _logService.WriteLoginAsync(account, user.Name, ip, userAgent, true, "登录成功", traceId);
+        await _eventBus.PublishAsync(new LoginSucceededEvent
+        {
+            UserId = user.Id,
+            Account = user.Account,
+            Ip = ip,
+            LoginTime = DateTime.Now
+        });
         return result;
     }
 
@@ -263,6 +273,15 @@ public class AuthService
             permissionArray = entry.IsValid ? entry.Permissions : [];
         }
 
+        var watermarkConfigs = await _db.Queryable<SysConfig>()
+            .Where(x => !x.IsDeleted && (x.ConfigKey == "system.watermark.enabled" || x.ConfigKey == "system.watermark.text"))
+            .ToListAsync();
+        var watermarkEnabled = watermarkConfigs
+            .FirstOrDefault(x => x.ConfigKey == "system.watermark.enabled")?.ConfigValue
+            ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+        var watermarkText = watermarkConfigs
+            .FirstOrDefault(x => x.ConfigKey == "system.watermark.text")?.ConfigValue;
+
         return new UserProfileDto
         {
             Id = user.Id,
@@ -275,7 +294,9 @@ public class AuthService
             OrgName = orgName,
             IsSuperAdmin = user.IsSuperAdmin,
             Roles = roles.Select(r => new RoleSimpleDto { Id = r.Id, Code = r.Code, Name = r.Name }).ToList(),
-            Permissions = permissionArray.ToList()
+            Permissions = permissionArray.ToList(),
+            WatermarkEnabled = watermarkEnabled,
+            WatermarkText = string.IsNullOrWhiteSpace(watermarkText) ? "LunarXanadu" : watermarkText
         };
     }
 

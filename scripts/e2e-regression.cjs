@@ -136,7 +136,9 @@ function check(condition, name, detail = '') {
       dashboardText.includes('敏感词管理') &&
       dashboardText.includes('小工具') &&
       dashboardText.includes('服务监控') &&
-      dashboardText.includes('后台任务'),
+      dashboardText.includes('后台任务') &&
+      dashboardText.includes('邮件发送') &&
+      dashboardText.includes('日志归档'),
     'dynamic sidebar menus rendered',
   );
 
@@ -155,11 +157,14 @@ function check(condition, name, detail = '') {
     ['/system/notice', '公告管理'],
     ['/system/job', '定时任务'],
     ['/system/sensitive', '敏感词管理'],
+    ['/system/email', '邮件发送'],
     ['/message', '消息中心'],
     ['/monitor/online', '在线用户'],
     ['/monitor/server', '服务监控'],
     ['/monitor/task', '后台任务'],
+    ['/monitor/event', '事件日志'],
     ['/tools', '小工具'],
+    ['/log/archive', '日志归档'],
     ['/about', '关于项目'],
   ];
 
@@ -607,6 +612,85 @@ function check(condition, name, detail = '') {
     }
   } catch (error) {
     fail('background task UI scenario', error.message);
+  }
+
+  // V5：邮件发送、事件日志、日志归档与页面水印
+  const e2eEmailSubject = `E2E Email ${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/system/email`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="email-to"]').fill('e2e@example.com');
+    await page.locator('[data-testid="email-subject"]').fill(e2eEmailSubject);
+    await page.locator('[data-testid="email-body"]').fill('email body from e2e');
+    await page.locator('[data-testid="email-send"]').click();
+    check(await waitToast('发送成功'), 'email sent via UI');
+    const emailRow = page.locator('tbody tr', { hasText: e2eEmailSubject }).first();
+    await emailRow.waitFor({ state: 'visible', timeout: 8000 });
+    const emailRowText = await emailRow.innerText();
+    check(emailRowText.includes('成功') && emailRowText.includes('Log'), 'email log visible via UI');
+  } catch (error) {
+    fail('email UI scenario', error.message);
+  }
+
+  try {
+    await page.goto(`${frontendUrl}/monitor/event`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const eventText = await page.locator('[data-testid="event-page"]').innerText();
+    check(eventText.includes('EmailSentEvent') && eventText.includes('LoginSucceededEvent'), 'domain event log page rendered');
+  } catch (error) {
+    fail('domain events UI scenario', error.message);
+  }
+
+  try {
+    await page.goto(`${frontendUrl}/log/archive`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="archive-create"]').click();
+    check(await waitToast('归档成功'), 'log archive created via UI');
+    const archiveRow = page.locator('tbody tr', { hasText: '.json' }).first();
+    await archiveRow.waitFor({ state: 'visible', timeout: 8000 });
+    const archiveText = await page.locator('[data-testid="archive-page"]').innerText();
+    check(archiveText.includes('登录日志') && archiveText.includes('下载'), 'log archive list rendered via UI');
+  } catch (error) {
+    fail('log archive UI scenario', error.message);
+  }
+
+  if (adminToken) {
+    try {
+      const configResp = await page.request.get(`${apiUrl}/api/system/configs?pageIndex=1&pageSize=50`, { headers: apiHeaders() });
+      const configBody = await configResp.json();
+      const watermarkConfig = (configBody?.data?.items || []).find((item) => item.configKey === 'system.watermark.enabled');
+      check(!!watermarkConfig, 'watermark config found for UI test');
+      if (watermarkConfig) {
+        await page.request.put(`${apiUrl}/api/system/configs/${watermarkConfig.id}`, {
+          headers: apiHeaders(),
+          data: {
+            name: watermarkConfig.name,
+            configKey: watermarkConfig.configKey,
+            configValue: 'true',
+            groupName: watermarkConfig.groupName,
+            remark: watermarkConfig.remark,
+          },
+        });
+        await page.goto(`${frontendUrl}/dashboard`, { waitUntil: 'networkidle' });
+        await page.waitForTimeout(700);
+        check((await page.locator('[data-testid="watermark-layer"]').count()) === 1, 'page watermark visible when enabled');
+        await page.request.put(`${apiUrl}/api/system/configs/${watermarkConfig.id}`, {
+          headers: apiHeaders(),
+          data: {
+            name: watermarkConfig.name,
+            configKey: watermarkConfig.configKey,
+            configValue: 'false',
+            groupName: watermarkConfig.groupName,
+            remark: watermarkConfig.remark,
+          },
+        });
+        await page.reload({ waitUntil: 'networkidle' });
+        await page.waitForTimeout(500);
+        check((await page.locator('[data-testid="watermark-layer"]').count()) === 0, 'page watermark hidden when disabled');
+      }
+    } catch (error) {
+      fail('page watermark UI scenario', error.message);
+    }
   }
 
   // 验证码 UI 场景

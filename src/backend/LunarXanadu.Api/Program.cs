@@ -13,6 +13,7 @@ using LunarXanadu.Api.Middleware;
 using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
+using LunarXanadu.Core.Dtos;
 using LunarXanadu.Infrastructure.Cache;
 using LunarXanadu.Infrastructure.Clients;
 using LunarXanadu.Infrastructure.Data;
@@ -77,6 +78,13 @@ if (!Path.IsPathRooted(codeGenSettings.OutputPath))
     codeGenSettings.OutputPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, codeGenSettings.OutputPath));
 }
 
+var emailSettings = builder.Configuration.GetSection("Email").Get<EmailSettings>() ?? new EmailSettings();
+var logArchiveSettings = builder.Configuration.GetSection("LogArchive").Get<LogArchiveSettings>() ?? new LogArchiveSettings();
+if (!Path.IsPathRooted(logArchiveSettings.OutputPath))
+{
+    logArchiveSettings.OutputPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, logArchiveSettings.OutputPath));
+}
+
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
 builder.Services.AddSingleton(fileStorageSettings);
@@ -84,6 +92,8 @@ builder.Services.AddSingleton(cacheSettings);
 builder.Services.AddSingleton(remoteHttpSettings);
 builder.Services.AddSingleton(snowflakeSettings);
 builder.Services.AddSingleton(codeGenSettings);
+builder.Services.AddSingleton(emailSettings);
+builder.Services.AddSingleton(logArchiveSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -167,6 +177,11 @@ builder.Services.AddScoped<NoticeService>();
 builder.Services.AddScoped<MessageService>();
 builder.Services.AddScoped<SensitiveWordService>();
 builder.Services.AddScoped<ToolService>();
+builder.Services.AddScoped<DomainEventService>();
+builder.Services.AddScoped<EmailService>();
+builder.Services.AddScoped<LogArchiveService>();
+builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
+builder.Services.AddScoped<IEventHandler<LoginSucceededEvent>, LoginSucceededEventHandler>();
 builder.Services.AddSingleton<ServerMonitorService>();
 builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>();
 builder.Services.AddScoped<ITaskHandler, NoopTaskHandler>();

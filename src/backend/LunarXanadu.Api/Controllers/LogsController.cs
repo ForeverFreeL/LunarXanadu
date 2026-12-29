@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using LunarXanadu.Api.Filters;
 using LunarXanadu.Application.Services;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 
@@ -13,10 +14,14 @@ namespace LunarXanadu.Api.Controllers;
 public class LogsController : ControllerBase
 {
     private readonly LogService _logService;
+    private readonly LogArchiveService _logArchiveService;
+    private readonly ICurrentUser _currentUser;
 
-    public LogsController(LogService logService)
+    public LogsController(LogService logService, LogArchiveService logArchiveService, ICurrentUser currentUser)
     {
         _logService = logService;
+        _logArchiveService = logArchiveService;
+        _currentUser = currentUser;
     }
 
     [HttpGet("login")]
@@ -45,5 +50,24 @@ public class LogsController : ControllerBase
     {
         await _logService.ClearOperationLogsAsync();
         return ApiResult.Ok(null, "清空成功");
+    }
+
+    [HttpPost("archive")]
+    [Permission(PermissionCodes.Log.Archive)]
+    [OperationLog("日志管理", "归档日志")]
+    public async Task<ApiResult<LogArchiveDto>> Archive([FromBody] ArchiveLogsRequest request, CancellationToken cancellationToken)
+        => ApiResult<LogArchiveDto>.Ok(await _logArchiveService.ArchiveAsync(request, _currentUser.Account, cancellationToken), "归档成功");
+
+    [HttpGet("archives")]
+    [Permission(PermissionCodes.Log.Archive)]
+    public async Task<ApiResult<PageResult<LogArchiveDto>>> GetArchives([FromQuery] LogArchiveQuery query)
+        => ApiResult<PageResult<LogArchiveDto>>.Ok(await _logArchiveService.GetPageAsync(query));
+
+    [HttpGet("archives/{id:long}/download")]
+    [Permission(PermissionCodes.Log.Archive)]
+    public async Task<IActionResult> DownloadArchive(long id)
+    {
+        var (filePath, fileName) = await _logArchiveService.GetDownloadAsync(id);
+        return PhysicalFile(filePath, "application/json; charset=utf-8", fileName);
     }
 }
