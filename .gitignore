@@ -8,7 +8,7 @@ TestResults/
 publish/
 
 # Runtime data
-/src/backend/MyAdmin.Api/Data/
+/src/backend/LunarXanadu.Api/Data/
 *.db
 *.db-shm
 *.db-wal

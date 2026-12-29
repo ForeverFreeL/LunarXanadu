@@ -1,0 +1,232 @@
+using Microsoft.Extensions.DependencyInjection;
+using SqlSugar;
+using LunarXanadu.Core.Abstractions;
+using LunarXanadu.Core.Common;
+using LunarXanadu.Core.Entities;
+
+namespace LunarXanadu.Infrastructure.Data;
+
+public static class DbInitializer
+{
+    public const string DefaultAdminAccount = "admin";
+    public const string DefaultAdminPassword = "Admin@123456";
+
+    public static async Task InitializeAsync(IServiceProvider serviceProvider)
+    {
+        using var scope = serviceProvider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>();
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+
+        db.CodeFirst.InitTables<SysUser>();
+        db.CodeFirst.InitTables<SysRole>();
+        db.CodeFirst.InitTables<SysMenu>();
+        db.CodeFirst.InitTables<SysOrg>();
+        db.CodeFirst.InitTables<SysUserRole>();
+        db.CodeFirst.InitTables<SysRoleMenu>();
+        db.CodeFirst.InitTables<SysDictType>();
+        db.CodeFirst.InitTables<SysDictData>();
+        db.CodeFirst.InitTables<SysConfig>();
+        db.CodeFirst.InitTables<SysRefreshToken>();
+        db.CodeFirst.InitTables<SysLoginLog>();
+        db.CodeFirst.InitTables<SysOperationLog>();
+
+        if (await db.Queryable<SysUser>().AnyAsync())
+        {
+            return;
+        }
+
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            await SeedAsync(db, passwordHasher);
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
+    }
+
+    private static async Task SeedAsync(ISqlSugarClient db, IPasswordHasher passwordHasher)
+    {
+        var now = DateTime.Now;
+        var allMenuIds = new List<long>();
+
+        var rootOrgId = await db.Insertable(new SysOrg
+        {
+            ParentId = 0,
+            Name = "总公司",
+            Code = "HQ",
+            Sort = 1,
+            Leader = "管理员",
+            Status = 1,
+            Remark = "系统初始化机构",
+            CreateBy = "system",
+            CreateTime = now
+        }).ExecuteReturnBigIdentityAsync();
+
+        var superRoleId = await db.Insertable(new SysRole
+        {
+            Code = RoleCodes.SuperAdmin,
+            Name = "超级管理员",
+            Sort = 1,
+            Status = 1,
+            DataScope = 1,
+            Remark = "内置超级管理员角色，不可删除",
+            CreateBy = "system",
+            CreateTime = now
+        }).ExecuteReturnBigIdentityAsync();
+
+        async Task<long> AddMenu(
+            string name,
+            long parentId,
+            int type,
+            string? path,
+            string? component,
+            string? permissionCode,
+            string? icon,
+            int sort,
+            bool visible = true,
+            bool keepAlive = false,
+            bool isExternal = false,
+            string? remark = null)
+        {
+            var id = await db.Insertable(new SysMenu
+            {
+                ParentId = parentId,
+                Name = name,
+                Type = type,
+                Path = path,
+                Component = component,
+                PermissionCode = permissionCode,
+                Icon = icon,
+                Sort = sort,
+                Visible = visible,
+                KeepAlive = keepAlive,
+                IsExternal = isExternal,
+                Status = 1,
+                Remark = remark,
+                CreateBy = "system",
+                CreateTime = now
+            }).ExecuteReturnBigIdentityAsync();
+
+            allMenuIds.Add(id);
+            return id;
+        }
+
+        await AddMenu("首页", 0, 2, "/dashboard", "dashboard/index", PermissionCodes.DashboardView, "DashboardOutlined", 1, keepAlive: true);
+
+        var systemId = await AddMenu("系统管理", 0, 1, "/system", null, null, "SettingOutlined", 2);
+
+        var userMenuId = await AddMenu("用户管理", systemId, 2, "/system/user", "system/user/index", PermissionCodes.User.List, "UserOutlined", 1, keepAlive: true);
+        await AddMenu("新增用户", userMenuId, 3, null, null, PermissionCodes.User.Create, null, 1, visible: false);
+        await AddMenu("编辑用户", userMenuId, 3, null, null, PermissionCodes.User.Update, null, 2, visible: false);
+        await AddMenu("删除用户", userMenuId, 3, null, null, PermissionCodes.User.Delete, null, 3, visible: false);
+        await AddMenu("重置密码", userMenuId, 3, null, null, PermissionCodes.User.ResetPassword, null, 4, visible: false);
+        await AddMenu("分配角色", userMenuId, 3, null, null, PermissionCodes.User.AssignRole, null, 5, visible: false);
+
+        var roleMenuId = await AddMenu("角色管理", systemId, 2, "/system/role", "system/role/index", PermissionCodes.Role.List, "TeamOutlined", 2, keepAlive: true);
+        await AddMenu("新增角色", roleMenuId, 3, null, null, PermissionCodes.Role.Create, null, 1, visible: false);
+        await AddMenu("编辑角色", roleMenuId, 3, null, null, PermissionCodes.Role.Update, null, 2, visible: false);
+        await AddMenu("删除角色", roleMenuId, 3, null, null, PermissionCodes.Role.Delete, null, 3, visible: false);
+        await AddMenu("分配菜单", roleMenuId, 3, null, null, PermissionCodes.Role.AssignMenu, null, 4, visible: false);
+
+        var menuMenuId = await AddMenu("菜单管理", systemId, 2, "/system/menu", "system/menu/index", PermissionCodes.Menu.List, "MenuOutlined", 3, keepAlive: true);
+        await AddMenu("新增菜单", menuMenuId, 3, null, null, PermissionCodes.Menu.Create, null, 1, visible: false);
+        await AddMenu("编辑菜单", menuMenuId, 3, null, null, PermissionCodes.Menu.Update, null, 2, visible: false);
+        await AddMenu("删除菜单", menuMenuId, 3, null, null, PermissionCodes.Menu.Delete, null, 3, visible: false);
+
+        var orgMenuId = await AddMenu("机构管理", systemId, 2, "/system/org", "system/org/index", PermissionCodes.Org.List, "ApartmentOutlined", 4, keepAlive: true);
+        await AddMenu("新增机构", orgMenuId, 3, null, null, PermissionCodes.Org.Create, null, 1, visible: false);
+        await AddMenu("编辑机构", orgMenuId, 3, null, null, PermissionCodes.Org.Update, null, 2, visible: false);
+        await AddMenu("删除机构", orgMenuId, 3, null, null, PermissionCodes.Org.Delete, null, 3, visible: false);
+
+        var dictMenuId = await AddMenu("字典管理", systemId, 2, "/system/dict", "system/dict/index", PermissionCodes.Dict.List, "BookOutlined", 5, keepAlive: true);
+        await AddMenu("新增字典", dictMenuId, 3, null, null, PermissionCodes.Dict.Create, null, 1, visible: false);
+        await AddMenu("编辑字典", dictMenuId, 3, null, null, PermissionCodes.Dict.Update, null, 2, visible: false);
+        await AddMenu("删除字典", dictMenuId, 3, null, null, PermissionCodes.Dict.Delete, null, 3, visible: false);
+
+        var configMenuId = await AddMenu("系统配置", systemId, 2, "/system/config", "system/config/index", PermissionCodes.Config.List, "ToolOutlined", 6, keepAlive: true);
+        await AddMenu("新增配置", configMenuId, 3, null, null, PermissionCodes.Config.Create, null, 1, visible: false);
+        await AddMenu("编辑配置", configMenuId, 3, null, null, PermissionCodes.Config.Update, null, 2, visible: false);
+        await AddMenu("删除配置", configMenuId, 3, null, null, PermissionCodes.Config.Delete, null, 3, visible: false);
+
+        var logDirectoryId = await AddMenu("日志管理", 0, 1, "/log", null, null, "FileTextOutlined", 3);
+        var loginLogMenuId = await AddMenu("登录日志", logDirectoryId, 2, "/log/login", "system/log/login", PermissionCodes.Log.Login, "LoginOutlined", 1, keepAlive: true);
+        await AddMenu("清空登录日志", loginLogMenuId, 3, null, null, PermissionCodes.Log.Clear, null, 1, visible: false);
+        var operationLogMenuId = await AddMenu("操作日志", logDirectoryId, 2, "/log/operation", "system/log/operation", PermissionCodes.Log.Operation, "AuditOutlined", 2, keepAlive: true);
+        await AddMenu("清空操作日志", operationLogMenuId, 3, null, null, PermissionCodes.Log.Clear, null, 1, visible: false);
+
+        await AddMenu("关于项目", 0, 2, "/about", "about/index", null, "InfoCircleOutlined", 4, keepAlive: true);
+
+        var adminId = await db.Insertable(new SysUser
+        {
+            Account = DefaultAdminAccount,
+            PasswordHash = passwordHasher.Hash(DefaultAdminPassword),
+            Name = "超级管理员",
+            Gender = 0,
+            Status = 1,
+            OrgId = rootOrgId,
+            IsSuperAdmin = true,
+            Remark = "系统初始化管理员，请尽快修改默认密码",
+            CreateBy = "system",
+            CreateTime = now
+        }).ExecuteReturnBigIdentityAsync();
+
+        await db.Insertable(new SysUserRole
+        {
+            UserId = adminId,
+            RoleId = superRoleId,
+            CreateTime = now
+        }).ExecuteCommandAsync();
+
+        var roleMenus = allMenuIds.Select(menuId => new SysRoleMenu
+        {
+            RoleId = superRoleId,
+            MenuId = menuId,
+            CreateTime = now
+        }).ToList();
+        await db.Insertable(roleMenus).ExecuteCommandAsync();
+
+        async Task AddDictAsync(string code, string name, (string Label, string Value)[] items)
+        {
+            await db.Insertable(new SysDictType
+            {
+                Name = name,
+                Code = code,
+                Status = 1,
+                Remark = "系统初始化字典",
+                CreateBy = "system",
+                CreateTime = now
+            }).ExecuteReturnBigIdentityAsync();
+
+            var dataList = items.Select((item, index) => new SysDictData
+            {
+                TypeCode = code,
+                Label = item.Label,
+                Value = item.Value,
+                Sort = index + 1,
+                Status = 1,
+                IsDefault = index == 0,
+                CreateBy = "system",
+                CreateTime = now
+            }).ToList();
+
+            await db.Insertable(dataList).ExecuteCommandAsync();
+        }
+
+        await AddDictAsync("user_status", "用户状态", [("启用", "1"), ("禁用", "0")]);
+        await AddDictAsync("gender", "性别", [("未知", "0"), ("男", "1"), ("女", "2")]);
+        await AddDictAsync("menu_type", "菜单类型", [("目录", "1"), ("菜单", "2"), ("按钮", "3")]);
+        await AddDictAsync("data_scope", "数据范围", [("全部数据", "1"), ("本机构及下级", "2"), ("本机构", "3"), ("仅本人", "4"), ("自定义", "5")]);
+
+        var configs = new List<SysConfig>
+        {
+            new() { Name = "系统名称", ConfigKey = "system.name", ConfigValue = "LunarXanadu", GroupName = "system", IsBuiltIn = true, Remark = "系统展示名称", CreateBy = "system", CreateTime = now },
+            new() { Name = "系统版本", ConfigKey = "system.version", ConfigValue = "1.0.0", GroupName = "system", IsBuiltIn = true, Remark = "当前系统版本", CreateBy = "system", CreateTime = now },
+            new() { Name = "登录验证码开关", ConfigKey = "system.login.captcha.enabled", ConfigValue = "false", GroupName = "security", IsBuiltIn = true, Remark = "V2 启用验证码后生效", CreateBy = "system", CreateTime = now }
+        };
+        await db.Insertable(configs).ExecuteCommandAsync();
+    }
+}

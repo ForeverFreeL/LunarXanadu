@@ -1,4 +1,4 @@
-# MyAdmin
+# LunarXanadu
 
 一个自研、轻量、许可证可控的通用权限开发框架，功能规划对标 Admin.NET，采用分阶段迭代方式开发。
 
@@ -14,14 +14,14 @@
 ## 目录结构
 
 ```text
-D:\MyProgram
+D:\LunarXanadu
 ├─ docs\                       全量对标文档与开发规范
 ├─ src\backend\                .NET 10 后端
-│  ├─ MyAdmin.Core\            实体、DTO、公共模型、抽象接口
-│  ├─ MyAdmin.Application\     业务服务
-│  ├─ MyAdmin.Infrastructure\  SqlSugar、JWT、密码哈希、种子数据
-│  └─ MyAdmin.Api\             Web API、控制器、过滤器、中间件
-├─ src\frontend\               Vue 3 管理端
+│  ├─ LunarXanadu.Core\            实体、DTO、公共模型、抽象接口
+│  ├─ LunarXanadu.Application\     业务服务
+│  ├─ LunarXanadu.Infrastructure\  SqlSugar、JWT、密码哈希、种子数据
+│  └─ LunarXanadu.Api\             Web API、控制器、过滤器、中间件
+├─ src\LunarXanadu.Frontend\               Vue 3 管理端
 └─ scripts\                    验证脚本
 ```
 
@@ -30,13 +30,13 @@ D:\MyProgram
 ### 1. 启动后端
 
 ```powershell
-cd D:\MyProgram\src\backend\MyAdmin.Api
+cd D:\LunarXanadu\src\backend\LunarXanadu.Api
 dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
 - 首次启动会自动创建 SQLite 数据库并初始化种子数据
-- 默认数据库文件：`src\backend\MyAdmin.Api\Data\myadmin.db`
+- 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - OpenAPI 文档：`http://localhost:5080/scalar/v1`
 - 健康检查：`http://localhost:5080/health`
 
@@ -54,7 +54,7 @@ dotnet run
 需要 Node.js（建议 22.12+ / 24 LTS）。
 
 ```powershell
-cd D:\MyProgram\src\frontend
+cd D:\LunarXanadu\src\LunarXanadu.Frontend
 npm install
 npm run dev
 ```

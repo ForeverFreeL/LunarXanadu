@@ -1,0 +1,50 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace LunarXanadu.Core.Dtos;
+
+public class LoginRequest
+{
+    [Required(ErrorMessage = "账号不能为空")]
+    [StringLength(64, ErrorMessage = "账号长度不能超过 64")]
+    public string Account { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "密码不能为空")]
+    [StringLength(128, ErrorMessage = "密码长度不能超过 128")]
+    public string Password { get; set; } = string.Empty;
+}
+
+public class RefreshTokenRequest
+{
+    [Required(ErrorMessage = "refreshToken 不能为空")]
+    public string RefreshToken { get; set; } = string.Empty;
+}
+
+public class LoginResult
+{
+    public string AccessToken { get; set; } = string.Empty;
+    public string RefreshToken { get; set; } = string.Empty;
+    public int ExpiresIn { get; set; }
+    public string TokenType { get; set; } = "Bearer";
+}
+
+public class RoleSimpleDto
+{
+    public long Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+}
+
+public class UserProfileDto
+{
+    public long Id { get; set; }
+    public string Account { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string? Avatar { get; set; }
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public long? OrgId { get; set; }
+    public string? OrgName { get; set; }
+    public bool IsSuperAdmin { get; set; }
+    public List<RoleSimpleDto> Roles { get; set; } = [];
+    public List<string> Permissions { get; set; } = [];
+}

@@ -1,0 +1,380 @@
+using SqlSugar;
+using LunarXanadu.Application.Common;
+using LunarXanadu.Core.Abstractions;
+using LunarXanadu.Core.Common;
+using LunarXanadu.Core.Dtos;
+using LunarXanadu.Core.Entities;
+
+namespace LunarXanadu.Application.Services;
+
+public class UserService
+{
+    private readonly ISqlSugarClient _db;
+    private readonly IPasswordHasher _passwordHasher;
+    private readonly PermissionService _permissionService;
+
+    public UserService(ISqlSugarClient db, IPasswordHasher passwordHasher, PermissionService permissionService)
+    {
+        _db = db;
+        _passwordHasher = passwordHasher;
+        _permissionService = permissionService;
+    }
+
+    public async Task<PageResult<UserDto>> GetPageAsync(UserQuery query)
+    {
+        var keyword = query.Keyword?.Trim();
+        RefAsync<int> total = 0;
+
+        var users = await _db.Queryable<SysUser>()
+            .Where(x => !x.IsDeleted)
+            .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
+                x.Account.Contains(keyword!) ||
+                x.Name.Contains(keyword!) ||
+                (x.Phone != null && x.Phone.Contains(keyword!)) ||
+                (x.Email != null && x.Email.Contains(keyword!)))
+            .WhereIF(query.Status.HasValue, x => x.Status == query.Status!.Value)
+            .WhereIF(query.OrgId.HasValue, x => x.OrgId == query.OrgId!.Value)
+            .OrderBy(x => x.Id, OrderByType.Asc)
+            .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
+
+        var userRoles = await LoadUserRolesAsync(users.Select(x => x.Id).ToList());
+        var orgNames = await LoadOrgNamesAsync(users.Where(x => x.OrgId.HasValue).Select(x => x.OrgId!.Value).ToList());
+
+        var items = users.Select(u => ToDto(
+            u,
+            u.OrgId.HasValue && orgNames.TryGetValue(u.OrgId.Value, out var orgName) ? orgName : null,
+            userRoles.TryGetValue(u.Id, out var roles) ? roles : [])).ToList();
+
+        return new PageResult<UserDto>
+        {
+            Items = items,
+            Total = total,
+            PageIndex = query.NormalizedPageIndex,
+            PageSize = query.NormalizedPageSize
+        };
+    }
+
+    public async Task<UserDto> GetAsync(long id)
+    {
+        var user = await GetEntityAsync(id);
+        var roles = await LoadRolesOfUserAsync(user.Id);
+        string? orgName = null;
+        if (user.OrgId.HasValue)
+        {
+            var org = await _db.Queryable<SysOrg>().Where(x => x.Id == user.OrgId.Value && !x.IsDeleted).FirstAsync();
+            orgName = org?.Name;
+        }
+
+        return ToDto(user, orgName, roles);
+    }
+
+    public async Task<long> CreateAsync(CreateUserRequest request, string currentAccount)
+    {
+        var account = request.Account.Trim();
+        var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Account == account);
+        if (exists)
+        {
+            throw new BusinessException("账号已存在", 409);
+        }
+
+        await ValidateOrgAsync(request.OrgId);
+        var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
+
+        var user = new SysUser
+        {
+            Account = account,
+            PasswordHash = _passwordHasher.Hash(request.Password),
+            Name = request.Name.Trim(),
+            Email = TrimToNull(request.Email),
+            Phone = TrimToNull(request.Phone),
+            Gender = request.Gender,
+            Status = request.Status,
+            OrgId = request.OrgId,
+            Remark = TrimToNull(request.Remark),
+            IsSuperAdmin = false,
+            CreateBy = currentAccount,
+            CreateTime = DateTime.Now
+        };
+
+        var userId = 0L;
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            userId = await _db.Insertable(user).ExecuteReturnBigIdentityAsync();
+            await ReplaceUserRolesAsync(userId, roleIds);
+        });
+
+        return userId;
+    }
+
+    public async Task UpdateAsync(long id, UpdateUserRequest request, long currentUserId, string currentAccount)
+    {
+        var user = await GetEntityAsync(id);
+
+        if (request.Status != 1 && user.IsSuperAdmin)
+        {
+            throw new BusinessException("不能禁用超级管理员");
+        }
+
+        if (request.Status != 1 && id == currentUserId)
+        {
+            throw new BusinessException("不能禁用当前登录用户");
+        }
+
+        await ValidateOrgAsync(request.OrgId);
+        var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
+
+        user.Name = request.Name.Trim();
+        user.Email = TrimToNull(request.Email);
+        user.Phone = TrimToNull(request.Phone);
+        user.Gender = request.Gender;
+        user.Status = request.Status;
+        user.OrgId = request.OrgId;
+        user.Remark = TrimToNull(request.Remark);
+        user.UpdateBy = currentAccount;
+        user.UpdateTime = DateTime.Now;
+
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            await _db.Updateable(user).ExecuteCommandAsync();
+            await ReplaceUserRolesAsync(user.Id, roleIds);
+            if (user.Status != 1)
+            {
+                await RevokeUserTokensAsync(user.Id);
+            }
+        });
+
+        _permissionService.InvalidateUser(id);
+    }
+
+    public async Task DeleteAsync(long id, long currentUserId, string currentAccount)
+    {
+        var user = await GetEntityAsync(id);
+        if (id == currentUserId)
+        {
+            throw new BusinessException("不能删除当前登录用户");
+        }
+
+        if (user.IsSuperAdmin)
+        {
+            throw new BusinessException("不能删除超级管理员");
+        }
+
+        user.IsDeleted = true;
+        user.UpdateBy = currentAccount;
+        user.UpdateTime = DateTime.Now;
+
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            await _db.Updateable(user).ExecuteCommandAsync();
+            await _db.Deleteable<SysUserRole>().Where(x => x.UserId == id).ExecuteCommandAsync();
+            await RevokeUserTokensAsync(id);
+        });
+
+        _permissionService.InvalidateUser(id);
+    }
+
+    public async Task ResetPasswordAsync(long id, ResetPasswordRequest request, string currentAccount)
+    {
+        var user = await GetEntityAsync(id);
+        user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        user.UpdateBy = currentAccount;
+        user.UpdateTime = DateTime.Now;
+
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            await _db.Updateable(user).ExecuteCommandAsync();
+            await RevokeUserTokensAsync(id);
+        });
+    }
+
+    public async Task AssignRolesAsync(long id, AssignRolesRequest request)
+    {
+        var user = await GetEntityAsync(id);
+        var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
+        await _db.ExecuteInTransactionAsync(async () => await ReplaceUserRolesAsync(user.Id, roleIds));
+        _permissionService.InvalidateUser(id);
+    }
+
+    public async Task UpdateStatusAsync(long id, UpdateUserStatusRequest request, long currentUserId, string currentAccount)
+    {
+        var user = await GetEntityAsync(id);
+        if (request.Status != 1 && user.IsSuperAdmin)
+        {
+            throw new BusinessException("不能禁用超级管理员");
+        }
+
+        if (request.Status != 1 && id == currentUserId)
+        {
+            throw new BusinessException("不能禁用当前登录用户");
+        }
+
+        user.Status = request.Status;
+        user.UpdateBy = currentAccount;
+        user.UpdateTime = DateTime.Now;
+
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            await _db.Updateable(user).ExecuteCommandAsync();
+            if (request.Status != 1)
+            {
+                await RevokeUserTokensAsync(id);
+            }
+        });
+
+        _permissionService.InvalidateUser(id);
+    }
+
+    private async Task<SysUser> GetEntityAsync(long id)
+    {
+        var user = await _db.Queryable<SysUser>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync();
+        if (user is null)
+        {
+            throw new BusinessException("用户不存在", 404);
+        }
+
+        return user;
+    }
+
+    private async Task ValidateOrgAsync(long? orgId)
+    {
+        if (!orgId.HasValue)
+        {
+            return;
+        }
+
+        var exists = await _db.Queryable<SysOrg>().AnyAsync(x => x.Id == orgId.Value && !x.IsDeleted);
+        if (!exists)
+        {
+            throw new BusinessException("所属机构不存在");
+        }
+    }
+
+    private async Task<List<long>> NormalizeRoleIdsAsync(List<long>? roleIds)
+    {
+        var ids = (roleIds ?? []).Where(x => x > 0).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var existingIds = await _db.Queryable<SysRole>()
+            .Where(x => ids.Contains(x.Id) && !x.IsDeleted)
+            .Select(x => x.Id)
+            .ToListAsync();
+
+        if (existingIds.Count != ids.Count)
+        {
+            throw new BusinessException("包含无效的角色");
+        }
+
+        return ids;
+    }
+
+    private async Task ReplaceUserRolesAsync(long userId, List<long> roleIds)
+    {
+        await _db.Deleteable<SysUserRole>().Where(x => x.UserId == userId).ExecuteCommandAsync();
+        if (roleIds.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        var links = roleIds.Select(roleId => new SysUserRole
+        {
+            UserId = userId,
+            RoleId = roleId,
+            CreateTime = now
+        }).ToList();
+
+        await _db.Insertable(links).ExecuteCommandAsync();
+    }
+
+    private async Task RevokeUserTokensAsync(long userId)
+    {
+        await _db.Updateable<SysRefreshToken>()
+            .SetColumns(x => new SysRefreshToken { IsRevoked = true, RevokedAt = DateTime.Now })
+            .Where(x => x.UserId == userId && !x.IsRevoked)
+            .ExecuteCommandAsync();
+    }
+
+    private async Task<Dictionary<long, List<RoleSimpleDto>>> LoadUserRolesAsync(List<long> userIds)
+    {
+        if (userIds.Count == 0)
+        {
+            return [];
+        }
+
+        var links = await _db.Queryable<SysUserRole>()
+            .Where(x => userIds.Contains(x.UserId))
+            .ToListAsync();
+
+        if (links.Count == 0)
+        {
+            return [];
+        }
+
+        var roleIds = links.Select(x => x.RoleId).Distinct().ToList();
+        var roles = await _db.Queryable<SysRole>()
+            .Where(x => roleIds.Contains(x.Id))
+            .ToListAsync();
+        var roleMap = roles.ToDictionary(x => x.Id);
+
+        return links
+            .GroupBy(x => x.UserId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => x.RoleId)
+                    .Where(roleMap.ContainsKey)
+                    .Distinct()
+                    .Select(roleId =>
+                    {
+                        var role = roleMap[roleId];
+                        return new RoleSimpleDto { Id = role.Id, Code = role.Code, Name = role.Name };
+                    })
+                    .ToList());
+    }
+
+    private async Task<List<RoleSimpleDto>> LoadRolesOfUserAsync(long userId)
+    {
+        var map = await LoadUserRolesAsync([userId]);
+        return map.TryGetValue(userId, out var roles) ? roles : [];
+    }
+
+    private async Task<Dictionary<long, string>> LoadOrgNamesAsync(List<long> orgIds)
+    {
+        if (orgIds.Count == 0)
+        {
+            return [];
+        }
+
+        var orgs = await _db.Queryable<SysOrg>()
+            .Where(x => orgIds.Contains(x.Id) && !x.IsDeleted)
+            .ToListAsync();
+
+        return orgs.ToDictionary(x => x.Id, x => x.Name);
+    }
+
+    private static UserDto ToDto(SysUser user, string? orgName, List<RoleSimpleDto> roles) => new()
+    {
+        Id = user.Id,
+        Account = user.Account,
+        Name = user.Name,
+        Avatar = user.Avatar,
+        Email = user.Email,
+        Phone = user.Phone,
+        Gender = user.Gender,
+        Status = user.Status,
+        OrgId = user.OrgId,
+        OrgName = orgName,
+        IsSuperAdmin = user.IsSuperAdmin,
+        Remark = user.Remark,
+        LastLoginTime = user.LastLoginTime,
+        LastLoginIp = user.LastLoginIp,
+        CreateTime = user.CreateTime,
+        Roles = roles,
+        RoleIds = roles.Select(x => x.Id).ToList()
+    };
+
+    private static string? TrimToNull(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

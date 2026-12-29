@@ -87,7 +87,7 @@ $createdUserId = $null
 $dictTypeId = $null
 $configId = $null
 
-Write-Host "=== MyAdmin V1 Smoke Test ==="
+Write-Host "=== LunarXanadu V1 Smoke Test ==="
 Write-Host "BaseUrl: $BaseUrl"
 
 $health = Invoke-Api -Method GET -Path "/health"
