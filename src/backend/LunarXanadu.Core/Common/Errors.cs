@@ -139,6 +139,12 @@ public static class PermissionCodes
         public const string Delete = "monitor:backup:delete";
     }
 
+    public static class Sms
+    {
+        public const string List = "system:sms:list";
+        public const string Send = "system:sms:send";
+    }
+
     public static class Extension
     {
         public const string TenantList = "system:tenant:list";

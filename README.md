@@ -35,7 +35,7 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V009`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V011`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
 - Swagger UI 接口文档：`http://localhost:5080/swagger`
@@ -118,7 +118,8 @@ npm run dev
 - 页面水印：系统配置开关与文本，叠加当前用户信息
 - 日志归档：登录/操作日志按天归档为 JSON 文件，归档列表与下载
 - 数据备份恢复：SQLite 在线备份、下载、删除与恢复
-- 平台扩展：租户与套餐管理、租户字段级全局隔离（`tenant_id` 过滤器 + AOP 写入 + JWT `tid`），超级管理员可在顶栏选择租户并通过 `X-Tenant-Id` 切换、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
+- 平台扩展：租户与套餐管理（套餐菜单授权）、租户字段级全局隔离（`tenant_id` 过滤器 + AOP 写入 + JWT `tid`），超级管理员可在顶栏选择租户并通过 `X-Tenant-Id` 切换
+- V4 集成与安全：短信发送（Log/HTTP 网关模式、发送日志、前端页面）、TOTP 双因素认证（密钥生成、otpauth URI、启用/关闭、登录动态验证码校验）、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
@@ -150,8 +151,8 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：256 项全部通过
-- 浏览器 E2E：104 项全部通过，无控制台报错
+- 接口冒烟：263 项全部通过
+- 浏览器 E2E：107 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -160,8 +161,8 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：256 项接口冒烟测试全部通过
-- `scripts/e2e-regression.cjs`：104 项浏览器回归全部通过
+- `scripts/smoke-test.ps1`：263 项接口冒烟测试全部通过
+- `scripts/e2e-regression.cjs`：107 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

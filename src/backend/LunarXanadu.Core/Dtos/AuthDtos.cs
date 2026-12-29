@@ -14,6 +14,7 @@ public class LoginRequest
 
     public string? CaptchaId { get; set; }
     public string? CaptchaCode { get; set; }
+    public string? TotpCode { get; set; }
 }
 
 public class CaptchaResultDto

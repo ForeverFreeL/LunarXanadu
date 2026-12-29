@@ -99,6 +99,7 @@ if (!Path.IsPathRooted(backupSettings.OutputPath))
 
 var rabbitMqSettings = builder.Configuration.GetSection("RabbitMQ").Get<RabbitMqSettings>() ?? new RabbitMqSettings();
 var elasticsearchSettings = builder.Configuration.GetSection("Elasticsearch").Get<ElasticsearchSettings>() ?? new ElasticsearchSettings();
+var smsSettings = builder.Configuration.GetSection("Sms").Get<SmsSettings>() ?? new SmsSettings();
 
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
@@ -112,6 +113,7 @@ builder.Services.AddSingleton(logArchiveSettings);
 builder.Services.AddSingleton(backupSettings);
 builder.Services.AddSingleton(rabbitMqSettings);
 builder.Services.AddSingleton(elasticsearchSettings);
+builder.Services.AddSingleton(smsSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -206,6 +208,8 @@ builder.Services.AddScoped<TenantService>();
 builder.Services.AddScoped<PluginService>();
 builder.Services.AddScoped<IntegrationConfigService>();
 builder.Services.AddScoped<DemoDynamicApiService>();
+builder.Services.AddScoped<TotpService>();
+builder.Services.AddScoped<SmsService>();
 builder.Services.AddSingleton<RabbitMqEventPublisher>();
 builder.Services.AddScoped<ElasticsearchService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();

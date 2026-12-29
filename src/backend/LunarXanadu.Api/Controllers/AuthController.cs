@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using LunarXanadu.Api.Common;
@@ -17,11 +17,13 @@ public class AuthController : ControllerBase
 {
     private readonly AuthService _authService;
     private readonly ICurrentUser _currentUser;
+    private readonly TotpService _totpService;
 
-    public AuthController(AuthService authService, ICurrentUser currentUser)
+    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService)
     {
         _authService = authService;
         _currentUser = currentUser;
+        _totpService = totpService;
     }
 
     [HttpGet("captcha")]
@@ -69,5 +71,23 @@ public class AuthController : ControllerBase
     {
         await _authService.ChangePasswordAsync(_currentUser.RequireUserId(), request);
         return ApiResult.Ok(null, "密码修改成功，请重新登录");
+    }
+
+    [HttpPost("totp/setup")]
+    public async Task<ApiResult<TotpSetupDto>> TotpSetup()
+        => ApiResult<TotpSetupDto>.Ok(await _totpService.SetupAsync(_currentUser.RequireUserId(), _currentUser.Account));
+
+    [HttpPost("totp/enable")]
+    public async Task<ApiResult<object?>> TotpEnable([FromBody] TotpCodeRequest request)
+    {
+        await _totpService.EnableAsync(_currentUser.RequireUserId(), request.Code, _currentUser.Account);
+        return ApiResult.Ok(null, "已启用两步验证");
+    }
+
+    [HttpPost("totp/disable")]
+    public async Task<ApiResult<object?>> TotpDisable([FromBody] TotpCodeRequest request)
+    {
+        await _totpService.DisableAsync(_currentUser.RequireUserId(), request.Code, _currentUser.Account);
+        return ApiResult.Ok(null, "已关闭两步验证");
     }
 }

@@ -581,6 +581,8 @@ $forbiddenBackups = Invoke-Api -Method GET -Path "/api/monitor/backups?pageIndex
 Assert-True ($forbiddenBackups.Status -eq 403) "forbidden database backups returns 403" "actual=$($forbiddenBackups.Status)"
 $forbiddenExtensions = Invoke-Api -Method GET -Path "/api/system/extensions/tenants?pageIndex=1&pageSize=10" -Token $smokeToken2
 Assert-True ($forbiddenExtensions.Status -eq 403) "forbidden public extensions returns 403" "actual=$($forbiddenExtensions.Status)"
+$forbiddenSms = Invoke-Api -Method POST -Path "/api/system/sms/send" -Token $smokeToken2 -Body @{ phone = "13800138000"; content = "denied" }
+Assert-True ($forbiddenSms.Status -eq 403) "forbidden sms send returns 403" "actual=$($forbiddenSms.Status)"
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1473,6 +1475,20 @@ $loginLogsWithLocation = Invoke-Api -Method GET -Path "/api/system/logs/login?pa
 Assert-True ($loginLogsWithLocation.Status -eq 200 -and ($loginLogsWithLocation.Json.data.items | Where-Object { $_.ipLocation -eq "本机回环" })) "login logs include ip location"
 $esStatus = Invoke-Api -Method GET -Path "/api/monitor/elasticsearch/status" -Token $adminToken
 Assert-True ($esStatus.Status -eq 200 -and $esStatus.Json.data.enabled -eq $false) "elasticsearch adapter configured and disabled by default"
+
+# V12: SMS and TOTP 2FA
+$smsConfig = Invoke-Api -Method GET -Path "/api/system/sms/config" -Token $adminToken
+Assert-True ($smsConfig.Status -eq 200 -and $smsConfig.Json.data.mode -eq "Log") "sms config available"
+$smsSend = Invoke-Api -Method POST -Path "/api/system/sms/send" -Token $adminToken -Body @{ phone = "13800138000"; templateCode = "smoke"; content = "smoke sms code" }
+Assert-True ($smsSend.Status -eq 200 -and $smsSend.Json.data.status -eq 1 -and $smsSend.Json.data.provider -eq "log") "send sms in log mode" ("status=$($smsSend.Status) content=$($smsSend.Content)")
+$smsList = Invoke-Api -Method GET -Path "/api/system/sms?pageIndex=1&pageSize=10&keyword=smoke%20sms%20code" -Token $adminToken
+Assert-True ($smsList.Status -eq 200 -and $smsList.Json.data.total -ge 1) "query sms logs"
+$smsBad = Invoke-Api -Method POST -Path "/api/system/sms/send" -Token $adminToken -Body @{ phone = "abc"; content = "bad" }
+Assert-True ($smsBad.Status -eq 400) "invalid sms phone rejected" ("actual=$($smsBad.Status)")
+$totpSetup = Invoke-Api -Method POST -Path "/api/auth/totp/setup" -Token $adminToken
+Assert-True ($totpSetup.Status -eq 200 -and $totpSetup.Json.data.secret -and $totpSetup.Json.data.otpauthUri -like "otpauth://totp/*") "totp setup returns secret and uri"
+$totpEnableBad = Invoke-Api -Method POST -Path "/api/auth/totp/enable" -Token $adminToken -Body @{ code = "000000" }
+Assert-True ($totpEnableBad.Status -eq 400) "totp invalid code rejected" ("actual=$($totpEnableBad.Status)")
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

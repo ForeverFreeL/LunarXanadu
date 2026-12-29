@@ -63,6 +63,8 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysTenantPackage>();
             db.CodeFirst.InitTables<SysPlugin>();
             db.CodeFirst.InitTables<SysIntegrationConfig>();
+            db.CodeFirst.InitTables<SysSmsLog>();
+            db.CodeFirst.InitTables<SysUserTotp>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
@@ -87,6 +89,50 @@ public static class DbInitializer
         await EnsureV6SeedAsync(db);
         await EnsureV7SeedAsync(db);
         await EnsureV8SeedAsync(db);
+        await EnsureV9SeedAsync(db);
+    }
+
+    private static async Task EnsureV9SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Sms.List && !x.IsDeleted))
+            {
+                var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
+                var menuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = systemDir?.Id ?? 0, Name = "短信发送", Type = 2, Path = "/system/sms", Component = "system/sms/index",
+                    PermissionCode = PermissionCodes.Sms.List, Icon = "MessageOutlined", Sort = 16, Visible = true, KeepAlive = true,
+                    IsExternal = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                var btnId = await db.Insertable(new SysMenu
+                {
+                    ParentId = menuId, Name = "发送短信", Type = 3, PermissionCode = PermissionCodes.Sms.Send, Sort = 1,
+                    Visible = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
+                if (superRole is not null)
+                {
+                    await db.Insertable(new[] { menuId, btnId }.Select(id => new SysRoleMenu { RoleId = superRole.Id, MenuId = id, CreateTime = now }).ToList()).ExecuteCommandAsync();
+                }
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "4.0.0")
+            {
+                versionConfig.ConfigValue = "4.0.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureV8SeedAsync(ISqlSugarClient db)

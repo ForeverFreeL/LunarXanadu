@@ -20,6 +20,7 @@ public class AuthService
     private readonly SecuritySettings _securitySettings;
     private readonly OnlineSessionService _onlineSessionService;
     private readonly IEventBus _eventBus;
+    private readonly TotpService _totpService;
 
     public AuthService(
         ISqlSugarClient db,
@@ -32,9 +33,11 @@ public class AuthService
         CaptchaService captchaService,
         SecuritySettings securitySettings,
         OnlineSessionService onlineSessionService,
-        IEventBus eventBus)
+        IEventBus eventBus,
+        TotpService totpService)
     {
         _eventBus = eventBus;
+        _totpService = totpService;
         _db = db;
         _passwordHasher = passwordHasher;
         _tokenService = tokenService;
@@ -104,6 +107,12 @@ public class AuthService
         {
             await _logService.WriteLoginAsync(account, user.Name, ip, userAgent, false, "账号已被禁用", traceId);
             throw new BusinessException("账号已被禁用", 403);
+        }
+
+        if (!await _totpService.VerifyUserCodeAsync(user.Id, request.TotpCode))
+        {
+            await _logService.WriteLoginAsync(account, user.Name, ip, userAgent, false, "动态验证码错误", traceId);
+            throw new BusinessException("动态验证码错误或已过期", 401);
         }
 
         var result = await IssueTokensAsync(user, ip, userAgent, null);

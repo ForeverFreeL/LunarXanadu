@@ -37,6 +37,11 @@ export const getEmailConfig = () => http.get('/system/emails/config');
 export const getEmailLogs = (params) => http.get('/system/emails', { params });
 export const sendEmail = (data) => http.post('/system/emails/send', data);
 
+// 短信发送
+export const getSmsConfig = () => http.get('/system/sms/config');
+export const getSmsLogs = (params) => http.get('/system/sms', { params });
+export const sendSms = (data) => http.post('/system/sms/send', data);
+
 // 邮件模板
 export const getEmailTemplates = (params) => http.get('/system/email-templates', { params });
 export const getEmailTemplate = (id) => http.get(`/system/email-templates/${id}`);

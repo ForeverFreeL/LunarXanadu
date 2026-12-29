@@ -161,7 +161,8 @@ function check(condition, name, detail = '') {
       dashboardText.includes('邮件模板') &&
       dashboardText.includes('IP归属地') &&
       dashboardText.includes('数据备份') &&
-      dashboardText.includes('平台扩展'),
+      dashboardText.includes('平台扩展') &&
+      dashboardText.includes('短信发送'),
     'dynamic sidebar menus rendered',
   );
 
@@ -182,6 +183,7 @@ function check(condition, name, detail = '') {
     ['/system/sensitive', '敏感词管理'],
     ['/system/email', '邮件发送'],
     ['/system/email-template', '邮件模板'],
+    ['/system/sms', '短信发送'],
     ['/system/ip-location', 'IP归属地'],
     ['/system/extension', '平台扩展'],
     ['/message', '消息中心'],
@@ -817,6 +819,21 @@ function check(condition, name, detail = '') {
     check(backupText.includes('下载') && backupText.includes('恢复') && backupText.includes('删除'), 'backup row actions rendered');
   } catch (error) {
     fail('database backup UI scenario', error.message);
+  }
+
+  // V4：短信发送页面
+  try {
+    await page.goto(`${frontendUrl}/system/sms`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="sms-phone"]').fill('13800138000');
+    await page.locator('[data-testid="sms-content"]').fill('E2E 验证码 123456');
+    await page.locator('[data-testid="sms-send"]').click();
+    check(await waitToast('发送成功'), 'sms sent via UI');
+    const smsRow = page.locator('tbody tr', { hasText: 'E2E 验证码 123456' }).first();
+    await smsRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await smsRow.innerText()).includes('成功'), 'sms log visible via UI');
+  } catch (error) {
+    fail('sms UI scenario', error.message);
   }
 
   // V8：平台扩展页面
