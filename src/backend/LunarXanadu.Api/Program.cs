@@ -51,6 +51,12 @@ var fileStorageSettings = new FileStorageSettings
 {
     RootPath = fileStorageSection["RootPath"] ?? "Data/uploads",
     MaxSizeMb = long.TryParse(fileStorageSection["MaxSizeMb"], out var maxSizeMb) ? maxSizeMb : 10,
+    Provider = fileStorageSection["Provider"] ?? "Local",
+    MinioEndpoint = fileStorageSection["MinioEndpoint"] ?? "http://localhost:9000",
+    MinioAccessKey = fileStorageSection["MinioAccessKey"] ?? "minioadmin",
+    MinioSecretKey = fileStorageSection["MinioSecretKey"] ?? "minioadmin",
+    MinioBucket = fileStorageSection["MinioBucket"] ?? "lunarxanadu",
+    MinioUseSsl = bool.TryParse(fileStorageSection["MinioUseSsl"], out var minioSsl) && minioSsl,
     AllowedExtensions = fileStorageSection.GetSection("AllowedExtensions").Get<string[]>() ?? new FileStorageSettings().AllowedExtensions
 };
 if (!Path.IsPathRooted(fileStorageSettings.RootPath))
@@ -190,6 +196,14 @@ builder.Services.AddScoped<EmailTemplateService>();
 builder.Services.AddScoped<IpLocationService>();
 builder.Services.AddScoped<LogArchiveService>();
 builder.Services.AddScoped<BackupService>();
+if (string.Equals(fileStorageSettings.Provider, "Minio", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddSingleton<IFileStorageProvider, MinioStorageProvider>();
+}
+else
+{
+    builder.Services.AddSingleton<IFileStorageProvider, LocalStorageProvider>();
+}
 builder.Services.AddScoped<TenantService>();
 builder.Services.AddScoped<PluginService>();
 builder.Services.AddScoped<IntegrationConfigService>();

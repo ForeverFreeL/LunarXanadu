@@ -1,24 +1,27 @@
 using Microsoft.Extensions.Logging;
 using SqlSugar;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
-public sealed record FileDownloadInfo(string FilePath, string ContentType, string DownloadName);
+public sealed record FileDownloadInfo(Stream Stream, string ContentType, string DownloadName);
 
 public class FileService
 {
     private readonly ISqlSugarClient _db;
     private readonly FileStorageSettings _settings;
     private readonly ILogger<FileService> _logger;
+    private readonly IFileStorageProvider _storage;
 
-    public FileService(ISqlSugarClient db, FileStorageSettings settings, ILogger<FileService> logger)
+    public FileService(ISqlSugarClient db, FileStorageSettings settings, ILogger<FileService> logger, IFileStorageProvider storage)
     {
         _db = db;
         _settings = settings;
         _logger = logger;
+        _storage = storage;
     }
 
     public async Task<PageResult<FileDto>> GetPageAsync(FileQuery query)
@@ -84,21 +87,16 @@ public class FileService
 
         var storedName = Guid.NewGuid().ToString("N") + extension;
         var relativeDir = DateTime.Now.ToString("yyyyMM");
-        var root = Path.GetFullPath(_settings.RootPath);
-        var fullPath = Path.GetFullPath(Path.Combine(root, relativeDir, storedName));
-        EnsureUnderRoot(fullPath, root);
-
-        var directory = Path.GetDirectoryName(fullPath)!;
-        Directory.CreateDirectory(directory);
+        var storagePath = $"{relativeDir}/{storedName}";
+        var contentTypeValue = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType;
 
         try
         {
-            await using var fileStream = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-            await stream.CopyToAsync(fileStream);
+            await _storage.SaveAsync(storagePath, stream, contentTypeValue, length);
         }
         catch
         {
-            TryDeleteFile(fullPath);
+            await TryDeleteStorageAsync(storagePath);
             throw;
         }
 
@@ -108,10 +106,10 @@ public class FileService
             StoredName = storedName,
             Extension = extension,
             Size = length,
-            ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
-            StoragePath = $"{relativeDir}/{storedName}",
+            ContentType = contentTypeValue,
+            StoragePath = storagePath,
             Url = string.Empty,
-            Provider = "local",
+            Provider = _storage.Name,
             CreateBy = currentAccount,
             CreateTime = DateTime.Now
         };
@@ -124,7 +122,7 @@ public class FileService
         }
         catch
         {
-            TryDeleteFile(fullPath);
+            await TryDeleteStorageAsync(storagePath);
             throw;
         }
 
@@ -134,17 +132,9 @@ public class FileService
     public async Task<FileDownloadInfo> GetDownloadAsync(long id)
     {
         var entity = await GetEntityAsync(id);
-        var root = Path.GetFullPath(_settings.RootPath);
-        var fullPath = Path.GetFullPath(Path.Combine(root, entity.StoragePath.Replace('/', Path.DirectorySeparatorChar)));
-        EnsureUnderRoot(fullPath, root);
-
-        if (!File.Exists(fullPath))
-        {
-            throw new BusinessException("文件不存在或已被删除", 404);
-        }
-
+        var stream = await _storage.OpenReadAsync(entity.StoragePath);
         return new FileDownloadInfo(
-            fullPath,
+            stream,
             string.IsNullOrWhiteSpace(entity.ContentType) ? "application/octet-stream" : entity.ContentType,
             entity.OriginalName);
     }
@@ -152,16 +142,23 @@ public class FileService
     public async Task DeleteAsync(long id, string currentAccount)
     {
         var entity = await GetEntityAsync(id);
-        var root = Path.GetFullPath(_settings.RootPath);
-        var fullPath = Path.GetFullPath(Path.Combine(root, entity.StoragePath.Replace('/', Path.DirectorySeparatorChar)));
-        EnsureUnderRoot(fullPath, root);
-
         entity.IsDeleted = true;
         entity.UpdateBy = currentAccount;
         entity.UpdateTime = DateTime.Now;
         await _db.Updateable(entity).ExecuteCommandAsync();
+        await TryDeleteStorageAsync(entity.StoragePath);
+    }
 
-        TryDeleteFile(fullPath);
+    private async Task TryDeleteStorageAsync(string storagePath)
+    {
+        try
+        {
+            await _storage.DeleteAsync(storagePath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "删除存储文件失败: {Path}", storagePath);
+        }
     }
 
     private async Task<SysFile> GetEntityAsync(long id)

@@ -52,7 +52,7 @@ public class FilesController : ControllerBase
     public async Task<IActionResult> Download(long id)
     {
         var info = await _fileService.GetDownloadAsync(id);
-        return PhysicalFile(info.FilePath, info.ContentType, info.DownloadName);
+        return File(info.Stream, info.ContentType, info.DownloadName);
     }
 
     [HttpDelete("{id:long}")]

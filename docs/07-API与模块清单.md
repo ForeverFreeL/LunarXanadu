@@ -190,7 +190,7 @@
 | GET | `/{id}/download` | `system:file:list` | 下载文件 |
 | DELETE | `/{id}` | `system:file:delete` | 删除文件并移除物理文件 |
 
-上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片、文档、表格、文本和压缩包；禁止可执行文件等危险类型。
+上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片、文档、表格、文本和压缩包；禁止可执行文件等危险类型。存储通过 `IFileStorageProvider` 抽象，`FileStorage:Provider=Local` 使用本地磁盘，`Provider=Minio` 使用 MinIO / S3 兼容对象存储。
 
 ## 9. 日志管理 `/api/system/logs`
 

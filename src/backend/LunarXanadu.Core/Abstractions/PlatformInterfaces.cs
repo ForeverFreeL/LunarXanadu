@@ -72,3 +72,11 @@ public interface IEventHandler<in TEvent>
 {
     Task HandleAsync(TEvent @event, CancellationToken cancellationToken = default);
 }
+
+public interface IFileStorageProvider
+{
+    string Name { get; }
+    Task SaveAsync(string storagePath, Stream stream, string contentType, long length, CancellationToken cancellationToken = default);
+    Task<Stream> OpenReadAsync(string storagePath, CancellationToken cancellationToken = default);
+    Task DeleteAsync(string storagePath, CancellationToken cancellationToken = default);
+}

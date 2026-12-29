@@ -44,6 +44,7 @@ dotnet run
 可选配置（`appsettings.json` 或环境变量）：
 
 - `Cache:Provider`：`Memory`（默认）或 `Redis`，Redis 连接串为 `Cache:RedisConfiguration`
+- `FileStorage:Provider`：`Local`（默认）或 `Minio`；MinIO 连接参数为 `MinioEndpoint`、`MinioAccessKey`、`MinioSecretKey`、`MinioBucket`、`MinioUseSsl`
 - `RemoteHttp:BaseAddress`、`RemoteHttp:AllowedHosts`：远程请求封装的基地址与 Host 白名单
 - `Snowflake:WorkerId`、`Snowflake:DatacenterId`、`Snowflake:EpochUtc`：雪花 ID 参数
 - `CodeGen:WriteFiles`、`CodeGen:OutputPath`：代码生成是否落盘及输出目录（默认 `Data/generated`）
@@ -85,7 +86,7 @@ npm run dev
 - 用户管理（分页、新增、编辑、删除、重置密码、分配角色、分配职位、启用/停用、数据范围过滤、Excel 导出导入）
 - 角色管理（新增、编辑、删除、分配菜单权限、角色数据范围与自定义机构）
 - 职位管理（新增、编辑、删除）
-- 文件管理（本地存储、上传、下载、列表、删除）
+- 文件管理（存储 Provider 抽象、本地/MinIO S3 兼容对象存储、上传、下载、列表、删除）
 - 代码生成器（表/字段浏览、生成后端 + 前端代码与菜单 SQL、文件预览、生成历史、可选落盘）
 - 菜单管理（目录、菜单、按钮三级类型，树形结构）
 - 机构管理（树形结构）
