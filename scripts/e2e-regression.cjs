@@ -71,6 +71,22 @@ function check(condition, name, detail = '') {
     }
   });
 
+  await page.goto(`${frontendUrl}/`, { waitUntil: 'networkidle' });
+  await page.waitForURL('**/login**', { timeout: 10000 });
+  check(
+    page.url().includes('/login') && page.url().includes('redirect='),
+    'unauthenticated root redirects to login',
+    page.url(),
+  );
+
+  await page.goto(`${frontendUrl}/dashboard`, { waitUntil: 'networkidle' });
+  await page.waitForURL('**/login**', { timeout: 10000 });
+  check(
+    page.url().includes('/login') && page.url().includes('redirect='),
+    'unauthenticated deep link redirects to login',
+    page.url(),
+  );
+
   await page.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
   check((await page.title()).includes('LunarXanadu'), 'login page title');
   check((await page.locator('input[placeholder="请输入验证码"]').count()) === 0, 'captcha hidden by default');

@@ -85,14 +85,17 @@ export function installDynamicRoutes(menus) {
 router.beforeEach(async (to) => {
   const userStore = useUserStore();
   const isLogin = to.path === '/login';
-  const isNotFound = to.name === 'CatchAll' || to.path === '/404';
+  const isExplicit404 = to.path === '/404';
 
   if (isLogin) {
     return userStore.accessToken ? '/' : true;
   }
 
   if (!userStore.accessToken) {
-    return isNotFound ? true : { path: '/login', query: { redirect: to.fullPath } };
+    // 未登录时，除显式 /404 外一律跳转登录。
+    // 动态路由尚未注册时，/dashboard 等深层路径会暂时匹配 CatchAll，
+    // 不能因此直接放行 404 页面。
+    return isExplicit404 ? true : { path: '/login', query: { redirect: to.fullPath } };
   }
 
   if (!userStore.routesLoaded) {
