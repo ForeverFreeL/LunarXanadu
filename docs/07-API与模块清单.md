@@ -97,10 +97,10 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `` | `system:user:list` | 分页列表，支持 keyword、status、orgId |
-| GET | `/{id}` | `system:user:list` | 详情（含角色 ID 与职位 ID） |
-| POST | `` | `system:user:create` | 新增用户（支持 roleIds、positionIds） |
-| PUT | `/{id}` | `system:user:update` | 修改用户（支持 roleIds、positionIds） |
+| GET | `` | `system:user:list` | 分页列表，支持 keyword、status、orgId，按当前用户数据范围过滤 |
+| GET | `/{id}` | `system:user:list` | 详情（含角色 ID 与职位 ID），越权返回 403 |
+| POST | `` | `system:user:create` | 新增用户（支持 roleIds、positionIds，校验机构数据范围） |
+| PUT | `/{id}` | `system:user:update` | 修改用户（支持 roleIds、positionIds，越权返回 403） |
 | DELETE | `/{id}` | `system:user:delete` | 删除用户（软删除） |
 | POST | `/{id}/reset-password` | `system:user:reset-password` | 重置密码 |
 | PUT | `/{id}/roles` | `system:user:assign-role` | 分配角色 |
@@ -113,10 +113,12 @@
 | GET | `` | `system:role:list` | 分页列表 |
 | GET | `/all` | 登录 | 所有启用角色（下拉框使用） |
 | GET | `/{id}` | `system:role:list` | 详情（含菜单 ID 集合） |
-| POST | `` | `system:role:create` | 新增角色 |
-| PUT | `/{id}` | `system:role:update` | 修改角色 |
+| POST | `` | `system:role:create` | 新增角色（dataScope=5 时传 dataScopeOrgIds） |
+| PUT | `/{id}` | `system:role:update` | 修改角色（dataScope=5 时传 dataScopeOrgIds） |
 | DELETE | `/{id}` | `system:role:delete` | 删除角色 |
 | PUT | `/{id}/menus` | `system:role:assign-menu` | 分配菜单权限 |
+
+数据范围取值：1 全部，2 本机构及下级，3 本机构，4 仅本人，5 自定义机构（`dataScopeOrgIds`）。
 
 ## 5. 菜单管理 `/api/system/menus`
 
@@ -176,6 +178,17 @@
 | POST | `` | `system:config:create` | 新增 |
 | PUT | `/{id}` | `system:config:update` | 修改 |
 | DELETE | `/{id}` | `system:config:delete` | 删除（内置配置禁止） |
+
+### 8.1 文件管理 `/api/system/files`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:file:list` | 文件分页列表，支持 keyword、extension |
+| POST | `/upload` | `system:file:upload` | 上传文件（multipart/form-data，字段名 file） |
+| GET | `/{id}/download` | `system:file:list` | 下载文件 |
+| DELETE | `/{id}` | `system:file:delete` | 删除文件并移除物理文件 |
+
+上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片、文档、表格、文本和压缩包；禁止可执行文件等危险类型。
 
 ## 9. 日志管理 `/api/system/logs`
 

@@ -61,6 +61,17 @@ export const createConfig = (data) => http.post('/system/configs', data);
 export const updateConfig = (id, data) => http.put(`/system/configs/${id}`, data);
 export const deleteConfig = (id) => http.delete(`/system/configs/${id}`);
 
+// Files
+export const getFiles = (params) => http.get('/system/files', { params });
+export const uploadFile = (file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return http.post('/system/files/upload', formData);
+};
+export const downloadFile = (id) =>
+  http.get(`/system/files/${id}/download`, { responseType: 'blob' });
+export const deleteFile = (id) => http.delete(`/system/files/${id}`);
+
 // Logs
 export const getLoginLogs = (params) => http.get('/system/logs/login', { params });
 export const clearLoginLogs = () => http.delete('/system/logs/login');

@@ -136,8 +136,9 @@ public class OrgService
         }
 
         var code = request.Code.Trim();
-        var exists = await _db.Queryable<SysOrg>()
-            .AnyAsync(x => x.Code == code && (!currentId.HasValue || x.Id != currentId.Value));
+        var exists = currentId.HasValue
+            ? await _db.Queryable<SysOrg>().AnyAsync(x => x.Code == code && x.Id != currentId.Value)
+            : await _db.Queryable<SysOrg>().AnyAsync(x => x.Code == code);
         if (exists)
         {
             throw new BusinessException("机构编码已存在", 409);

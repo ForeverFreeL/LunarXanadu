@@ -116,12 +116,14 @@ try {
 }
 
 $dbPath = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-regression-" + [Guid]::NewGuid().ToString("N") + ".db")
+$uploadRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-uploads-" + [Guid]::NewGuid().ToString("N"))
 $apiLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".out.log")
 $apiErrLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".err.log")
 $frontLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-front-" + [Guid]::NewGuid().ToString("N") + ".out.log")
 $frontErrLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-front-" + [Guid]::NewGuid().ToString("N") + ".err.log")
 
 $oldConnectionString = $env:ConnectionStrings__Default
+$oldFileStorageRoot = $env:FileStorage__RootPath
 $apiProcess = $null
 $frontendProcess = $null
 $failed = $false
@@ -129,6 +131,7 @@ $failed = $false
 try {
     Write-Step "Starting backend with temporary database"
     $env:ConnectionStrings__Default = "Data Source=$dbPath"
+    $env:FileStorage__RootPath = $uploadRoot
     $apiProcess = Start-Process -FilePath "dotnet" -ArgumentList @($apiDll, "--urls", $apiBase) -WorkingDirectory $apiWorkDir -PassThru -RedirectStandardOutput $apiLog -RedirectStandardError $apiErrLog -WindowStyle Hidden
     Wait-Http -Url "$apiBase/health" -Description "backend health"
 
@@ -179,10 +182,18 @@ try {
     foreach ($file in @($dbPath, "$dbPath-shm", "$dbPath-wal", $apiLog, $apiErrLog, $frontLog, $frontErrLog)) {
         Remove-Item -Path $file -Force -ErrorAction SilentlyContinue
     }
+    if (Test-Path $uploadRoot) {
+        Remove-Item -Path $uploadRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($null -eq $oldConnectionString) {
         Remove-Item Env:ConnectionStrings__Default -ErrorAction SilentlyContinue
     } else {
         $env:ConnectionStrings__Default = $oldConnectionString
+    }
+    if ($null -eq $oldFileStorageRoot) {
+        Remove-Item Env:FileStorage__RootPath -ErrorAction SilentlyContinue
+    } else {
+        $env:FileStorage__RootPath = $oldFileStorageRoot
     }
 }
 

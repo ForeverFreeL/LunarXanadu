@@ -3,6 +3,7 @@
 )
 
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Net.Http
 $script:Failed = 0
 
 function Assert-True {
@@ -80,6 +81,34 @@ function Flatten-Menus {
     return $result
 }
 
+function Invoke-UploadFile {
+    param(
+        [string]$FilePath,
+        [string]$Token
+    )
+    $client = $null
+    $form = $null
+    try {
+        $client = New-Object System.Net.Http.HttpClient
+        $client.DefaultRequestHeaders.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue -ArgumentList "Bearer", $Token
+        $form = New-Object System.Net.Http.MultipartFormDataContent
+        $bytes = [System.IO.File]::ReadAllBytes($FilePath)
+        $content = New-Object System.Net.Http.ByteArrayContent -ArgumentList (,$bytes)
+        $content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse("text/plain")
+        $form.Add($content, "file", [System.IO.Path]::GetFileName($FilePath))
+        $response = $client.PostAsync("$BaseUrl/api/system/files/upload", $form).Result
+        $text = $response.Content.ReadAsStringAsync().Result
+        $json = $null
+        try { $json = $text | ConvertFrom-Json } catch { }
+        return [pscustomobject]@{ Status = [int]$response.StatusCode; Json = $json; Content = $text }
+    } catch {
+        return [pscustomobject]@{ Status = 0; Json = $null; Content = $_.Exception.Message }
+    } finally {
+        if ($form) { $form.Dispose() }
+        if ($client) { $client.Dispose() }
+    }
+}
+
 $suffix = Get-Date -Format "yyyyMMddHHmmss"
 $roleId = $null
 $positionId = $null
@@ -89,6 +118,16 @@ $lockUserId = $null
 $pwdUserId = $null
 $dictTypeId = $null
 $configId = $null
+$scopeOrgAId = $null
+$scopeOrgBId = $null
+$scopeOrgA1Id = $null
+$scopeRoleId = $null
+$scopeUserAId = $null
+$scopeUserBId = $null
+$scopeUserA1Id = $null
+$fileId = $null
+$smokeFilePath = $null
+$dangerFilePath = $null
 
 Write-Host "=== LunarXanadu V2 Smoke Test ==="
 Write-Host "BaseUrl: $BaseUrl"
@@ -123,6 +162,8 @@ Assert-True ($null -ne $dashboardMenu -and $null -ne $userListMenu -and $null -n
 
 $orgTree = Invoke-Api -Method GET -Path "/api/system/orgs/tree" -Token $adminToken
 Assert-True ($orgTree.Status -eq 200 -and $orgTree.Json.data.Count -gt 0) "org tree"
+$hqOrg = $orgTree.Json.data | Where-Object { $_.code -eq "HQ" } | Select-Object -First 1
+$hqOrgId = [long]$hqOrg.id
 
 $roleCode = "smoke_role_$suffix"
 $roleCreate = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
@@ -263,6 +304,167 @@ Assert-True ($logout.Status -eq 200) "logout"
 $refreshAfterLogout = Invoke-Api -Method POST -Path "/api/auth/refresh" -Body @{ refreshToken = $smokeRefresh2 }
 Assert-True ($refreshAfterLogout.Status -eq 401) "refresh after logout rejected" "actual=$($refreshAfterLogout.Status)"
 
+# 数据权限测试
+$scopeOrgA = Invoke-Api -Method POST -Path "/api/system/orgs" -Token $adminToken -Body @{
+    parentId = $hqOrgId
+    name = "Scope Org A"
+    code = "scope_a_$suffix"
+    sort = 90
+    status = 1
+    remark = "scope test"
+}
+Assert-True ($scopeOrgA.Status -eq 200 -and $scopeOrgA.Json.data -gt 0) "create data-scope org A"
+$scopeOrgAId = $scopeOrgA.Json.data
+
+$scopeOrgB = Invoke-Api -Method POST -Path "/api/system/orgs" -Token $adminToken -Body @{
+    parentId = $hqOrgId
+    name = "Scope Org B"
+    code = "scope_b_$suffix"
+    sort = 91
+    status = 1
+    remark = "scope test"
+}
+Assert-True ($scopeOrgB.Status -eq 200 -and $scopeOrgB.Json.data -gt 0) "create data-scope org B"
+$scopeOrgBId = $scopeOrgB.Json.data
+
+$scopeOrgA1 = Invoke-Api -Method POST -Path "/api/system/orgs" -Token $adminToken -Body @{
+    parentId = $scopeOrgAId
+    name = "Scope Org A1"
+    code = "scope_a1_$suffix"
+    sort = 92
+    status = 1
+    remark = "scope test child"
+}
+Assert-True ($scopeOrgA1.Status -eq 200 -and $scopeOrgA1.Json.data -gt 0) "create data-scope child org A1"
+$scopeOrgA1Id = $scopeOrgA1.Json.data
+
+$scopeRoleCode = "scope_role_$suffix"
+$scopeRoleCreate = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
+    code = $scopeRoleCode
+    name = "Scope Role"
+    sort = 98
+    status = 1
+    dataScope = 3
+    dataScopeOrgIds = @()
+    remark = "scope test role"
+}
+Assert-True ($scopeRoleCreate.Status -eq 200 -and $scopeRoleCreate.Json.data -gt 0) "create data-scope role"
+$scopeRoleId = $scopeRoleCreate.Json.data
+
+$scopeAssign = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId/menus" -Token $adminToken -Body @{
+    menuIds = @([long]$dashboardMenu.id, [long]$userListMenu.id)
+}
+Assert-True ($scopeAssign.Status -eq 200) "assign data-scope role menus"
+
+$scopeAccountA = "scope_user_a_$suffix"
+$scopeAccountB = "scope_user_b_$suffix"
+$scopeAccountA1 = "scope_user_a1_$suffix"
+$scopePassword = "Scope@123456"
+
+$scopeUserA = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $scopeAccountA
+    password = $scopePassword
+    name = "Scope User A"
+    gender = 0
+    status = 1
+    orgId = [long]$scopeOrgAId
+    roleIds = @([long]$scopeRoleId)
+    positionIds = @()
+    remark = "scope test"
+}
+Assert-True ($scopeUserA.Status -eq 200 -and $scopeUserA.Json.data -gt 0) "create data-scope user A"
+$scopeUserAId = $scopeUserA.Json.data
+
+$scopeUserB = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $scopeAccountB
+    password = $scopePassword
+    name = "Scope User B"
+    gender = 0
+    status = 1
+    orgId = [long]$scopeOrgBId
+    roleIds = @()
+    positionIds = @()
+    remark = "scope test"
+}
+Assert-True ($scopeUserB.Status -eq 200 -and $scopeUserB.Json.data -gt 0) "create data-scope user B"
+$scopeUserBId = $scopeUserB.Json.data
+
+$scopeUserA1 = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $scopeAccountA1
+    password = $scopePassword
+    name = "Scope User A1"
+    gender = 0
+    status = 1
+    orgId = [long]$scopeOrgA1Id
+    roleIds = @()
+    positionIds = @()
+    remark = "scope test"
+}
+Assert-True ($scopeUserA1.Status -eq 200 -and $scopeUserA1.Json.data -gt 0) "create data-scope user A1"
+$scopeUserA1Id = $scopeUserA1.Json.data
+
+$scopeLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $scopeAccountA; password = $scopePassword }
+Assert-True ($scopeLogin.Status -eq 200) "data-scope user login"
+$scopeToken = $scopeLogin.Json.data.accessToken
+
+$scopeListOwnOrg = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=50&keyword=scope_user_" -Token $scopeToken
+Assert-True ($scopeListOwnOrg.Status -eq 200 -and $scopeListOwnOrg.Json.data.total -eq 1 -and $scopeListOwnOrg.Json.data.items[0].account -eq $scopeAccountA) "data scope own org" "status=$($scopeListOwnOrg.Status) total=$($scopeListOwnOrg.Json.data.total) content=$($scopeListOwnOrg.Content)"
+
+$scopeRoleUpdate = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId" -Token $adminToken -Body @{
+    code = $scopeRoleCode
+    name = "Scope Role"
+    sort = 98
+    status = 1
+    dataScope = 1
+    dataScopeOrgIds = @()
+    remark = "scope all"
+}
+Assert-True ($scopeRoleUpdate.Status -eq 200) "update role data scope to all"
+$scopeListAll = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=50&keyword=scope_user_" -Token $scopeToken
+Assert-True ($scopeListAll.Status -eq 200 -and $scopeListAll.Json.data.total -eq 3) "data scope all" "status=$($scopeListAll.Status) total=$($scopeListAll.Json.data.total) content=$($scopeListAll.Content)"
+
+$scopeRoleUpdateCustom = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId" -Token $adminToken -Body @{
+    code = $scopeRoleCode
+    name = "Scope Role"
+    sort = 98
+    status = 1
+    dataScope = 5
+    dataScopeOrgIds = @([long]$scopeOrgBId)
+    remark = "scope custom org B"
+}
+Assert-True ($scopeRoleUpdateCustom.Status -eq 200) "update role data scope to custom org"
+$scopeListCustom = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=50&keyword=scope_user_" -Token $scopeToken
+Assert-True ($scopeListCustom.Status -eq 200 -and $scopeListCustom.Json.data.total -eq 1 -and $scopeListCustom.Json.data.items[0].account -eq $scopeAccountB) "data scope custom org filter" "status=$($scopeListCustom.Status) total=$($scopeListCustom.Json.data.total) content=$($scopeListCustom.Content)"
+
+$scopeRoleUpdateTree = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId" -Token $adminToken -Body @{
+    code = $scopeRoleCode
+    name = "Scope Role"
+    sort = 98
+    status = 1
+    dataScope = 2
+    dataScopeOrgIds = @()
+    remark = "scope own org and children"
+}
+Assert-True ($scopeRoleUpdateTree.Status -eq 200) "update role data scope to org tree"
+$scopeListTree = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=50&keyword=scope_user_" -Token $scopeToken
+$scopeTreeAccounts = @($scopeListTree.Json.data.items | ForEach-Object { $_.account })
+Assert-True ($scopeListTree.Status -eq 200 -and $scopeListTree.Json.data.total -eq 2 -and ($scopeTreeAccounts -contains $scopeAccountA) -and ($scopeTreeAccounts -contains $scopeAccountA1) -and -not ($scopeTreeAccounts -contains $scopeAccountB)) "data scope own org and descendants" "status=$($scopeListTree.Status) total=$($scopeListTree.Json.data.total) content=$($scopeListTree.Content)"
+
+$scopeRoleUpdateSelf = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId" -Token $adminToken -Body @{
+    code = $scopeRoleCode
+    name = "Scope Role"
+    sort = 98
+    status = 1
+    dataScope = 4
+    dataScopeOrgIds = @()
+    remark = "scope self only"
+}
+Assert-True ($scopeRoleUpdateSelf.Status -eq 200) "update role data scope to self only"
+$scopeListSelf = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=50&keyword=scope_user_" -Token $scopeToken
+Assert-True ($scopeListSelf.Status -eq 200 -and $scopeListSelf.Json.data.total -eq 1 -and $scopeListSelf.Json.data.items[0].account -eq $scopeAccountA) "data scope self only" "status=$($scopeListSelf.Status) total=$($scopeListSelf.Json.data.total) content=$($scopeListSelf.Content)"
+$scopeDeniedDetail = Invoke-Api -Method GET -Path "/api/system/users/$scopeUserBId" -Token $scopeToken
+Assert-True ($scopeDeniedDetail.Status -eq 403) "data scope rejects out-of-scope user detail" "actual=$($scopeDeniedDetail.Status)"
+
 # 登录失败锁定测试
 $lockAccount = "lock_user_$suffix"
 $lockPassword = "Lock@123456"
@@ -398,6 +600,39 @@ $configDelete = Invoke-Api -Method DELETE -Path "/api/system/configs/$configId" 
 Assert-True ($configDelete.Status -eq 200) "delete config"
 $configId = $null
 
+# 文件管理测试
+$smokeFilePath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-file-$suffix.txt"
+$dangerFilePath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-danger-$suffix.exe"
+Set-Content -Path $smokeFilePath -Value "LunarXanadu smoke file content $suffix" -Encoding UTF8
+Set-Content -Path $dangerFilePath -Value "danger" -Encoding UTF8
+
+$uploadFile = Invoke-UploadFile -FilePath $smokeFilePath -Token $adminToken
+Assert-True ($uploadFile.Status -eq 200 -and $uploadFile.Json.data.id -gt 0 -and $uploadFile.Json.data.originalName -eq [System.IO.Path]::GetFileName($smokeFilePath)) "upload file"
+$fileId = $uploadFile.Json.data.id
+
+$fileList = Invoke-Api -Method GET -Path "/api/system/files?pageIndex=1&pageSize=10&keyword=smoke-file-$suffix" -Token $adminToken
+Assert-True ($fileList.Status -eq 200 -and $fileList.Json.data.total -eq 1 -and $fileList.Json.data.items[0].id -eq $fileId) "query file list"
+
+$downloadFilePath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-download-$suffix.txt"
+Invoke-WebRequest -Uri "$BaseUrl/api/system/files/$fileId/download" -Headers @{ Authorization = "Bearer $adminToken" } -UseBasicParsing -OutFile $downloadFilePath
+$downloadedContent = Get-Content -Path $downloadFilePath -Raw -Encoding UTF8
+Assert-True ((Test-Path $downloadFilePath) -and $downloadedContent -match "LunarXanadu smoke file content") "download file"
+Remove-Item $downloadFilePath -Force -ErrorAction SilentlyContinue
+
+$dangerUpload = Invoke-UploadFile -FilePath $dangerFilePath -Token $adminToken
+Assert-True ($dangerUpload.Status -eq 400) "disallowed file extension rejected" "actual=$($dangerUpload.Status)"
+
+$fileDelete = Invoke-Api -Method DELETE -Path "/api/system/files/$fileId" -Token $adminToken
+Assert-True ($fileDelete.Status -eq 200) "delete file"
+$fileId = $null
+
+$fileListAfter = Invoke-Api -Method GET -Path "/api/system/files?pageIndex=1&pageSize=10&keyword=smoke-file-$suffix" -Token $adminToken
+Assert-True ($fileListAfter.Status -eq 200 -and $fileListAfter.Json.data.total -eq 0) "deleted file hidden from list"
+
+Remove-Item $smokeFilePath, $dangerFilePath -Force -ErrorAction SilentlyContinue
+$smokeFilePath = $null
+$dangerFilePath = $null
+
 $loginLogs = Invoke-Api -Method GET -Path "/api/system/logs/login?pageIndex=1&pageSize=20" -Token $adminToken
 Assert-True ($loginLogs.Status -eq 200 -and $loginLogs.Json.data.total -gt 0) "login logs"
 
@@ -430,6 +665,44 @@ if ($positionId) {
 if ($roleId) {
     $deleteRole = Invoke-Api -Method DELETE -Path "/api/system/roles/$roleId" -Token $adminToken
     Assert-True ($deleteRole.Status -eq 200) "cleanup smoke role"
+}
+if ($fileId) {
+    $deleteCleanupFile = Invoke-Api -Method DELETE -Path "/api/system/files/$fileId" -Token $adminToken
+    Assert-True ($deleteCleanupFile.Status -eq 200) "cleanup smoke file"
+}
+if ($smokeFilePath) {
+    Remove-Item $smokeFilePath -Force -ErrorAction SilentlyContinue
+}
+if ($dangerFilePath) {
+    Remove-Item $dangerFilePath -Force -ErrorAction SilentlyContinue
+}
+if ($scopeUserAId) {
+    $deleteScopeUserA = Invoke-Api -Method DELETE -Path "/api/system/users/$scopeUserAId" -Token $adminToken
+    Assert-True ($deleteScopeUserA.Status -eq 200) "cleanup scope user A"
+}
+if ($scopeUserBId) {
+    $deleteScopeUserB = Invoke-Api -Method DELETE -Path "/api/system/users/$scopeUserBId" -Token $adminToken
+    Assert-True ($deleteScopeUserB.Status -eq 200) "cleanup scope user B"
+}
+if ($scopeUserA1Id) {
+    $deleteScopeUserA1 = Invoke-Api -Method DELETE -Path "/api/system/users/$scopeUserA1Id" -Token $adminToken
+    Assert-True ($deleteScopeUserA1.Status -eq 200) "cleanup scope user A1"
+}
+if ($scopeRoleId) {
+    $deleteScopeRole = Invoke-Api -Method DELETE -Path "/api/system/roles/$scopeRoleId" -Token $adminToken
+    Assert-True ($deleteScopeRole.Status -eq 200) "cleanup scope role"
+}
+if ($scopeOrgA1Id) {
+    $deleteScopeOrgA1 = Invoke-Api -Method DELETE -Path "/api/system/orgs/$scopeOrgA1Id" -Token $adminToken
+    Assert-True ($deleteScopeOrgA1.Status -eq 200) "cleanup scope org A1"
+}
+if ($scopeOrgAId) {
+    $deleteScopeOrgA = Invoke-Api -Method DELETE -Path "/api/system/orgs/$scopeOrgAId" -Token $adminToken
+    Assert-True ($deleteScopeOrgA.Status -eq 200) "cleanup scope org A"
+}
+if ($scopeOrgBId) {
+    $deleteScopeOrgB = Invoke-Api -Method DELETE -Path "/api/system/orgs/$scopeOrgBId" -Token $adminToken
+    Assert-True ($deleteScopeOrgB.Status -eq 200) "cleanup scope org B"
 }
 
 if ($script:Failed -gt 0) {

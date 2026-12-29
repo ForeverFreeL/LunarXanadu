@@ -13,17 +13,23 @@ public class UserService
     private readonly IPasswordHasher _passwordHasher;
     private readonly PermissionService _permissionService;
     private readonly PasswordPolicyService _passwordPolicy;
+    private readonly DataScopeService _dataScopeService;
+    private readonly ICurrentUser _currentUser;
 
     public UserService(
         ISqlSugarClient db,
         IPasswordHasher passwordHasher,
         PermissionService permissionService,
-        PasswordPolicyService passwordPolicy)
+        PasswordPolicyService passwordPolicy,
+        DataScopeService dataScopeService,
+        ICurrentUser currentUser)
     {
         _db = db;
         _passwordHasher = passwordHasher;
         _permissionService = permissionService;
         _passwordPolicy = passwordPolicy;
+        _dataScopeService = dataScopeService;
+        _currentUser = currentUser;
     }
 
     public async Task<PageResult<UserDto>> GetPageAsync(UserQuery query)
@@ -31,7 +37,20 @@ public class UserService
         var keyword = query.Keyword?.Trim();
         RefAsync<int> total = 0;
 
-        var users = await _db.Queryable<SysUser>()
+        var scope = await _dataScopeService.GetUserScopeAsync(_currentUser.RequireUserId());
+        var orgIds = scope.OrgIds.ToList();
+        if (!scope.AllData && !scope.IncludeSelf && orgIds.Count == 0)
+        {
+            return new PageResult<UserDto>
+            {
+                Items = [],
+                Total = 0,
+                PageIndex = query.NormalizedPageIndex,
+                PageSize = query.NormalizedPageSize
+            };
+        }
+
+        var queryable = _db.Queryable<SysUser>()
             .Where(x => !x.IsDeleted)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.Account.Contains(keyword!) ||
@@ -39,7 +58,27 @@ public class UserService
                 (x.Phone != null && x.Phone.Contains(keyword!)) ||
                 (x.Email != null && x.Email.Contains(keyword!)))
             .WhereIF(query.Status.HasValue, x => x.Status == query.Status!.Value)
-            .WhereIF(query.OrgId.HasValue, x => x.OrgId == query.OrgId!.Value)
+            .WhereIF(query.OrgId.HasValue, x => x.OrgId == query.OrgId!.Value);
+
+        var currentUserId = _currentUser.RequireUserId();
+        if (!scope.AllData)
+        {
+            if (orgIds.Count > 0 && scope.IncludeSelf)
+            {
+                queryable = queryable.Where(x =>
+                    x.Id == currentUserId || (x.OrgId != null && orgIds.Contains(x.OrgId.Value)));
+            }
+            else if (orgIds.Count > 0)
+            {
+                queryable = queryable.Where(x => x.OrgId != null && orgIds.Contains(x.OrgId.Value));
+            }
+            else
+            {
+                queryable = queryable.Where(x => x.Id == currentUserId);
+            }
+        }
+
+        var users = await queryable
             .OrderBy(x => x.Id, OrderByType.Asc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
 
@@ -66,6 +105,7 @@ public class UserService
     public async Task<UserDto> GetAsync(long id)
     {
         var user = await GetEntityAsync(id);
+        await EnsureUserAccessAsync(user);
         var roles = await LoadRolesOfUserAsync(user.Id);
         var positions = await LoadPositionsOfUserAsync(user.Id);
         string? orgName = null;
@@ -89,6 +129,7 @@ public class UserService
 
         _passwordPolicy.ValidateOrThrow(request.Password);
         await ValidateOrgAsync(request.OrgId);
+        await EnsureOrgAccessAsync(request.OrgId);
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
         var positionIds = await NormalizePositionIdsAsync(request.PositionIds);
 
@@ -122,6 +163,7 @@ public class UserService
     public async Task UpdateAsync(long id, UpdateUserRequest request, long currentUserId, string currentAccount)
     {
         var user = await GetEntityAsync(id);
+        await EnsureUserAccessAsync(user);
 
         if (request.Status != 1 && user.IsSuperAdmin)
         {
@@ -134,6 +176,10 @@ public class UserService
         }
 
         await ValidateOrgAsync(request.OrgId);
+        if (request.OrgId != user.OrgId)
+        {
+            await EnsureOrgAccessAsync(request.OrgId);
+        }
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
         var positionIds = await NormalizePositionIdsAsync(request.PositionIds);
 
@@ -164,6 +210,7 @@ public class UserService
     public async Task DeleteAsync(long id, long currentUserId, string currentAccount)
     {
         var user = await GetEntityAsync(id);
+        await EnsureUserAccessAsync(user);
         if (id == currentUserId)
         {
             throw new BusinessException("不能删除当前登录用户");
@@ -192,6 +239,7 @@ public class UserService
     public async Task ResetPasswordAsync(long id, ResetPasswordRequest request, string currentAccount)
     {
         var user = await GetEntityAsync(id);
+        await EnsureUserAccessAsync(user);
         _passwordPolicy.ValidateOrThrow(request.NewPassword);
 
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
@@ -210,6 +258,7 @@ public class UserService
     public async Task AssignRolesAsync(long id, AssignRolesRequest request)
     {
         var user = await GetEntityAsync(id);
+        await EnsureUserAccessAsync(user);
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
         await _db.ExecuteInTransactionAsync(async () => await ReplaceUserRolesAsync(user.Id, roleIds));
         _permissionService.InvalidateUser(id);
@@ -218,6 +267,7 @@ public class UserService
     public async Task UpdateStatusAsync(long id, UpdateUserStatusRequest request, long currentUserId, string currentAccount)
     {
         var user = await GetEntityAsync(id);
+        await EnsureUserAccessAsync(user);
         if (request.Status != 1 && user.IsSuperAdmin)
         {
             throw new BusinessException("不能禁用超级管理员");
@@ -253,6 +303,43 @@ public class UserService
         }
 
         return user;
+    }
+
+    private async Task EnsureUserAccessAsync(SysUser target)
+    {
+        var currentUserId = _currentUser.RequireUserId();
+        var scope = await _dataScopeService.GetUserScopeAsync(currentUserId);
+        if (scope.AllData)
+        {
+            return;
+        }
+
+        if (scope.IncludeSelf && target.Id == currentUserId)
+        {
+            return;
+        }
+
+        if (target.OrgId.HasValue && scope.OrgIds.Contains(target.OrgId.Value))
+        {
+            return;
+        }
+
+        throw new BusinessException("无权操作该用户数据", 403);
+    }
+
+    private async Task EnsureOrgAccessAsync(long? orgId)
+    {
+        var currentUserId = _currentUser.RequireUserId();
+        var scope = await _dataScopeService.GetUserScopeAsync(currentUserId);
+        if (scope.AllData)
+        {
+            return;
+        }
+
+        if (!orgId.HasValue || !scope.OrgIds.Contains(orgId.Value))
+        {
+            throw new BusinessException("无权将用户归属到该机构", 403);
+        }
     }
 
     private async Task ValidateOrgAsync(long? orgId)

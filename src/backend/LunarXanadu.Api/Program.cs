@@ -39,9 +39,21 @@ if (Encoding.UTF8.GetByteCount(jwtSettings.SecretKey) < 32)
 }
 
 var securitySettings = builder.Configuration.GetSection("Security").Get<SecuritySettings>() ?? new SecuritySettings();
+var fileStorageSection = builder.Configuration.GetSection("FileStorage");
+var fileStorageSettings = new FileStorageSettings
+{
+    RootPath = fileStorageSection["RootPath"] ?? "Data/uploads",
+    MaxSizeMb = long.TryParse(fileStorageSection["MaxSizeMb"], out var maxSizeMb) ? maxSizeMb : 10,
+    AllowedExtensions = fileStorageSection.GetSection("AllowedExtensions").Get<string[]>() ?? new FileStorageSettings().AllowedExtensions
+};
+if (!Path.IsPathRooted(fileStorageSettings.RootPath))
+{
+    fileStorageSettings.RootPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, fileStorageSettings.RootPath));
+}
 
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
+builder.Services.AddSingleton(fileStorageSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -83,11 +95,13 @@ builder.Services.AddSingleton<PasswordPolicyService>();
 builder.Services.AddSingleton<CaptchaService>();
 builder.Services.AddScoped<LogService>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<DataScopeService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<RoleService>();
 builder.Services.AddScoped<MenuService>();
 builder.Services.AddScoped<OrgService>();
 builder.Services.AddScoped<PositionService>();
+builder.Services.AddScoped<FileService>();
 builder.Services.AddScoped<DictService>();
 builder.Services.AddScoped<ConfigService>();
 builder.Services.AddScoped<DashboardService>();

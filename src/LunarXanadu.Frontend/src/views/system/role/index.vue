@@ -103,6 +103,16 @@
         <a-form-item label="数据范围" name="dataScope">
           <a-select v-model:value="form.dataScope" :options="dataScopeOptions" />
         </a-form-item>
+        <a-form-item v-if="form.dataScope === 5" label="自定义机构" name="dataScopeOrgIds">
+          <a-tree-select
+            v-model:value="form.dataScopeOrgIds"
+            :tree-data="orgTreeSelect"
+            multiple
+            placeholder="请选择可查看数据的机构"
+            tree-default-expand-all
+            allow-clear
+          />
+        </a-form-item>
         <a-form-item label="备注" name="remark">
           <a-textarea v-model:value="form.remark" :rows="3" :maxlength="512" placeholder="选填" />
         </a-form-item>
@@ -142,6 +152,7 @@ import {
   createRole,
   deleteRole,
   getMenuTree,
+  getOrgTree,
   getRole,
   getRoles,
   updateRole,
@@ -154,6 +165,7 @@ const can = (code) => userStore.hasPermission(code);
 
 const loading = ref(false);
 const rows = ref([]);
+const orgTree = ref([]);
 const query = reactive({ keyword: '', status: undefined });
 const pagination = reactive({
   current: 1,
@@ -177,6 +189,15 @@ const dataScopeOptions = [
 ];
 const dataScopeLabels = Object.fromEntries(dataScopeOptions.map((item) => [item.value, item.label]));
 
+function mapOrgNodes(nodes) {
+  return (nodes || []).map((node) => ({
+    title: node.name,
+    value: node.id,
+    ...(node.children?.length ? { children: mapOrgNodes(node.children) } : {}),
+  }));
+}
+const orgTreeSelect = computed(() => mapOrgNodes(orgTree.value));
+
 const columns = [
   { title: '角色编码', dataIndex: 'code', key: 'code', width: 160 },
   { title: '角色名称', dataIndex: 'name', key: 'name', width: 150 },
@@ -190,7 +211,7 @@ const columns = [
 
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null, isSuperAdminRole: false });
 const formRef = ref();
-const emptyForm = () => ({ code: '', name: '', sort: 0, status: 1, dataScope: 1, remark: '' });
+const emptyForm = () => ({ code: '', name: '', sort: 0, status: 1, dataScope: 1, dataScopeOrgIds: [], remark: '' });
 const form = reactive(emptyForm());
 const rules = {
   code: [
@@ -248,6 +269,14 @@ function expandWithAncestors(keys) {
   return [...result];
 }
 
+async function loadOrgs() {
+  try {
+    orgTree.value = (await getOrgTree()) || [];
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+
 async function loadData() {
   loading.value = true;
   try {
@@ -292,17 +321,24 @@ function openCreate() {
   modal.open = true;
 }
 
-function openEdit(record) {
+async function openEdit(record) {
+  let detail = record;
+  try {
+    detail = await getRole(record.id);
+  } catch {
+    // 获取详情失败时使用列表数据。
+  }
   modal.mode = 'edit';
-  modal.editingId = record.id;
-  modal.isSuperAdminRole = record.code === 'super_admin';
+  modal.editingId = detail.id;
+  modal.isSuperAdminRole = detail.code === 'super_admin';
   Object.assign(form, {
-    code: record.code,
-    name: record.name,
-    sort: record.sort,
-    status: record.status,
-    dataScope: record.dataScope,
-    remark: record.remark || '',
+    code: detail.code,
+    name: detail.name,
+    sort: detail.sort,
+    status: detail.status,
+    dataScope: detail.dataScope,
+    dataScopeOrgIds: [...(detail.dataScopeOrgIds || [])],
+    remark: detail.remark || '',
   });
   modal.open = true;
 }
@@ -321,6 +357,7 @@ async function handleSave() {
     sort: form.sort || 0,
     status: form.status,
     dataScope: form.dataScope,
+    dataScopeOrgIds: form.dataScope === 5 ? form.dataScopeOrgIds || [] : [],
     remark: form.remark?.trim() || null,
   };
   try {
@@ -396,5 +433,8 @@ async function handleAssignSave() {
   }
 }
 
-onMounted(loadData);
+onMounted(async () => {
+  await loadOrgs();
+  await loadData();
+});
 </script>

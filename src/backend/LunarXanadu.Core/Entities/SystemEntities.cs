@@ -172,6 +172,51 @@ public class SysOrg : EntityBase
     public string? Remark { get; set; }
 }
 
+[SugarTable("sys_role_data_scope_org")]
+[SugarIndex("ux_sys_role_data_scope_org", nameof(RoleId), OrderByType.Asc, nameof(OrgId), OrderByType.Asc, true)]
+public class SysRoleDataScopeOrg
+{
+    [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
+    public long Id { get; set; }
+
+    [SugarColumn(ColumnName = "role_id", IsNullable = false)]
+    public long RoleId { get; set; }
+
+    [SugarColumn(ColumnName = "org_id", IsNullable = false)]
+    public long OrgId { get; set; }
+
+    [SugarColumn(ColumnName = "create_time", IsNullable = false)]
+    public DateTime CreateTime { get; set; } = DateTime.Now;
+}
+
+[SugarTable("sys_file")]
+public class SysFile : EntityBase
+{
+    [SugarColumn(ColumnName = "original_name", Length = 256, IsNullable = false)]
+    public string OriginalName { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "stored_name", Length = 128, IsNullable = false)]
+    public string StoredName { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "extension", Length = 32, IsNullable = false)]
+    public string Extension { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "size", IsNullable = false)]
+    public long Size { get; set; }
+
+    [SugarColumn(ColumnName = "content_type", Length = 128, IsNullable = true)]
+    public string? ContentType { get; set; }
+
+    [SugarColumn(ColumnName = "storage_path", Length = 512, IsNullable = false)]
+    public string StoragePath { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "url", Length = 256, IsNullable = false)]
+    public string Url { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "provider", Length = 32, IsNullable = false)]
+    public string Provider { get; set; } = "local";
+}
+
 [SugarTable("sys_position")]
 [SugarIndex("ux_sys_position_code", nameof(Code), OrderByType.Asc, true)]
 public class SysPosition : EntityBase

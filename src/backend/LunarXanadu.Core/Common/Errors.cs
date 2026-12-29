@@ -87,6 +87,13 @@ public static class PermissionCodes
         public const string Delete = "system:config:delete";
     }
 
+    public static class File
+    {
+        public const string List = "system:file:list";
+        public const string Upload = "system:file:upload";
+        public const string Delete = "system:file:delete";
+    }
+
     public static class Log
     {
         public const string Login = "system:log:login";

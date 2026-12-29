@@ -25,6 +25,8 @@ public static class DbInitializer
         db.CodeFirst.InitTables<SysUserPosition>();
         db.CodeFirst.InitTables<SysUserRole>();
         db.CodeFirst.InitTables<SysRoleMenu>();
+        db.CodeFirst.InitTables<SysRoleDataScopeOrg>();
+        db.CodeFirst.InitTables<SysFile>();
         db.CodeFirst.InitTables<SysDictType>();
         db.CodeFirst.InitTables<SysDictData>();
         db.CodeFirst.InitTables<SysConfig>();
@@ -151,6 +153,76 @@ public static class DbInitializer
                 await AddButton("新增职位", PermissionCodes.Position.Create, 1);
                 await AddButton("编辑职位", PermissionCodes.Position.Update, 2);
                 await AddButton("删除职位", PermissionCodes.Position.Delete, 3);
+
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is not null)
+                {
+                    var links = newMenuIds.Select(menuId => new SysRoleMenu
+                    {
+                        RoleId = superRole.Id,
+                        MenuId = menuId,
+                        CreateTime = now
+                    }).ToList();
+                    await db.Insertable(links).ExecuteCommandAsync();
+                }
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.File.List && !x.IsDeleted))
+            {
+                var systemDir = await db.Queryable<SysMenu>()
+                    .Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted)
+                    .FirstAsync();
+                var parentId = systemDir?.Id ?? 0;
+                var newMenuIds = new List<long>();
+
+                var fileMenuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = "文件管理",
+                    Type = 2,
+                    Path = "/system/file",
+                    Component = "system/file/index",
+                    PermissionCode = PermissionCodes.File.List,
+                    Icon = "FolderOutlined",
+                    Sort = 7,
+                    Visible = true,
+                    KeepAlive = true,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                newMenuIds.Add(fileMenuId);
+
+                var uploadButtonId = await db.Insertable(new SysMenu
+                {
+                    ParentId = fileMenuId,
+                    Name = "上传文件",
+                    Type = 3,
+                    PermissionCode = PermissionCodes.File.Upload,
+                    Sort = 1,
+                    Visible = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                newMenuIds.Add(uploadButtonId);
+
+                var deleteButtonId = await db.Insertable(new SysMenu
+                {
+                    ParentId = fileMenuId,
+                    Name = "删除文件",
+                    Type = 3,
+                    PermissionCode = PermissionCodes.File.Delete,
+                    Sort = 2,
+                    Visible = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                newMenuIds.Add(deleteButtonId);
 
                 var superRole = await db.Queryable<SysRole>()
                     .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)

@@ -145,6 +145,7 @@ public class RoleDto
     public string? Remark { get; set; }
     public DateTime CreateTime { get; set; }
     public List<long> MenuIds { get; set; } = [];
+    public List<long> DataScopeOrgIds { get; set; } = [];
 }
 
 public class CreateRoleRequest
@@ -164,6 +165,8 @@ public class CreateRoleRequest
 
     [Range(1, 5, ErrorMessage = "数据范围取值不正确")]
     public int DataScope { get; set; } = 1;
+
+    public List<long> DataScopeOrgIds { get; set; } = [];
 
     [StringLength(512, ErrorMessage = "备注长度不能超过 512")]
     public string? Remark { get; set; }
@@ -478,6 +481,28 @@ public class CreateConfigRequest
 
 public class UpdateConfigRequest : CreateConfigRequest
 {
+}
+
+#endregion
+
+#region Files
+
+public class FileQuery : PagedQuery
+{
+    public string? Extension { get; set; }
+}
+
+public class FileDto
+{
+    public long Id { get; set; }
+    public string OriginalName { get; set; } = string.Empty;
+    public string Extension { get; set; } = string.Empty;
+    public long Size { get; set; }
+    public string? ContentType { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public string Provider { get; set; } = "local";
+    public string? CreateBy { get; set; }
+    public DateTime CreateTime { get; set; }
 }
 
 #endregion

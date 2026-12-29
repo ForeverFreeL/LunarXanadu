@@ -74,9 +74,10 @@ npm run dev
 - 登录接口按 IP 限流
 - 安全响应头（CSP、X-Frame-Options 等）
 - 用户自行修改密码（成功后强制重新登录）
-- 用户管理（分页、新增、编辑、删除、重置密码、分配角色、分配职位、启停用）
-- 角色管理（新增、编辑、删除、分配菜单权限）
+- 用户管理（分页、新增、编辑、删除、重置密码、分配角色、分配职位、启用/停用、数据范围过滤）
+- 角色管理（新增、编辑、删除、分配菜单权限、角色数据范围与自定义机构）
 - 职位管理（新增、编辑、删除）
+- 文件管理（本地存储、上传、下载、列表、删除）
 - 菜单管理（目录、菜单、按钮三级类型，树形结构）
 - 机构管理（树形结构）
 - 字典管理（字典类型、字典数据）
@@ -112,8 +113,8 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：64 项全部通过
-- 浏览器 E2E：23 项全部通过，无控制台报错
+- 接口冒烟：97 项全部通过
+- 浏览器 E2E：25 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -122,8 +123,8 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：64 项接口冒烟测试全部通过
-- `scripts/e2e-regression.cjs`：23 项浏览器回归全部通过
+- `scripts/smoke-test.ps1`：97 项接口冒烟测试全部通过
+- `scripts/e2e-regression.cjs`：25 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

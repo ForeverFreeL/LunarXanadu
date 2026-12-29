@@ -103,6 +103,7 @@ function check(condition, name, detail = '') {
     ['/system/position', '职位管理'],
     ['/system/dict', '字典管理'],
     ['/system/config', '系统配置'],
+    ['/system/file', '文件管理'],
     ['/log/login', '登录日志'],
     ['/log/operation', '操作日志'],
     ['/about', '关于项目'],
@@ -125,6 +126,10 @@ function check(condition, name, detail = '') {
   check((await page.locator('.ant-modal').count()) > 0, 'position create modal opens');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
+
+  await page.goto(`${frontendUrl}/system/file`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  check((await page.getByRole('button', { name: /上传文件/ }).count()) > 0, 'file upload button visible');
 
   await page.goto(`${frontendUrl}/system/user`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);

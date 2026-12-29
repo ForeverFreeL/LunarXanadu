@@ -58,6 +58,10 @@ public class RoleService
             .Where(x => x.RoleId == id)
             .Select(x => x.MenuId)
             .ToListAsync();
+        dto.DataScopeOrgIds = await _db.Queryable<SysRoleDataScopeOrg>()
+            .Where(x => x.RoleId == id)
+            .Select(x => x.OrgId)
+            .ToListAsync();
         return dto;
     }
 
@@ -69,6 +73,8 @@ public class RoleService
         {
             throw new BusinessException("角色编码已存在", 409);
         }
+
+        var dataScopeOrgIds = await NormalizeDataScopeOrgIdsAsync(request.DataScope, request.DataScopeOrgIds);
 
         var role = new SysRole
         {
@@ -82,7 +88,14 @@ public class RoleService
             CreateTime = DateTime.Now
         };
 
-        return await _db.Insertable(role).ExecuteReturnBigIdentityAsync();
+        var roleId = 0L;
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            roleId = await _db.Insertable(role).ExecuteReturnBigIdentityAsync();
+            await ReplaceDataScopeOrgsAsync(roleId, dataScopeOrgIds);
+        });
+
+        return roleId;
     }
 
     public async Task UpdateAsync(long id, UpdateRoleRequest request, string currentAccount)
@@ -109,6 +122,8 @@ public class RoleService
             throw new BusinessException("角色编码已存在", 409);
         }
 
+        var dataScopeOrgIds = await NormalizeDataScopeOrgIdsAsync(request.DataScope, request.DataScopeOrgIds);
+
         role.Code = code;
         role.Name = request.Name.Trim();
         role.Sort = request.Sort;
@@ -117,7 +132,11 @@ public class RoleService
         role.Remark = TrimToNull(request.Remark);
         role.UpdateBy = currentAccount;
         role.UpdateTime = DateTime.Now;
-        await _db.Updateable(role).ExecuteCommandAsync();
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            await _db.Updateable(role).ExecuteCommandAsync();
+            await ReplaceDataScopeOrgsAsync(role.Id, dataScopeOrgIds);
+        });
 
         _permissionService.InvalidateAll();
     }
@@ -144,6 +163,7 @@ public class RoleService
         {
             await _db.Updateable(role).ExecuteCommandAsync();
             await _db.Deleteable<SysRoleMenu>().Where(x => x.RoleId == id).ExecuteCommandAsync();
+            await _db.Deleteable<SysRoleDataScopeOrg>().Where(x => x.RoleId == id).ExecuteCommandAsync();
         });
 
         _permissionService.InvalidateAll();
@@ -184,6 +204,50 @@ public class RoleService
         });
 
         _permissionService.InvalidateAll();
+    }
+
+    private async Task<List<long>> NormalizeDataScopeOrgIdsAsync(int dataScope, List<long>? orgIds)
+    {
+        if (dataScope != 5)
+        {
+            return [];
+        }
+
+        var ids = (orgIds ?? []).Where(x => x > 0).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            throw new BusinessException("自定义数据范围必须至少选择一个机构");
+        }
+
+        var existing = await _db.Queryable<SysOrg>()
+            .Where(x => ids.Contains(x.Id) && !x.IsDeleted)
+            .Select(x => x.Id)
+            .ToListAsync();
+        if (existing.Count != ids.Count)
+        {
+            throw new BusinessException("数据范围包含无效的机构");
+        }
+
+        return ids;
+    }
+
+    private async Task ReplaceDataScopeOrgsAsync(long roleId, List<long> orgIds)
+    {
+        await _db.Deleteable<SysRoleDataScopeOrg>().Where(x => x.RoleId == roleId).ExecuteCommandAsync();
+        if (orgIds.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        var links = orgIds.Select(orgId => new SysRoleDataScopeOrg
+        {
+            RoleId = roleId,
+            OrgId = orgId,
+            CreateTime = now
+        }).ToList();
+
+        await _db.Insertable(links).ExecuteCommandAsync();
     }
 
     private async Task<SysRole> GetEntityAsync(long id)
