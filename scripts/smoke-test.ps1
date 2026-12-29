@@ -81,6 +81,24 @@ function Flatten-Menus {
     return $result
 }
 
+function Get-JwtPayload {
+    param([string]$Token)
+    if (-not $Token) {
+        return $null
+    }
+    $parts = $Token.Split('.')
+    if ($parts.Length -lt 2) {
+        return $null
+    }
+    $payload = $parts[1].Replace('-', '+').Replace('_', '/')
+    switch ($payload.Length % 4) {
+        2 { $payload += '==' }
+        3 { $payload += '=' }
+    }
+    $bytes = [Convert]::FromBase64String($payload)
+    return ([System.Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json)
+}
+
 function Invoke-UploadFile {
     param(
         [string]$FilePath,
@@ -226,10 +244,12 @@ $fileId = $null
 $smokeFilePath = $null
 $dangerFilePath = $null
 $importedUserId = $null
+$importedToken = $null
+$importedRefreshToken = $null
 $importXlsxPath = $null
 $importTxtPath = $null
 
-Write-Host "=== LunarXanadu V2 Smoke Test ==="
+Write-Host "=== LunarXanadu V3 Smoke Test ==="
 Write-Host "BaseUrl: $BaseUrl"
 
 $health = Invoke-Api -Method GET -Path "/health"
@@ -276,6 +296,26 @@ foreach ($perm in $v2Permissions) {
     }
 }
 Assert-True ($missingV2Permissions.Count -eq 0) "V2 remaining permission menus exist" ("missing=" + ($missingV2Permissions -join ","))
+
+$v3Permissions = @(
+    "system:notice:list",
+    "system:notice:create",
+    "system:notice:update",
+    "system:notice:delete",
+    "system:notice:publish",
+    "system:message:list",
+    "system:message:send",
+    "monitor:online:list",
+    "monitor:online:force-logout"
+)
+$missingV3Permissions = @()
+foreach ($perm in $v3Permissions) {
+    $found = $allMenus | Where-Object { $_.permissionCode -eq $perm } | Select-Object -First 1
+    if ($null -eq $found) {
+        $missingV3Permissions += $perm
+    }
+}
+Assert-True ($missingV3Permissions.Count -eq 0) "V3 permission menus exist" ("missing=" + ($missingV3Permissions -join ","))
 
 $orgTree = Invoke-Api -Method GET -Path "/api/system/orgs/tree" -Token $adminToken
 Assert-True ($orgTree.Status -eq 200 -and $orgTree.Json.data.Count -gt 0) "org tree"
@@ -415,6 +455,20 @@ $forbiddenAgain = Invoke-Api -Method POST -Path "/api/system/users" -Token $smok
     roleIds = @()
 }
 Assert-True ($forbiddenAgain.Status -eq 403) "permission cache invalidated after revoke" "actual=$($forbiddenAgain.Status)"
+
+$forbiddenNotices = Invoke-Api -Method GET -Path "/api/system/notices?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenNotices.Status -eq 403) "forbidden notice list returns 403" "actual=$($forbiddenNotices.Status)"
+$forbiddenOnline = Invoke-Api -Method GET -Path "/api/system/online?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenOnline.Status -eq 403) "forbidden online list returns 403" "actual=$($forbiddenOnline.Status)"
+$forbiddenSendMessage = Invoke-Api -Method POST -Path "/api/system/messages/send" -Token $smokeToken2 -Body @{
+    receiverIds = @(1)
+    title = "Denied"
+    content = "Denied"
+    type = 1
+}
+Assert-True ($forbiddenSendMessage.Status -eq 403) "forbidden send message returns 403" "actual=$($forbiddenSendMessage.Status)"
+$smokeMyMessages = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($smokeMyMessages.Status -eq 200) "personal messages accessible to logged-in user" "actual=$($smokeMyMessages.Status)"
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -782,10 +836,15 @@ $importLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account 
 Assert-True ($importLogin.Status -eq 200 -and $importLogin.Json.data.accessToken) "imported user can login"
 if ($importLogin.Status -eq 200) {
     $importedToken = $importLogin.Json.data.accessToken
+    $importedRefreshToken = $importLogin.Json.data.refreshToken
     $importedExport = Invoke-Api -Method GET -Path "/api/system/users/export" -Token $importedToken
     Assert-True ($importedExport.Status -eq 403) "user export requires permission" ("actual=$($importedExport.Status)")
     $importedCodegen = Invoke-Api -Method GET -Path "/api/codegen/tables" -Token $importedToken
     Assert-True ($importedCodegen.Status -eq 403) "codegen requires permission" ("actual=$($importedCodegen.Status)")
+    $importedNotices = Invoke-Api -Method GET -Path "/api/system/notices?pageIndex=1&pageSize=10" -Token $importedToken
+    Assert-True ($importedNotices.Status -eq 403) "notices require permission" ("actual=$($importedNotices.Status)")
+    $importedOnline = Invoke-Api -Method GET -Path "/api/system/online?pageIndex=1&pageSize=10" -Token $importedToken
+    Assert-True ($importedOnline.Status -eq 403) "online users require permission" ("actual=$($importedOnline.Status)")
 }
 
 $importTxtPath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-import-$suffix.txt"
@@ -851,6 +910,120 @@ $remoteResult = Invoke-Api -Method POST -Path "/api/system/platform/remote-http/
 Assert-True ($remoteResult.Status -eq 200 -and $remoteResult.Json.data.success -eq $true -and $remoteResult.Json.data.statusCode -eq 200 -and $remoteResult.Json.data.body -match "healthy") "remote http get health" ("status=$($remoteResult.Status) content=$($remoteResult.Content)")
 $remoteBad = Invoke-Api -Method POST -Path "/api/system/platform/remote-http/test" -Token $adminToken -Body @{ path = "http://example.com/"; method = "GET" }
 Assert-True ($remoteBad.Status -eq 400) "remote http rejects absolute url" ("actual=$($remoteBad.Status)")
+
+# V3：公告管理、站内消息与在线用户
+$noticeTitle = "Smoke Notice $suffix"
+$noticeCreate = Invoke-Api -Method POST -Path "/api/system/notices" -Token $adminToken -Body @{
+    title = $noticeTitle
+    type = 2
+    content = "V3 smoke notice content"
+    isPinned = $true
+}
+Assert-True ($noticeCreate.Status -eq 200 -and $noticeCreate.Json.data -gt 0) "create notice" ("status=$($noticeCreate.Status) content=$($noticeCreate.Content)")
+$noticeId = $noticeCreate.Json.data
+
+$noticeList = Invoke-Api -Method GET -Path "/api/system/notices?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($noticeTitle))" -Token $adminToken
+Assert-True ($noticeList.Status -eq 200 -and $noticeList.Json.data.total -eq 1 -and $noticeList.Json.data.items[0].status -eq 0 -and $noticeList.Json.data.items[0].isPinned -eq $true) "query notice draft" ("status=$($noticeList.Status) content=$($noticeList.Content)")
+
+$noticeUpdate = Invoke-Api -Method PUT -Path "/api/system/notices/$noticeId" -Token $adminToken -Body @{
+    title = $noticeTitle
+    type = 2
+    content = "V3 smoke notice content updated"
+    isPinned = $true
+}
+Assert-True ($noticeUpdate.Status -eq 200) "update notice" ("status=$($noticeUpdate.Status) content=$($noticeUpdate.Content)")
+
+$unreadBeforePublish = Invoke-Api -Method GET -Path "/api/system/messages/unread-count" -Token $adminToken
+$noticePublish = Invoke-Api -Method POST -Path "/api/system/notices/$noticeId/publish" -Token $adminToken
+Assert-True ($noticePublish.Status -eq 200 -and $noticePublish.Json.data.status -eq 1 -and $noticePublish.Json.data.publishTime) "publish notice" ("status=$($noticePublish.Status) content=$($noticePublish.Content)")
+
+$unreadAfterPublish = Invoke-Api -Method GET -Path "/api/system/messages/unread-count" -Token $adminToken
+Assert-True ($unreadAfterPublish.Status -eq 200 -and $unreadAfterPublish.Json.data -eq ($unreadBeforePublish.Json.data + 1)) "notice publish creates unread message" ("before=$($unreadBeforePublish.Json.data) after=$($unreadAfterPublish.Json.data)")
+
+$noticePublishAgain = Invoke-Api -Method POST -Path "/api/system/notices/$noticeId/publish" -Token $adminToken
+Assert-True ($noticePublishAgain.Status -eq 400) "published notice cannot publish again" ("actual=$($noticePublishAgain.Status)")
+
+$noticeUpdatePublished = Invoke-Api -Method PUT -Path "/api/system/notices/$noticeId" -Token $adminToken -Body @{
+    title = $noticeTitle
+    type = 2
+    content = "should fail"
+    isPinned = $false
+}
+Assert-True ($noticeUpdatePublished.Status -eq 400) "published notice cannot edit" ("actual=$($noticeUpdatePublished.Status)")
+
+$noticeMessages = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($noticeTitle))" -Token $adminToken
+$noticeMessageItem = $noticeMessages.Json.data.items | Where-Object { $_.sourceType -eq "notice" -and [long]$_.sourceId -eq [long]$noticeId } | Select-Object -First 1
+Assert-True ($noticeMessages.Status -eq 200 -and $null -ne $noticeMessageItem -and $noticeMessageItem.isRead -eq $false -and $noticeMessageItem.type -eq 2) "notice message delivered to inbox" ("status=$($noticeMessages.Status) content=$($noticeMessages.Content)")
+
+$markRead = Invoke-Api -Method POST -Path "/api/system/messages/$($noticeMessageItem.id)/read" -Token $adminToken
+Assert-True ($markRead.Status -eq 200 -and $markRead.Json.data.isRead -eq $true) "mark message read"
+$markReadAgain = Invoke-Api -Method POST -Path "/api/system/messages/$($noticeMessageItem.id)/read" -Token $adminToken
+Assert-True ($markReadAgain.Status -eq 200 -and $markReadAgain.Json.data.isRead -eq $true) "mark message read idempotent"
+
+$sendMessageTitle = "Smoke Direct $suffix"
+$sendMessage = Invoke-Api -Method POST -Path "/api/system/messages/send" -Token $adminToken -Body @{
+    receiverIds = @(1)
+    title = $sendMessageTitle
+    content = "V3 direct message"
+    type = 1
+}
+Assert-True ($sendMessage.Status -eq 200 -and $sendMessage.Json.data -eq 1) "send direct message" ("status=$($sendMessage.Status) content=$($sendMessage.Content)")
+
+$directList = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($sendMessageTitle))" -Token $adminToken
+$directItem = $directList.Json.data.items | Select-Object -First 1
+Assert-True ($directList.Status -eq 200 -and $directList.Json.data.total -eq 1 -and $null -ne $directItem -and $directItem.sourceType -eq "direct" -and $directItem.isRead -eq $false) "direct message in my inbox" ("status=$($directList.Status) content=$($directList.Content)")
+
+$unreadCount = Invoke-Api -Method GET -Path "/api/system/messages/unread-count" -Token $adminToken
+Assert-True ($unreadCount.Status -eq 200 -and $unreadCount.Json.data -ge 1) "unread count after direct message" ("actual=$($unreadCount.Json.data)")
+
+$deleteDirect = Invoke-Api -Method DELETE -Path "/api/system/messages/$($directItem.id)" -Token $adminToken
+Assert-True ($deleteDirect.Status -eq 200) "delete my message" ("status=$($deleteDirect.Status) content=$($deleteDirect.Content)")
+$directListAfter = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($sendMessageTitle))" -Token $adminToken
+Assert-True ($directListAfter.Status -eq 200 -and $directListAfter.Json.data.total -eq 0) "deleted message hidden" ("total=$($directListAfter.Json.data.total)")
+
+$markAll = Invoke-Api -Method POST -Path "/api/system/messages/read-all" -Token $adminToken
+Assert-True ($markAll.Status -eq 200) "mark all messages read" ("status=$($markAll.Status)")
+$unreadAfterAll = Invoke-Api -Method GET -Path "/api/system/messages/unread-count" -Token $adminToken
+Assert-True ($unreadAfterAll.Status -eq 200 -and $unreadAfterAll.Json.data -eq 0) "unread count zero after read all" ("actual=$($unreadAfterAll.Json.data)")
+
+$noticeClose = Invoke-Api -Method POST -Path "/api/system/notices/$noticeId/close" -Token $adminToken
+Assert-True ($noticeClose.Status -eq 200 -and $noticeClose.Json.data.status -eq 2) "close notice" ("status=$($noticeClose.Status) content=$($noticeClose.Content)")
+
+$noticeDelete = Invoke-Api -Method DELETE -Path "/api/system/notices/$noticeId" -Token $adminToken
+Assert-True ($noticeDelete.Status -eq 200) "delete notice" ("status=$($noticeDelete.Status) content=$($noticeDelete.Content)")
+$noticeDetailAfterDelete = Invoke-Api -Method GET -Path "/api/system/notices/$noticeId" -Token $adminToken
+Assert-True ($noticeDetailAfterDelete.Status -eq 404) "deleted notice returns 404" ("actual=$($noticeDetailAfterDelete.Status)")
+
+$onlineUnauth = Invoke-Api -Method GET -Path "/api/system/online"
+Assert-True ($onlineUnauth.Status -eq 401) "online list requires login" ("actual=$($onlineUnauth.Status)")
+
+$importedSessionId = ""
+if ($importedToken) {
+    $importedPayload = Get-JwtPayload -Token $importedToken
+    $importedSessionId = [string]$importedPayload.sid
+}
+$onlineBefore = Invoke-Api -Method GET -Path "/api/system/online?pageIndex=1&pageSize=50&keyword=$([uri]::EscapeDataString($importAccount))" -Token $adminToken
+$importedSession = $onlineBefore.Json.data.items | Where-Object { $_.sessionId -eq $importedSessionId } | Select-Object -First 1
+Assert-True ($onlineBefore.Status -eq 200 -and $importedSessionId -and $null -ne $importedSession -and $importedSession.account -eq $importAccount) "online list shows imported session" ("status=$($onlineBefore.Status) sid=$importedSessionId content=$($onlineBefore.Content)")
+
+$importedProfileBefore = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $importedToken
+Assert-True ($importedProfileBefore.Status -eq 200) "imported token valid before force logout" ("actual=$($importedProfileBefore.Status)")
+
+$forceLogout = Invoke-Api -Method DELETE -Path "/api/system/online/$importedSessionId" -Token $adminToken
+Assert-True ($forceLogout.Status -eq 200) "force logout online session" ("status=$($forceLogout.Status) content=$($forceLogout.Content)")
+
+$importedProfileAfter = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $importedToken
+Assert-True ($importedProfileAfter.Status -eq 401) "access token rejected after force logout" ("actual=$($importedProfileAfter.Status)")
+
+$importedRefreshAfter = Invoke-Api -Method POST -Path "/api/auth/refresh" -Body @{ refreshToken = $importedRefreshToken }
+Assert-True ($importedRefreshAfter.Status -eq 401) "refresh token rejected after force logout" ("actual=$($importedRefreshAfter.Status)")
+
+$onlineAfter = Invoke-Api -Method GET -Path "/api/system/online?pageIndex=1&pageSize=50&keyword=$([uri]::EscapeDataString($importAccount))" -Token $adminToken
+$importedSessionAfter = $onlineAfter.Json.data.items | Where-Object { $_.sessionId -eq $importedSessionId } | Select-Object -First 1
+Assert-True ($onlineAfter.Status -eq 200 -and $null -eq $importedSessionAfter) "force logged out session removed from online list" ("status=$($onlineAfter.Status)")
+
+$forceLogoutAgain = Invoke-Api -Method DELETE -Path "/api/system/online/$importedSessionId" -Token $adminToken
+Assert-True ($forceLogoutAgain.Status -eq 404) "force logout missing session returns 404" ("actual=$($forceLogoutAgain.Status)")
 
 $loginLogs = Invoke-Api -Method GET -Path "/api/system/logs/login?pageIndex=1&pageSize=20" -Token $adminToken
 Assert-True ($loginLogs.Status -eq 200 -and $loginLogs.Json.data.total -gt 0) "login logs"

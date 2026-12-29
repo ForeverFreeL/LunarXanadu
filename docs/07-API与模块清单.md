@@ -41,8 +41,8 @@
 | GET | `/captcha` | 匿名（限流） | 获取图形验证码开关、captchaId、SVG 图片 |
 | POST | `/login` | 匿名（限流） | 账号密码登录，验证码开启时需携带 captchaId/captchaCode |
 | POST | `/refresh` | 匿名 | 使用 Refresh Token 刷新 |
-| POST | `/logout` | 登录 | 退出登录，撤销全部 Refresh Token |
-| POST | `/change-password` | 登录 | 修改当前用户密码，成功后撤销全部 Refresh Token |
+| POST | `/logout` | 登录 | 退出登录，撤销当前用户全部 Refresh Token 与在线会话（Access Token 立即失效） |
+| POST | `/change-password` | 登录 | 修改当前用户密码，成功后撤销全部 Refresh Token 与在线会话 |
 | GET | `/profile` | 登录 | 当前用户信息、角色、权限码 |
 | GET | `/menus` | 登录 | 当前用户菜单树（动态路由） |
 
@@ -231,13 +231,54 @@
 | GET | `/id?count=N` | `system:platform:id` | 生成 N 个雪花 ID（1-100），返回字符串数组与 workerId/datacenterId，避免 JS 精度丢失 |
 | POST | `/remote-http/test` | `system:platform:remote-http` | 测试远程 HttpClient 封装，请求体 `{ path, method, body? }`；仅允许相对路径且 Host 命中 `RemoteHttp:AllowedHosts` 白名单 |
 
-## 14. 后续阶段模块
+## 14. 公告管理 `/api/system/notices`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:notice:list` | 公告分页，支持 `keyword`、`type`、`status` 筛选，置顶优先 |
+| GET | `/{id}` | `system:notice:list` | 公告详情 |
+| POST | `` | `system:notice:create` | 新增公告（草稿） |
+| PUT | `/{id}` | `system:notice:update` | 编辑公告；已发布公告需先关闭 |
+| DELETE | `/{id}` | `system:notice:delete` | 软删除公告 |
+| POST | `/{id}/publish` | `system:notice:publish` | 发布公告：状态改为已发布，写入发布人/时间，向所有启用用户写入未读站内消息并推送 `NoticePublished` 事件 |
+| POST | `/{id}/close` | `system:notice:publish` | 关闭已发布公告（状态改为已关闭） |
+
+## 15. 站内消息 `/api/system/messages`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/my` | 登录 | 我的消息分页，支持 `keyword`、`isRead`、`type` 筛选 |
+| GET | `/unread-count` | 登录 | 当前用户未读消息数 |
+| POST | `/{id}/read` | 登录 | 标记单条消息已读（仅本人消息，重复标记幂等） |
+| POST | `/read-all` | 登录 | 当前用户全部未读消息标记已读，返回更新条数 |
+| DELETE | `/{id}` | 登录 | 删除我的消息（仅本人消息） |
+| GET | `/receivers` | `system:message:send` | 查询可接收消息的启用用户（最多 50 条，支持 `keyword`） |
+| POST | `/send` | `system:message:send` | 发送定向站内消息，接收用户最多 200 个，逐个推送 `MessageCreated` 事件 |
+
+## 16. 在线用户 `/api/system/online`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `monitor:online:list` | 在线会话分页，支持 `keyword` 匹配账号/姓名/IP/User-Agent；查询前清理过期会话 |
+| DELETE | `/{sessionId}` | `monitor:online:force-logout` | 强制下线指定会话：写入撤销标记、撤销 Refresh Token、删除会话并推送 `ForceLogout` 事件 |
+
+## 17. 实时通知 Hub `/hubs/notifications`
+
+- 基于 ASP.NET Core SignalR，要求登录（JWT）。WebSocket 握手支持查询参数 `access_token`，也支持 `Authorization: Bearer`。
+- 服务端通过 `IUserIdProvider` 使用 JWT `sub` 声明映射用户；连接建立后加入 `session:{sid}` 分组，用于按会话推送强制下线。
+- 鉴权阶段（`OnTokenValidated`）校验会话：JWT `sid` 对应的在线会话必须存在、未过期且未被撤销，否则返回 401。
+- 服务端推送事件：
+
+| 事件 | 目标 | 负载 |
+| --- | --- | --- |
+| `NoticePublished` | 所有连接 | `{ noticeId, title, type, content, isPinned, publishTime }` |
+| `MessageCreated` | 指定接收用户 | `{ title, content, type, senderName, createTime }` |
+| `ForceLogout` | 指定会话分组 | `{ reason }` |
+
+## 18. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
-- `/api/system/notices`：公告管理
 - `/api/system/jobs`：定时任务
-- `/api/system/online`：在线用户
 - `/api/plugins`：插件管理
 - `/api/workflow`：审批流
-- `/api/messages`：站内消息
 - `/api/oauth`：第三方登录

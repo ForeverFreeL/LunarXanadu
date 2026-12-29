@@ -18,6 +18,7 @@ public class AuthService
     private readonly PasswordPolicyService _passwordPolicy;
     private readonly CaptchaService _captchaService;
     private readonly SecuritySettings _securitySettings;
+    private readonly OnlineSessionService _onlineSessionService;
 
     public AuthService(
         ISqlSugarClient db,
@@ -28,7 +29,8 @@ public class AuthService
         JwtSettings jwtSettings,
         PasswordPolicyService passwordPolicy,
         CaptchaService captchaService,
-        SecuritySettings securitySettings)
+        SecuritySettings securitySettings,
+        OnlineSessionService onlineSessionService)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -39,6 +41,7 @@ public class AuthService
         _passwordPolicy = passwordPolicy;
         _captchaService = captchaService;
         _securitySettings = securitySettings;
+        _onlineSessionService = onlineSessionService;
     }
 
     public async Task<CaptchaResultDto> GetCaptchaAsync()
@@ -100,7 +103,7 @@ public class AuthService
             throw new BusinessException("账号已被禁用", 403);
         }
 
-        var result = await IssueTokensAsync(user);
+        var result = await IssueTokensAsync(user, ip, userAgent, null);
 
         user.FailedLoginCount = 0;
         user.LockoutEndTime = null;
@@ -140,6 +143,15 @@ public class AuthService
             throw new BusinessException("账号已被禁用或不存在", 401);
         }
 
+        var session = await _db.Queryable<SysOnlineSession>()
+            .Where(x => x.RefreshTokenHash == hash)
+            .FirstAsync();
+        if (session is null || await _onlineSessionService.IsRevokedAsync(session.SessionId))
+        {
+            await RevokeTokenAsync(token);
+            throw new BusinessException("登录已失效，请重新登录", 401);
+        }
+
         // 条件更新保证并发刷新时只有一个请求能成功，避免 Refresh Token 重放。
         var affected = await _db.Updateable<SysRefreshToken>()
             .SetColumns(x => new SysRefreshToken { IsRevoked = true, RevokedAt = DateTime.Now })
@@ -151,12 +163,13 @@ public class AuthService
             throw new BusinessException("登录已过期，请重新登录", 401);
         }
 
-        return await IssueTokensAsync(user);
+        return await IssueTokensAsync(user, null, null, session.SessionId);
     }
 
-    public async Task LogoutAsync(long userId)
+    public async Task LogoutAsync(long userId, string? sessionId)
     {
         await RevokeAllRefreshTokensAsync(userId);
+        await _onlineSessionService.RevokeUserSessionsAsync(userId, "您已退出登录", notify: false);
     }
 
     public async Task ChangePasswordAsync(long userId, ChangePasswordRequest request)
@@ -194,8 +207,9 @@ public class AuthService
         user.UpdateTime = DateTime.Now;
         await _db.Updateable(user).ExecuteCommandAsync();
 
-        // 修改密码后撤销全部刷新令牌，要求重新登录。
+        // 修改密码后撤销全部刷新令牌与在线会话，要求重新登录。
         await RevokeAllRefreshTokensAsync(userId);
+        await _onlineSessionService.RevokeUserSessionsAsync(userId, "密码已修改，请重新登录", notify: false);
     }
 
     public async Task<UserProfileDto> GetProfileAsync(long userId)
@@ -314,19 +328,33 @@ public class AuthService
         return TreeBuilder.BuildMenuTree(menus);
     }
 
-    private async Task<LoginResult> IssueTokensAsync(SysUser user)
+    private async Task<LoginResult> IssueTokensAsync(SysUser user, string? ip, string? userAgent, string? existingSessionId)
     {
-        var (accessToken, expiresInSeconds) = _tokenService.CreateAccessToken(user);
+        var now = DateTime.Now;
+        var createNewSession = string.IsNullOrWhiteSpace(existingSessionId);
+        var sessionId = createNewSession ? Guid.NewGuid().ToString("N") : existingSessionId!;
+        var (accessToken, expiresInSeconds) = _tokenService.CreateAccessToken(user, sessionId);
         var refreshToken = _tokenService.CreateRefreshToken();
         var refreshTokenHash = _tokenService.HashRefreshToken(refreshToken);
+        var refreshExpiresAt = now.AddDays(_jwtSettings.RefreshTokenDays);
+
+        await _onlineSessionService.SaveIssuedSessionAsync(
+            user,
+            sessionId,
+            refreshTokenHash,
+            createNewSession,
+            ip,
+            userAgent,
+            now,
+            refreshExpiresAt);
 
         await _db.Insertable(new SysRefreshToken
         {
             UserId = user.Id,
             TokenHash = refreshTokenHash,
-            ExpiresAt = DateTime.Now.AddDays(_jwtSettings.RefreshTokenDays),
+            ExpiresAt = refreshExpiresAt,
             IsRevoked = false,
-            CreatedAt = DateTime.Now
+            CreatedAt = now
         }).ExecuteCommandAsync();
 
         return new LoginResult

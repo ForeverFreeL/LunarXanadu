@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ant-design/icons-vue": "^7.0.1",
+    "@microsoft/signalr": "^11.0.0",
     "ant-design-vue": "^4.2.6",
     "axios": "^1.23.0",
     "dayjs": "^1.11.23",

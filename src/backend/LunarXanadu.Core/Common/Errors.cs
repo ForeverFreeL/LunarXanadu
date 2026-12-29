@@ -114,4 +114,25 @@ public static class PermissionCodes
         public const string Id = "system:platform:id";
         public const string RemoteHttp = "system:platform:remote-http";
     }
+
+    public static class Notice
+    {
+        public const string List = "system:notice:list";
+        public const string Create = "system:notice:create";
+        public const string Update = "system:notice:update";
+        public const string Delete = "system:notice:delete";
+        public const string Publish = "system:notice:publish";
+    }
+
+    public static class Message
+    {
+        public const string List = "system:message:list";
+        public const string Send = "system:message:send";
+    }
+
+    public static class Online
+    {
+        public const string List = "monitor:online:list";
+        public const string ForceLogout = "monitor:online:force-logout";
+    }
 }

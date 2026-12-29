@@ -112,7 +112,10 @@ function check(condition, name, detail = '') {
   check(
     dashboardText.includes('系统管理') &&
       dashboardText.includes('职位管理') &&
-      dashboardText.includes('日志管理'),
+      dashboardText.includes('日志管理') &&
+      dashboardText.includes('公告管理') &&
+      dashboardText.includes('消息中心') &&
+      dashboardText.includes('在线用户'),
     'dynamic sidebar menus rendered',
   );
 
@@ -128,6 +131,9 @@ function check(condition, name, detail = '') {
     ['/log/login', '登录日志'],
     ['/log/operation', '操作日志'],
     ['/system/codegen', '代码生成'],
+    ['/system/notice', '公告管理'],
+    ['/message', '消息中心'],
+    ['/monitor/online', '在线用户'],
     ['/about', '关于项目'],
   ];
 
@@ -252,15 +258,234 @@ function check(condition, name, detail = '') {
     'codegen UI generate shows menu sql',
   );
 
+  // V3：公告管理、消息中心、实时通知与在线用户
   let adminToken = null;
-  let captchaConfig = null;
+  let adminId = null;
+  const apiHeaders = () => ({ Authorization: `Bearer ${adminToken}` });
+  const badgeCount = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('[data-testid="message-badge"] .ant-badge-count');
+      if (!el) {
+        return 0;
+      }
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') {
+        return 0;
+      }
+      return Number((el.textContent || '').replace(/\D/g, '')) || 0;
+    });
+  const waitBadgeGreaterThan = async (previous, timeout = 5000) => {
+    try {
+      await page.waitForFunction(
+        (prev) => {
+          const el = document.querySelector('[data-testid="message-badge"] .ant-badge-count');
+          if (!el) {
+            return false;
+          }
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') {
+            return false;
+          }
+          return Number((el.textContent || '').replace(/\D/g, '')) > prev;
+        },
+        previous,
+        { timeout },
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const waitToast = async (text, timeout = 8000) => {
+    try {
+      await page.locator('.ant-message').getByText(text, { exact: false }).first().waitFor({
+        state: 'visible',
+        timeout,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   try {
     const loginResponse = await page.request.post(`${apiUrl}/api/auth/login`, {
       data: { account: 'admin', password: 'Admin@123456' },
     });
     const loginBody = await loginResponse.json();
     adminToken = loginBody?.data?.accessToken || null;
-    const headers = { Authorization: `Bearer ${adminToken}` };
+    const profileResponse = await page.request.get(`${apiUrl}/api/auth/profile`, { headers: apiHeaders() });
+    const profileBody = await profileResponse.json();
+    adminId = profileBody?.data?.id || null;
+    check(!!adminToken && !!adminId, 'admin api login for realtime tests');
+  } catch (error) {
+    fail('admin api login for realtime tests', error.message);
+  }
+
+  // 公告管理页面：新增并发布公告
+  await page.goto(`${frontendUrl}/system/notice`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+  check(
+    (await page.locator('[data-testid="notice-create"]').count()) === 1 &&
+      (await page.locator('tbody tr').count()) >= 0,
+    'notice page rendered',
+  );
+  const uiNoticeTitle = `E2E UI Notice ${Date.now()}`;
+  try {
+    await page.locator('[data-testid="notice-create"]').click();
+    await page.locator('[data-testid="notice-title"]').fill(uiNoticeTitle);
+    await page.locator('[data-testid="notice-content"]').fill('Created from E2E UI');
+    await page.locator('.ant-modal-footer .ant-btn-primary').click();
+    const createdRow = page.locator('tbody tr', { hasText: uiNoticeTitle }).first();
+    await createdRow.waitFor({ state: 'visible', timeout: 8000 });
+    check(true, 'notice created via UI');
+    await createdRow.getByRole('button', { name: /发\s*布/ }).click();
+    await page.waitForTimeout(900);
+    const publishedText = await page.locator('tbody tr', { hasText: uiNoticeTitle }).first().innerText();
+    check(publishedText.includes('已发布'), 'notice published via UI');
+  } catch (error) {
+    fail('notice UI create and publish', error.message);
+  }
+
+  // 实时通知：API 发布公告与发送定向消息
+  if (adminToken && adminId) {
+    await page.goto(`${frontendUrl}/dashboard`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(900);
+    const beforeNotice = await badgeCount();
+    const rtNoticeTitle = `E2E RT Notice ${Date.now()}`;
+    try {
+      const createResp = await page.request.post(`${apiUrl}/api/system/notices`, {
+        headers: apiHeaders(),
+        data: { title: rtNoticeTitle, type: 2, content: 'Realtime notice content', isPinned: false },
+      });
+      const createBody = await createResp.json();
+      const rtNoticeId = createBody?.data;
+      check(!!rtNoticeId, 'realtime notice created via api');
+      if (rtNoticeId) {
+        await page.request.post(`${apiUrl}/api/system/notices/${rtNoticeId}/publish`, {
+          headers: apiHeaders(),
+        });
+        check(await waitToast(`新公告：${rtNoticeTitle}`), 'realtime notice event delivered');
+        const incremented = await waitBadgeGreaterThan(beforeNotice);
+        check(incremented && (await badgeCount()) > beforeNotice, 'unread badge increments after notice event');
+      }
+    } catch (error) {
+      fail('realtime notice delivery', error.message);
+    }
+
+    const beforeMessage = await badgeCount();
+    const rtMessageTitle = `E2E RT Message ${Date.now()}`;
+    try {
+      await page.request.post(`${apiUrl}/api/system/messages/send`, {
+        headers: apiHeaders(),
+        data: {
+          receiverIds: [adminId],
+          title: rtMessageTitle,
+          content: 'Realtime direct message',
+          type: 1,
+        },
+      });
+      check(await waitToast(`新消息：${rtMessageTitle}`), 'realtime message event delivered');
+      const incremented = await waitBadgeGreaterThan(beforeMessage);
+      check(incremented && (await badgeCount()) > beforeMessage, 'unread badge increments after message event');
+    } catch (error) {
+      fail('realtime message delivery', error.message);
+    }
+
+    // 顶栏消息抽屉与消息中心页面
+    try {
+      await page.locator('[data-testid="message-bell"]').click();
+      await page.locator('[data-testid="message-drawer"]').waitFor({ state: 'visible', timeout: 5000 });
+      await page.waitForTimeout(600);
+      const drawerText = await page.locator('[data-testid="message-drawer"]').innerText();
+      check(drawerText.includes(rtMessageTitle), 'message drawer shows realtime message');
+      await page.locator('[data-testid="drawer-read-all"]').click();
+      await page.waitForTimeout(600);
+      check((await badgeCount()) === 0, 'read all in drawer clears unread badge');
+      await page.locator('[data-testid="drawer-view-all"]').click();
+      await page.waitForURL('**/message', { timeout: 5000 });
+      await page.waitForTimeout(600);
+      const messagePageText = await page.locator('body').innerText();
+      check(messagePageText.includes(rtMessageTitle), 'message center shows realtime message');
+    } catch (error) {
+      fail('message drawer and center', error.message);
+    }
+  }
+
+  // 在线用户与强制下线（独立浏览器上下文模拟被下线会话）
+  await page.goto(`${frontendUrl}/monitor/online`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+  check(
+    (await page.locator('tbody tr').count()) > 0 &&
+      (await page.locator('th').allInnerTexts()).some((text) => text.includes('会话过期')),
+    'online page rendered',
+  );
+
+  const victimContext = await browser.newContext();
+  try {
+    const victimPage = await victimContext.newPage();
+    const victimErrors = [];
+    victimPage.on('pageerror', (error) => victimErrors.push(`pageerror: ${error.message}`));
+    victimPage.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        victimErrors.push(`console: ${msg.text()}`);
+      }
+    });
+    await victimPage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
+    await victimPage.locator('input').nth(0).fill('admin');
+    await victimPage.locator('input[type="password"]').fill('Admin@123456');
+    await victimPage.getByRole('button', { name: /登\s*录/ }).click();
+    try {
+      await victimPage.waitForURL('**/dashboard', { timeout: 15000 });
+    } catch (navError) {
+      const bodyText = await victimPage.locator('body').innerText().catch(() => '');
+      throw new Error(
+        `${navError.message} | url=${victimPage.url()} | body=${bodyText.slice(0, 300).replace(/\s+/g, ' ')} | errors=${victimErrors.slice(0, 3).join(';')}`,
+      );
+    }
+    await victimPage.waitForTimeout(1200);
+    const victimToken = await victimPage.evaluate(() => localStorage.getItem('lunarxanadu_access_token'));
+    const victimPayload = JSON.parse(
+      Buffer.from(
+        String(victimToken).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'),
+        'base64',
+      ).toString('utf8'),
+    );
+    const victimSid = victimPayload.sid;
+    check(!!victimSid, 'victim session id parsed');
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const victimRow = page.locator(`tr[data-session-id="${victimSid}"]`).first();
+    await victimRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await victimRow.count()) === 1, 'victim session visible in online list');
+    await victimRow.getByRole('button', { name: /强制下线/ }).click();
+    await page.locator('.ant-modal-confirm .ant-btn-dangerous').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('.ant-modal-confirm .ant-btn-dangerous').click();
+    await victimPage.waitForURL('**/login**', { timeout: 8000 });
+    const victimTokens = await victimPage.evaluate(() => ({
+      access: localStorage.getItem('lunarxanadu_access_token'),
+      refresh: localStorage.getItem('lunarxanadu_refresh_token'),
+    }));
+    check(
+      victimPage.url().includes('/login') && !victimTokens.access && !victimTokens.refresh,
+      'force logout redirects victim to login and clears tokens',
+    );
+    const oldTokenResp = await page.request.get(`${apiUrl}/api/auth/profile`, {
+      headers: { Authorization: `Bearer ${victimToken}` },
+    });
+    check(oldTokenResp.status() === 401, 'force logged out token rejected', `status=${oldTokenResp.status()}`);
+    check(victimErrors.length === 0, 'victim page has no console errors', JSON.stringify(victimErrors.slice(0, 5)));
+  } catch (error) {
+    fail('online force logout scenario', error.message);
+  } finally {
+    await victimContext.close();
+  }
+
+  // 验证码 UI 场景
+  let captchaConfig = null;
+  try {
+    const headers = apiHeaders();
     const configResponse = await page.request.get(`${apiUrl}/api/system/configs?pageIndex=1&pageSize=50`, { headers });
     const configBody = await configResponse.json();
     captchaConfig = (configBody?.data?.items || []).find((item) => item.configKey === 'system.login.captcha.enabled');

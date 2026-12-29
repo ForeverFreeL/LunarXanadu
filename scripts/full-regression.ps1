@@ -127,6 +127,7 @@ $oldConnectionString = $env:ConnectionStrings__Default
 $oldFileStorageRoot = $env:FileStorage__RootPath
 $oldCodeGenOutput = $env:CodeGen__OutputPath
 $oldRemoteHttpBase = $env:RemoteHttp__BaseAddress
+$oldLoginPermitLimit = $env:Security__RateLimit__LoginPermitLimit
 $apiProcess = $null
 $frontendProcess = $null
 $failed = $false
@@ -137,6 +138,8 @@ try {
     $env:FileStorage__RootPath = $uploadRoot
     $env:CodeGen__OutputPath = $codegenRoot
     $env:RemoteHttp__BaseAddress = "$apiBase/"
+    # Smoke and E2E run against the same instance; relax login rate limit to avoid interference.
+    $env:Security__RateLimit__LoginPermitLimit = "200"
     $apiProcess = Start-Process -FilePath "dotnet" -ArgumentList @($apiDll, "--urls", $apiBase) -WorkingDirectory $apiWorkDir -PassThru -RedirectStandardOutput $apiLog -RedirectStandardError $apiErrLog -WindowStyle Hidden
     Wait-Http -Url "$apiBase/health" -Description "backend health"
 
@@ -212,6 +215,11 @@ try {
         Remove-Item Env:RemoteHttp__BaseAddress -ErrorAction SilentlyContinue
     } else {
         $env:RemoteHttp__BaseAddress = $oldRemoteHttpBase
+    }
+    if ($null -eq $oldLoginPermitLimit) {
+        Remove-Item Env:Security__RateLimit__LoginPermitLimit -ErrorAction SilentlyContinue
+    } else {
+        $env:Security__RateLimit__LoginPermitLimit = $oldLoginPermitLimit
     }
 }
 

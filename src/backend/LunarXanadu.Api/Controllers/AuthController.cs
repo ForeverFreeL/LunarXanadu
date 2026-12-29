@@ -51,7 +51,7 @@ public class AuthController : ControllerBase
     [HttpPost("logout")]
     public async Task<ApiResult<object?>> Logout()
     {
-        await _authService.LogoutAsync(_currentUser.RequireUserId());
+        await _authService.LogoutAsync(_currentUser.RequireUserId(), _currentUser.SessionId);
         return ApiResult.Ok(null, "退出成功");
     }
 

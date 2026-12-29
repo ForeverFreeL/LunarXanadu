@@ -22,8 +22,9 @@ public class JwtTokenService : ITokenService
         _credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
     }
 
-    public (string AccessToken, int ExpiresInSeconds) CreateAccessToken(SysUser user)
+    public (string AccessToken, int ExpiresInSeconds) CreateAccessToken(SysUser user, string sessionId)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         var now = DateTime.UtcNow;
         var expires = now.AddMinutes(_settings.AccessTokenMinutes);
         var claims = new List<Claim>
@@ -32,7 +33,8 @@ public class JwtTokenService : ITokenService
             new("account", user.Account),
             new("name", user.Name),
             new("super", user.IsSuperAdmin ? "true" : "false"),
-            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N"))
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
+            new("sid", sessionId)
         };
 
         var token = new JwtSecurityToken(

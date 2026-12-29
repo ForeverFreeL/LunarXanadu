@@ -4,10 +4,10 @@
 
 ## 技术栈
 
-- 后端：.NET 10 + ASP.NET Core + SqlSugar
+- 后端：.NET 10 + ASP.NET Core + SqlSugar + SignalR
 - 数据库：默认 SQLite（零配置），架构支持切换 MySQL / PostgreSQL / SQL Server
-- 前端：Vue 3 + Ant Design Vue + Vite + JavaScript
-- 认证：JWT Access Token + Refresh Token
+- 前端：Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr
+- 认证：JWT Access Token + Refresh Token + 会话级撤销
 - 授权：RBAC（用户、角色、菜单、按钮权限）
 - 明确不使用：Furion、SixLabors.ImageSharp 等存在额外授权注意事项的依赖
 
@@ -35,7 +35,7 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会执行内嵌 SQL 迁移脚本（`V001`、`V002`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`、`V002`、`V003`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
 - OpenAPI 文档：`http://localhost:5080/scalar/v1`
@@ -68,10 +68,10 @@ npm run dev
 ```
 
 - 默认地址：`http://localhost:5173`
-- 开发代理：`/api` -> `http://localhost:5080`
+- 开发代理：`/api`、`/hubs`（WebSocket）-> `http://localhost:5080`
 - 构建验证：`npm run build`
 
-## 已实现功能（V1 + V2 全部完成）
+## 已实现功能（V1 + V2 全部完成，V3 实时通信底座已交付）
 
 - 登录、刷新 Token、退出登录、个人资料
 - JWT 认证 + 后端按钮权限校验
@@ -95,7 +95,11 @@ npm run dev
 - 首页统计
 - 前端主题设置（主题色预设、暗色模式、紧凑模式，本地持久化）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
-- 平台能力：数据库迁移脚本体系（`V001`/`V002`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 平台能力：数据库迁移脚本体系（`V001`/`V002`/`V003`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
+- 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
+- SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
+- 在线用户与强制下线：在线会话列表、强制下线实时通知，会话级撤销使 Access/Refresh Token 立即失效
 - 统一响应、全局异常、参数校验、TraceId
 - SQLite 迁移脚本建库与幂等种子数据
 
@@ -125,8 +129,8 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：118 项全部通过
-- 浏览器 E2E：39 项全部通过，无控制台报错
+- 接口冒烟：153 项全部通过
+- 浏览器 E2E：60 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -135,8 +139,8 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：118 项接口冒烟测试全部通过
-- `scripts/e2e-regression.cjs`：39 项浏览器回归全部通过
+- `scripts/smoke-test.ps1`：153 项接口冒烟测试全部通过
+- `scripts/e2e-regression.cjs`：60 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

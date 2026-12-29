@@ -1,3 +1,5 @@
+using LunarXanadu.Core.Dtos;
+
 namespace LunarXanadu.Core.Abstractions;
 
 public interface ICacheService
@@ -35,4 +37,12 @@ public interface IObjectMapper
     TDestination Map<TDestination>(object source);
     TDestination Map<TSource, TDestination>(TSource source);
     List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> source);
+}
+
+/// <summary>实时通知推送抽象：业务层只负责触发事件，具体传输由 API 层 SignalR 实现。</summary>
+public interface IRealtimeNotifier
+{
+    Task NotifyNoticePublishedAsync(NoticePublishedEvent payload);
+    Task NotifyMessageCreatedAsync(long receiverId, MessageCreatedEvent payload);
+    Task ForceLogoutAsync(string sessionId, string? reason = null);
 }

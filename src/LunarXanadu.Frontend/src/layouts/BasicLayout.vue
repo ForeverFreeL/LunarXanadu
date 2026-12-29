@@ -30,6 +30,19 @@
           </a-breadcrumb>
         </div>
         <div class="header-right">
+          <a-tooltip :title="t('layout.messageCenter', '消息中心')">
+            <a-badge
+              :count="notificationStore.unreadCount"
+              :overflow-count="99"
+              size="small"
+              data-testid="message-badge"
+            >
+              <a-button type="text" class="header-icon-btn" data-testid="message-bell" @click="openMessageDrawer">
+                <BellOutlined />
+              </a-button>
+            </a-badge>
+          </a-tooltip>
+
           <a-dropdown :trigger="['click']">
             <a-button type="text" class="header-icon-btn" data-testid="locale-trigger">
               <GlobalOutlined />
@@ -160,13 +173,65 @@
     </a-form>
     <div class="password-tip">{{ t('layout.passwordTip') }}</div>
   </a-modal>
+
+  <a-drawer
+    v-model:open="messageDrawer.open"
+    :title="t('layout.messageCenter', '消息中心')"
+    :width="430"
+    destroy-on-close
+  >
+    <div data-testid="message-drawer">
+      <div class="message-drawer-toolbar">
+        <span>{{ t('layout.unreadMessages', '未读消息') }}：{{ notificationStore.unreadCount }}</span>
+        <a-button
+          size="small"
+          :disabled="notificationStore.unreadCount === 0"
+          data-testid="drawer-read-all"
+          @click="handleReadAll"
+        >
+          {{ t('layout.markAllRead', '全部已读') }}
+        </a-button>
+      </div>
+      <a-spin :spinning="messageDrawer.loading">
+        <a-empty v-if="!messageDrawer.items.length" :description="t('layout.noMessages', '暂无消息')" />
+        <a-list v-else :data-source="messageDrawer.items" size="small" item-layout="vertical">
+          <template #renderItem="{ item }">
+            <a-list-item>
+              <template #actions>
+                <a v-if="!item.isRead" @click="handleReadMessage(item)">{{ t('layout.markRead', '标记已读') }}</a>
+              </template>
+              <a-list-item-meta>
+                <template #title>
+                  <a-badge :dot="!item.isRead">
+                    <span class="message-drawer-title">{{ item.title }}</span>
+                  </a-badge>
+                </template>
+                <template #description>
+                  <div class="message-drawer-meta">
+                    {{ item.senderName || 'system' }} · {{ formatTime(item.createTime) }}
+                  </div>
+                  <div class="message-drawer-content">{{ item.content }}</div>
+                </template>
+              </a-list-item-meta>
+            </a-list-item>
+          </template>
+        </a-list>
+      </a-spin>
+    </div>
+    <template #footer>
+      <a-button v-if="hasMessageMenu" block data-testid="drawer-view-all" @click="goMessageCenter">
+        {{ t('layout.viewAllMessages', '查看全部消息') }}
+      </a-button>
+    </template>
+  </a-drawer>
 </template>
 
 <script setup>
-import { computed, nextTick, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import {
+  BellOutlined,
   BgColorsOutlined,
   BulbFilled,
   BulbOutlined,
@@ -180,17 +245,93 @@ import {
 } from '@ant-design/icons-vue';
 import SideMenu from './SideMenu.vue';
 import { useUserStore } from '../stores/user';
+import { useNotificationStore } from '../stores/notification';
 import { useThemeStore, themePresets } from '../stores/theme';
 import { useLocaleStore } from '../stores/locale';
 import { changePassword } from '../api/auth';
+import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
+import { formatTime } from '../utils/format';
 
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
+const notificationStore = useNotificationStore();
 const themeStore = useThemeStore();
 const localeStore = useLocaleStore();
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const collapsed = ref(false);
+
+function hasMenuPath(menus, path) {
+  for (const menu of menus || []) {
+    if (menu.path === path) {
+      return true;
+    }
+    if (menu.children?.length && hasMenuPath(menu.children, path)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const hasMessageMenu = computed(() => hasMenuPath(userStore.menus, '/message'));
+
+const messageDrawer = reactive({ open: false, loading: false, items: [] });
+
+async function loadDrawerMessages() {
+  messageDrawer.loading = true;
+  try {
+    const data = await getMyMessages({ pageIndex: 1, pageSize: 10 });
+    messageDrawer.items = data.items || [];
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    messageDrawer.loading = false;
+  }
+}
+
+async function openMessageDrawer() {
+  messageDrawer.open = true;
+  await loadDrawerMessages();
+  notificationStore.loadUnreadCount();
+}
+
+async function handleReadMessage(item) {
+  if (item.isRead) {
+    return;
+  }
+  try {
+    await markMessageRead(item.id);
+    item.isRead = true;
+    await notificationStore.loadUnreadCount();
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+
+async function handleReadAll() {
+  try {
+    await markAllMessagesRead();
+    messageDrawer.items.forEach((item) => {
+      item.isRead = true;
+    });
+    notificationStore.unreadCount = 0;
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+
+function goMessageCenter() {
+  messageDrawer.open = false;
+  router.push('/message');
+}
+
+onMounted(() => {
+  notificationStore.connect();
+});
+
+onUnmounted(() => {
+  notificationStore.disconnect();
+});
 
 const breadcrumbTitle = computed(() => {
   const fallback = route.meta.title || t('layout.workbench');
@@ -235,7 +376,9 @@ function onUserMenuClick({ key }) {
       okText: t('layout.logoutOk'),
       cancelText: localeStore.isEnglish ? 'Cancel' : '取消',
       onOk: async () => {
+        notificationStore.disconnect();
         await userStore.logout();
+        notificationStore.reset();
         window.location.href = '/login';
       },
     });
@@ -295,7 +438,9 @@ async function handleChangePasswordOk() {
     });
     message.success(t('layout.passwordChanged'));
     passwordModal.open = false;
+    notificationStore.disconnect();
     await userStore.logout();
+    notificationStore.reset();
     window.location.href = '/login';
   } catch {
     // 错误提示由拦截器处理。
@@ -390,6 +535,23 @@ async function handleChangePasswordOk() {
 .password-tip {
   color: var(--lx-text-secondary);
   font-size: 12px;
+}
+.message-drawer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  color: var(--lx-text-secondary);
+}
+.message-drawer-meta {
+  font-size: 12px;
+  color: var(--lx-text-secondary);
+  margin-bottom: 4px;
+}
+.message-drawer-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--lx-text);
 }
 .theme-panel {
   width: 230px;

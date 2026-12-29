@@ -4,8 +4,10 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.IdentityModel.Tokens;
 using LunarXanadu.Api.Filters;
+using LunarXanadu.Api.Hubs;
 using LunarXanadu.Api.Middleware;
 using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
@@ -103,6 +105,7 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
 });
 
 builder.Services.AddOpenApi();
+builder.Services.AddSignalR();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddCors(options =>
 {
@@ -158,6 +161,11 @@ builder.Services.AddScoped<DictService>();
 builder.Services.AddScoped<ConfigService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<CodeGenService>();
+builder.Services.AddScoped<OnlineSessionService>();
+builder.Services.AddScoped<NoticeService>();
+builder.Services.AddScoped<MessageService>();
+builder.Services.AddSingleton<IUserIdProvider, SubUserIdProvider>();
+builder.Services.AddSingleton<IRealtimeNotifier, SignalRRealtimeNotifier>();
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -201,6 +209,28 @@ builder.Services
         };
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = context =>
+            {
+                // SignalR WebSocket 握手无法携带 Authorization 请求头，支持从 access_token 查询参数获取令牌。
+                var accessToken = context.Request.Query["access_token"].ToString();
+                if (!string.IsNullOrWhiteSpace(accessToken)
+                    && context.HttpContext.Request.Path.StartsWithSegments("/hubs/notifications"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            },
+            OnTokenValidated = async context =>
+            {
+                // 会话被登出、修改密码或强制下线后，立即拒绝其 Access Token。
+                var sid = context.Principal?.FindFirst("sid")?.Value;
+                var onlineSessionService = context.HttpContext.RequestServices.GetRequiredService<OnlineSessionService>();
+                if (!await onlineSessionService.IsSessionActiveAsync(sid))
+                {
+                    context.Fail("登录已失效，请重新登录");
+                }
+            },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
@@ -232,6 +262,7 @@ app.UseAuthorization();
 app.MapOpenApi();
 app.MapScalarApiReference();
 app.MapControllers();
+app.MapHub<NotificationHub>("/hubs/notifications");
 app.MapGet("/health", () => Results.Ok(new
 {
     status = "healthy",

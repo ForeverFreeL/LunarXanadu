@@ -3,14 +3,22 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">2.0.0（V2 平台增强与开发效率基础）</a-descriptions-item>
-        <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
-        <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript</a-descriptions-item>
-        <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token</a-descriptions-item>
+        <a-descriptions-item label="当前版本">3.0.0（V3 实时通信底座）</a-descriptions-item>
+        <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
+        <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
+        <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
         <a-descriptions-item label="授权模型">RBAC（用户-角色-菜单/按钮权限 + 数据权限）</a-descriptions-item>
         <a-descriptions-item label="项目许可证">MIT</a-descriptions-item>
         <a-descriptions-item label="文档目录">docs/</a-descriptions-item>
       </a-descriptions>
+    </a-card>
+
+    <a-card title="V3 已交付能力（首批：实时通信底座）" class="page-card">
+      <a-list :data-source="v3Features" size="small">
+        <template #renderItem="{ item }">
+          <a-list-item>{{ item }}</a-list-item>
+        </template>
+      </a-list>
     </a-card>
 
     <a-card title="V2 已交付能力" class="page-card">
@@ -40,6 +48,14 @@
 </template>
 
 <script setup>
+const v3Features = [
+  '公告管理：草稿、编辑、发布、关闭、删除，支持置顶与类型筛选',
+  '站内消息：个人消息列表、未读计数、标记已读、全部已读、定向发送',
+  'SignalR 实时通知：公告发布与站内消息实时推送，顶栏消息抽屉与未读数徽标',
+  '在线用户与强制下线：会话列表、强制下线实时通知，撤销令牌并立即使访问令牌失效',
+  '数据库迁移 V003 与菜单权限种子数据（公告管理、消息中心、系统监控/在线用户）',
+];
+
 const v2Features = [
   '数据库迁移脚本体系（V001、V002）与迁移历史校验',
   '账号安全增强：修改密码、密码策略、登录失败锁定、图形验证码、接口限流、安全响应头',
@@ -55,7 +71,7 @@ const principles = [
   '代码结构清晰：Core / Application / Infrastructure / Api 四层分离',
   '许可证可控：只选择宽松开源许可证依赖',
   '安全默认：密码 PBKDF2 哈希，后端强制权限校验，操作日志审计',
-  '分阶段交付：V1 核心权限后台、V2 平台增强与开发效率基础均已交付',
+  '分阶段交付：V1 核心权限后台、V2 平台增强、V3 实时通信底座已交付',
   '可观测：TraceId 贯穿请求，统一响应与异常处理',
 ];
 </script>

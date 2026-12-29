@@ -8,6 +8,7 @@ public interface ICurrentUser
     string Account { get; }
     string Name { get; }
     bool IsSuperAdmin { get; }
+    string? SessionId { get; }
 }
 
 public interface IPasswordHasher
@@ -18,7 +19,7 @@ public interface IPasswordHasher
 
 public interface ITokenService
 {
-    (string AccessToken, int ExpiresInSeconds) CreateAccessToken(SysUser user);
+    (string AccessToken, int ExpiresInSeconds) CreateAccessToken(SysUser user, string sessionId);
     string CreateRefreshToken();
     string HashRefreshToken(string refreshToken);
 }

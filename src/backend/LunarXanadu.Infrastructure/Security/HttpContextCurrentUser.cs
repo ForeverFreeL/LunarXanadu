@@ -29,4 +29,6 @@ public class HttpContextCurrentUser : ICurrentUser
     public string Name => Principal?.FindFirst("name")?.Value ?? string.Empty;
 
     public bool IsSuperAdmin => string.Equals(Principal?.FindFirst("super")?.Value, "true", StringComparison.OrdinalIgnoreCase);
+
+    public string? SessionId => Principal?.FindFirst("sid")?.Value;
 }

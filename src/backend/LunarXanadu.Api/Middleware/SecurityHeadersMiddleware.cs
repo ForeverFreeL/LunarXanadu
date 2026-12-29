@@ -24,7 +24,7 @@ public class SecurityHeadersMiddleware
         response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
         response.Headers["Content-Security-Policy"] =
             "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
-            "script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; " +
+            "script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws: wss:; " +
             "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     }
 }
