@@ -1,5 +1,22 @@
 namespace LunarXanadu.Core.Common;
 
+public class OAuthProviderSettings
+{
+    public bool Enabled { get; set; }
+    public string ClientId { get; set; } = string.Empty;
+    public string ClientSecret { get; set; } = string.Empty;
+    public string RedirectUri { get; set; } = string.Empty;
+    public string AuthorizeUrl { get; set; } = string.Empty;
+    public string TokenUrl { get; set; } = string.Empty;
+    public string UserInfoUrl { get; set; } = string.Empty;
+    public string Scope { get; set; } = "read:user";
+}
+
+public class OAuthSettings
+{
+    public Dictionary<string, OAuthProviderSettings> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
 public class SmsSettings
 {
     /// <summary>Log：记录日志模拟发送；Http：POST 到自定义短信网关</summary>

@@ -65,6 +65,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysIntegrationConfig>();
             db.CodeFirst.InitTables<SysSmsLog>();
             db.CodeFirst.InitTables<SysUserTotp>();
+            db.CodeFirst.InitTables<SysOAuthUser>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())

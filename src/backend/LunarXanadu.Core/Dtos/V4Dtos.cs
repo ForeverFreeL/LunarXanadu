@@ -27,6 +27,8 @@ public class SendSmsRequest
     [Required(ErrorMessage = "短信内容不能为空")]
     [StringLength(500)] public string Content { get; set; } = string.Empty;
 }
+public class OAuthProviderDto { public string Name { get; set; } = string.Empty; public bool Enabled { get; set; } }
+public class OAuthUrlDto { public string Url { get; set; } = string.Empty; }
 public class TotpSetupDto { public string Secret { get; set; } = string.Empty; public string OtpauthUri { get; set; } = string.Empty; }
 public class TotpCodeRequest
 {

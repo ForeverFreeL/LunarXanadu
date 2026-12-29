@@ -21,6 +21,21 @@ public class SysSmsLog : EntityBase
     public DateTime? SentTime { get; set; }
 }
 
+[SugarTable("sys_oauth_user")]
+public class SysOAuthUser : EntityBase
+{
+    [SugarColumn(ColumnName = "provider", Length = 32, IsNullable = false)]
+    public string Provider { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "open_id", Length = 128, IsNullable = false)]
+    public string OpenId { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "user_id", IsNullable = false)]
+    public long UserId { get; set; }
+    [SugarColumn(ColumnName = "nickname", Length = 128, IsNullable = true)]
+    public string? Nickname { get; set; }
+    [SugarColumn(ColumnName = "avatar", Length = 512, IsNullable = true)]
+    public string? Avatar { get; set; }
+}
+
 [SugarTable("sys_user_totp")]
 public class SysUserTotp : EntityBase
 {

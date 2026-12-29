@@ -7,3 +7,6 @@ export const refresh = (data) => http.post('/auth/refresh', data);
 export const logout = () => http.post('/auth/logout');
 export const getProfile = () => http.get('/auth/profile');
 export const getMenus = () => http.get('/auth/menus');
+export const getOAuthProviders = () => http.get('/auth/oauth/providers');
+export const getOAuthAuthorizeUrl = (provider) => http.get(`/auth/oauth/${provider}/authorize-url`);
+export const oauthCallback = (provider, params) => http.get(`/auth/oauth/${provider}/callback`, { params });

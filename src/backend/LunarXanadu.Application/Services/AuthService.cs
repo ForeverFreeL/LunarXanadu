@@ -185,6 +185,16 @@ public class AuthService
         return await IssueTokensAsync(user, null, null, session.SessionId);
     }
 
+    public async Task<LoginResult> LoginByOAuthAsync(long userId, string? ip, string? userAgent, string? traceId)
+    {
+        var user = await _db.Queryable<SysUser>().Where(x => x.Id == userId && !x.IsDeleted).FirstAsync();
+        if (user is null || user.Status != 1) throw new BusinessException("账号已被禁用或不存在", 401);
+        var result = await IssueTokensAsync(user, ip, userAgent, null);
+        await _logService.WriteLoginAsync(user.Account, user.Name, ip, userAgent, true, "第三方登录成功", traceId);
+        await _eventBus.PublishAsync(new LoginSucceededEvent { UserId = user.Id, Account = user.Account, Ip = ip, LoginTime = DateTime.Now });
+        return result;
+    }
+
     public async Task LogoutAsync(long userId, string? sessionId)
     {
         await RevokeAllRefreshTokensAsync(userId);

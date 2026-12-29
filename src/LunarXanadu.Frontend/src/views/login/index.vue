@@ -53,6 +53,11 @@
           {{ t('login.submit') }}
         </a-button>
       </a-form>
+      <div v-if="oauthProviders.length" class="oauth-buttons">
+        <a-button v-for="item in oauthProviders" :key="item.name" block @click="onOAuthLogin(item)">
+          使用 {{ item.name }} 登录
+        </a-button>
+      </div>
       <div class="login-tip">{{ t('login.tip') }}</div>
     </div>
   </div>
@@ -66,7 +71,7 @@ import { BulbFilled, BulbOutlined, LockOutlined, UserOutlined } from '@ant-desig
 import { useUserStore } from '../../stores/user';
 import { useThemeStore } from '../../stores/theme';
 import { useLocaleStore } from '../../stores/locale';
-import { getCaptcha } from '../../api/auth';
+import { getCaptcha, getOAuthAuthorizeUrl, getOAuthProviders } from '../../api/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -148,7 +153,30 @@ async function onSubmit() {
   }
 }
 
-onMounted(loadCaptcha);
+const oauthProviders = ref([]);
+async function loadOAuthProviders() {
+  try {
+    const list = (await getOAuthProviders()) || [];
+    oauthProviders.value = list.filter((item) => item.enabled);
+  } catch {
+    oauthProviders.value = [];
+  }
+}
+async function onOAuthLogin(item) {
+  try {
+    const data = await getOAuthAuthorizeUrl(item.name);
+    if (data?.url) {
+      window.location.href = data.url;
+    }
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+
+onMounted(() => {
+  loadCaptcha();
+  loadOAuthProviders();
+});
 </script>
 
 <style scoped>
@@ -213,6 +241,12 @@ onMounted(loadCaptcha);
   text-align: center;
   color: var(--lx-text-secondary);
   font-size: 12px;
+}
+.oauth-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
 }
 .captcha-row {
   display: flex;

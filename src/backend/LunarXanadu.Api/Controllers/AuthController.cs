@@ -18,13 +18,33 @@ public class AuthController : ControllerBase
     private readonly AuthService _authService;
     private readonly ICurrentUser _currentUser;
     private readonly TotpService _totpService;
+    private readonly OAuthService _oauthService;
 
-    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService)
+    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService, OAuthService oauthService)
     {
         _authService = authService;
         _currentUser = currentUser;
         _totpService = totpService;
+        _oauthService = oauthService;
     }
+
+    [HttpGet("oauth/providers")]
+    [AllowAnonymous]
+    public ApiResult<List<OAuthProviderDto>> OAuthProviders()
+        => ApiResult<List<OAuthProviderDto>>.Ok(_oauthService.GetProviders());
+
+    [HttpGet("oauth/{provider}/authorize-url")]
+    [AllowAnonymous]
+    [EnableRateLimiting("LoginRateLimit")]
+    public async Task<ApiResult<OAuthUrlDto>> OAuthAuthorizeUrl(string provider)
+        => ApiResult<OAuthUrlDto>.Ok(await _oauthService.BuildAuthorizeUrlAsync(provider));
+
+    [HttpGet("oauth/{provider}/callback")]
+    [AllowAnonymous]
+    [EnableRateLimiting("LoginRateLimit")]
+    public async Task<ApiResult<LoginResult>> OAuthCallback(string provider, [FromQuery] string code, [FromQuery] string state)
+        => ApiResult<LoginResult>.Ok(await _oauthService.CallbackAsync(
+            provider, code, state, HttpContext.GetClientIp(), Request.Headers.UserAgent.ToString(), HttpContext.TraceIdentifier), "登录成功");
 
     [HttpGet("captcha")]
     [AllowAnonymous]

@@ -18,6 +18,12 @@ const routes = [
     children: [],
   },
   {
+    path: '/oauth/callback',
+    name: 'OAuthCallback',
+    component: () => import('../views/oauth/callback.vue'),
+    meta: { title: '第三方登录' },
+  },
+  {
     path: '/404',
     name: 'NotFound',
     component: () => import('../views/error/404.vue'),
@@ -86,6 +92,10 @@ router.beforeEach(async (to) => {
   const userStore = useUserStore();
   const isLogin = to.path === '/login';
   const isExplicit404 = to.path === '/404';
+
+  if (to.path === '/oauth/callback') {
+    return true;
+  }
 
   if (isLogin) {
     return userStore.accessToken ? '/' : true;

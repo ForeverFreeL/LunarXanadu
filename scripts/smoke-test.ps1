@@ -1489,6 +1489,10 @@ $totpSetup = Invoke-Api -Method POST -Path "/api/auth/totp/setup" -Token $adminT
 Assert-True ($totpSetup.Status -eq 200 -and $totpSetup.Json.data.secret -and $totpSetup.Json.data.otpauthUri -like "otpauth://totp/*") "totp setup returns secret and uri"
 $totpEnableBad = Invoke-Api -Method POST -Path "/api/auth/totp/enable" -Token $adminToken -Body @{ code = "000000" }
 Assert-True ($totpEnableBad.Status -eq 400) "totp invalid code rejected" ("actual=$($totpEnableBad.Status)")
+$oauthProviders = Invoke-Api -Method GET -Path "/api/auth/oauth/providers"
+Assert-True ($oauthProviders.Status -eq 200 -and ($oauthProviders.Json.data | Where-Object { $_.name -eq "github" })) "oauth providers listed"
+$oauthDisabled = Invoke-Api -Method GET -Path "/api/auth/oauth/github/authorize-url"
+Assert-True ($oauthDisabled.Status -eq 400) "disabled oauth provider rejected" ("actual=$($oauthDisabled.Status)")
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
