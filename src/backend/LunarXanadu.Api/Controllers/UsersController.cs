@@ -82,4 +82,30 @@ public class UsersController : ControllerBase
         await _userService.UpdateStatusAsync(id, request, _currentUser.RequireUserId(), _currentUser.Account);
         return ApiResult.Ok(null, "状态修改成功");
     }
+
+    [HttpGet("export")]
+    [Permission(PermissionCodes.User.Export)]
+    [OperationLog("用户管理", "导出用户")]
+    public async Task<IActionResult> Export([FromQuery] UserQuery query)
+    {
+        var content = await _userService.ExportAsync(query);
+        var fileName = $"users-{DateTime.Now:yyyyMMddHHmmss}.xlsx";
+        return File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+    }
+
+    [HttpPost("import")]
+    [Permission(PermissionCodes.User.Import)]
+    [OperationLog("用户管理", "导入用户")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    public async Task<ApiResult<UserImportResultDto>> Import([FromForm] IFormFile? file)
+    {
+        if (file is null || file.Length == 0)
+        {
+            throw new BusinessException("请选择要导入的 Excel 文件");
+        }
+
+        await using var stream = file.OpenReadStream();
+        var result = await _userService.ImportAsync(stream, file.FileName, file.Length, _currentUser.Account);
+        return ApiResult<UserImportResultDto>.Ok(result, "导入完成");
+    }
 }

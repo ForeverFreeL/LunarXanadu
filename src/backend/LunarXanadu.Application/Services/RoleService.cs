@@ -138,7 +138,7 @@ public class RoleService
             await ReplaceDataScopeOrgsAsync(role.Id, dataScopeOrgIds);
         });
 
-        _permissionService.InvalidateAll();
+        await _permissionService.InvalidateAllAsync();
     }
 
     public async Task DeleteAsync(long id, string currentAccount)
@@ -166,7 +166,7 @@ public class RoleService
             await _db.Deleteable<SysRoleDataScopeOrg>().Where(x => x.RoleId == id).ExecuteCommandAsync();
         });
 
-        _permissionService.InvalidateAll();
+        await _permissionService.InvalidateAllAsync();
     }
 
     public async Task AssignMenusAsync(long id, AssignMenusRequest request)
@@ -203,7 +203,7 @@ public class RoleService
             await _db.Insertable(links).ExecuteCommandAsync();
         });
 
-        _permissionService.InvalidateAll();
+        await _permissionService.InvalidateAllAsync();
     }
 
     private async Task<List<long>> NormalizeDataScopeOrgIdsAsync(int dataScope, List<long>? orgIds)

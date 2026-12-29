@@ -413,6 +413,31 @@ public class SysLoginLog
     public string? TraceId { get; set; }
 }
 
+[SugarTable("sys_codegen_history")]
+public class SysCodegenHistory
+{
+    [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
+    public long Id { get; set; }
+
+    [SugarColumn(ColumnName = "table_name", Length = 128, IsNullable = false)]
+    public string TableName { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "entity_name", Length = 128, IsNullable = false)]
+    public string EntityName { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "module_name", Length = 64, IsNullable = false)]
+    public string ModuleName { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "file_count", IsNullable = false)]
+    public int FileCount { get; set; }
+
+    [SugarColumn(ColumnName = "create_by", Length = 64, IsNullable = false)]
+    public string CreateBy { get; set; } = "system";
+
+    [SugarColumn(ColumnName = "create_time", IsNullable = false)]
+    public DateTime CreateTime { get; set; } = DateTime.Now;
+}
+
 [SugarTable("sys_operation_log")]
 public class SysOperationLog
 {

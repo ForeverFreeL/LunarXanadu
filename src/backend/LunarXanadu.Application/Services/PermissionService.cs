@@ -1,6 +1,8 @@
-using System.Collections.Concurrent;
 using SqlSugar;
+using LunarXanadu.Core.Abstractions;
+using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
+using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
 
 namespace LunarXanadu.Application.Services;
 
@@ -8,23 +10,30 @@ public sealed record UserAuthEntry(bool IsValid, bool IsSuperAdmin, string[] Per
 
 public class PermissionService
 {
+    private const string CacheKeyPrefix = "perm:user:";
     private readonly ISqlSugarClient _db;
-    private readonly ConcurrentDictionary<long, UserAuthEntry> _cache = new();
+    private readonly CacheService _cache;
+    private readonly CacheSettings _cacheSettings;
 
-    public PermissionService(ISqlSugarClient db)
+    public PermissionService(ISqlSugarClient db, CacheService cache, CacheSettings cacheSettings)
     {
         _db = db;
+        _cache = cache;
+        _cacheSettings = cacheSettings;
     }
 
     public async Task<UserAuthEntry> GetAuthEntryAsync(long userId)
     {
-        if (_cache.TryGetValue(userId, out var cached))
+        var cacheKey = CacheKeyPrefix + userId;
+        var cached = await _cache.GetAsync<UserAuthEntry>(cacheKey);
+        if (cached is not null)
         {
             return cached;
         }
 
         var entry = await LoadAsync(userId);
-        _cache[userId] = entry;
+        var ttl = TimeSpan.FromSeconds(Math.Max(10, _cacheSettings.DefaultExpirationSeconds));
+        await _cache.SetAsync(cacheKey, entry, ttl);
         return entry;
     }
 
@@ -62,9 +71,9 @@ public class PermissionService
             .ToListAsync();
     }
 
-    public void InvalidateUser(long userId) => _cache.TryRemove(userId, out _);
+    public Task InvalidateUserAsync(long userId) => _cache.RemoveAsync(CacheKeyPrefix + userId);
 
-    public void InvalidateAll() => _cache.Clear();
+    public Task InvalidateAllAsync() => _cache.RemoveByPrefixAsync(CacheKeyPrefix);
 
     private async Task<UserAuthEntry> LoadAsync(long userId)
     {

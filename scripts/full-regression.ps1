@@ -117,6 +117,7 @@ try {
 
 $dbPath = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-regression-" + [Guid]::NewGuid().ToString("N") + ".db")
 $uploadRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-uploads-" + [Guid]::NewGuid().ToString("N"))
+$codegenRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-generated-" + [Guid]::NewGuid().ToString("N"))
 $apiLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".out.log")
 $apiErrLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".err.log")
 $frontLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-front-" + [Guid]::NewGuid().ToString("N") + ".out.log")
@@ -124,6 +125,8 @@ $frontErrLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-front-"
 
 $oldConnectionString = $env:ConnectionStrings__Default
 $oldFileStorageRoot = $env:FileStorage__RootPath
+$oldCodeGenOutput = $env:CodeGen__OutputPath
+$oldRemoteHttpBase = $env:RemoteHttp__BaseAddress
 $apiProcess = $null
 $frontendProcess = $null
 $failed = $false
@@ -132,6 +135,8 @@ try {
     Write-Step "Starting backend with temporary database"
     $env:ConnectionStrings__Default = "Data Source=$dbPath"
     $env:FileStorage__RootPath = $uploadRoot
+    $env:CodeGen__OutputPath = $codegenRoot
+    $env:RemoteHttp__BaseAddress = "$apiBase/"
     $apiProcess = Start-Process -FilePath "dotnet" -ArgumentList @($apiDll, "--urls", $apiBase) -WorkingDirectory $apiWorkDir -PassThru -RedirectStandardOutput $apiLog -RedirectStandardError $apiErrLog -WindowStyle Hidden
     Wait-Http -Url "$apiBase/health" -Description "backend health"
 
@@ -185,6 +190,9 @@ try {
     if (Test-Path $uploadRoot) {
         Remove-Item -Path $uploadRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if (Test-Path $codegenRoot) {
+        Remove-Item -Path $codegenRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($null -eq $oldConnectionString) {
         Remove-Item Env:ConnectionStrings__Default -ErrorAction SilentlyContinue
     } else {
@@ -194,6 +202,16 @@ try {
         Remove-Item Env:FileStorage__RootPath -ErrorAction SilentlyContinue
     } else {
         $env:FileStorage__RootPath = $oldFileStorageRoot
+    }
+    if ($null -eq $oldCodeGenOutput) {
+        Remove-Item Env:CodeGen__OutputPath -ErrorAction SilentlyContinue
+    } else {
+        $env:CodeGen__OutputPath = $oldCodeGenOutput
+    }
+    if ($null -eq $oldRemoteHttpBase) {
+        Remove-Item Env:RemoteHttp__BaseAddress -ErrorAction SilentlyContinue
+    } else {
+        $env:RemoteHttp__BaseAddress = $oldRemoteHttpBase
     }
 }
 

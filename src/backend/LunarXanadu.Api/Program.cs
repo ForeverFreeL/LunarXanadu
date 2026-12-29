@@ -10,10 +10,14 @@ using LunarXanadu.Api.Middleware;
 using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
+using LunarXanadu.Infrastructure.Cache;
+using LunarXanadu.Infrastructure.Clients;
 using LunarXanadu.Infrastructure.Data;
 using LunarXanadu.Infrastructure.Security;
 using Scalar.AspNetCore;
 using SqlSugar;
+using StackExchange.Redis;
+using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -51,9 +55,33 @@ if (!Path.IsPathRooted(fileStorageSettings.RootPath))
     fileStorageSettings.RootPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, fileStorageSettings.RootPath));
 }
 
+var cacheSettings = builder.Configuration.GetSection("Cache").Get<CacheSettings>() ?? new CacheSettings();
+var remoteHttpSettings = builder.Configuration.GetSection("RemoteHttp").Get<RemoteHttpSettings>() ?? new RemoteHttpSettings();
+if (string.IsNullOrWhiteSpace(remoteHttpSettings.BaseAddress)
+    || !Uri.TryCreate(remoteHttpSettings.BaseAddress, UriKind.Absolute, out _))
+{
+    throw new InvalidOperationException("RemoteHttp:BaseAddress 必须是有效的绝对地址。");
+}
+
+if (remoteHttpSettings.AllowedHosts is null)
+{
+    remoteHttpSettings.AllowedHosts = new RemoteHttpSettings().AllowedHosts;
+}
+
+var snowflakeSettings = builder.Configuration.GetSection("Snowflake").Get<SnowflakeSettings>() ?? new SnowflakeSettings();
+var codeGenSettings = builder.Configuration.GetSection("CodeGen").Get<CodeGenSettings>() ?? new CodeGenSettings();
+if (!Path.IsPathRooted(codeGenSettings.OutputPath))
+{
+    codeGenSettings.OutputPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, codeGenSettings.OutputPath));
+}
+
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
 builder.Services.AddSingleton(fileStorageSettings);
+builder.Services.AddSingleton(cacheSettings);
+builder.Services.AddSingleton(remoteHttpSettings);
+builder.Services.AddSingleton(snowflakeSettings);
+builder.Services.AddSingleton(codeGenSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -89,7 +117,31 @@ builder.Services.AddSingleton<ISqlSugarClient>(SqlSugarSetup.Create);
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
+builder.Services.AddSingleton<IObjectMapper, ObjectMapper>();
+builder.Services.AddSingleton<ISnowflakeIdGenerator>(_ => new SnowflakeIdGenerator(snowflakeSettings));
 
+if (string.Equals(cacheSettings.Provider, "Redis", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+    {
+        var options = ConfigurationOptions.Parse(cacheSettings.RedisConfiguration);
+        options.AbortOnConnectFail = false;
+        return ConnectionMultiplexer.Connect(options);
+    });
+    builder.Services.AddSingleton<CacheService, RedisCacheService>();
+}
+else
+{
+    builder.Services.AddSingleton<CacheService, MemoryCacheService>();
+}
+
+builder.Services.AddHttpClient<IHttpClientService, RemoteHttpClient>(client =>
+{
+    client.BaseAddress = new Uri(remoteHttpSettings.BaseAddress);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(remoteHttpSettings.TimeoutSeconds, 1, 120));
+});
+
+builder.Services.AddSingleton<ExcelService>();
 builder.Services.AddSingleton<PermissionService>();
 builder.Services.AddSingleton<PasswordPolicyService>();
 builder.Services.AddSingleton<CaptchaService>();
@@ -105,6 +157,7 @@ builder.Services.AddScoped<FileService>();
 builder.Services.AddScoped<DictService>();
 builder.Services.AddScoped<ConfigService>();
 builder.Services.AddScoped<DashboardService>();
+builder.Services.AddScoped<CodeGenService>();
 
 builder.Services.AddRateLimiter(options =>
 {

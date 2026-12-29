@@ -35,10 +35,18 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会自动创建 SQLite 数据库并初始化种子数据
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`、`V002`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
+- 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
 - OpenAPI 文档：`http://localhost:5080/scalar/v1`
 - 健康检查：`http://localhost:5080/health`
+
+可选配置（`appsettings.json` 或环境变量）：
+
+- `Cache:Provider`：`Memory`（默认）或 `Redis`，Redis 连接串为 `Cache:RedisConfiguration`
+- `RemoteHttp:BaseAddress`、`RemoteHttp:AllowedHosts`：远程请求封装的基地址与 Host 白名单
+- `Snowflake:WorkerId`、`Snowflake:DatacenterId`、`Snowflake:EpochUtc`：雪花 ID 参数
+- `CodeGen:WriteFiles`、`CodeGen:OutputPath`：代码生成是否落盘及输出目录（默认 `Data/generated`）
 
 默认管理员：
 
@@ -63,7 +71,7 @@ npm run dev
 - 开发代理：`/api` -> `http://localhost:5080`
 - 构建验证：`npm run build`
 
-## 已实现功能（V1 + V2 第一批）
+## 已实现功能（V1 + V2 全部完成）
 
 - 登录、刷新 Token、退出登录、个人资料
 - JWT 认证 + 后端按钮权限校验
@@ -74,18 +82,22 @@ npm run dev
 - 登录接口按 IP 限流
 - 安全响应头（CSP、X-Frame-Options 等）
 - 用户自行修改密码（成功后强制重新登录）
-- 用户管理（分页、新增、编辑、删除、重置密码、分配角色、分配职位、启用/停用、数据范围过滤）
+- 用户管理（分页、新增、编辑、删除、重置密码、分配角色、分配职位、启用/停用、数据范围过滤、Excel 导出导入）
 - 角色管理（新增、编辑、删除、分配菜单权限、角色数据范围与自定义机构）
 - 职位管理（新增、编辑、删除）
 - 文件管理（本地存储、上传、下载、列表、删除）
+- 代码生成器（表/字段浏览、生成后端 + 前端代码与菜单 SQL、文件预览、生成历史、可选落盘）
 - 菜单管理（目录、菜单、按钮三级类型，树形结构）
 - 机构管理（树形结构）
 - 字典管理（字典类型、字典数据）
 - 系统配置
 - 登录日志、操作日志
 - 首页统计
+- 前端主题设置（主题色预设、暗色模式、紧凑模式，本地持久化）
+- 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
+- 平台能力：数据库迁移脚本体系（`V001`/`V002`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 统一响应、全局异常、参数校验、TraceId
-- SQLite 自动建库建表和种子数据
+- SQLite 迁移脚本建库与幂等种子数据
 
 ## 文档
 
@@ -113,8 +125,8 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：97 项全部通过
-- 浏览器 E2E：25 项全部通过，无控制台报错
+- 接口冒烟：118 项全部通过
+- 浏览器 E2E：39 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -123,8 +135,8 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：97 项接口冒烟测试全部通过
-- `scripts/e2e-regression.cjs`：25 项浏览器回归全部通过
+- `scripts/smoke-test.ps1`：118 项接口冒烟测试全部通过
+- `scripts/e2e-regression.cjs`：39 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

@@ -26,31 +26,100 @@
           </a-button>
           <a-breadcrumb>
             <a-breadcrumb-item>LunarXanadu</a-breadcrumb-item>
-            <a-breadcrumb-item>{{ route.meta.title || '工作台' }}</a-breadcrumb-item>
+            <a-breadcrumb-item>{{ breadcrumbTitle }}</a-breadcrumb-item>
           </a-breadcrumb>
         </div>
         <div class="header-right">
+          <a-dropdown :trigger="['click']">
+            <a-button type="text" class="header-icon-btn" data-testid="locale-trigger">
+              <GlobalOutlined />
+              <span class="locale-label">{{ localeStore.isEnglish ? 'EN' : '中' }}</span>
+            </a-button>
+            <template #overlay>
+              <a-menu :selected-keys="[localeStore.locale]" @click="onLocaleClick">
+                <a-menu-item key="zh-CN">简体中文</a-menu-item>
+                <a-menu-item key="en-US">English</a-menu-item>
+              </a-menu>
+            </template>
+          </a-dropdown>
+
+          <a-tooltip :title="t('layout.toggleTheme')">
+            <a-button type="text" class="header-icon-btn" data-testid="theme-toggle" @click="themeStore.toggleMode()">
+              <BulbFilled v-if="themeStore.isDark" />
+              <BulbOutlined v-else />
+            </a-button>
+          </a-tooltip>
+
+          <a-popover trigger="click" placement="bottomRight">
+            <template #content>
+              <div class="theme-panel" data-testid="theme-panel">
+                <div class="theme-row">
+                  <span>{{ t('layout.darkMode') }}</span>
+                  <a-switch
+                    :checked="themeStore.isDark"
+                    data-testid="theme-dark-switch"
+                    @change="(checked) => themeStore.setMode(checked ? 'dark' : 'light')"
+                  />
+                </div>
+                <div class="theme-row">
+                  <span>{{ t('layout.compactMode') }}</span>
+                  <a-switch
+                    :checked="themeStore.compact"
+                    data-testid="theme-compact-switch"
+                    @change="(checked) => themeStore.setCompact(checked)"
+                  />
+                </div>
+                <div class="theme-row">
+                  <span>{{ t('layout.themeColor') }}</span>
+                </div>
+                <div class="theme-colors">
+                  <button
+                    v-for="preset in themePresets"
+                    :key="preset.value"
+                    type="button"
+                    class="theme-color-btn"
+                    :class="{ active: themeStore.primaryColor === preset.value }"
+                    :style="{ backgroundColor: preset.value }"
+                    :title="preset.name"
+                    :data-testid="`theme-color-${preset.value.replace('#', '')}`"
+                    @click="themeStore.setPrimaryColor(preset.value)"
+                  />
+                </div>
+                <a-button size="small" block class="theme-reset" data-testid="theme-reset" @click="themeStore.reset()">
+                  {{ t('layout.resetTheme') }}
+                </a-button>
+              </div>
+            </template>
+            <a-button type="text" class="header-icon-btn" data-testid="theme-settings">
+              <BgColorsOutlined />
+            </a-button>
+          </a-popover>
+
           <a-tag color="blue">
-            {{ userStore.userInfo?.isSuperAdmin ? '超级管理员' : userStore.userInfo?.roles?.[0]?.name || '普通用户' }}
+            {{
+              userStore.userInfo?.isSuperAdmin
+                ? t('layout.superAdmin')
+                : userStore.userInfo?.roles?.[0]?.name || t('layout.normalUser')
+            }}
           </a-tag>
           <a-dropdown>
             <span class="user-trigger">
               <UserOutlined />
-              <span>{{ userStore.userInfo?.name || userStore.userInfo?.account || '用户' }}</span>
+              <span>{{ userStore.userInfo?.name || userStore.userInfo?.account || t('layout.user') }}</span>
             </span>
             <template #overlay>
               <a-menu @click="onUserMenuClick">
                 <a-menu-item key="changePassword">
                   <KeyOutlined />
-                  修改密码
+                  {{ t('layout.changePassword') }}
                 </a-menu-item>
                 <a-menu-item key="about">
                   <InfoCircleOutlined />
-                  关于项目
+                  {{ t('layout.about') }}
                 </a-menu-item>
                 <a-menu-item key="logout">
                   <LogoutOutlined />
-                  退出登录
+                  {{ t('layout.logout') }}
                 </a-menu-item>
               </a-menu>
             </template>
@@ -66,35 +135,42 @@
 
   <a-modal
     v-model:open="passwordModal.open"
-    title="修改密码"
+    :title="t('layout.changePassword')"
     :confirm-loading="passwordModal.saving"
     :width="460"
     destroy-on-close
     @ok="handleChangePasswordOk"
   >
     <a-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" layout="vertical">
-      <a-form-item label="原密码" name="oldPassword">
-        <a-input-password v-model:value="passwordForm.oldPassword" placeholder="请输入原密码" />
+      <a-form-item :label="t('layout.oldPassword')" name="oldPassword">
+        <a-input-password v-model:value="passwordForm.oldPassword" :placeholder="t('layout.oldPasswordPlaceholder')" />
       </a-form-item>
-      <a-form-item label="新密码" name="newPassword">
+      <a-form-item :label="t('layout.newPassword')" name="newPassword">
         <a-input-password
           v-model:value="passwordForm.newPassword"
-          placeholder="8-64 位，包含大小写字母、数字和特殊字符"
+          :placeholder="t('layout.newPasswordPlaceholder')"
         />
       </a-form-item>
-      <a-form-item label="确认新密码" name="confirmPassword">
-        <a-input-password v-model:value="passwordForm.confirmPassword" placeholder="请再次输入新密码" />
+      <a-form-item :label="t('layout.confirmPassword')" name="confirmPassword">
+        <a-input-password
+          v-model:value="passwordForm.confirmPassword"
+          :placeholder="t('layout.confirmPasswordPlaceholder')"
+        />
       </a-form-item>
     </a-form>
-    <div class="password-tip">修改成功后会自动退出登录，请使用新密码重新登录。</div>
+    <div class="password-tip">{{ t('layout.passwordTip') }}</div>
   </a-modal>
 </template>
 
 <script setup>
-import { nextTick, reactive, ref } from 'vue';
+import { computed, nextTick, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import {
+  BgColorsOutlined,
+  BulbFilled,
+  BulbOutlined,
+  GlobalOutlined,
   InfoCircleOutlined,
   KeyOutlined,
   LogoutOutlined,
@@ -104,12 +180,22 @@ import {
 } from '@ant-design/icons-vue';
 import SideMenu from './SideMenu.vue';
 import { useUserStore } from '../stores/user';
+import { useThemeStore, themePresets } from '../stores/theme';
+import { useLocaleStore } from '../stores/locale';
 import { changePassword } from '../api/auth';
 
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
+const themeStore = useThemeStore();
+const localeStore = useLocaleStore();
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const collapsed = ref(false);
+
+const breadcrumbTitle = computed(() => {
+  const fallback = route.meta.title || t('layout.workbench');
+  return localeStore.t(`menu.${route.path}`, fallback);
+});
 
 function collectDirKeys(menus, result = []) {
   for (const menu of menus || []) {
@@ -129,6 +215,10 @@ function onMenuClick({ key }) {
   }
 }
 
+function onLocaleClick({ key }) {
+  localeStore.setLocale(key);
+}
+
 function onUserMenuClick({ key }) {
   if (key === 'changePassword') {
     openChangePassword();
@@ -140,10 +230,10 @@ function onUserMenuClick({ key }) {
   }
   if (key === 'logout') {
     Modal.confirm({
-      title: '确认退出登录？',
-      content: '退出后将清除本地登录状态。',
-      okText: '退出',
-      cancelText: '取消',
+      title: t('layout.logoutConfirmTitle'),
+      content: t('layout.logoutConfirmContent'),
+      okText: t('layout.logoutOk'),
+      cancelText: localeStore.isEnglish ? 'Cancel' : '取消',
       onOk: async () => {
         await userStore.logout();
         window.location.href = '/login';
@@ -160,14 +250,14 @@ const passwordForm = reactive({
   confirmPassword: '',
 });
 
-const passwordRules = {
-  oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
+const passwordRules = computed(() => ({
+  oldPassword: [{ required: true, message: t('layout.oldPasswordRequired'), trigger: 'blur' }],
   newPassword: [
-    { required: true, message: '请输入新密码', trigger: 'blur' },
-    { min: 8, max: 64, message: '密码长度需为 8-64 位', trigger: 'blur' },
+    { required: true, message: t('layout.newPasswordRequired'), trigger: 'blur' },
+    { min: 8, max: 64, message: t('layout.newPasswordLength'), trigger: 'blur' },
   ],
   confirmPassword: [
-    { required: true, message: '请再次输入新密码', trigger: 'blur' },
+    { required: true, message: t('layout.confirmPasswordRequired'), trigger: 'blur' },
     {
       validator: (_, value) => {
         if (!value) {
@@ -175,12 +265,12 @@ const passwordRules = {
         }
         return value === passwordForm.newPassword
           ? Promise.resolve()
-          : Promise.reject(new Error('两次输入的密码不一致'));
+          : Promise.reject(new Error(t('layout.passwordMismatch')));
       },
       trigger: 'blur',
     },
   ],
-};
+}));
 
 function openChangePassword() {
   passwordForm.oldPassword = '';
@@ -203,7 +293,7 @@ async function handleChangePasswordOk() {
       oldPassword: passwordForm.oldPassword,
       newPassword: passwordForm.newPassword,
     });
-    message.success('密码修改成功，请重新登录');
+    message.success(t('layout.passwordChanged'));
     passwordModal.open = false;
     await userStore.logout();
     window.location.href = '/login';
@@ -218,6 +308,7 @@ async function handleChangePasswordOk() {
 <style scoped>
 .layout {
   min-height: 100vh;
+  background: var(--lx-bg-layout);
 }
 .logo {
   height: 56px;
@@ -234,7 +325,7 @@ async function handleChangePasswordOk() {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: #1677ff;
+  background: var(--lx-primary);
   color: #fff;
   display: inline-flex;
   align-items: center;
@@ -250,7 +341,8 @@ async function handleChangePasswordOk() {
   height: 56px;
   line-height: 56px;
   padding: 0 20px 0 8px;
-  background: #fff;
+  background: var(--lx-header-bg);
+  color: var(--lx-text);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -264,27 +356,74 @@ async function handleChangePasswordOk() {
 .header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+}
+.header-icon-btn {
+  color: var(--lx-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.locale-label {
+  font-size: 13px;
+  font-weight: 600;
 }
 .collapse-btn {
   font-size: 18px;
+  color: var(--lx-text);
 }
 .user-trigger {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: rgba(0, 0, 0, 0.88);
+  color: var(--lx-text);
 }
 .content {
   margin: 16px;
   padding: 16px;
-  background: #fff;
+  background: var(--lx-bg-container);
   border-radius: 8px;
   overflow: auto;
+  color: var(--lx-text);
 }
 .password-tip {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--lx-text-secondary);
   font-size: 12px;
+}
+.theme-panel {
+  width: 230px;
+}
+.theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.theme-colors {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.theme-color-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  outline: none;
+  padding: 0;
+}
+.theme-color-btn.active {
+  border-color: var(--lx-text);
+  box-shadow: 0 0 0 2px var(--lx-bg-container) inset;
+}
+@media (max-width: 768px) {
+  .header-right {
+    gap: 4px;
+  }
+  .header :deep(.ant-tag) {
+    display: none;
+  }
 }
 </style>

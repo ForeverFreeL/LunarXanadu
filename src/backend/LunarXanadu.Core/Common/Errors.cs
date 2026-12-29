@@ -36,6 +36,8 @@ public static class PermissionCodes
         public const string Delete = "system:user:delete";
         public const string ResetPassword = "system:user:reset-password";
         public const string AssignRole = "system:user:assign-role";
+        public const string Export = "system:user:export";
+        public const string Import = "system:user:import";
     }
 
     public static class Role
@@ -99,5 +101,17 @@ public static class PermissionCodes
         public const string Login = "system:log:login";
         public const string Operation = "system:log:operation";
         public const string Clear = "system:log:clear";
+    }
+
+    public static class CodeGen
+    {
+        public const string List = "system:codegen:list";
+        public const string Generate = "system:codegen:generate";
+    }
+
+    public static class Platform
+    {
+        public const string Id = "system:platform:id";
+        public const string RemoteHttp = "system:platform:remote-http";
     }
 }

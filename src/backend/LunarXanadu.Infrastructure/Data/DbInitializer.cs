@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
@@ -16,23 +18,35 @@ public static class DbInitializer
         using var scope = serviceProvider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>();
         var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbInitializer");
+        var useMigrations = configuration.GetValue("Database:UseMigrations", true);
 
-        db.CodeFirst.InitTables<SysUser>();
-        db.CodeFirst.InitTables<SysRole>();
-        db.CodeFirst.InitTables<SysMenu>();
-        db.CodeFirst.InitTables<SysOrg>();
-        db.CodeFirst.InitTables<SysPosition>();
-        db.CodeFirst.InitTables<SysUserPosition>();
-        db.CodeFirst.InitTables<SysUserRole>();
-        db.CodeFirst.InitTables<SysRoleMenu>();
-        db.CodeFirst.InitTables<SysRoleDataScopeOrg>();
-        db.CodeFirst.InitTables<SysFile>();
-        db.CodeFirst.InitTables<SysDictType>();
-        db.CodeFirst.InitTables<SysDictData>();
-        db.CodeFirst.InitTables<SysConfig>();
-        db.CodeFirst.InitTables<SysRefreshToken>();
-        db.CodeFirst.InitTables<SysLoginLog>();
-        db.CodeFirst.InitTables<SysOperationLog>();
+        if (useMigrations)
+        {
+            await DatabaseMigrationRunner.RunAsync(db, logger);
+        }
+        else
+        {
+            logger.LogWarning("Database:UseMigrations=false，使用 CodeFirst 初始化数据库（仅建议开发环境使用）。");
+            db.CodeFirst.InitTables<SysUser>();
+            db.CodeFirst.InitTables<SysRole>();
+            db.CodeFirst.InitTables<SysMenu>();
+            db.CodeFirst.InitTables<SysOrg>();
+            db.CodeFirst.InitTables<SysPosition>();
+            db.CodeFirst.InitTables<SysUserPosition>();
+            db.CodeFirst.InitTables<SysUserRole>();
+            db.CodeFirst.InitTables<SysRoleMenu>();
+            db.CodeFirst.InitTables<SysRoleDataScopeOrg>();
+            db.CodeFirst.InitTables<SysFile>();
+            db.CodeFirst.InitTables<SysDictType>();
+            db.CodeFirst.InitTables<SysDictData>();
+            db.CodeFirst.InitTables<SysConfig>();
+            db.CodeFirst.InitTables<SysRefreshToken>();
+            db.CodeFirst.InitTables<SysLoginLog>();
+            db.CodeFirst.InitTables<SysOperationLog>();
+            db.CodeFirst.InitTables<SysCodegenHistory>();
+        }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
         {
@@ -58,6 +72,48 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
+            {
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is null)
+                {
+                    return;
+                }
+
+                foreach (var menuId in menuIds)
+                {
+                    var linked = await db.Queryable<SysRoleMenu>()
+                        .AnyAsync(x => x.RoleId == superRole.Id && x.MenuId == menuId);
+                    if (!linked)
+                    {
+                        await db.Insertable(new SysRoleMenu
+                        {
+                            RoleId = superRole.Id,
+                            MenuId = menuId,
+                            CreateTime = now
+                        }).ExecuteCommandAsync();
+                    }
+                }
+            }
+
+            async Task<long> AddButtonAsync(long parentId, string name, string permissionCode, int sort)
+            {
+                return await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = name,
+                    Type = 3,
+                    PermissionCode = permissionCode,
+                    Sort = sort,
+                    Visible = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+
             var adminPositionId = await db.Queryable<SysPosition>()
                 .Where(x => x.Code == "admin")
                 .Select(x => x.Id)
@@ -236,6 +292,80 @@ public static class DbInitializer
                         CreateTime = now
                     }).ToList();
                     await db.Insertable(links).ExecuteCommandAsync();
+                }
+            }
+
+            // V2：用户导入导出按钮
+            var userMenu = await db.Queryable<SysMenu>()
+                .Where(x => x.PermissionCode == PermissionCodes.User.List && !x.IsDeleted)
+                .FirstAsync();
+            if (userMenu is not null)
+            {
+                var newButtonIds = new List<long>();
+                if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.User.Export && !x.IsDeleted))
+                {
+                    newButtonIds.Add(await AddButtonAsync(userMenu.Id, "导出用户", PermissionCodes.User.Export, 6));
+                }
+
+                if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.User.Import && !x.IsDeleted))
+                {
+                    newButtonIds.Add(await AddButtonAsync(userMenu.Id, "导入用户", PermissionCodes.User.Import, 7));
+                }
+
+                if (newButtonIds.Count > 0)
+                {
+                    await BindSuperRoleAsync(newButtonIds);
+                }
+            }
+
+            // V2：代码生成器菜单与按钮
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.CodeGen.List && !x.IsDeleted))
+            {
+                var systemDir = await db.Queryable<SysMenu>()
+                    .Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted)
+                    .FirstAsync();
+                var codegenMenuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = systemDir?.Id ?? 0,
+                    Name = "代码生成",
+                    Type = 2,
+                    Path = "/system/codegen",
+                    Component = "system/codegen/index",
+                    PermissionCode = PermissionCodes.CodeGen.List,
+                    Icon = "CodeOutlined",
+                    Sort = 8,
+                    Visible = true,
+                    KeepAlive = true,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                var newMenuIds = new List<long> { codegenMenuId };
+                newMenuIds.Add(await AddButtonAsync(codegenMenuId, "生成代码", PermissionCodes.CodeGen.Generate, 1));
+                await BindSuperRoleAsync(newMenuIds);
+            }
+
+            // V2：平台工具按钮（雪花 ID、HttpClient 远程请求）
+            var configMenu = await db.Queryable<SysMenu>()
+                .Where(x => x.PermissionCode == PermissionCodes.Config.List && !x.IsDeleted)
+                .FirstAsync();
+            if (configMenu is not null)
+            {
+                var newButtonIds = new List<long>();
+                if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Platform.Id && !x.IsDeleted))
+                {
+                    newButtonIds.Add(await AddButtonAsync(configMenu.Id, "生成分布式ID", PermissionCodes.Platform.Id, 4));
+                }
+
+                if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Platform.RemoteHttp && !x.IsDeleted))
+                {
+                    newButtonIds.Add(await AddButtonAsync(configMenu.Id, "远程请求测试", PermissionCodes.Platform.RemoteHttp, 5));
+                }
+
+                if (newButtonIds.Count > 0)
+                {
+                    await BindSuperRoleAsync(newButtonIds);
                 }
             }
 

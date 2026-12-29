@@ -58,7 +58,7 @@ public class MenuService
         };
 
         var id = await _db.Insertable(menu).ExecuteReturnBigIdentityAsync();
-        _permissionService.InvalidateAll();
+        await _permissionService.InvalidateAllAsync();
         return id;
     }
 
@@ -90,7 +90,7 @@ public class MenuService
         menu.UpdateTime = DateTime.Now;
         await _db.Updateable(menu).ExecuteCommandAsync();
 
-        _permissionService.InvalidateAll();
+        await _permissionService.InvalidateAllAsync();
     }
 
     public async Task DeleteAsync(long id, string currentAccount)
@@ -112,7 +112,7 @@ public class MenuService
             await _db.Deleteable<SysRoleMenu>().Where(x => x.MenuId == id).ExecuteCommandAsync();
         });
 
-        _permissionService.InvalidateAll();
+        await _permissionService.InvalidateAllAsync();
     }
 
     private async Task ValidateAsync(CreateMenuRequest request, long? currentId)

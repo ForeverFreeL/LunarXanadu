@@ -3,14 +3,22 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">1.0.0（V1 核心权限后台）</a-descriptions-item>
-        <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SqlSugar + SQLite</a-descriptions-item>
+        <a-descriptions-item label="当前版本">2.0.0（V2 平台增强与开发效率基础）</a-descriptions-item>
+        <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token</a-descriptions-item>
-        <a-descriptions-item label="授权模型">RBAC（用户-角色-菜单/按钮权限）</a-descriptions-item>
+        <a-descriptions-item label="授权模型">RBAC（用户-角色-菜单/按钮权限 + 数据权限）</a-descriptions-item>
         <a-descriptions-item label="项目许可证">MIT</a-descriptions-item>
         <a-descriptions-item label="文档目录">docs/</a-descriptions-item>
       </a-descriptions>
+    </a-card>
+
+    <a-card title="V2 已交付能力" class="page-card">
+      <a-list :data-source="v2Features" size="small">
+        <template #renderItem="{ item }">
+          <a-list-item>{{ item }}</a-list-item>
+        </template>
+      </a-list>
     </a-card>
 
     <a-card title="设计原则" class="page-card">
@@ -32,11 +40,22 @@
 </template>
 
 <script setup>
+const v2Features = [
+  '数据库迁移脚本体系（V001、V002）与迁移历史校验',
+  '账号安全增强：修改密码、密码策略、登录失败锁定、图形验证码、接口限流、安全响应头',
+  '职位管理、用户职位与数据权限（角色数据范围 + 查询过滤）',
+  '文件管理：本地存储、上传、下载、列表、删除',
+  '用户 Excel 导出导入（成功/失败明细）',
+  '通用缓存抽象（内存 / Redis）、HttpClient 远程请求封装、雪花 ID、对象映射封装',
+  '代码生成器：单表生成后端 + 前端 + 菜单 SQL，支持预览与历史记录',
+  '前端主题设置（暗色模式、主题色、紧凑模式）与中英文多语言基础框架',
+];
+
 const principles = [
   '代码结构清晰：Core / Application / Infrastructure / Api 四层分离',
   '许可证可控：只选择宽松开源许可证依赖',
   '安全默认：密码 PBKDF2 哈希，后端强制权限校验，操作日志审计',
-  '分阶段交付：先做好核心权限后台，再按文档规划扩展全量功能',
+  '分阶段交付：V1 核心权限后台、V2 平台增强与开发效率基础均已交付',
   '可观测：TraceId 贯穿请求，统一响应与异常处理',
 ];
 </script>

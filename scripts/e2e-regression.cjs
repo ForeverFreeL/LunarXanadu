@@ -75,6 +75,27 @@ function check(condition, name, detail = '') {
   check((await page.title()).includes('LunarXanadu'), 'login page title');
   check((await page.locator('input[placeholder="请输入验证码"]').count()) === 0, 'captcha hidden by default');
 
+  await page.locator('[data-testid="login-theme-toggle"]').click();
+  await page.waitForTimeout(300);
+  check(
+    (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark',
+    'login dark mode toggle',
+  );
+  await page.locator('[data-testid="login-theme-toggle"]').click();
+  await page.waitForTimeout(200);
+  await page.locator('[data-testid="login-locale"]').click();
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator('.login-header p').innerText()).includes('Self-developed'),
+    'login language toggle to English',
+  );
+  await page.locator('[data-testid="login-locale"]').click();
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator('.login-header p').innerText()).includes('自研通用权限开发框架'),
+    'login language restored to Chinese',
+  );
+
   await page.locator('input').nth(0).fill('admin');
   await page.locator('input[type="password"]').fill('Admin@123456');
   await page.getByRole('button', { name: /登\s*录/ }).click();
@@ -106,6 +127,7 @@ function check(condition, name, detail = '') {
     ['/system/file', '文件管理'],
     ['/log/login', '登录日志'],
     ['/log/operation', '操作日志'],
+    ['/system/codegen', '代码生成'],
     ['/about', '关于项目'],
   ];
 
@@ -133,6 +155,11 @@ function check(condition, name, detail = '') {
 
   await page.goto(`${frontendUrl}/system/user`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
+  check(
+    (await page.locator('[data-testid="user-export"]').count()) === 1 &&
+      (await page.locator('[data-testid="user-import"]').count()) === 1,
+    'user export/import buttons visible',
+  );
   await page.getByRole('button', { name: /新增用户/ }).click();
   await page.waitForTimeout(500);
   const userModalText = await page.locator('.ant-modal').first().innerText();
@@ -155,6 +182,75 @@ function check(condition, name, detail = '') {
   check((await page.locator('.ant-modal input[type="password"]').count()) === 3, 'change password modal opens');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
+
+  // 主题设置与暗色模式
+  await page.goto(`${frontendUrl}/dashboard`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.locator('[data-testid="theme-toggle"]').click();
+  await page.waitForTimeout(400);
+  const darkMode = await page.evaluate(() => document.documentElement.dataset.theme);
+  const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  check(darkMode === 'dark' && darkBg !== lightBg, 'dark mode toggle applies dark theme', `${lightBg} -> ${darkBg}`);
+
+  await page.locator('[data-testid="theme-settings"]').click();
+  await page.waitForTimeout(350);
+  check((await page.locator('[data-testid="theme-panel"]').count()) === 1, 'theme settings panel opens');
+  await page.locator('[data-testid="theme-color-52c41a"]').click();
+  await page.waitForTimeout(250);
+  const primaryColor = await page.evaluate(() => document.documentElement.style.getPropertyValue('--lx-primary'));
+  check(primaryColor === '#52c41a', 'theme color preset applies', primaryColor);
+  await page.locator('[data-testid="theme-reset"]').click();
+  await page.waitForTimeout(300);
+  const resetMode = await page.evaluate(() => document.documentElement.dataset.theme);
+  const resetColor = await page.evaluate(() => document.documentElement.style.getPropertyValue('--lx-primary'));
+  check(resetMode === 'light' && resetColor === '#1677ff', 'theme reset restores defaults', `${resetMode}/${resetColor}`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await page.locator('.logo').click();
+  await page.waitForTimeout(300);
+
+  // 多语言切换
+  await page.locator('[data-testid="locale-trigger"]').click();
+  await page.waitForTimeout(300);
+  await page.getByText('English', { exact: true }).click();
+  await page.waitForTimeout(400);
+  const enLayoutText = await page.locator('.layout').innerText();
+  check(
+    enLayoutText.includes('Super Admin') &&
+      enLayoutText.includes('Dashboard') &&
+      enLayoutText.includes('System'),
+    'language switch to English',
+  );
+  await page.locator('[data-testid="locale-trigger"]').click();
+  await page.waitForTimeout(300);
+  await page.getByText('简体中文', { exact: true }).click();
+  await page.waitForTimeout(400);
+  const zhLayoutText = await page.locator('.layout').innerText();
+  check(
+    zhLayoutText.includes('超级管理员') && zhLayoutText.includes('系统管理'),
+    'language switch back to Chinese',
+  );
+
+  // 代码生成页面
+  await page.goto(`${frontendUrl}/system/codegen`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(700);
+  const codegenText = await page.locator('body').innerText();
+  check(codegenText.includes('代码生成器') && codegenText.includes('生成配置'), 'codegen page rendered');
+  check(
+    (await page.locator('[data-testid="codegen-table-list"] tbody tr').count()) > 0,
+    'codegen tables loaded',
+  );
+  const e2eEntity = `E2eGen${Date.now()}`;
+  await page.locator('[data-testid="codegen-entity"]').fill(e2eEntity);
+  await page.locator('[data-testid="codegen-module"]').fill('e2e_gen');
+  await page.locator('[data-testid="codegen-menu-name"]').fill('E2E 生成');
+  await page.locator('[data-testid="codegen-generate"]').click();
+  await page.locator('[data-testid="codegen-result"]').waitFor({ state: 'visible', timeout: 10000 });
+  check(
+    (await page.locator('[data-testid="codegen-menu-sql"]').innerText()).includes('INSERT INTO sys_menu'),
+    'codegen UI generate shows menu sql',
+  );
 
   let adminToken = null;
   let captchaConfig = null;

@@ -9,6 +9,12 @@ export const deleteUser = (id) => http.delete(`/system/users/${id}`);
 export const resetUserPassword = (id, data) => http.post(`/system/users/${id}/reset-password`, data);
 export const assignUserRoles = (id, data) => http.put(`/system/users/${id}/roles`, data);
 export const updateUserStatus = (id, data) => http.put(`/system/users/${id}/status`, data);
+export const exportUsers = (params) => http.get('/system/users/export', { params, responseType: 'blob' });
+export const importUsers = (file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return http.post('/system/users/import', formData);
+};
 
 // Roles
 export const getRoles = (params) => http.get('/system/roles', { params });
@@ -77,3 +83,13 @@ export const getLoginLogs = (params) => http.get('/system/logs/login', { params 
 export const clearLoginLogs = () => http.delete('/system/logs/login');
 export const getOperationLogs = (params) => http.get('/system/logs/operation', { params });
 export const clearOperationLogs = () => http.delete('/system/logs/operation');
+
+// Code Generator
+export const getCodeGenTables = () => http.get('/codegen/tables');
+export const getCodeGenColumns = (tableName) => http.get(`/codegen/tables/${encodeURIComponent(tableName)}/columns`);
+export const getCodeGenHistory = () => http.get('/codegen/history');
+export const generateCode = (data) => http.post('/codegen/generate', data);
+
+// Platform Tools
+export const generatePlatformIds = (count = 1) => http.get('/system/platform/id', { params: { count } });
+export const testRemoteHttp = (data) => http.post('/system/platform/remote-http/test', data);

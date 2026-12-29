@@ -1,3 +1,5 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Abstractions;
@@ -15,6 +17,8 @@ public class UserService
     private readonly PasswordPolicyService _passwordPolicy;
     private readonly DataScopeService _dataScopeService;
     private readonly ICurrentUser _currentUser;
+    private readonly ExcelService _excelService;
+    private readonly ILogger<UserService> _logger;
 
     public UserService(
         ISqlSugarClient db,
@@ -22,7 +26,9 @@ public class UserService
         PermissionService permissionService,
         PasswordPolicyService passwordPolicy,
         DataScopeService dataScopeService,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        ExcelService excelService,
+        ILogger<UserService> logger)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -30,6 +36,8 @@ public class UserService
         _passwordPolicy = passwordPolicy;
         _dataScopeService = dataScopeService;
         _currentUser = currentUser;
+        _excelService = excelService;
+        _logger = logger;
     }
 
     public async Task<PageResult<UserDto>> GetPageAsync(UserQuery query)
@@ -204,7 +212,7 @@ public class UserService
             }
         });
 
-        _permissionService.InvalidateUser(id);
+        await _permissionService.InvalidateUserAsync(id);
     }
 
     public async Task DeleteAsync(long id, long currentUserId, string currentAccount)
@@ -233,7 +241,7 @@ public class UserService
             await RevokeUserTokensAsync(id);
         });
 
-        _permissionService.InvalidateUser(id);
+        await _permissionService.InvalidateUserAsync(id);
     }
 
     public async Task ResetPasswordAsync(long id, ResetPasswordRequest request, string currentAccount)
@@ -261,7 +269,7 @@ public class UserService
         await EnsureUserAccessAsync(user);
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
         await _db.ExecuteInTransactionAsync(async () => await ReplaceUserRolesAsync(user.Id, roleIds));
-        _permissionService.InvalidateUser(id);
+        await _permissionService.InvalidateUserAsync(id);
     }
 
     public async Task UpdateStatusAsync(long id, UpdateUserStatusRequest request, long currentUserId, string currentAccount)
@@ -291,7 +299,302 @@ public class UserService
             }
         });
 
-        _permissionService.InvalidateUser(id);
+        await _permissionService.InvalidateUserAsync(id);
+    }
+
+    public async Task<byte[]> ExportAsync(UserQuery query)
+    {
+        var queryable = await BuildExportQueryableAsync(query);
+        var users = await queryable
+            .OrderBy(x => x.Id, OrderByType.Asc)
+            .Take(5000)
+            .ToListAsync();
+
+        var userIds = users.Select(x => x.Id).ToList();
+        var rolesMap = await LoadUserRolesAsync(userIds);
+        var positionsMap = await LoadUserPositionsAsync(userIds);
+        var orgNames = await LoadOrgNamesAsync(users
+            .Where(x => x.OrgId.HasValue)
+            .Select(x => x.OrgId!.Value)
+            .Distinct()
+            .ToList());
+
+        var rows = new List<IDictionary<string, object?>>();
+        foreach (var user in users)
+        {
+            var roles = rolesMap.TryGetValue(user.Id, out var userRoles) ? userRoles : [];
+            var positions = positionsMap.TryGetValue(user.Id, out var userPositions) ? userPositions : [];
+            var orgName = user.OrgId.HasValue && orgNames.TryGetValue(user.OrgId.Value, out var name) ? name : string.Empty;
+
+            rows.Add(new Dictionary<string, object?>
+            {
+                ["账号"] = user.Account,
+                ["姓名"] = user.Name,
+                ["邮箱"] = user.Email ?? string.Empty,
+                ["手机"] = user.Phone ?? string.Empty,
+                ["性别"] = GenderText(user.Gender),
+                ["状态"] = user.Status == 1 ? "启用" : "禁用",
+                ["所属机构"] = orgName,
+                ["角色编码"] = string.Join(",", roles.Select(x => x.Code)),
+                ["职位编码"] = string.Join(",", positions.Select(x => x.Code)),
+                ["备注"] = user.Remark ?? string.Empty,
+                ["创建时间"] = user.CreateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+            });
+        }
+
+        return _excelService.ExportRows(rows);
+    }
+
+    public async Task<UserImportResultDto> ImportAsync(Stream stream, string fileName, long length, string currentAccount)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        var extension = Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant();
+        if (extension != ".xlsx")
+        {
+            throw new BusinessException("仅支持导入 .xlsx 格式的 Excel 文件");
+        }
+
+        const int maxImportBytes = 5 * 1024 * 1024;
+        if (length <= 0)
+        {
+            throw new BusinessException("导入文件不能为空");
+        }
+
+        if (length > maxImportBytes)
+        {
+            throw new BusinessException("导入文件不能超过 5 MB");
+        }
+
+        List<Dictionary<string, object?>> rows;
+        try
+        {
+            rows = _excelService.ReadRows(stream, maxImportBytes);
+        }
+        catch (BusinessException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "解析用户导入 Excel 失败 FileName={FileName}", fileName);
+            throw new BusinessException("无法解析 Excel 文件，请使用用户导出模板");
+        }
+
+        if (rows.Count == 0)
+        {
+            throw new BusinessException("导入文件没有数据行");
+        }
+
+        if (rows.Count > 1000)
+        {
+            throw new BusinessException("单次最多导入 1000 行");
+        }
+
+        var orgs = await _db.Queryable<SysOrg>()
+            .Where(x => !x.IsDeleted)
+            .Select(x => new { x.Id, x.Code })
+            .ToListAsync();
+        var orgMap = orgs
+            .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+
+        var roles = await _db.Queryable<SysRole>()
+            .Where(x => !x.IsDeleted)
+            .Select(x => new { x.Id, x.Code })
+            .ToListAsync();
+        var roleMap = roles
+            .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+
+        var positions = await _db.Queryable<SysPosition>()
+            .Where(x => !x.IsDeleted)
+            .Select(x => new { x.Id, x.Code })
+            .ToListAsync();
+        var positionMap = positions
+            .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+
+        var result = new UserImportResultDto { Total = rows.Count };
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            var rowNumber = index + 2;
+            var account = GetCell(row, "账号");
+            try
+            {
+                var password = GetCell(row, "密码");
+                var name = GetCell(row, "姓名");
+                if (string.IsNullOrWhiteSpace(account))
+                {
+                    throw new BusinessException("账号不能为空");
+                }
+
+                if (string.IsNullOrWhiteSpace(password))
+                {
+                    throw new BusinessException("密码不能为空");
+                }
+
+                long? orgId = null;
+                var orgCode = GetCell(row, "机构编码");
+                if (!string.IsNullOrWhiteSpace(orgCode))
+                {
+                    if (!orgMap.TryGetValue(orgCode, out var resolvedOrgId))
+                    {
+                        throw new BusinessException($"机构编码不存在：{orgCode}");
+                    }
+
+                    orgId = resolvedOrgId;
+                }
+
+                var roleIds = ResolveCodeIds(GetCell(row, "角色编码"), roleMap, "角色编码");
+                var positionIds = ResolveCodeIds(GetCell(row, "职位编码"), positionMap, "职位编码");
+                var request = new CreateUserRequest
+                {
+                    Account = account,
+                    Password = password,
+                    Name = string.IsNullOrWhiteSpace(name) ? account : name,
+                    Email = NullIfWhiteSpace(GetCell(row, "邮箱")),
+                    Phone = NullIfWhiteSpace(GetCell(row, "手机")),
+                    Gender = ParseGender(GetCell(row, "性别")),
+                    Status = ParseStatus(GetCell(row, "状态")),
+                    OrgId = orgId,
+                    Remark = NullIfWhiteSpace(GetCell(row, "备注")),
+                    RoleIds = roleIds,
+                    PositionIds = positionIds
+                };
+
+                await CreateAsync(request, currentAccount);
+                result.SuccessCount++;
+            }
+            catch (BusinessException ex)
+            {
+                result.FailedCount++;
+                result.Errors.Add(new UserImportErrorDto
+                {
+                    RowNumber = rowNumber,
+                    Account = account,
+                    Message = ex.Message
+                });
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<ISugarQueryable<SysUser>> BuildExportQueryableAsync(UserQuery query)
+    {
+        var keyword = query.Keyword?.Trim();
+        var scope = await _dataScopeService.GetUserScopeAsync(_currentUser.RequireUserId());
+        var orgIds = scope.OrgIds.ToList();
+        var currentUserId = _currentUser.RequireUserId();
+
+        var queryable = _db.Queryable<SysUser>()
+            .Where(x => !x.IsDeleted && x.Id > 0)
+            .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
+                x.Account.Contains(keyword!) ||
+                x.Name.Contains(keyword!) ||
+                (x.Phone != null && x.Phone.Contains(keyword!)) ||
+                (x.Email != null && x.Email.Contains(keyword!)))
+            .WhereIF(query.Status.HasValue, x => x.Status == query.Status!.Value)
+            .WhereIF(query.OrgId.HasValue, x => x.OrgId == query.OrgId!.Value);
+
+        if (scope.AllData)
+        {
+            return queryable;
+        }
+
+        if (orgIds.Count > 0 && scope.IncludeSelf)
+        {
+            return queryable.Where(x => x.Id == currentUserId || (x.OrgId != null && orgIds.Contains(x.OrgId.Value)));
+        }
+
+        if (orgIds.Count > 0)
+        {
+            return queryable.Where(x => x.OrgId != null && orgIds.Contains(x.OrgId.Value));
+        }
+
+        return queryable.Where(x => x.Id == currentUserId);
+    }
+
+    private static string GetCell(IReadOnlyDictionary<string, object?> row, string key)
+        => row.TryGetValue(key, out var value)
+            ? Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty
+            : string.Empty;
+
+    private static string? NullIfWhiteSpace(string value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string GenderText(int gender) => gender switch
+    {
+        1 => "男",
+        2 => "女",
+        _ => "未知"
+    };
+
+    private static int ParseGender(string value)
+    {
+        var text = value.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return 0;
+        }
+
+        if (text is "男" or "1")
+        {
+            return 1;
+        }
+
+        if (text is "女" or "2")
+        {
+            return 2;
+        }
+
+        if (text is "未知" or "0")
+        {
+            return 0;
+        }
+
+        throw new BusinessException($"性别取值不正确：{text}（可选：未知/男/女 或 0/1/2）");
+    }
+
+    private static int ParseStatus(string value)
+    {
+        var text = value.Trim();
+        if (string.IsNullOrEmpty(text) || text is "启用" or "1")
+        {
+            return 1;
+        }
+
+        if (text is "禁用" or "0")
+        {
+            return 0;
+        }
+
+        throw new BusinessException($"状态取值不正确：{text}（可选：启用/禁用 或 1/0）");
+    }
+
+    private static List<long> ResolveCodeIds(string value, IReadOnlyDictionary<string, long> map, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return [];
+        }
+
+        var ids = new List<long>();
+        foreach (var part in value.Split([',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!map.TryGetValue(part, out var id))
+            {
+                throw new BusinessException($"{fieldName}不存在：{part}");
+            }
+
+            if (!ids.Contains(id))
+            {
+                ids.Add(id);
+            }
+        }
+
+        return ids;
     }
 
     private async Task<SysUser> GetEntityAsync(long id)

@@ -1,3 +1,22 @@
+:root {
+  --lx-primary: #1677ff;
+  --lx-bg-layout: #f0f2f5;
+  --lx-bg-container: #ffffff;
+  --lx-text: rgba(0, 0, 0, 0.88);
+  --lx-text-secondary: rgba(0, 0, 0, 0.45);
+  --lx-border: #f0f0f0;
+  --lx-header-bg: #ffffff;
+}
+
+html[data-theme='dark'] {
+  --lx-bg-layout: #000000;
+  --lx-bg-container: #141414;
+  --lx-text: rgba(255, 255, 255, 0.85);
+  --lx-text-secondary: rgba(255, 255, 255, 0.45);
+  --lx-border: #303030;
+  --lx-header-bg: #141414;
+}
+
 html,
 body,
 #app {
@@ -10,7 +29,9 @@ body,
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     'PingFang SC', 'Microsoft YaHei', sans-serif;
-  background: #f0f2f5;
+  background: var(--lx-bg-layout);
+  color: var(--lx-text);
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .page-card {

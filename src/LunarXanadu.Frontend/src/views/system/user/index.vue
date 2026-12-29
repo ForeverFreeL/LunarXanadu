@@ -33,7 +33,27 @@
             重置
           </a-button>
         </div>
-        <div>
+        <div style="display: flex; gap: 8px; align-items: center">
+          <a-button
+            v-if="can('system:user:export')"
+            :loading="exporting"
+            data-testid="user-export"
+            @click="handleExport"
+          >
+            <template #icon><DownloadOutlined /></template>
+            {{ t('user.export') }}
+          </a-button>
+          <a-upload
+            v-if="can('system:user:import')"
+            :show-upload-list="false"
+            accept=".xlsx"
+            :custom-request="handleImport"
+          >
+            <a-button :loading="importing" data-testid="user-import">
+              <template #icon><UploadOutlined /></template>
+              {{ t('user.import') }}
+            </a-button>
+          </a-upload>
           <a-button v-if="can('system:user:create')" type="primary" @click="openCreate">
             <template #icon><PlusOutlined /></template>
             新增用户
@@ -198,28 +218,35 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, h, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
-import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
+import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons-vue';
 import {
   assignUserRoles,
   createUser,
   deleteUser,
+  exportUsers,
   getAllPositions,
   getAllRoles,
   getOrgTree,
   getUser,
   getUsers,
+  importUsers,
   resetUserPassword,
   updateUser,
 } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
+import { useLocaleStore } from '../../../stores/locale';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+const localeStore = useLocaleStore();
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const can = (code) => userStore.hasPermission(code);
 
 const loading = ref(false);
+const exporting = ref(false);
+const importing = ref(false);
 const rows = ref([]);
 const orgTree = ref([]);
 const roles = ref([]);
@@ -492,6 +519,78 @@ async function handleResetSave() {
     // 错误提示由拦截器处理。
   } finally {
     resetModal.saving = false;
+  }
+}
+
+function buildQueryParams() {
+  return {
+    keyword: query.keyword || undefined,
+    status: query.status ?? undefined,
+    orgId: query.orgId ?? undefined,
+  };
+}
+
+async function handleExport() {
+  exporting.value = true;
+  try {
+    const blob = await exportUsers(buildQueryParams());
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+    link.href = url;
+    link.download = `users-${stamp}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    exporting.value = false;
+  }
+}
+
+async function handleImport(options) {
+  const file = options.file;
+  if (!file || !file.name.toLowerCase().endsWith('.xlsx')) {
+    message.warning(t('user.importFileTypeError'));
+    options.onError?.(new Error('invalid file type'));
+    return;
+  }
+
+  importing.value = true;
+  try {
+    const result = await importUsers(file);
+    options.onSuccess?.('ok');
+    if (result.failedCount > 0) {
+      Modal.warning({
+        title: t('user.importFailedTitle'),
+        width: 640,
+        content: h('div', [
+          h(
+            'p',
+            t('user.importSummary', '', {
+              total: result.total,
+              success: result.successCount,
+              failed: result.failedCount,
+            }),
+          ),
+          ...(result.errors || [])
+            .slice(0, 50)
+            .map((item) =>
+              h('div', { style: 'margin-top: 4px' }, `${item.rowNumber}: ${item.account || '-'} - ${item.message}`),
+            ),
+        ]),
+      });
+    } else {
+      message.success(t('user.importAllSuccess', '', { success: result.successCount }));
+    }
+    pagination.current = 1;
+    await loadData();
+  } catch (error) {
+    options.onError?.(error);
+  } finally {
+    importing.value = false;
   }
 }
 

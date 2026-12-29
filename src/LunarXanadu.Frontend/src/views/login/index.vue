@@ -1,60 +1,79 @@
 <template>
   <div class="login-page">
+    <div class="login-tools">
+      <a-button type="text" data-testid="login-locale" @click="toggleLocale">
+        {{ localeStore.isEnglish ? '中文' : 'EN' }}
+      </a-button>
+      <a-button type="text" data-testid="login-theme-toggle" @click="themeStore.toggleMode()">
+        <BulbFilled v-if="themeStore.isDark" />
+        <BulbOutlined v-else />
+      </a-button>
+    </div>
     <div class="login-card">
       <div class="login-header">
         <div class="login-logo">L</div>
         <h1>LunarXanadu</h1>
-        <p>自研通用权限开发框架</p>
+        <p>{{ t('login.subtitle') }}</p>
       </div>
       <a-form :model="form" :rules="rules" layout="vertical" @finish="onSubmit">
-        <a-form-item label="账号" name="account">
-          <a-input v-model:value="form.account" size="large" placeholder="请输入账号" allow-clear>
+        <a-form-item :label="t('login.account')" name="account">
+          <a-input
+            v-model:value="form.account"
+            size="large"
+            :placeholder="t('login.accountPlaceholder')"
+            allow-clear
+          >
             <template #prefix><UserOutlined /></template>
           </a-input>
         </a-form-item>
-        <a-form-item label="密码" name="password">
-          <a-input-password v-model:value="form.password" size="large" placeholder="请输入密码">
+        <a-form-item :label="t('login.password')" name="password">
+          <a-input-password v-model:value="form.password" size="large" :placeholder="t('login.passwordPlaceholder')">
             <template #prefix><LockOutlined /></template>
           </a-input-password>
         </a-form-item>
-        <a-form-item v-if="captcha.enabled" label="验证码" name="captchaCode">
+        <a-form-item v-if="captcha.enabled" :label="t('login.captcha')" name="captchaCode">
           <div class="captcha-row">
             <a-input
               v-model:value="form.captchaCode"
               size="large"
-              placeholder="请输入验证码"
+              :placeholder="t('login.captchaPlaceholder')"
               :maxlength="6"
               autocomplete="off"
             />
             <img
               :src="captcha.image"
-              alt="验证码"
-              title="点击刷新验证码"
+              :alt="t('login.captchaAlt')"
+              :title="t('login.captchaTitle')"
               class="captcha-image"
               @click="loadCaptcha"
             />
           </div>
         </a-form-item>
         <a-button type="primary" html-type="submit" size="large" block :loading="loading">
-          登 录
+          {{ t('login.submit') }}
         </a-button>
       </a-form>
-      <div class="login-tip">默认账号：admin / Admin@123456</div>
+      <div class="login-tip">{{ t('login.tip') }}</div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
-import { LockOutlined, UserOutlined } from '@ant-design/icons-vue';
+import { BulbFilled, BulbOutlined, LockOutlined, UserOutlined } from '@ant-design/icons-vue';
 import { useUserStore } from '../../stores/user';
+import { useThemeStore } from '../../stores/theme';
+import { useLocaleStore } from '../../stores/locale';
 import { getCaptcha } from '../../api/auth';
 
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
+const themeStore = useThemeStore();
+const localeStore = useLocaleStore();
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const loading = ref(false);
 
 const form = reactive({
@@ -69,21 +88,27 @@ const captcha = reactive({
   image: '',
 });
 
-const rules = {
-  account: [{ required: true, message: '请输入账号', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+const rules = computed(() => ({
+  account: [{ required: true, message: t('login.accountRequired'), trigger: 'blur' }],
+  password: [{ required: true, message: t('login.passwordRequired'), trigger: 'blur' }],
   captchaCode: [
     {
       validator: (_, value) => {
         if (!captcha.enabled) {
           return Promise.resolve();
         }
-        return value && value.trim() ? Promise.resolve() : Promise.reject(new Error('请输入验证码'));
+        return value && value.trim()
+          ? Promise.resolve()
+          : Promise.reject(new Error(t('login.captchaRequired')));
       },
       trigger: 'blur',
     },
   ],
-};
+}));
+
+function toggleLocale() {
+  localeStore.setLocale(localeStore.isEnglish ? 'zh-CN' : 'en-US');
+}
 
 async function loadCaptcha() {
   try {
@@ -111,7 +136,7 @@ async function onSubmit() {
       captchaCode: captcha.enabled ? form.captchaCode.trim() : undefined,
     };
     await userStore.login(payload);
-    message.success('登录成功');
+    message.success(t('login.success'));
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
     router.replace(redirect.startsWith('/') ? redirect : '/');
   } catch {
@@ -128,6 +153,7 @@ onMounted(loadCaptcha);
 
 <style scoped>
 .login-page {
+  position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -136,12 +162,25 @@ onMounted(loadCaptcha);
   padding: 24px;
   box-sizing: border-box;
 }
+.login-tools {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 10;
+}
+.login-tools :deep(.ant-btn) {
+  color: #fff;
+}
 .login-card {
   width: 400px;
   max-width: 100%;
   padding: 32px 32px 24px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--lx-bg-container);
+  color: var(--lx-text);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
 }
 .login-header {
@@ -153,7 +192,7 @@ onMounted(loadCaptcha);
   height: 52px;
   margin: 0 auto 12px;
   border-radius: 14px;
-  background: #1677ff;
+  background: var(--lx-primary);
   color: #fff;
   font-size: 26px;
   font-weight: 700;
@@ -167,12 +206,12 @@ onMounted(loadCaptcha);
 }
 .login-header p {
   margin: 0;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--lx-text-secondary);
 }
 .login-tip {
   margin-top: 16px;
   text-align: center;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--lx-text-secondary);
   font-size: 12px;
 }
 .captcha-row {

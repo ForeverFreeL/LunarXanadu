@@ -1,4 +1,5 @@
 using SqlSugar;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
@@ -8,10 +9,12 @@ namespace LunarXanadu.Application.Services;
 public class PositionService
 {
     private readonly ISqlSugarClient _db;
+    private readonly IObjectMapper _mapper;
 
-    public PositionService(ISqlSugarClient db)
+    public PositionService(ISqlSugarClient db, IObjectMapper mapper)
     {
         _db = db;
+        _mapper = mapper;
     }
 
     public async Task<PageResult<PositionDto>> GetPageAsync(PositionQuery query)
@@ -120,16 +123,7 @@ public class PositionService
         return position;
     }
 
-    private static PositionDto ToDto(SysPosition position) => new()
-    {
-        Id = position.Id,
-        Name = position.Name,
-        Code = position.Code,
-        Sort = position.Sort,
-        Status = position.Status,
-        Remark = position.Remark,
-        CreateTime = position.CreateTime
-    };
+    private PositionDto ToDto(SysPosition position) => _mapper.Map<PositionDto>(position);
 
     private static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

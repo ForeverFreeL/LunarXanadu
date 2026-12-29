@@ -105,6 +105,8 @@
 | POST | `/{id}/reset-password` | `system:user:reset-password` | 重置密码 |
 | PUT | `/{id}/roles` | `system:user:assign-role` | 分配角色 |
 | PUT | `/{id}/status` | `system:user:update` | 启用/禁用 |
+| GET | `/export` | `system:user:export` | 按当前查询条件导出用户 Excel（.xlsx，最多 5000 行） |
+| POST | `/import` | `system:user:import` | 导入用户 Excel（multipart/form-data，字段名 file；仅 .xlsx、≤5MB、≤1000 行；返回成功/失败明细） |
 
 ## 4. 角色管理 `/api/system/roles`
 
@@ -211,14 +213,30 @@
 | --- | --- | --- | --- |
 | GET | `/health` | 匿名 | 健康检查 |
 
-## 12. 后续阶段模块
+## 12. 代码生成器 `/api/codegen`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/tables` | `system:codegen:list` | 查询当前数据库的数据表列表（表名、列数、实体名建议） |
+| GET | `/tables/{tableName}/columns` | `system:codegen:list` | 查询指定表的字段元数据；表不存在返回 404 |
+| GET | `/history` | `system:codegen:list` | 查询代码生成历史记录 |
+| POST | `/generate` | `system:codegen:generate` | 按配置生成实体、DTO、服务、控制器、前端 API、前端页面和菜单 SQL，并记录历史 |
+
+生成配置字段：`tableName`、`entityName`（PascalCase）、`moduleName`（小写/下划线）、`menuName`、`parentMenuId`（可选）。响应返回 `entityName`、`files`（路径、语言、内容）、`menuSql`、`historyId`；`CodeGen:WriteFiles=true` 时同时写入 `CodeGen:OutputPath` 指定目录（默认 `Data/generated`，带路径越界校验）。
+
+## 13. 平台工具 `/api/system/platform`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/id?count=N` | `system:platform:id` | 生成 N 个雪花 ID（1-100），返回字符串数组与 workerId/datacenterId，避免 JS 精度丢失 |
+| POST | `/remote-http/test` | `system:platform:remote-http` | 测试远程 HttpClient 封装，请求体 `{ path, method, body? }`；仅允许相对路径且 Host 命中 `RemoteHttp:AllowedHosts` 白名单 |
+
+## 14. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
 - `/api/system/notices`：公告管理
-- `/api/system/files`：文件管理
 - `/api/system/jobs`：定时任务
 - `/api/system/online`：在线用户
-- `/api/codegen`：代码生成
 - `/api/plugins`：插件管理
 - `/api/workflow`：审批流
 - `/api/messages`：站内消息

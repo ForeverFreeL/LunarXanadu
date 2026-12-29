@@ -109,6 +109,103 @@ function Invoke-UploadFile {
     }
 }
 
+function Invoke-MultipartUpload {
+    param(
+        [string]$Path,
+        [string]$FilePath,
+        [string]$Token,
+        [string]$ContentType = "application/octet-stream"
+    )
+    $client = $null
+    $form = $null
+    try {
+        $client = New-Object System.Net.Http.HttpClient
+        $client.DefaultRequestHeaders.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue -ArgumentList "Bearer", $Token
+        $form = New-Object System.Net.Http.MultipartFormDataContent
+        $bytes = [System.IO.File]::ReadAllBytes($FilePath)
+        $content = New-Object System.Net.Http.ByteArrayContent -ArgumentList (,$bytes)
+        $content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse($ContentType)
+        $form.Add($content, "file", [System.IO.Path]::GetFileName($FilePath))
+        $response = $client.PostAsync("$BaseUrl$Path", $form).Result
+        $text = $response.Content.ReadAsStringAsync().Result
+        $json = $null
+        try { $json = $text | ConvertFrom-Json } catch { }
+        return [pscustomobject]@{ Status = [int]$response.StatusCode; Json = $json; Content = $text }
+    } catch {
+        return [pscustomobject]@{ Status = 0; Json = $null; Content = $_.Exception.Message }
+    } finally {
+        if ($form) { $form.Dispose() }
+        if ($client) { $client.Dispose() }
+    }
+}
+
+function Invoke-DownloadBytes {
+    param(
+        [string]$Path,
+        [string]$Token
+    )
+    $client = $null
+    try {
+        $client = New-Object System.Net.Http.HttpClient
+        $client.DefaultRequestHeaders.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue -ArgumentList "Bearer", $Token
+        $response = $client.GetAsync("$BaseUrl$Path").Result
+        $bytes = $response.Content.ReadAsByteArrayAsync().Result
+        $mediaType = ""
+        if ($response.Content.Headers.ContentType) {
+            $mediaType = $response.Content.Headers.ContentType.MediaType
+        }
+        return [pscustomobject]@{ Status = [int]$response.StatusCode; Bytes = $bytes; ContentType = $mediaType }
+    } finally {
+        if ($client) { $client.Dispose() }
+    }
+}
+
+function New-SmokeXlsx {
+    param(
+        [string]$Path,
+        [object[]]$Rows
+    )
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $sheet = New-Object System.Text.StringBuilder
+        [void]$sheet.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>')
+        $rowIndex = 1
+        foreach ($row in $Rows) {
+            [void]$sheet.Append("<row r=`"$rowIndex`">")
+            $colIndex = 0
+            foreach ($cell in $row) {
+                $colLetter = [char](65 + $colIndex)
+                $text = [System.Security.SecurityElement]::Escape([string]$cell)
+                [void]$sheet.Append("<c r=`"${colLetter}${rowIndex}`" t=`"inlineStr`"><is><t xml:space=`"preserve`">$text</t></is></c>")
+                $colIndex++
+            }
+            [void]$sheet.Append('</row>')
+            $rowIndex++
+        }
+        [void]$sheet.Append('</sheetData></worksheet>')
+
+        $entries = @{
+            '[Content_Types].xml' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'
+            '_rels/.rels' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+            'xl/workbook.xml' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+            'xl/_rels/workbook.xml.rels' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
+            'xl/worksheets/sheet1.xml' = $sheet.ToString()
+        }
+        foreach ($name in $entries.Keys) {
+            $entry = $zip.CreateEntry($name)
+            $stream = $entry.Open()
+            $writer = New-Object System.IO.StreamWriter($stream, (New-Object System.Text.UTF8Encoding($false)))
+            $writer.Write($entries[$name])
+            $writer.Dispose()
+            $stream.Dispose()
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
+
 $suffix = Get-Date -Format "yyyyMMddHHmmss"
 $roleId = $null
 $positionId = $null
@@ -128,6 +225,9 @@ $scopeUserA1Id = $null
 $fileId = $null
 $smokeFilePath = $null
 $dangerFilePath = $null
+$importedUserId = $null
+$importXlsxPath = $null
+$importTxtPath = $null
 
 Write-Host "=== LunarXanadu V2 Smoke Test ==="
 Write-Host "BaseUrl: $BaseUrl"
@@ -159,6 +259,23 @@ $dashboardMenu = $allMenus | Where-Object { $_.permissionCode -eq "dashboard:vie
 $userListMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:user:list" } | Select-Object -First 1
 $userCreateMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:user:create" } | Select-Object -First 1
 Assert-True ($null -ne $dashboardMenu -and $null -ne $userListMenu -and $null -ne $userCreateMenu) "required seed menus exist"
+
+$v2Permissions = @(
+    "system:user:export",
+    "system:user:import",
+    "system:codegen:list",
+    "system:codegen:generate",
+    "system:platform:id",
+    "system:platform:remote-http"
+)
+$missingV2Permissions = @()
+foreach ($perm in $v2Permissions) {
+    $found = $allMenus | Where-Object { $_.permissionCode -eq $perm } | Select-Object -First 1
+    if ($null -eq $found) {
+        $missingV2Permissions += $perm
+    }
+}
+Assert-True ($missingV2Permissions.Count -eq 0) "V2 remaining permission menus exist" ("missing=" + ($missingV2Permissions -join ","))
 
 $orgTree = Invoke-Api -Method GET -Path "/api/system/orgs/tree" -Token $adminToken
 Assert-True ($orgTree.Status -eq 200 -and $orgTree.Json.data.Count -gt 0) "org tree"
@@ -633,6 +750,108 @@ Remove-Item $smokeFilePath, $dangerFilePath -Force -ErrorAction SilentlyContinue
 $smokeFilePath = $null
 $dangerFilePath = $null
 
+# 用户 Excel 导出导入测试
+$exportResult = Invoke-DownloadBytes -Path "/api/system/users/export" -Token $adminToken
+$exportMagic = ""
+if ($exportResult.Bytes.Length -ge 2) {
+    $exportMagic = "{0:X2}{1:X2}" -f $exportResult.Bytes[0], $exportResult.Bytes[1]
+}
+Assert-True ($exportResult.Status -eq 200 -and $exportResult.Bytes.Length -gt 1000 -and $exportMagic -eq "504B" -and $exportResult.ContentType -like "*spreadsheetml*") "export users excel" ("status=$($exportResult.Status) bytes=$($exportResult.Bytes.Length) magic=$exportMagic type=$($exportResult.ContentType)")
+
+$importAccount = "smoke_import_$suffix"
+$importPassword = "Import@123456"
+$importXlsxPath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-import-$suffix.xlsx"
+$importRows = New-Object System.Collections.Generic.List[object]
+$importRows.Add([string[]]@("账号", "密码", "姓名", "邮箱", "手机", "性别", "状态", "机构编码", "角色编码", "职位编码", "备注"))
+$importRows.Add([string[]]@($importAccount, $importPassword, "Imported User", "", "", "男", "启用", "HQ", $roleCode, $positionCode, "smoke import"))
+$importRows.Add([string[]]@($importAccount, $importPassword, "Duplicate User", "", "", "男", "启用", "HQ", "", "", "duplicate"))
+New-SmokeXlsx -Path $importXlsxPath -Rows $importRows.ToArray()
+$importResult = Invoke-MultipartUpload -Path "/api/system/users/import" -FilePath $importXlsxPath -Token $adminToken -ContentType "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+Assert-True ($importResult.Status -eq 200 -and $importResult.Json.data.total -eq 2 -and $importResult.Json.data.successCount -eq 1 -and $importResult.Json.data.failedCount -eq 1) "import users excel partial success" ("status=$($importResult.Status) content=$($importResult.Content)")
+$importErrors = @($importResult.Json.data.errors)
+Assert-True ($importErrors.Count -eq 1 -and [int]$importErrors[0].rowNumber -eq 3 -and $importErrors[0].account -eq $importAccount) "import users error detail"
+
+$importedList = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=10&keyword=$importAccount" -Token $adminToken
+$importedUser = $importedList.Json.data.items | Where-Object { $_.account -eq $importAccount } | Select-Object -First 1
+Assert-True ($importedList.Status -eq 200 -and $null -ne $importedUser) "imported user visible"
+if ($importedUser) {
+    $importedUserId = [long]$importedUser.id
+}
+
+$importLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $importAccount; password = $importPassword }
+Assert-True ($importLogin.Status -eq 200 -and $importLogin.Json.data.accessToken) "imported user can login"
+if ($importLogin.Status -eq 200) {
+    $importedToken = $importLogin.Json.data.accessToken
+    $importedExport = Invoke-Api -Method GET -Path "/api/system/users/export" -Token $importedToken
+    Assert-True ($importedExport.Status -eq 403) "user export requires permission" ("actual=$($importedExport.Status)")
+    $importedCodegen = Invoke-Api -Method GET -Path "/api/codegen/tables" -Token $importedToken
+    Assert-True ($importedCodegen.Status -eq 403) "codegen requires permission" ("actual=$($importedCodegen.Status)")
+}
+
+$importTxtPath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-import-$suffix.txt"
+Set-Content -Path $importTxtPath -Value "not excel" -Encoding UTF8
+$importBad = Invoke-MultipartUpload -Path "/api/system/users/import" -FilePath $importTxtPath -Token $adminToken -ContentType "text/plain"
+Assert-True ($importBad.Status -eq 400) "import rejects non-xlsx file" ("actual=$($importBad.Status)")
+
+# 代码生成器测试
+$codegenTables = Invoke-Api -Method GET -Path "/api/codegen/tables" -Token $adminToken
+$configTable = $codegenTables.Json.data | Where-Object { $_.tableName -eq "sys_config" } | Select-Object -First 1
+Assert-True ($codegenTables.Status -eq 200 -and $null -ne $configTable -and $configTable.columnCount -gt 5) "codegen list tables"
+$codegenColumns = Invoke-Api -Method GET -Path "/api/codegen/tables/sys_config/columns" -Token $adminToken
+$idColumn = $codegenColumns.Json.data | Where-Object { $_.columnName -eq "id" } | Select-Object -First 1
+Assert-True ($codegenColumns.Status -eq 200 -and $null -ne $idColumn -and $idColumn.isPrimaryKey -eq $true) "codegen table columns"
+$codegenMissing = Invoke-Api -Method GET -Path "/api/codegen/tables/not_exists_table/columns" -Token $adminToken
+Assert-True ($codegenMissing.Status -eq 404) "codegen missing table returns 404" ("actual=$($codegenMissing.Status)")
+$codegenEntity = "SmokeGen$suffix"
+$codegenModule = "smoke_gen_$suffix"
+$codegenGenerate = Invoke-Api -Method POST -Path "/api/codegen/generate" -Token $adminToken -Body @{
+    tableName = "sys_config"
+    entityName = $codegenEntity
+    moduleName = $codegenModule
+    menuName = "Smoke CodeGen $suffix"
+    parentMenuId = $null
+}
+Assert-True ($codegenGenerate.Status -eq 200 -and $codegenGenerate.Json.data.files.Count -ge 7 -and $codegenGenerate.Json.data.menuSql -match "INSERT INTO sys_menu" -and $codegenGenerate.Json.data.historyId -gt 0) "codegen generate files and menu sql" ("status=$($codegenGenerate.Status) content=$($codegenGenerate.Content)")
+$entityPath = "src/backend/LunarXanadu.Generated/Entities/$codegenEntity.cs"
+$entityFile = $codegenGenerate.Json.data.files | Where-Object { $_.path -eq $entityPath } | Select-Object -First 1
+Assert-True ($null -ne $entityFile -and $entityFile.content -match "public class $codegenEntity" -and $entityFile.content -match "sys_config") "codegen entity content"
+if ($env:CodeGen__OutputPath) {
+    $writtenFile = Join-Path $env:CodeGen__OutputPath ($entityPath -replace "/", "\")
+    Assert-True (Test-Path $writtenFile) "codegen writes files to output path"
+}
+$codegenInvalid = Invoke-Api -Method POST -Path "/api/codegen/generate" -Token $adminToken -Body @{
+    tableName = "sys_config"
+    entityName = "bad_name"
+    moduleName = "ok_mod"
+    menuName = "Bad"
+}
+Assert-True ($codegenInvalid.Status -eq 400) "codegen rejects invalid entity name" ("actual=$($codegenInvalid.Status)")
+$codegenHistory = Invoke-Api -Method GET -Path "/api/codegen/history" -Token $adminToken
+$historyItem = $codegenHistory.Json.data | Where-Object { $_.entityName -eq $codegenEntity } | Select-Object -First 1
+Assert-True ($codegenHistory.Status -eq 200 -and $null -ne $historyItem -and $historyItem.fileCount -ge 7) "codegen history recorded"
+
+# 平台工具测试：雪花 ID 与远程 HTTP
+$idResult = Invoke-Api -Method GET -Path "/api/system/platform/id?count=5" -Token $adminToken
+$ids = @($idResult.Json.data.ids)
+$idNumeric = $true
+$idUnique = $true
+for ($i = 0; $i -lt $ids.Count; $i++) {
+    $parsed = [decimal]0
+    if (-not [decimal]::TryParse([string]$ids[$i], [ref]$parsed) -or $parsed -le 0) {
+        $idNumeric = $false
+    }
+    if ($i -gt 0 -and [string]$ids[$i] -eq [string]$ids[$i - 1]) {
+        $idUnique = $false
+    }
+}
+Assert-True ($idResult.Status -eq 200 -and $ids.Count -eq 5 -and $idNumeric -and $idUnique -and $idResult.Json.data.workerId -eq "1" -and $idResult.Json.data.datacenterId -eq "1") "snowflake ids generated"
+$idBad = Invoke-Api -Method GET -Path "/api/system/platform/id?count=0" -Token $adminToken
+Assert-True ($idBad.Status -eq 400) "snowflake id count validated" ("actual=$($idBad.Status)")
+$remoteResult = Invoke-Api -Method POST -Path "/api/system/platform/remote-http/test" -Token $adminToken -Body @{ path = "health"; method = "GET" }
+Assert-True ($remoteResult.Status -eq 200 -and $remoteResult.Json.data.success -eq $true -and $remoteResult.Json.data.statusCode -eq 200 -and $remoteResult.Json.data.body -match "healthy") "remote http get health" ("status=$($remoteResult.Status) content=$($remoteResult.Content)")
+$remoteBad = Invoke-Api -Method POST -Path "/api/system/platform/remote-http/test" -Token $adminToken -Body @{ path = "http://example.com/"; method = "GET" }
+Assert-True ($remoteBad.Status -eq 400) "remote http rejects absolute url" ("actual=$($remoteBad.Status)")
+
 $loginLogs = Invoke-Api -Method GET -Path "/api/system/logs/login?pageIndex=1&pageSize=20" -Token $adminToken
 Assert-True ($loginLogs.Status -eq 200 -and $loginLogs.Json.data.total -gt 0) "login logs"
 
@@ -658,6 +877,11 @@ if ($pwdUserId) {
     $deletePwd = Invoke-Api -Method DELETE -Path "/api/system/users/$pwdUserId" -Token $adminToken
     Assert-True ($deletePwd.Status -eq 200) "cleanup password user"
 }
+if ($importedUserId) {
+    $deleteImported = Invoke-Api -Method DELETE -Path "/api/system/users/$importedUserId" -Token $adminToken
+    Assert-True ($deleteImported.Status -eq 200) "cleanup imported user"
+    $importedUserId = $null
+}
 if ($positionId) {
     $deletePosition = Invoke-Api -Method DELETE -Path "/api/system/positions/$positionId" -Token $adminToken
     Assert-True ($deletePosition.Status -eq 200) "cleanup smoke position"
@@ -675,6 +899,12 @@ if ($smokeFilePath) {
 }
 if ($dangerFilePath) {
     Remove-Item $dangerFilePath -Force -ErrorAction SilentlyContinue
+}
+if ($importXlsxPath) {
+    Remove-Item $importXlsxPath -Force -ErrorAction SilentlyContinue
+}
+if ($importTxtPath) {
+    Remove-Item $importTxtPath -Force -ErrorAction SilentlyContinue
 }
 if ($scopeUserAId) {
     $deleteScopeUserA = Invoke-Api -Method DELETE -Path "/api/system/users/$scopeUserAId" -Token $adminToken
