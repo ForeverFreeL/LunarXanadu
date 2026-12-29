@@ -104,12 +104,26 @@ npm run dev
 
 本项目自研代码采用 MIT License。第三方依赖均选择 MIT / Apache-2.0 / BSD / ISC 等宽松许可证，详见 `docs/09-安全与许可证合规.md`。
 
+## 全量回归验证
+
+每次开发完成后执行统一回归脚本（自动构建、启动临时数据库、接口冒烟、浏览器 E2E、清理环境）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
+```
+
+- 接口冒烟：64 项全部通过
+- 浏览器 E2E：23 项全部通过，无控制台报错
+- 后端 Release 构建与前端生产构建通过
+- 详细测试说明见 `docs/10-测试与验收清单.md`
+
 ## 验证状态
 
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
 - `scripts/smoke-test.ps1`：64 项接口冒烟测试全部通过
-- 浏览器验证：登录、职位等管理页面、修改密码弹窗、验证码登录页渲染均正常
+- `scripts/e2e-regression.cjs`：23 项浏览器回归全部通过
+- `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。
