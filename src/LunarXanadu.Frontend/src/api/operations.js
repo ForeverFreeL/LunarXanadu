@@ -53,6 +53,14 @@ export const updateIpLocation = (id, data) => http.put(`/system/ip-locations/${i
 export const deleteIpLocation = (id) => http.delete(`/system/ip-locations/${id}`);
 export const lookupIpLocation = (ip) => http.get('/system/ip-locations/lookup', { params: { ip } });
 
+// 数据备份
+export const getDbBackups = (params) => http.get('/monitor/backups', { params });
+export const createDbBackup = (data) => http.post('/monitor/backups', data);
+export const downloadDbBackup = (id) =>
+  http.get(`/monitor/backups/${id}/download`, { responseType: 'blob' });
+export const restoreDbBackup = (id) => http.post(`/monitor/backups/${id}/restore`);
+export const deleteDbBackup = (id) => http.delete(`/monitor/backups/${id}`);
+
 // 事件日志
 export const getDomainEvents = (params) => http.get('/monitor/events', { params });
 

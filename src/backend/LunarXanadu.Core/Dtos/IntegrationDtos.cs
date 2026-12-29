@@ -257,6 +257,30 @@ public class IpLookupResultDto
 
 #endregion
 
+#region 数据库备份
+
+public class DbBackupQuery : PagedQuery
+{
+}
+
+public class DbBackupDto
+{
+    public long Id { get; set; }
+    public string FileName { get; set; } = string.Empty;
+    public long SizeBytes { get; set; }
+    public string? Remark { get; set; }
+    public string CreateBy { get; set; } = string.Empty;
+    public DateTime CreateTime { get; set; }
+}
+
+public class CreateDbBackupRequest
+{
+    [StringLength(256, ErrorMessage = "备注长度不能超过 256")]
+    public string? Remark { get; set; }
+}
+
+#endregion
+
 #region 日志归档
 
 public class ArchiveLogsRequest

@@ -3,7 +3,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">3.3.0（V3 邮件模板与 IP 归属地）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">3.4.0（V3 邮件模板、IP 归属地与数据备份）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
@@ -64,7 +64,8 @@ const v3Features = [
   'IP 归属地：自研 CIDR 网段库、IP 查询、内置私有/回环网段，并展示在线用户归属地',
   '页面水印：按系统配置开启，叠加当前用户与自定义水印文本',
   '日志归档：登录/操作日志按天归档为 JSON 文件、支持列表与下载',
-  '接口文档切换为 Swagger UI，数据库迁移 V003-V006 与菜单权限幂等补齐',
+  '数据备份恢复：SQLite 在线备份、下载、删除与恢复',
+  '接口文档切换为 Swagger UI，数据库迁移 V003-V007 与菜单权限幂等补齐',
 ];
 
 const v2Features = [

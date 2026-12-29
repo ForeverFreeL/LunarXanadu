@@ -131,6 +131,14 @@ public static class PermissionCodes
         public const string Delete = "system:ip-location:delete";
     }
 
+    public static class Backup
+    {
+        public const string List = "monitor:backup:list";
+        public const string Create = "monitor:backup:create";
+        public const string Restore = "monitor:backup:restore";
+        public const string Delete = "monitor:backup:delete";
+    }
+
     public static class CodeGen
     {
         public const string List = "system:codegen:list";

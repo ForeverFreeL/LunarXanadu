@@ -383,6 +383,21 @@ foreach ($perm in $v6Permissions) {
 }
 Assert-True ($missingV6Permissions.Count -eq 0) "V6 permission menus exist" ("missing=" + ($missingV6Permissions -join ","))
 
+$v7Permissions = @(
+    "monitor:backup:list",
+    "monitor:backup:create",
+    "monitor:backup:restore",
+    "monitor:backup:delete"
+)
+$missingV7Permissions = @()
+foreach ($perm in $v7Permissions) {
+    $found = $allMenus | Where-Object { $_.permissionCode -eq $perm } | Select-Object -First 1
+    if ($null -eq $found) {
+        $missingV7Permissions += $perm
+    }
+}
+Assert-True ($missingV7Permissions.Count -eq 0) "V7 permission menus exist" ("missing=" + ($missingV7Permissions -join ","))
+
 $orgTree = Invoke-Api -Method GET -Path "/api/system/orgs/tree" -Token $adminToken
 Assert-True ($orgTree.Status -eq 200 -and $orgTree.Json.data.Count -gt 0) "org tree"
 $hqOrg = $orgTree.Json.data | Where-Object { $_.code -eq "HQ" } | Select-Object -First 1
@@ -555,6 +570,8 @@ $forbiddenEmailTemplates = Invoke-Api -Method GET -Path "/api/system/email-templ
 Assert-True ($forbiddenEmailTemplates.Status -eq 403) "forbidden email templates returns 403" "actual=$($forbiddenEmailTemplates.Status)"
 $forbiddenIpLocations = Invoke-Api -Method GET -Path "/api/system/ip-locations?pageIndex=1&pageSize=10" -Token $smokeToken2
 Assert-True ($forbiddenIpLocations.Status -eq 403) "forbidden ip locations returns 403" "actual=$($forbiddenIpLocations.Status)"
+$forbiddenBackups = Invoke-Api -Method GET -Path "/api/monitor/backups?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenBackups.Status -eq 403) "forbidden database backups returns 403" "actual=$($forbiddenBackups.Status)"
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1365,6 +1382,43 @@ Assert-True ($ipLocationUpdate.Status -eq 200 -and $ipLookupAfterUpdate.Json.dat
 $ipLocationDelete = Invoke-Api -Method DELETE -Path "/api/system/ip-locations/$ipLocationId" -Token $adminToken
 $ipLookupAfterDelete = Invoke-Api -Method GET -Path "/api/system/ip-locations/lookup?ip=203.0.113.10" -Token $adminToken
 Assert-True ($ipLocationDelete.Status -eq 200 -and $ipLookupAfterDelete.Json.data.found -eq $false) "delete ip location range" ("delete=$($ipLocationDelete.Status)")
+
+# V7: database backup and restore
+$markerKey = "smoke.backup.marker.$suffix"
+$markerCreate = Invoke-Api -Method POST -Path "/api/system/configs" -Token $adminToken -Body @{
+    name = "Backup Marker"
+    configKey = $markerKey
+    configValue = "v1"
+    groupName = "smoke"
+    remark = "backup marker"
+}
+Assert-True ($markerCreate.Status -eq 200 -and $markerCreate.Json.data -gt 0) "create backup marker config" ("status=$($markerCreate.Status) content=$($markerCreate.Content)")
+$markerId = $markerCreate.Json.data
+
+$backupRemark = "smoke-backup-$suffix"
+$backupCreate = Invoke-Api -Method POST -Path "/api/monitor/backups" -Token $adminToken -Body @{ remark = $backupRemark }
+Assert-True ($backupCreate.Status -eq 200 -and $backupCreate.Json.data.id -gt 0 -and $backupCreate.Json.data.sizeBytes -gt 0 -and $backupCreate.Json.data.fileName -like "*.db3") "create database backup" ("status=$($backupCreate.Status) content=$($backupCreate.Content)")
+$backupId = $backupCreate.Json.data.id
+$backupList = Invoke-Api -Method GET -Path "/api/monitor/backups?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($backupRemark))" -Token $adminToken
+Assert-True ($backupList.Status -eq 200 -and $backupList.Json.data.total -eq 1) "query database backup list" ("status=$($backupList.Status) total=$($backupList.Json.data.total)")
+$backupDownload = Invoke-Api -Method GET -Path "/api/monitor/backups/$backupId/download" -Token $adminToken
+Assert-True ($backupDownload.Status -eq 200 -and $backupDownload.Content.Length -gt 0) "download database backup" ("status=$($backupDownload.Status)")
+
+$markerDelete = Invoke-Api -Method DELETE -Path "/api/system/configs/$markerId" -Token $adminToken
+$markerBeforeRestore = Invoke-Api -Method GET -Path "/api/system/configs?pageIndex=1&pageSize=50&keyword=$([uri]::EscapeDataString($markerKey))" -Token $adminToken
+Assert-True ($markerDelete.Status -eq 200 -and $markerBeforeRestore.Json.data.total -eq 0) "marker config deleted before restore" ("delete=$($markerDelete.Status) total=$($markerBeforeRestore.Json.data.total)")
+
+$backupRestore = Invoke-Api -Method POST -Path "/api/monitor/backups/$backupId/restore" -Token $adminToken
+Assert-True ($backupRestore.Status -eq 200) "restore database backup" ("status=$($backupRestore.Status) content=$($backupRestore.Content)")
+$markerAfterRestore = Invoke-Api -Method GET -Path "/api/system/configs?pageIndex=1&pageSize=50&keyword=$([uri]::EscapeDataString($markerKey))" -Token $adminToken
+Assert-True ($markerAfterRestore.Status -eq 200 -and $markerAfterRestore.Json.data.total -eq 1) "backup restore recovers deleted config" ("status=$($markerAfterRestore.Status) total=$($markerAfterRestore.Json.data.total)")
+$restoredMarkerId = $markerAfterRestore.Json.data.items[0].id
+$markerDelete2 = Invoke-Api -Method DELETE -Path "/api/system/configs/$restoredMarkerId" -Token $adminToken
+$backupDelete = Invoke-Api -Method DELETE -Path "/api/monitor/backups/$backupId" -Token $adminToken
+$backupListAfter = Invoke-Api -Method GET -Path "/api/monitor/backups?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($backupRemark))" -Token $adminToken
+Assert-True ($markerDelete2.Status -eq 200 -and $backupDelete.Status -eq 200 -and $backupListAfter.Json.data.total -eq 0) "delete backup and marker config" ("delete=$($backupDelete.Status) total=$($backupListAfter.Json.data.total)")
+$backupDownloadAfter = Invoke-Api -Method GET -Path "/api/monitor/backups/$backupId/download" -Token $adminToken
+Assert-True ($backupDownloadAfter.Status -eq 404) "deleted backup download returns 404" ("actual=$($backupDownloadAfter.Status)")
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

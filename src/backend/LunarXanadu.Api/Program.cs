@@ -85,6 +85,12 @@ if (!Path.IsPathRooted(logArchiveSettings.OutputPath))
     logArchiveSettings.OutputPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, logArchiveSettings.OutputPath));
 }
 
+var backupSettings = builder.Configuration.GetSection("Backup").Get<BackupSettings>() ?? new BackupSettings();
+if (!Path.IsPathRooted(backupSettings.OutputPath))
+{
+    backupSettings.OutputPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, backupSettings.OutputPath));
+}
+
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
 builder.Services.AddSingleton(fileStorageSettings);
@@ -94,6 +100,7 @@ builder.Services.AddSingleton(snowflakeSettings);
 builder.Services.AddSingleton(codeGenSettings);
 builder.Services.AddSingleton(emailSettings);
 builder.Services.AddSingleton(logArchiveSettings);
+builder.Services.AddSingleton(backupSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -182,6 +189,7 @@ builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<EmailTemplateService>();
 builder.Services.AddScoped<IpLocationService>();
 builder.Services.AddScoped<LogArchiveService>();
+builder.Services.AddScoped<BackupService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
 builder.Services.AddScoped<IEventHandler<LoginSucceededEvent>, LoginSucceededEventHandler>();
 builder.Services.AddSingleton<ServerMonitorService>();

@@ -58,6 +58,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysEmailTemplate>();
             db.CodeFirst.InitTables<SysIpLocation>();
             db.CodeFirst.InitTables<SysLogArchive>();
+            db.CodeFirst.InitTables<SysDbBackup>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
@@ -80,6 +81,93 @@ public static class DbInitializer
         await EnsureV4SeedAsync(db);
         await EnsureV5SeedAsync(db);
         await EnsureV6SeedAsync(db);
+        await EnsureV7SeedAsync(db);
+    }
+
+    private static async Task EnsureV7SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Backup.List && !x.IsDeleted))
+            {
+                var monitorDir = await db.Queryable<SysMenu>()
+                    .Where(x => x.ParentId == 0 && x.Type == 1 && x.Path == "/monitor" && !x.IsDeleted)
+                    .FirstAsync();
+                var monitorDirId = monitorDir?.Id ?? 0;
+                var menuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = monitorDirId,
+                    Name = "数据备份",
+                    Type = 2,
+                    Path = "/monitor/backup",
+                    Component = "monitor/backup/index",
+                    PermissionCode = PermissionCodes.Backup.List,
+                    Icon = "DatabaseOutlined",
+                    Sort = 5,
+                    Visible = true,
+                    KeepAlive = true,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                var ids = new List<long> { menuId };
+                async Task AddButton(string name, string code, int sort)
+                {
+                    var id = await db.Insertable(new SysMenu
+                    {
+                        ParentId = menuId,
+                        Name = name,
+                        Type = 3,
+                        PermissionCode = code,
+                        Sort = sort,
+                        Visible = false,
+                        Status = 1,
+                        CreateBy = "system",
+                        CreateTime = now
+                    }).ExecuteReturnBigIdentityAsync();
+                    ids.Add(id);
+                }
+
+                await AddButton("创建备份", PermissionCodes.Backup.Create, 1);
+                await AddButton("恢复备份", PermissionCodes.Backup.Restore, 2);
+                await AddButton("删除备份", PermissionCodes.Backup.Delete, 3);
+
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is not null)
+                {
+                    var links = ids.Select(id => new SysRoleMenu
+                    {
+                        RoleId = superRole.Id,
+                        MenuId = id,
+                        CreateTime = now
+                    }).ToList();
+                    await db.Insertable(links).ExecuteCommandAsync();
+                }
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>()
+                .Where(x => x.ConfigKey == "system.version" && !x.IsDeleted)
+                .FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "3.4.0")
+            {
+                versionConfig.ConfigValue = "3.4.0";
+                versionConfig.UpdateBy = "system";
+                versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureV6SeedAsync(ISqlSugarClient db)

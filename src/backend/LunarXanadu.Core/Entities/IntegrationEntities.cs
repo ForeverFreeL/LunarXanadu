@@ -106,6 +106,23 @@ public class SysIpLocation : EntityBase
     public string? Remark { get; set; }
 }
 
+/// <summary>数据库备份记录。</summary>
+[SugarTable("sys_db_backup")]
+public class SysDbBackup : EntityBase
+{
+    [SugarColumn(ColumnName = "file_name", Length = 256, IsNullable = false)]
+    public string FileName { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "file_path", Length = 512, IsNullable = false)]
+    public string FilePath { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "size_bytes", IsNullable = false)]
+    public long SizeBytes { get; set; }
+
+    [SugarColumn(ColumnName = "remark", Length = 256, IsNullable = true)]
+    public string? Remark { get; set; }
+}
+
 /// <summary>日志归档记录。</summary>
 [SugarTable("sys_log_archive")]
 public class SysLogArchive : EntityBase

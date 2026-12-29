@@ -382,7 +382,17 @@
 
 事件总线当前覆盖事件：`LoginSucceededEvent`、`NoticePublishedEvent`、`MessageSentEvent`、`BackgroundTaskFinishedEvent`、`JobExecutedEvent`、`EmailSentEvent`；发布时写入 `sys_domain_event` 并分发给注册的 `IEventHandler<TEvent>` 订阅者，订阅者异常不会影响主流程。
 
-## 27. 后续阶段模块
+## 27. 数据备份 `/api/monitor/backups`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `monitor:backup:list` | 备份记录分页，支持 `keyword` 筛选 |
+| POST | `` | `monitor:backup:create` | 创建 SQLite 在线备份并写入 `Data/backups`（可通过 `Backup:OutputPath` 配置），返回备份记录 |
+| GET | `/{id}/download` | `monitor:backup:list` | 下载备份文件 |
+| POST | `/{id}/restore` | `monitor:backup:restore` | 使用备份文件恢复当前 SQLite 数据库 |
+| DELETE | `/{id}` | `monitor:backup:delete` | 软删除备份记录并清理备份文件 |
+
+## 28. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
 - `/api/plugins`：插件管理

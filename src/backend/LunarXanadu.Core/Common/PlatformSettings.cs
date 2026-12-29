@@ -47,3 +47,8 @@ public class LogArchiveSettings
 {
     public string OutputPath { get; set; } = "Data/archives";
 }
+
+public class BackupSettings
+{
+    public string OutputPath { get; set; } = "Data/backups";
+}

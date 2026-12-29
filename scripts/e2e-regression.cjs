@@ -159,7 +159,8 @@ function check(condition, name, detail = '') {
       dashboardText.includes('邮件发送') &&
       dashboardText.includes('日志归档') &&
       dashboardText.includes('邮件模板') &&
-      dashboardText.includes('IP归属地'),
+      dashboardText.includes('IP归属地') &&
+      dashboardText.includes('数据备份'),
     'dynamic sidebar menus rendered',
   );
 
@@ -185,6 +186,7 @@ function check(condition, name, detail = '') {
     ['/monitor/online', '在线用户'],
     ['/monitor/server', '服务监控'],
     ['/monitor/task', '后台任务'],
+    ['/monitor/backup', '数据备份'],
     ['/monitor/event', '事件日志'],
     ['/tools', '小工具'],
     ['/log/archive', '日志归档'],
@@ -799,6 +801,20 @@ function check(condition, name, detail = '') {
     check(lookupText.includes('E2E测试机房') && lookupText.includes('198.51.100.0/24'), 'ip location lookup via UI');
   } catch (error) {
     fail('ip location UI scenario', error.message);
+  }
+
+  // V7：数据备份页面
+  try {
+    await page.goto(`${frontendUrl}/monitor/backup`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="backup-create"]').click();
+    check(await waitToast('备份成功'), 'database backup created via UI');
+    const backupRow = page.locator('tbody tr', { hasText: '.db3' }).first();
+    await backupRow.waitFor({ state: 'visible', timeout: 8000 });
+    const backupText = await backupRow.innerText();
+    check(backupText.includes('下载') && backupText.includes('恢复') && backupText.includes('删除'), 'backup row actions rendered');
+  } catch (error) {
+    fail('database backup UI scenario', error.message);
   }
 
   // 验证码 UI 场景
