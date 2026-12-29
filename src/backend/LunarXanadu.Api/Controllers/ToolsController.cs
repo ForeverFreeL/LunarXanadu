@@ -45,6 +45,21 @@ public class ToolsController : ControllerBase
     public ApiResult<ToolHashResultDto> Hash([FromBody] ToolHashRequest request)
         => ApiResult<ToolHashResultDto>.Ok(_toolService.Hash(request.Text, request.Algorithm));
 
+    [HttpPost("sm3")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<GuomiResultDto> Sm3([FromBody] Sm3HashRequest request)
+        => ApiResult<GuomiResultDto>.Ok(_toolService.Sm3Hash(request.Text));
+
+    [HttpPost("sm4/encrypt")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<GuomiResultDto> Sm4Encrypt([FromBody] Sm4Request request)
+        => ApiResult<GuomiResultDto>.Ok(_toolService.Sm4Encrypt(request));
+
+    [HttpPost("sm4/decrypt")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<GuomiResultDto> Sm4Decrypt([FromBody] Sm4Request request)
+        => ApiResult<GuomiResultDto>.Ok(_toolService.Sm4Decrypt(request));
+
     [HttpGet("uuid")]
     [Permission(PermissionCodes.Tools.Use)]
     public ApiResult<List<string>> Uuid([FromQuery] int count = 1)

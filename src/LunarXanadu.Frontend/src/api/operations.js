@@ -103,5 +103,8 @@ export const decodeBase64 = (data) => http.post('/tools/base64/decode', data);
 export const encodeUrl = (data) => http.post('/tools/url/encode', data);
 export const decodeUrl = (data) => http.post('/tools/url/decode', data);
 export const hashText = (data) => http.post('/tools/hash', data);
+export const sm3Hash = (data) => http.post('/tools/sm3', data);
+export const sm4Encrypt = (data) => http.post('/tools/sm4/encrypt', data);
+export const sm4Decrypt = (data) => http.post('/tools/sm4/decrypt', data);
 export const getUuids = (count = 1) => http.get('/tools/uuid', { params: { count } });
 export const getSnowflakeIds = (count = 1) => http.get('/tools/snowflake', { params: { count } });

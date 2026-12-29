@@ -1521,6 +1521,20 @@ Assert-True ($robotTest.Status -eq 200 -and $robotTest.Json.data.mode -eq "Log")
 $robotBad = Invoke-Api -Method POST -Path "/api/system/robots/test" -Token $adminToken -Body @{ channel = "unknown"; content = "bad" }
 Assert-True ($robotBad.Status -eq 400) "robot unknown channel rejected"
 
+# V14: Guomi SM3 / SM4
+$sm3 = Invoke-Api -Method POST -Path "/api/tools/sm3" -Token $adminToken -Body @{ text = "abc" }
+Assert-True ($sm3.Status -eq 200 -and $sm3.Json.data.result -eq "66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0") "sm3 standard vector" ("status=$($sm3.Status) result=$($sm3.Json.data.result)")
+$sm4Key = "0123456789abcdeffedcba9876543210"
+$sm4Iv = "00000000000000000000000000000000"
+$sm4Enc = Invoke-Api -Method POST -Path "/api/tools/sm4/encrypt" -Token $adminToken -Body @{ text = "LunarXanadu SM4 test"; key = $sm4Key; mode = "CBC"; iv = $sm4Iv }
+Assert-True ($sm4Enc.Status -eq 200 -and $sm4Enc.Json.data.result.Length -eq 64) "sm4 cbc encrypt" ("status=$($sm4Enc.Status) result=$($sm4Enc.Json.data.result)")
+$sm4Dec = Invoke-Api -Method POST -Path "/api/tools/sm4/decrypt" -Token $adminToken -Body @{ text = $sm4Enc.Json.data.result; key = $sm4Key; mode = "CBC"; iv = $sm4Iv }
+Assert-True ($sm4Dec.Status -eq 200 -and $sm4Dec.Json.data.result -eq "LunarXanadu SM4 test") "sm4 cbc decrypt roundtrip" ("status=$($sm4Dec.Status) result=$($sm4Dec.Json.data.result)")
+$sm4Ecb = Invoke-Api -Method POST -Path "/api/tools/sm4/encrypt" -Token $adminToken -Body @{ text = "ECB mode"; key = $sm4Key; mode = "ECB" }
+Assert-True ($sm4Ecb.Status -eq 200 -and $sm4Ecb.Json.data.mode -eq "ECB") "sm4 ecb encrypt"
+$sm4BadKey = Invoke-Api -Method POST -Path "/api/tools/sm4/encrypt" -Token $adminToken -Body @{ text = "bad"; key = "short"; mode = "ECB" }
+Assert-True ($sm4BadKey.Status -eq 400) "sm4 invalid key rejected" ("actual=$($sm4BadKey.Status)")
+
 # V13: approval workflow and online forms
 $approvalBadFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{ name = "Bad Flow"; code = "smoke_bad_$suffix"; nodesJson = "not-json"; status = 1 }
 Assert-True ($approvalBadFlow.Status -eq 400) "invalid approval nodes rejected" ("actual=$($approvalBadFlow.Status)")

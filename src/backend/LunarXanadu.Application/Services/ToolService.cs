@@ -66,6 +66,81 @@ public class ToolService
         };
     }
 
+    public GuomiResultDto Sm3Hash(string text)
+        => new()
+        {
+            Algorithm = "SM3",
+            Mode = "Hash",
+            Result = Convert.ToHexString(Sm3.Hash(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()
+        };
+
+    public GuomiResultDto Sm4Encrypt(Sm4Request request)
+    {
+        var (key, mode, iv) = ParseSm4Parameters(request);
+        var data = Encoding.UTF8.GetBytes(request.Text);
+        var cipher = mode == "ECB" ? Sm4.EncryptEcbPkcs7(data, key) : Sm4.EncryptCbcPkcs7(data, key, iv!);
+        return new GuomiResultDto { Algorithm = "SM4", Mode = mode, Result = Convert.ToHexString(cipher).ToLowerInvariant() };
+    }
+
+    public GuomiResultDto Sm4Decrypt(Sm4Request request)
+    {
+        var (key, mode, iv) = ParseSm4Parameters(request);
+        byte[] cipher;
+        try
+        {
+            cipher = Convert.FromHexString(request.Text.Trim());
+        }
+        catch (FormatException)
+        {
+            throw new BusinessException("SM4 密文必须是有效的十六进制字符串");
+        }
+
+        byte[] plain;
+        try
+        {
+            plain = mode == "ECB" ? Sm4.DecryptEcbPkcs7(cipher, key) : Sm4.DecryptCbcPkcs7(cipher, key, iv!);
+        }
+        catch (ArgumentException)
+        {
+            throw new BusinessException("SM4 解密失败：密文、密钥、初始向量或填充不正确");
+        }
+
+        return new GuomiResultDto { Algorithm = "SM4", Mode = mode, Result = Encoding.UTF8.GetString(plain) };
+    }
+
+    private static (byte[] Key, string Mode, byte[]? Iv) ParseSm4Parameters(Sm4Request request)
+    {
+        var key = ParseKeyMaterial(request.Key, 16, "密钥");
+        var mode = string.IsNullOrWhiteSpace(request.Mode) ? "CBC" : request.Mode.Trim().ToUpperInvariant();
+        if (mode is not ("ECB" or "CBC")) throw new BusinessException("SM4 模式仅支持 ECB 或 CBC");
+        if (mode == "ECB") return (key, mode, null);
+        if (string.IsNullOrWhiteSpace(request.Iv)) throw new BusinessException("CBC 模式必须提供 16 字节初始向量 Iv");
+        var iv = ParseKeyMaterial(request.Iv, 16, "初始向量");
+        return (key, mode, iv);
+    }
+
+    private static byte[] ParseKeyMaterial(string input, int expectedLength, string name)
+    {
+        var text = input.Trim();
+        if (text.Length == expectedLength * 2)
+        {
+            try
+            {
+                var hex = Convert.FromHexString(text);
+                if (hex.Length == expectedLength) return hex;
+            }
+            catch (FormatException)
+            {
+                // 非十六进制则按原始文本处理。
+            }
+        }
+
+        var bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length != expectedLength)
+            throw new BusinessException($"SM4 {name}必须为 {expectedLength} 字节，或 {expectedLength * 2} 位十六进制字符串");
+        return bytes;
+    }
+
     public List<string> GenerateUuids(int count)
         => Enumerable.Range(0, count).Select(_ => Guid.NewGuid().ToString("D")).ToList();
 

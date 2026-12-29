@@ -110,7 +110,7 @@ npm run dev
 - 后台任务队列：持久化状态、异步执行、取消、失败重试、启动恢复与内置处理器
 - 服务监控：CPU、内存、磁盘、进程与运行时信息
 - 敏感词管理：词库 CRUD、文本检测/脱敏，公告与站内消息内容校验拦截
-- 小工具集：Base64/URL 编解码、MD5/SHA1/SHA256/SHA512、UUID 与雪花 ID
+- 小工具集：Base64/URL 编解码、MD5/SHA1/SHA256/SHA512、UUID 与雪花 ID、国密 SM3 摘要与 SM4（ECB/CBC）加解密
 - 进程内事件总线：登录、公告、消息、任务、邮件等事件持久化与订阅分发，事件日志页面可查
 - 邮件发送：SMTP/Log 模拟双模式、发送记录与页面发送/查询
 - 邮件模板：模板 CRUD、`{{变量}}` 占位符预览渲染与按模板发送
@@ -156,8 +156,8 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：287 项全部通过
-- 浏览器 E2E：115 项全部通过，无控制台报错
+- 接口冒烟：292 项全部通过
+- 浏览器 E2E：118 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -166,8 +166,8 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：287 项接口冒烟测试全部通过
-- `scripts/e2e-regression.cjs`：115 项浏览器回归全部通过
+- `scripts/smoke-test.ps1`：292 项接口冒烟测试全部通过
+- `scripts/e2e-regression.cjs`：118 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

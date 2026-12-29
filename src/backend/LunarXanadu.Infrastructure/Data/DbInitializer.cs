@@ -165,9 +165,9 @@ public static class DbInitializer
             }
 
             var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
-            if (versionConfig is not null && versionConfig.ConfigValue != "4.2.0")
+            if (versionConfig is not null && versionConfig.ConfigValue != "4.3.0")
             {
-                versionConfig.ConfigValue = "4.2.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
+                versionConfig.ConfigValue = "4.3.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
                 await db.Updateable(versionConfig).ExecuteCommandAsync();
             }
 

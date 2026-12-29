@@ -602,6 +602,21 @@ function check(condition, name, detail = '') {
     await page.waitForTimeout(500);
     const decoded = await page.locator('[data-testid="tool-base64-output"]').inputValue();
     check(decoded === 'hello', 'tools base64 decode via UI', decoded);
+    await page.locator('[data-testid="tool-sm3-input"]').fill('abc');
+    await page.locator('[data-testid="tool-sm3-btn"]').click();
+    await page.waitForTimeout(500);
+    const sm3 = await page.locator('[data-testid="tool-sm3-output"]').inputValue();
+    check(sm3 === '66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0', 'tools sm3 via UI', sm3);
+    await page.locator('[data-testid="tool-sm4-input"]').fill('LunarXanadu SM4 UI');
+    await page.locator('[data-testid="tool-sm4-encrypt"]').click();
+    await page.waitForTimeout(500);
+    const sm4Cipher = await page.locator('[data-testid="tool-sm4-output"]').inputValue();
+    check(sm4Cipher.length > 0 && sm4Cipher.length % 32 === 0, 'tools sm4 encrypt via UI', sm4Cipher);
+    await page.locator('[data-testid="tool-sm4-input"]').fill(sm4Cipher);
+    await page.locator('[data-testid="tool-sm4-decrypt"]').click();
+    await page.waitForTimeout(500);
+    const sm4Plain = await page.locator('[data-testid="tool-sm4-output"]').inputValue();
+    check(sm4Plain === 'LunarXanadu SM4 UI', 'tools sm4 decrypt via UI', sm4Plain);
   } catch (error) {
     fail('tools UI scenario', error.message);
   }

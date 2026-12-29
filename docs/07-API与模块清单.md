@@ -337,6 +337,9 @@
 | POST | `/url/encode` | `tools:use` | URL 编码 |
 | POST | `/url/decode` | `tools:use` | URL 解码 |
 | POST | `/hash` | `tools:use` | 计算 MD5、SHA1、SHA256、SHA512 十六进制摘要 |
+| POST | `/sm3` | `tools:use` | 计算国密 SM3 十六进制摘要 |
+| POST | `/sm4/encrypt` | `tools:use` | 国密 SM4 加密（ECB/CBC + PKCS7，密钥/Iv 支持 16 字节文本或 32 位十六进制） |
+| POST | `/sm4/decrypt` | `tools:use` | 国密 SM4 解密（输入十六进制密文），失败返回 400 |
 | GET | `/uuid?count=N` | `tools:use` | 批量生成 UUID，1-100 个 |
 | GET | `/snowflake?count=N` | `tools:use` | 批量生成雪花 ID，1-100 个 |
 
