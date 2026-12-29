@@ -57,6 +57,42 @@ public class CleanupFinishedTasksHandler : ITaskHandler
     }
 }
 
+public class SendEmailTaskHandler : ITaskHandler
+{
+    private readonly EmailService _emailService;
+
+    public SendEmailTaskHandler(EmailService emailService)
+    {
+        _emailService = emailService;
+    }
+
+    public string Name => "send-email";
+    public string Description => "异步发送邮件，参数 JSON：{to,subject,body,isHtml,account?}";
+
+    public async Task<string?> ExecuteAsync(string? payload, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            throw new ArgumentException("send-email 缺少参数 JSON");
+        }
+
+        using var doc = System.Text.Json.JsonDocument.Parse(payload);
+        var root = doc.RootElement;
+        string Get(string name, string fallback = "") =>
+            root.TryGetProperty(name, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String ? el.GetString() ?? fallback : fallback;
+        var isHtml = root.TryGetProperty("isHtml", out var htmlEl) && htmlEl.ValueKind == System.Text.Json.JsonValueKind.True;
+        var account = Get("account", "task-queue");
+        var log = await _emailService.SendAsync(new LunarXanadu.Core.Dtos.SendEmailRequest
+        {
+            To = Get("to"),
+            Subject = Get("subject"),
+            Body = Get("body"),
+            IsHtml = isHtml
+        }, account);
+        return $"email sent id={log.Id} to={log.ToAddress}";
+    }
+}
+
 public class SimulateErrorTaskHandler : ITaskHandler
 {
     public string Name => "simulate-error";

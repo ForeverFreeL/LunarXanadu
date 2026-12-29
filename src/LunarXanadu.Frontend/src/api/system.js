@@ -80,8 +80,10 @@ export const deleteFile = (id) => http.delete(`/system/files/${id}`);
 
 // Logs
 export const getLoginLogs = (params) => http.get('/system/logs/login', { params });
+export const exportLoginLogs = (params) => http.get('/system/logs/login/export', { params, responseType: 'blob' });
 export const clearLoginLogs = () => http.delete('/system/logs/login');
 export const getOperationLogs = (params) => http.get('/system/logs/operation', { params });
+export const exportOperationLogs = (params) => http.get('/system/logs/operation/export', { params, responseType: 'blob' });
 export const clearOperationLogs = () => http.delete('/system/logs/operation');
 
 // Code Generator

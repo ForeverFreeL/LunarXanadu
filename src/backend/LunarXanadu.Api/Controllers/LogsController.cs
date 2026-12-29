@@ -52,6 +52,42 @@ public class LogsController : ControllerBase
         return ApiResult.Ok(null, "清空成功");
     }
 
+    [HttpGet("login/export")]
+    [Permission(PermissionCodes.Log.Login)]
+    public async Task<IActionResult> ExportLoginLogs([FromQuery] LoginLogQuery query)
+    {
+        query.PageIndex = 1;
+        query.PageSize = 200;
+        var data = await _logService.GetLoginLogsAsync(query);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("账号,姓名,IP,结果,说明,登录时间,TraceId");
+        foreach (var x in data.Items)
+        {
+            sb.AppendLine($"\"{x.Account}\",\"{x.UserName}\",\"{x.Ip}\",{(x.Success ? "成功" : "失败")},\"{x.Message}\",\"{x.LoginTime:yyyy-MM-dd HH:mm:ss}\",\"{x.TraceId}\"");
+        }
+
+        var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        return File(bytes, "text/csv; charset=utf-8", $"login_logs_{DateTime.Now:yyyyMMddHHmmss}.csv");
+    }
+
+    [HttpGet("operation/export")]
+    [Permission(PermissionCodes.Log.Operation)]
+    public async Task<IActionResult> ExportOperationLogs([FromQuery] OperationLogQuery query)
+    {
+        query.PageIndex = 1;
+        query.PageSize = 200;
+        var data = await _logService.GetOperationLogsAsync(query);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("账号,模块,动作,方法,路径,结果,状态码,耗时(ms),IP,操作时间,TraceId");
+        foreach (var x in data.Items)
+        {
+            sb.AppendLine($"\"{x.Account}\",\"{x.Module}\",\"{x.Action}\",\"{x.HttpMethod}\",\"{x.Path}\",{(x.Success ? "成功" : "失败")},{x.StatusCode},{x.DurationMs},\"{x.Ip}\",\"{x.CreateTime:yyyy-MM-dd HH:mm:ss}\",\"{x.TraceId}\"");
+        }
+
+        var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        return File(bytes, "text/csv; charset=utf-8", $"operation_logs_{DateTime.Now:yyyyMMddHHmmss}.csv");
+    }
+
     [HttpPost("archive")]
     [Permission(PermissionCodes.Log.Archive)]
     [OperationLog("日志管理", "归档日志")]

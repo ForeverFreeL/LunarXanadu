@@ -33,7 +33,11 @@
             重置
           </a-button>
         </div>
-        <div>
+        <div class="log-actions">
+          <a-button v-if="can('system:log:operation')" data-testid="operation-log-export" @click="handleExport">
+            <template #icon><DownloadOutlined /></template>
+            导出
+          </a-button>
           <a-button v-if="can('system:log:clear')" danger @click="handleClear">
             <template #icon><DeleteOutlined /></template>
             清空操作日志
@@ -66,8 +70,8 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
-import { DeleteOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
-import { clearOperationLogs, getOperationLogs } from '../../../api/system';
+import { DeleteOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
+import { clearOperationLogs, exportOperationLogs, getOperationLogs } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
@@ -143,6 +147,22 @@ function handleReset() {
   loadData();
 }
 
+async function handleExport() {
+  try {
+    const blob = await exportOperationLogs({ keyword: query.keyword || undefined, module: query.module || undefined, success: query.success ?? undefined });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `operation_logs_${Date.now()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+
 function handleClear() {
   Modal.confirm({
     title: '确认清空全部操作日志？',
@@ -165,3 +185,10 @@ function handleClear() {
 
 onMounted(loadData);
 </script>
+
+<style scoped>
+.log-actions {
+  display: flex;
+  gap: 8px;
+}
+</style>

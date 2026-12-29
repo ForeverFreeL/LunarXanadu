@@ -120,7 +120,8 @@ npm run dev
 - 数据备份恢复：SQLite 在线备份、下载、删除与恢复
 - 平台扩展：租户与套餐管理（套餐菜单授权）、租户字段级全局隔离（`tenant_id` 过滤器 + AOP 写入 + JWT `tid`），超级管理员可在顶栏选择租户并通过 `X-Tenant-Id` 切换
 - V4 集成与安全：短信发送（Log/HTTP 网关模式、发送日志、前端页面）、TOTP 双因素认证（密钥生成、otpauth URI、启用/关闭、登录动态验证码校验）
-- OAuth2 第三方登录（GitHub/Gitee 通用授权码流程、State 防重放、自动注册与绑定、前端回调页与登录按钮，`OAuth:Providers` 配置启用）、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
+- OAuth2 第三方登录（GitHub/Gitee 通用授权码流程、State 防重放、自动注册与绑定、前端回调页与登录按钮，`OAuth:Providers` 配置启用）
+- 审计与异步任务增强：登录/操作日志 CSV 导出（前端按钮）；后台任务内置 `send-email` 邮件异步发送处理器、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
@@ -152,7 +153,7 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：265 项全部通过
+- 接口冒烟：268 项全部通过
 - 浏览器 E2E：107 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -162,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：265 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：268 项接口冒烟测试全部通过
 - `scripts/e2e-regression.cjs`：107 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 

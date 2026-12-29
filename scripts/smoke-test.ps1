@@ -1494,6 +1494,22 @@ Assert-True ($oauthProviders.Status -eq 200 -and ($oauthProviders.Json.data | Wh
 $oauthDisabled = Invoke-Api -Method GET -Path "/api/auth/oauth/github/authorize-url"
 Assert-True ($oauthDisabled.Status -eq 400) "disabled oauth provider rejected" ("actual=$($oauthDisabled.Status)")
 
+$loginExport = Invoke-Api -Method GET -Path "/api/system/logs/login/export" -Token $adminToken
+Assert-True ($loginExport.Status -eq 200 -and $loginExport.Content -match "账号") "export login logs csv" ("status=$($loginExport.Status)")
+$operationExport = Invoke-Api -Method GET -Path "/api/system/logs/operation/export" -Token $adminToken
+Assert-True ($operationExport.Status -eq 200 -and $operationExport.Content -match "模块") "export operation logs csv" ("status=$($operationExport.Status)")
+$emailTaskPayload2 = @{ to = "async@example.com"; subject = "Async Email Task"; body = "async body"; isHtml = $false } | ConvertTo-Json -Compress
+$emailTaskCreate2 = Invoke-Api -Method POST -Path "/api/monitor/tasks" -Token $adminToken -Body @{ taskType = "send-email"; payload = $emailTaskPayload2 }
+$emailTaskId2 = $emailTaskCreate2.Json.data
+$emailTaskData2 = $null
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 200
+    $emailTaskGet2 = Invoke-Api -Method GET -Path "/api/monitor/tasks/$emailTaskId2" -Token $adminToken
+    $emailTaskData2 = $emailTaskGet2.Json.data
+    if ($emailTaskData2.status -eq 2 -or $emailTaskData2.status -eq 3) { break }
+}
+Assert-True ($emailTaskCreate2.Status -eq 200 -and $emailTaskData2.status -eq 2 -and $emailTaskData2.result -like "email sent*") "async email task succeeds" ("status=$($emailTaskData2.status) result=$($emailTaskData2.result)")
+
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
     Assert-True ($deleteCreated.Status -eq 200) "cleanup created user"

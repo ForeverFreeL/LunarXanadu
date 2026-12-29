@@ -223,6 +223,7 @@ builder.Services.AddScoped<ITaskHandler, NoopTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, CleanupOnlineSessionsHandler>();
 builder.Services.AddScoped<ITaskHandler, CleanupFinishedTasksHandler>();
 builder.Services.AddScoped<ITaskHandler, SimulateErrorTaskHandler>();
+builder.Services.AddScoped<ITaskHandler, SendEmailTaskHandler>();
 builder.Services.AddScoped<BackgroundTaskService>();
 builder.Services.AddScoped<JobService>();
 builder.Services.AddHostedService<BackgroundTaskWorker>();
