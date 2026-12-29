@@ -12,3 +12,5 @@ export const getApprovalDetail = (id) => http.get(`/approval/instances/${id}`);
 export const withdrawApproval = (id) => http.post(`/approval/instances/${id}/withdraw`);
 export const getMyApprovalTasks = (params) => http.get('/approval/tasks/mine', { params });
 export const handleApprovalTask = (id, data) => http.post(`/approval/tasks/${id}/handle`, data);
+export const transferApprovalTask = (id, data) => http.post(`/approval/tasks/${id}/transfer`, data);
+export const addSignApprovalTask = (id, data) => http.post(`/approval/tasks/${id}/add-sign`, data);

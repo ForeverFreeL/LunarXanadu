@@ -105,6 +105,98 @@ public class FormService
         var form = await FindFormAsync(formId);
         if (form.Status != 1) throw new BusinessException("表单已停用，无法提交");
         var fields = ValidateAndNormalizeSchema(form.SchemaJson);
+        var dataJson = SerializeValidatedData(fields, data);
+        var now = DateTime.Now;
+        var entity = new SysFormData
+        {
+            FormId = form.Id,
+            FormCode = form.Code,
+            DataJson = dataJson,
+            SubmitBy = string.IsNullOrWhiteSpace(userName) ? account : userName,
+            SubmitTime = now,
+            CreateBy = account,
+            CreateTime = now
+        };
+        entity.Id = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
+        return ToDataDto(entity, form.Name);
+    }
+
+    public async Task<FormDataDto> UpdateDataAsync(long id, JsonElement data, string account)
+    {
+        var entity = await _db.Queryable<SysFormData>()
+            .Where(x => x.Id == id && !x.IsDeleted)
+            .FirstAsync() ?? throw new BusinessException("表单数据不存在", 404);
+        var form = await FindFormAsync(entity.FormId);
+        if (form.Status != 1) throw new BusinessException("表单已停用，无法修改数据");
+        var fields = ValidateAndNormalizeSchema(form.SchemaJson);
+        entity.DataJson = SerializeValidatedData(fields, data);
+        entity.UpdateBy = account;
+        entity.UpdateTime = DateTime.Now;
+        await _db.Updateable(entity).ExecuteCommandAsync();
+        return ToDataDto(entity, form.Name);
+    }
+
+    public async Task DeleteDataAsync(long id, string account)
+    {
+        var entity = await _db.Queryable<SysFormData>()
+            .Where(x => x.Id == id && !x.IsDeleted)
+            .FirstAsync() ?? throw new BusinessException("表单数据不存在", 404);
+        await _db.Updateable<SysFormData>()
+            .SetColumns(x => new SysFormData { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
+            .Where(x => x.Id == id && !x.IsDeleted)
+            .ExecuteCommandAsync();
+    }
+
+    public async Task<(string FileName, byte[] Content)> ExportDataCsvAsync(FormDataQuery query)
+    {
+        if (!query.FormId.HasValue) throw new BusinessException("导出表单数据必须指定 formId");
+        var form = await FindFormAsync(query.FormId.Value);
+        var fields = ValidateAndNormalizeSchema(form.SchemaJson);
+        var keyword = query.Keyword?.Trim();
+        var list = await _db.Queryable<SysFormData>()
+            .Where(x => !x.IsDeleted && x.FormId == form.Id)
+            .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
+                x.FormCode.Contains(keyword!) || x.SubmitBy.Contains(keyword!) || x.DataJson.Contains(keyword!))
+            .OrderBy(x => x.Id, OrderByType.Desc)
+            .Take(5000)
+            .ToListAsync();
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine(string.Join(",", new[] { "提交人", "提交时间" }.Concat(fields.Select(f => CsvEscape(f.Label)))));
+        foreach (var row in list)
+        {
+            var values = new List<string> { CsvEscape(row.SubmitBy), row.SubmitTime.ToString("yyyy-MM-dd HH:mm:ss") };
+            Dictionary<string, JsonElement>? map = null;
+            try
+            {
+                map = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(row.DataJson, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                // 历史异常数据按空值导出。
+            }
+
+            foreach (var field in fields)
+            {
+                var text = string.Empty;
+                if (map is not null && map.TryGetValue(field.Key, out var element) && element.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                {
+                    text = field.Type == "switch"
+                        ? (element.ValueKind == JsonValueKind.True ? "是" : "否")
+                        : element.ValueKind == JsonValueKind.String ? element.GetString() ?? string.Empty : element.GetRawText();
+                }
+
+                values.Add(CsvEscape(text));
+            }
+
+            sb.AppendLine(string.Join(",", values));
+        }
+
+        var content = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        return ($"{form.Code}_data_{DateTime.Now:yyyyMMddHHmmss}.csv", content);
+    }
+
+    private static string SerializeValidatedData(List<FormFieldDto> fields, JsonElement data)
+    {
         if (data.ValueKind != JsonValueKind.Object) throw new BusinessException("提交数据必须是 JSON 对象");
         var normalized = new Dictionary<string, object?>();
         foreach (var field in fields)
@@ -148,30 +240,28 @@ public class FormService
             }
         }
 
-        var now = DateTime.Now;
-        var entity = new SysFormData
-        {
-            FormId = form.Id,
-            FormCode = form.Code,
-            DataJson = JsonSerializer.Serialize(normalized, JsonOptions),
-            SubmitBy = string.IsNullOrWhiteSpace(userName) ? account : userName,
-            SubmitTime = now,
-            CreateBy = account,
-            CreateTime = now
-        };
-        entity.Id = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
-        return new FormDataDto
-        {
-            Id = entity.Id,
-            FormId = entity.FormId,
-            FormCode = entity.FormCode,
-            FormName = form.Name,
-            DataJson = entity.DataJson,
-            SubmitBy = entity.SubmitBy,
-            SubmitTime = entity.SubmitTime,
-            CreateTime = entity.CreateTime
-        };
+        return JsonSerializer.Serialize(normalized, JsonOptions);
     }
+
+    private static string CsvEscape(string? value)
+    {
+        var text = value ?? string.Empty;
+        return text.Contains('"') || text.Contains(',') || text.Contains('\n') || text.Contains('\r')
+            ? $"\"{text.Replace("\"", "\"\"")}\""
+            : text;
+    }
+
+    private static FormDataDto ToDataDto(SysFormData entity, string? formName) => new()
+    {
+        Id = entity.Id,
+        FormId = entity.FormId,
+        FormCode = entity.FormCode,
+        FormName = formName,
+        DataJson = entity.DataJson,
+        SubmitBy = entity.SubmitBy,
+        SubmitTime = entity.SubmitTime,
+        CreateTime = entity.CreateTime
+    };
 
     public async Task<PageResult<FormDataDto>> GetDataPageAsync(FormDataQuery query)
     {

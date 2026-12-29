@@ -85,6 +85,53 @@
           <a-textarea :value="sm4Tool.output" :rows="3" readonly placeholder="结果" data-testid="tool-sm4-output" />
         </a-card>
       </a-col>
+      <a-col :xs="24" :lg="12">
+        <a-card title="国密 SM2 签名与加解密" class="page-card" :bordered="false">
+          <a-textarea v-model:value="sm2Tool.text" :rows="2" placeholder="输入待签名或加密文本" data-testid="tool-sm2-input" />
+          <div class="tool-actions">
+            <a-button type="primary" data-testid="tool-sm2-keypair" @click="doSm2KeyPair">生成密钥对</a-button>
+            <a-button data-testid="tool-sm2-sign" @click="doSm2Sign">签名</a-button>
+            <a-button data-testid="tool-sm2-verify" @click="doSm2Verify">验签</a-button>
+            <a-button data-testid="tool-sm2-encrypt" @click="doSm2Encrypt">加密</a-button>
+            <a-button data-testid="tool-sm2-decrypt" @click="doSm2Decrypt">解密</a-button>
+          </div>
+          <a-textarea
+            v-model:value="sm2Tool.privateKey"
+            :rows="1"
+            placeholder="私钥（64 位十六进制）"
+            data-testid="tool-sm2-private"
+          />
+          <a-textarea
+            v-model:value="sm2Tool.publicKey"
+            :rows="1"
+            placeholder="公钥（128 位十六进制）"
+            style="margin-top: 8px"
+            data-testid="tool-sm2-public"
+          />
+          <a-textarea
+            v-model:value="sm2Tool.signature"
+            :rows="1"
+            placeholder="签名结果（128 位十六进制）"
+            style="margin-top: 8px"
+            data-testid="tool-sm2-signature"
+          />
+          <a-textarea
+            v-model:value="sm2Tool.cipher"
+            :rows="1"
+            placeholder="密文（十六进制，C1C3C2）"
+            style="margin-top: 8px"
+            data-testid="tool-sm2-cipher"
+          />
+          <a-textarea
+            :value="sm2Tool.output"
+            :rows="2"
+            readonly
+            placeholder="验签或解密结果"
+            style="margin-top: 8px"
+            data-testid="tool-sm2-output"
+          />
+        </a-card>
+      </a-col>
     </a-row>
   </div>
 </template>
@@ -99,6 +146,11 @@ import {
   getSnowflakeIds,
   getUuids,
   hashText,
+  sm2Decrypt,
+  sm2Encrypt,
+  sm2KeyPair,
+  sm2Sign,
+  sm2Verify,
   sm3Hash,
   sm4Decrypt,
   sm4Encrypt,
@@ -114,6 +166,14 @@ const sm4Tool = reactive({
   mode: 'CBC',
   key: '0123456789abcdeffedcba9876543210',
   iv: '00000000000000000000000000000000',
+  output: '',
+});
+const sm2Tool = reactive({
+  text: 'LunarXanadu SM2',
+  privateKey: '',
+  publicKey: '',
+  signature: '',
+  cipher: '',
   output: '',
 });
 const hashOptions = [
@@ -244,6 +304,73 @@ async function doSm4Decrypt() {
     sm4Tool.output = data.result;
   } catch {
     sm4Tool.output = '';
+  }
+}
+
+async function doSm2KeyPair() {
+  try {
+    const data = await sm2KeyPair();
+    sm2Tool.privateKey = data.privateKey;
+    sm2Tool.publicKey = data.publicKey;
+    sm2Tool.signature = '';
+    sm2Tool.cipher = '';
+    sm2Tool.output = '密钥对已生成';
+  } catch {
+    sm2Tool.output = '';
+  }
+}
+
+async function doSm2Sign() {
+  if (!sm2Tool.text || !sm2Tool.privateKey) {
+    return;
+  }
+  try {
+    const data = await sm2Sign({ text: sm2Tool.text, privateKey: sm2Tool.privateKey });
+    sm2Tool.signature = data.result;
+    sm2Tool.output = '签名成功';
+  } catch {
+    sm2Tool.output = '';
+  }
+}
+
+async function doSm2Verify() {
+  if (!sm2Tool.text || !sm2Tool.publicKey || !sm2Tool.signature) {
+    return;
+  }
+  try {
+    const valid = await sm2Verify({
+      text: sm2Tool.text,
+      publicKey: sm2Tool.publicKey,
+      signature: sm2Tool.signature,
+    });
+    sm2Tool.output = valid ? '验签通过' : '验签失败';
+  } catch {
+    sm2Tool.output = '';
+  }
+}
+
+async function doSm2Encrypt() {
+  if (!sm2Tool.text || !sm2Tool.publicKey) {
+    return;
+  }
+  try {
+    const data = await sm2Encrypt({ text: sm2Tool.text, publicKey: sm2Tool.publicKey });
+    sm2Tool.cipher = data.result;
+    sm2Tool.output = '加密成功';
+  } catch {
+    sm2Tool.output = '';
+  }
+}
+
+async function doSm2Decrypt() {
+  if (!sm2Tool.cipher || !sm2Tool.privateKey) {
+    return;
+  }
+  try {
+    const data = await sm2Decrypt({ cipher: sm2Tool.cipher, privateKey: sm2Tool.privateKey });
+    sm2Tool.output = data.result;
+  } catch {
+    sm2Tool.output = '';
   }
 }
 </script>

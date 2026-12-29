@@ -60,6 +60,31 @@ public class ToolsController : ControllerBase
     public ApiResult<GuomiResultDto> Sm4Decrypt([FromBody] Sm4Request request)
         => ApiResult<GuomiResultDto>.Ok(_toolService.Sm4Decrypt(request));
 
+    [HttpPost("sm2/keypair")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<Sm2KeyPairDto> Sm2KeyPair()
+        => ApiResult<Sm2KeyPairDto>.Ok(_toolService.Sm2GenerateKeyPair());
+
+    [HttpPost("sm2/sign")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<GuomiResultDto> Sm2Sign([FromBody] Sm2SignRequest request)
+        => ApiResult<GuomiResultDto>.Ok(_toolService.Sm2Sign(request));
+
+    [HttpPost("sm2/verify")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<bool> Sm2Verify([FromBody] Sm2VerifyRequest request)
+        => ApiResult<bool>.Ok(_toolService.Sm2Verify(request));
+
+    [HttpPost("sm2/encrypt")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<GuomiResultDto> Sm2Encrypt([FromBody] Sm2EncryptRequest request)
+        => ApiResult<GuomiResultDto>.Ok(_toolService.Sm2Encrypt(request));
+
+    [HttpPost("sm2/decrypt")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<GuomiResultDto> Sm2Decrypt([FromBody] Sm2DecryptRequest request)
+        => ApiResult<GuomiResultDto>.Ok(_toolService.Sm2Decrypt(request));
+
     [HttpGet("uuid")]
     [Permission(PermissionCodes.Tools.Use)]
     public ApiResult<List<string>> Uuid([FromQuery] int count = 1)

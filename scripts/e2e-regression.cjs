@@ -617,6 +617,27 @@ function check(condition, name, detail = '') {
     await page.waitForTimeout(500);
     const sm4Plain = await page.locator('[data-testid="tool-sm4-output"]').inputValue();
     check(sm4Plain === 'LunarXanadu SM4 UI', 'tools sm4 decrypt via UI', sm4Plain);
+    await page.locator('[data-testid="tool-sm2-keypair"]').click();
+    await page.waitForTimeout(600);
+    const sm2KeyLen = (await page.locator('[data-testid="tool-sm2-private"]').inputValue()).length;
+    check(sm2KeyLen === 64, 'tools sm2 keypair via UI', String(sm2KeyLen));
+    await page.locator('[data-testid="tool-sm2-input"]').fill('LunarXanadu SM2 UI');
+    await page.locator('[data-testid="tool-sm2-sign"]').click();
+    await page.waitForTimeout(600);
+    const sm2SigLen = (await page.locator('[data-testid="tool-sm2-signature"]').inputValue()).length;
+    check(sm2SigLen === 128, 'tools sm2 sign via UI', String(sm2SigLen));
+    await page.locator('[data-testid="tool-sm2-verify"]').click();
+    await page.waitForTimeout(600);
+    const sm2VerifyResult = await page.locator('[data-testid="tool-sm2-output"]').inputValue();
+    check(sm2VerifyResult === '验签通过', 'tools sm2 verify via UI', sm2VerifyResult);
+    await page.locator('[data-testid="tool-sm2-encrypt"]').click();
+    await page.waitForTimeout(700);
+    const sm2CipherLen = (await page.locator('[data-testid="tool-sm2-cipher"]').inputValue()).length;
+    check(sm2CipherLen >= 128, 'tools sm2 encrypt via UI', String(sm2CipherLen));
+    await page.locator('[data-testid="tool-sm2-decrypt"]').click();
+    await page.waitForTimeout(700);
+    const sm2Plain = await page.locator('[data-testid="tool-sm2-output"]').inputValue();
+    check(sm2Plain === 'LunarXanadu SM2 UI', 'tools sm2 decrypt via UI', sm2Plain);
   } catch (error) {
     fail('tools UI scenario', error.message);
   }
@@ -892,8 +913,37 @@ function check(condition, name, detail = '') {
     await dataModal.waitFor({ state: 'visible', timeout: 5000 });
     await page.waitForTimeout(700);
     check((await dataModal.innerText()).includes('E2E 表单用户'), 'online form data visible via UI');
+    await dataModal.locator('[data-testid="form-data-edit"]').first().click();
+    const editModal = page.locator('.ant-modal:visible').last();
+    await editModal.waitFor({ state: 'visible', timeout: 5000 });
+    await editModal.locator('[data-testid="form-input-f_name"]').fill('E2E 表单用户已编辑');
+    await editModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('修改成功'), 'online form data edited via UI');
+    await page.waitForTimeout(700);
+    check((await dataModal.innerText()).includes('E2E 表单用户已编辑'), 'online form data update visible via UI');
+    await dataModal.locator('[data-testid="form-data-delete"]').first().click();
+    await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').click();
+    check(await waitToast('删除成功'), 'online form data deleted via UI');
+    await page.waitForTimeout(700);
+    check(!(await dataModal.innerText()).includes('E2E 表单用户已编辑'), 'online form data removed via UI');
   } catch (error) {
     fail('online form UI scenario', error.message);
+  }
+
+  // 审批流程可视化设计器
+  try {
+    await page.goto(`${frontendUrl}/approval/flow`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="flow-create"]').click();
+    await page.locator('[data-testid="flow-designer"]').waitFor({ state: 'visible', timeout: 5000 });
+    check((await page.locator('[data-testid="flow-node-card-0"]').count()) === 1, 'flow designer initial node rendered');
+    await page.locator('[data-testid="flow-add-node"]').click();
+    await page.waitForTimeout(300);
+    check((await page.locator('[data-testid="flow-node-card-1"]').count()) === 1, 'flow designer adds node');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+  } catch (error) {
+    fail('approval flow designer UI scenario', error.message);
   }
 
   // V8：平台扩展页面

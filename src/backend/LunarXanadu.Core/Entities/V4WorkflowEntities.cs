@@ -39,6 +39,10 @@ public class SysApprovalInstance : EntityBase
     [SugarColumn(ColumnName = "content", Length = 4000, IsNullable = true)]
     public string? Content { get; set; }
 
+    /// <summary>申请变量 JSON，用于节点条件判断。</summary>
+    [SugarColumn(ColumnName = "variables_json", ColumnDataType = "TEXT", IsNullable = true)]
+    public string? VariablesJson { get; set; }
+
     /// <summary>0 进行中，1 已通过，2 已驳回，3 已撤回。</summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]
     public int Status { get; set; }

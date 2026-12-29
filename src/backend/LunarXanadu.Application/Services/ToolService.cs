@@ -108,6 +108,37 @@ public class ToolService
         return new GuomiResultDto { Algorithm = "SM4", Mode = mode, Result = Encoding.UTF8.GetString(plain) };
     }
 
+    public Sm2KeyPairDto Sm2GenerateKeyPair()
+    {
+        var (privateKey, publicKey) = Sm2.GenerateKeyPair();
+        return new Sm2KeyPairDto { PrivateKey = privateKey, PublicKey = publicKey };
+    }
+
+    public GuomiResultDto Sm2Sign(Sm2SignRequest request)
+        => new()
+        {
+            Algorithm = "SM2",
+            Mode = "Sign",
+            Result = Sm2.Sign(Encoding.UTF8.GetBytes(request.Text), request.PrivateKey, request.UserId)
+        };
+
+    public bool Sm2Verify(Sm2VerifyRequest request)
+        => Sm2.Verify(Encoding.UTF8.GetBytes(request.Text), request.PublicKey, request.Signature, request.UserId);
+
+    public GuomiResultDto Sm2Encrypt(Sm2EncryptRequest request)
+        => new()
+        {
+            Algorithm = "SM2",
+            Mode = "Encrypt",
+            Result = Sm2.Encrypt(Encoding.UTF8.GetBytes(request.Text), request.PublicKey)
+        };
+
+    public GuomiResultDto Sm2Decrypt(Sm2DecryptRequest request)
+    {
+        var plain = Sm2.Decrypt(request.Cipher, request.PrivateKey);
+        return new GuomiResultDto { Algorithm = "SM2", Mode = "Decrypt", Result = Encoding.UTF8.GetString(plain) };
+    }
+
     private static (byte[] Key, string Mode, byte[]? Iv) ParseSm4Parameters(Sm4Request request)
     {
         var key = ParseKeyMaterial(request.Key, 16, "密钥");

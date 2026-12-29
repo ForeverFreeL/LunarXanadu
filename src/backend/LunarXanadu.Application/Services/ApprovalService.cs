@@ -14,6 +14,8 @@ public class ApprovalService
         PropertyNameCaseInsensitive = true
     };
 
+    private static readonly HashSet<string> ConditionOperators = ["eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"];
+
     private readonly ISqlSugarClient _db;
     private readonly IRealtimeNotifier _notifier;
 
@@ -27,8 +29,17 @@ public class ApprovalService
     {
         public string Name { get; set; } = string.Empty;
         public string Mode { get; set; } = "any";
+        public double? ApproveRatio { get; set; }
         public List<long> Approvers { get; set; } = [];
         public List<long> Cc { get; set; } = [];
+        public ApprovalCondition? Condition { get; set; }
+    }
+
+    private sealed class ApprovalCondition
+    {
+        public string Field { get; set; } = string.Empty;
+        public string Operator { get; set; } = "eq";
+        public JsonElement? Value { get; set; }
     }
 
     public async Task<PageResult<ApprovalFlowDto>> GetFlowsPageAsync(ApprovalFlowQuery query)
@@ -114,6 +125,7 @@ public class ApprovalService
         var flow = await FindFlowAsync(request.FlowId);
         if (flow.Status != 1) throw new BusinessException("流程已停用，无法发起申请");
         var nodes = await ParseAndValidateNodesAsync(flow.NodesJson);
+        var variablesJson = NormalizeVariablesJson(request.VariablesJson);
         var now = DateTime.Now;
         var instance = new SysApprovalInstance
         {
@@ -121,6 +133,7 @@ public class ApprovalService
             FlowName = flow.Name,
             Title = request.Title.Trim(),
             Content = request.Content?.Trim(),
+            VariablesJson = variablesJson,
             Status = 0,
             CurrentNode = 0,
             ApplicantId = userId,
@@ -128,7 +141,7 @@ public class ApprovalService
             CreateBy = account,
             CreateTime = now
         };
-
+        var pendingNodeIndex = -1;
         await _db.Ado.BeginTranAsync();
         try
         {
@@ -146,7 +159,22 @@ public class ApprovalService
                 CreateBy = account,
                 CreateTime = now
             }).ExecuteCommandAsync();
-            await CreateNodeWorkAsync(instance, 0, nodes[0], account, now);
+            pendingNodeIndex = await FindNextExecutableNodeAsync(instance, 0, nodes, account, now);
+            if (pendingNodeIndex >= 0)
+            {
+                instance.CurrentNode = pendingNodeIndex;
+                instance.UpdateBy = account;
+                instance.UpdateTime = now;
+                await _db.Updateable(instance).ExecuteCommandAsync();
+            }
+            else
+            {
+                instance.Status = 1;
+                instance.UpdateBy = account;
+                instance.UpdateTime = now;
+                await _db.Updateable(instance).ExecuteCommandAsync();
+            }
+
             await _db.Ado.CommitTranAsync();
         }
         catch
@@ -155,7 +183,16 @@ public class ApprovalService
             throw;
         }
 
-        await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{flow.Name}，申请人：{instance.ApplicantName}");
+        if (pendingNodeIndex >= 0)
+        {
+            await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{flow.Name}，申请人：{instance.ApplicantName}");
+            await NotifyCcAsync(instance, nodes[pendingNodeIndex], account, now);
+        }
+        else
+        {
+            await NotifyUserAsync(instance.ApplicantId, $"[审批通过] {instance.Title}", $"流程：{flow.Name}，无满足条件的审批节点，自动通过", instance.Id, account, now);
+        }
+
         return ToInstanceDto(instance);
     }
 
@@ -289,46 +326,52 @@ public class ApprovalService
                 CreateTime = now
             }).ExecuteCommandAsync();
 
+            var nodeProgress = await GetNodeProgressAsync(instance.Id, task.NodeIndex, node);
             if (!request.Approved)
             {
-                await ClosePendingTasksAsync(instance.Id, null, account, now);
-                instance.Status = 2;
-                instance.UpdateBy = account;
-                instance.UpdateTime = now;
-                await _db.Updateable(instance).ExecuteCommandAsync();
-                finalStatus = 2;
+                var rejectNow = true;
+                if (node.Mode == "ratio")
+                {
+                    rejectNow = nodeProgress.Approved + nodeProgress.Pending < nodeProgress.Required;
+                }
+
+                if (rejectNow)
+                {
+                    await ClosePendingTasksAsync(instance.Id, null, account, now);
+                    instance.Status = 2;
+                    instance.UpdateBy = account;
+                    instance.UpdateTime = now;
+                    await _db.Updateable(instance).ExecuteCommandAsync();
+                    finalStatus = 2;
+                }
             }
             else
             {
-                var advance = true;
-                if (node.Mode == "any")
+                var advance = node.Mode switch
                 {
-                    await ClosePendingTasksAsync(instance.Id, task.NodeIndex, account, now, task.Id);
-                }
-                else
-                {
-                    advance = !await _db.Queryable<SysApprovalTask>()
-                        .AnyAsync(x => x.InstanceId == instance.Id && x.NodeIndex == task.NodeIndex && x.Status == 0 && !x.IsDeleted);
-                }
-
+                    "any" => true,
+                    "ratio" => nodeProgress.Approved >= nodeProgress.Required,
+                    _ => nodeProgress.Pending == 0
+                };
                 if (advance)
                 {
-                    nextNodeIndex = task.NodeIndex + 1;
-                    if (nextNodeIndex >= nodes.Count)
+                    await ClosePendingTasksAsync(instance.Id, task.NodeIndex, account, now, task.Id);
+                    nextNodeIndex = await FindNextExecutableNodeAsync(
+                        instance, task.NodeIndex + 1, nodes, account, now);
+                    if (nextNodeIndex >= 0)
                     {
-                        instance.Status = 1;
-                        instance.UpdateTime = now;
+                        instance.CurrentNode = nextNodeIndex;
                         instance.UpdateBy = account;
+                        instance.UpdateTime = now;
                         await _db.Updateable(instance).ExecuteCommandAsync();
-                        finalStatus = 1;
                     }
                     else
                     {
-                        instance.CurrentNode = nextNodeIndex;
-                        instance.UpdateTime = now;
+                        instance.Status = 1;
                         instance.UpdateBy = account;
+                        instance.UpdateTime = now;
                         await _db.Updateable(instance).ExecuteCommandAsync();
-                        await CreateNodeWorkAsync(instance, nextNodeIndex, nodes[nextNodeIndex], account, now);
+                        finalStatus = 1;
                     }
                 }
             }
@@ -351,10 +394,85 @@ public class ApprovalService
         }
         else if (nextNodeIndex >= 0)
         {
-            await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，当前节点：{nodes[nextNodeIndex].Name}");
+            var nextNode = nodes[nextNodeIndex];
+            await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，当前节点：{nextNode.Name}");
+            await NotifyCcAsync(instance, nextNode, account, now);
         }
 
         return await GetDetailAsync(instance.Id, userId, true);
+    }
+
+    public async Task TransferAsync(long taskId, long userId, string account, string userName, TransferTaskRequest request)
+    {
+        var task = await FindPendingOwnTaskAsync(taskId, userId);
+        if (request.UserId == userId) throw new BusinessException("不能转交给自己");
+        var instance = await FindActiveInstanceAsync(task.InstanceId);
+        var target = await FindValidUserAsync(request.UserId);
+        var exists = await _db.Queryable<SysApprovalTask>()
+            .AnyAsync(x => x.InstanceId == task.InstanceId && x.NodeIndex == task.NodeIndex && x.AssigneeId == request.UserId && x.Status == 0 && !x.IsDeleted);
+        if (exists) throw new BusinessException("目标用户已是当前节点的待办审批人");
+        var now = DateTime.Now;
+        var operatorName = string.IsNullOrWhiteSpace(userName) ? account : userName;
+        task.AssigneeId = target.Id;
+        task.AssigneeName = string.IsNullOrWhiteSpace(target.Name) ? target.Account : target.Name;
+        task.UpdateBy = account;
+        task.UpdateTime = now;
+        await _db.Updateable(task).ExecuteCommandAsync();
+        await _db.Insertable(new SysApprovalRecord
+        {
+            InstanceId = instance.Id,
+            NodeIndex = task.NodeIndex,
+            NodeName = task.NodeName,
+            OperatorId = userId,
+            OperatorName = operatorName,
+            Action = "transfer",
+            Comment = $"转交给 {task.AssigneeName}" + (string.IsNullOrWhiteSpace(request.Comment) ? string.Empty : $"：{request.Comment.Trim()}"),
+            ActionTime = now,
+            CreateBy = account,
+            CreateTime = now
+        }).ExecuteCommandAsync();
+        await NotifyUserAsync(task.AssigneeId, $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，节点：{task.NodeName}（由 {operatorName} 转交）", instance.Id, account, now, "approval-todo");
+    }
+
+    public async Task AddSignAsync(long taskId, long userId, string account, string userName, TransferTaskRequest request)
+    {
+        var task = await FindPendingOwnTaskAsync(taskId, userId);
+        if (request.UserId == userId) throw new BusinessException("不能给自己加签");
+        var instance = await FindActiveInstanceAsync(task.InstanceId);
+        var target = await FindValidUserAsync(request.UserId);
+        var exists = await _db.Queryable<SysApprovalTask>()
+            .AnyAsync(x => x.InstanceId == task.InstanceId && x.NodeIndex == task.NodeIndex && x.AssigneeId == request.UserId && x.Status == 0 && !x.IsDeleted);
+        if (exists) throw new BusinessException("目标用户已是当前节点的待办审批人");
+        var now = DateTime.Now;
+        var operatorName = string.IsNullOrWhiteSpace(userName) ? account : userName;
+        var targetName = string.IsNullOrWhiteSpace(target.Name) ? target.Account : target.Name;
+        var newTask = new SysApprovalTask
+        {
+            InstanceId = task.InstanceId,
+            NodeIndex = task.NodeIndex,
+            NodeName = task.NodeName,
+            AssigneeId = target.Id,
+            AssigneeName = targetName,
+            Status = 0,
+            Mode = task.Mode,
+            CreateBy = account,
+            CreateTime = now
+        };
+        await _db.Insertable(newTask).ExecuteCommandAsync();
+        await _db.Insertable(new SysApprovalRecord
+        {
+            InstanceId = instance.Id,
+            NodeIndex = task.NodeIndex,
+            NodeName = task.NodeName,
+            OperatorId = userId,
+            OperatorName = operatorName,
+            Action = "add_sign",
+            Comment = $"加签 {targetName}" + (string.IsNullOrWhiteSpace(request.Comment) ? string.Empty : $"：{request.Comment.Trim()}"),
+            ActionTime = now,
+            CreateBy = account,
+            CreateTime = now
+        }).ExecuteCommandAsync();
+        await NotifyUserAsync(target.Id, $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，节点：{task.NodeName}（{operatorName} 加签）", instance.Id, account, now, "approval-todo");
     }
 
     public async Task WithdrawAsync(long id, long userId, string account)
@@ -394,6 +512,83 @@ public class ApprovalService
         }
     }
 
+    private async Task<SysApprovalTask> FindPendingOwnTaskAsync(long taskId, long userId)
+    {
+        var task = await _db.Queryable<SysApprovalTask>()
+            .Where(x => x.Id == taskId && !x.IsDeleted)
+            .FirstAsync() ?? throw new BusinessException("审批任务不存在", 404);
+        if (task.AssigneeId != userId) throw new BusinessException("只能操作自己的审批任务", 403);
+        if (task.Status != 0) throw new BusinessException("审批任务已处理");
+        return task;
+    }
+
+    private async Task<SysApprovalInstance> FindActiveInstanceAsync(long instanceId)
+    {
+        var instance = await _db.Queryable<SysApprovalInstance>()
+            .Where(x => x.Id == instanceId && !x.IsDeleted)
+            .FirstAsync() ?? throw new BusinessException("审批申请不存在", 404);
+        if (instance.Status != 0) throw new BusinessException("审批申请已结束");
+        return instance;
+    }
+
+    private async Task<SysUser> FindValidUserAsync(long userId)
+    {
+        var user = await _db.Queryable<SysUser>()
+            .Where(x => x.Id == userId && !x.IsDeleted && x.Status == 1)
+            .FirstAsync();
+        if (user is null) throw new BusinessException("目标用户不存在或已被禁用");
+        return user;
+    }
+
+    private async Task<(int Total, int Approved, int Pending, int Required)> GetNodeProgressAsync(long instanceId, int nodeIndex, ApprovalNode node)
+    {
+        var tasks = await _db.Queryable<SysApprovalTask>()
+            .Where(x => x.InstanceId == instanceId && x.NodeIndex == nodeIndex && !x.IsDeleted && x.Status != 3)
+            .ToListAsync();
+        var total = tasks.Count;
+        var approved = tasks.Count(x => x.Status == 1);
+        var pending = tasks.Count(x => x.Status == 0);
+        var required = node.Mode == "ratio"
+            ? Math.Max(1, (int)Math.Ceiling(total * (node.ApproveRatio ?? 0.6)))
+            : node.Mode == "all" ? total : 1;
+        return (total, approved, pending, required);
+    }
+
+    private async Task<int> FindNextExecutableNodeAsync(
+        SysApprovalInstance instance,
+        int startIndex,
+        List<ApprovalNode> nodes,
+        string account,
+        DateTime now)
+    {
+        var variables = ParseVariables(instance.VariablesJson);
+        for (var index = startIndex; index < nodes.Count; index++)
+        {
+            var node = nodes[index];
+            if (IsConditionSatisfied(node.Condition, variables))
+            {
+                await CreateNodeWorkAsync(instance, index, node, account, now);
+                return index;
+            }
+
+            await _db.Insertable(new SysApprovalRecord
+            {
+                InstanceId = instance.Id,
+                NodeIndex = index,
+                NodeName = node.Name,
+                OperatorId = 0,
+                OperatorName = "系统",
+                Action = "skip",
+                Comment = "条件不满足，已跳过节点",
+                ActionTime = now,
+                CreateBy = account,
+                CreateTime = now
+            }).ExecuteCommandAsync();
+        }
+
+        return -1;
+    }
+
     private async Task CreateNodeWorkAsync(SysApprovalInstance instance, int nodeIndex, ApprovalNode node, string account, DateTime now)
     {
         var userIds = node.Approvers.Concat(node.Cc).Distinct().ToList();
@@ -422,10 +617,13 @@ public class ApprovalService
 
         if (tasks.Count == 0) throw new BusinessException($"审批节点 {node.Name} 没有有效的审批人");
         await _db.Insertable(tasks).ExecuteCommandAsync();
+    }
 
+    private async Task NotifyCcAsync(SysApprovalInstance instance, ApprovalNode node, string account, DateTime now)
+    {
         foreach (var ccId in node.Cc.Distinct())
         {
-            if (!userMap.TryGetValue(ccId, out var ccUser) || ccId == instance.ApplicantId) continue;
+            if (ccId == instance.ApplicantId) continue;
             await NotifyUserAsync(ccId, $"[审批抄送] {instance.Title}", $"流程：{instance.FlowName}，节点：{node.Name}，申请人：{instance.ApplicantName}", instance.Id, account, now);
         }
     }
@@ -452,9 +650,9 @@ public class ApprovalService
         var tasks = await _db.Queryable<SysApprovalTask>()
             .Where(x => x.InstanceId == instanceId && x.Status == 0 && !x.IsDeleted)
             .ToListAsync();
-        foreach (var task in tasks)
+        foreach (var assigneeId in tasks.Select(x => x.AssigneeId).Distinct())
         {
-            await NotifyUserAsync(task.AssigneeId, title, content, instanceId, "system", DateTime.Now, sourceType);
+            await NotifyUserAsync(assigneeId, title, content, instanceId, "system", DateTime.Now, sourceType);
         }
     }
 
@@ -507,10 +705,36 @@ public class ApprovalService
             node.Name = (node.Name ?? string.Empty).Trim();
             if (node.Name.Length == 0) throw new BusinessException("审批节点名称不能为空");
             if (node.Name.Length > 128) throw new BusinessException("审批节点名称长度不能超过 128");
-            node.Mode = string.Equals(node.Mode, "all", StringComparison.OrdinalIgnoreCase) ? "all" : "any";
+            var mode = (node.Mode ?? "any").Trim().ToLowerInvariant();
+            if (mode is not ("any" or "all" or "ratio")) throw new BusinessException($"审批节点 {node.Name} 的签核方式仅支持 any、all 或 ratio");
+            node.Mode = mode;
+            if (mode == "ratio")
+            {
+                node.ApproveRatio ??= 0.6;
+                if (node.ApproveRatio <= 0 || node.ApproveRatio > 1) throw new BusinessException($"审批节点 {node.Name} 的通过比例必须在 0 到 1 之间");
+                node.ApproveRatio = Math.Round(node.ApproveRatio.Value, 4);
+            }
+            else
+            {
+                node.ApproveRatio = null;
+            }
+
             node.Approvers = (node.Approvers ?? []).Where(x => x > 0).Distinct().ToList();
             node.Cc = (node.Cc ?? []).Where(x => x > 0).Distinct().ToList();
             if (node.Approvers.Count == 0) throw new BusinessException($"审批节点 {node.Name} 至少需要一名审批人");
+            if (node.Condition is not null)
+            {
+                node.Condition.Field = (node.Condition.Field ?? string.Empty).Trim();
+                node.Condition.Operator = (node.Condition.Operator ?? "eq").Trim().ToLowerInvariant();
+                if (node.Condition.Field.Length == 0) throw new BusinessException($"审批节点 {node.Name} 的条件字段不能为空");
+                if (!ConditionOperators.Contains(node.Condition.Operator))
+                    throw new BusinessException($"审批节点 {node.Name} 的条件运算符不支持：{node.Condition.Operator}");
+                if (node.Condition.Value is null || node.Condition.Value.Value.ValueKind == JsonValueKind.Undefined)
+                    throw new BusinessException($"审批节点 {node.Name} 的条件比较值不能为空");
+                if (node.Condition.Operator == "in" && node.Condition.Value.Value.ValueKind != JsonValueKind.Array)
+                    throw new BusinessException($"审批节点 {node.Name} 的 in 条件比较值必须是数组");
+            }
+
             foreach (var id in node.Approvers.Concat(node.Cc)) allUserIds.Add(id);
         }
 
@@ -523,6 +747,99 @@ public class ApprovalService
         }
 
         return nodes;
+    }
+
+    private static string? NormalizeVariablesJson(string? variablesJson)
+    {
+        if (string.IsNullOrWhiteSpace(variablesJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(variablesJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new BusinessException("申请变量必须是 JSON 对象");
+            return JsonSerializer.Serialize(doc.RootElement, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            throw new BusinessException("申请变量 JSON 格式不正确");
+        }
+    }
+
+    private static Dictionary<string, JsonElement> ParseVariables(string? variablesJson)
+    {
+        var map = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(variablesJson)) return map;
+        try
+        {
+            using var doc = JsonDocument.Parse(variablesJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return map;
+            foreach (var property in doc.RootElement.EnumerateObject()) map[property.Name] = property.Value.Clone();
+        }
+        catch (JsonException)
+        {
+            // 历史数据格式异常时按无条件处理。
+        }
+
+        return map;
+    }
+
+    private static bool IsConditionSatisfied(ApprovalCondition? condition, Dictionary<string, JsonElement> variables)
+    {
+        if (condition is null || string.IsNullOrWhiteSpace(condition.Field)) return true;
+        if (!variables.TryGetValue(condition.Field, out var actual)) return false;
+        if (condition.Value is null) return false;
+        var expected = condition.Value.Value;
+        return condition.Operator switch
+        {
+            "eq" => CompareEqual(actual, expected),
+            "ne" => !CompareEqual(actual, expected),
+            "gt" => CompareDecimal(actual, expected, out var a1, out var b1) && a1 > b1,
+            "gte" => CompareDecimal(actual, expected, out var a2, out var b2) && a2 >= b2,
+            "lt" => CompareDecimal(actual, expected, out var a3, out var b3) && a3 < b3,
+            "lte" => CompareDecimal(actual, expected, out var a4, out var b4) && a4 <= b4,
+            "contains" => Contains(actual, expected),
+            "in" => expected.ValueKind == JsonValueKind.Array && expected.EnumerateArray().Any(item => CompareEqual(actual, item)),
+            _ => false
+        };
+    }
+
+    private static bool CompareEqual(JsonElement left, JsonElement right)
+    {
+        if (left.ValueKind == JsonValueKind.Number && right.ValueKind == JsonValueKind.Number)
+            return left.GetDecimal() == right.GetDecimal();
+        if (left.ValueKind == JsonValueKind.True || left.ValueKind == JsonValueKind.False || right.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            return left.GetRawText().Trim('"').Equals(right.GetRawText().Trim('"'), StringComparison.OrdinalIgnoreCase);
+        return ScalarText(left) == ScalarText(right);
+    }
+
+    private static bool CompareDecimal(JsonElement left, JsonElement right, out decimal a, out decimal b)
+    {
+        a = 0; b = 0;
+        return TryDecimal(left, out a) && TryDecimal(right, out b);
+    }
+
+    private static bool TryDecimal(JsonElement element, out decimal value)
+    {
+        value = 0;
+        if (element.ValueKind == JsonValueKind.Number) return element.TryGetDecimal(out value);
+        return element.ValueKind == JsonValueKind.String && decimal.TryParse(element.GetString(), out value);
+    }
+
+    private static string ScalarText(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.String => element.GetString() ?? string.Empty,
+        JsonValueKind.Number => element.GetRawText(),
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        _ => element.GetRawText()
+    };
+
+    private static bool Contains(JsonElement actual, JsonElement expected)
+    {
+        if (actual.ValueKind == JsonValueKind.String)
+            return actual.GetString()?.Contains(ScalarText(expected), StringComparison.OrdinalIgnoreCase) == true;
+        if (actual.ValueKind == JsonValueKind.Array)
+            return actual.EnumerateArray().Any(item => CompareEqual(item, expected));
+        return false;
     }
 
     private async Task<SysApprovalFlow> FindFlowAsync(long id)
@@ -581,6 +898,7 @@ public class ApprovalService
         FlowName = x.FlowName,
         Title = x.Title,
         Content = x.Content,
+        VariablesJson = x.VariablesJson,
         Status = x.Status,
         CurrentNode = x.CurrentNode,
         ApplicantId = x.ApplicantId,

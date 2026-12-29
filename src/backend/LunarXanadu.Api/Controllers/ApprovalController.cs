@@ -100,4 +100,22 @@ public class ApprovalController : ControllerBase
         => ApiResult<ApprovalDetailDto>.Ok(
             await _approvalService.HandleAsync(id, _currentUser.RequireUserId(), _currentUser.Account, _currentUser.Name, request),
             request.Approved ? "已通过" : "已驳回");
+
+    [HttpPost("tasks/{id:long}/transfer")]
+    [Permission(PermissionCodes.Approval.Approve)]
+    [OperationLog("审批中心", "转交审批")]
+    public async Task<ApiResult<object?>> Transfer(long id, [FromBody] TransferTaskRequest request)
+    {
+        await _approvalService.TransferAsync(id, _currentUser.RequireUserId(), _currentUser.Account, _currentUser.Name, request);
+        return ApiResult.Ok(null, "转交成功");
+    }
+
+    [HttpPost("tasks/{id:long}/add-sign")]
+    [Permission(PermissionCodes.Approval.Approve)]
+    [OperationLog("审批中心", "加签审批")]
+    public async Task<ApiResult<object?>> AddSign(long id, [FromBody] TransferTaskRequest request)
+    {
+        await _approvalService.AddSignAsync(id, _currentUser.RequireUserId(), _currentUser.Account, _currentUser.Name, request);
+        return ApiResult.Ok(null, "加签成功");
+    }
 }

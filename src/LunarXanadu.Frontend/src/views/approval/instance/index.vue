@@ -98,8 +98,8 @@
           >
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'mode'">
-                <a-tag :color="record.mode === 'all' ? 'purple' : 'blue'">
-                  {{ record.mode === 'all' ? '会签' : '或签' }}
+                <a-tag :color="record.mode === 'all' ? 'purple' : record.mode === 'ratio' ? 'orange' : 'blue'">
+                  {{ record.mode === 'all' ? '会签' : record.mode === 'ratio' ? '比例通过' : '或签' }}
                 </a-tag>
               </template>
               <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
@@ -112,6 +112,12 @@
                     </a-button>
                     <a-button type="link" size="small" danger data-testid="approval-reject" @click="openHandle(record, false)">
                       驳回
+                    </a-button>
+                    <a-button type="link" size="small" data-testid="approval-transfer" @click="openTaskAction(record, 'transfer')">
+                      转交
+                    </a-button>
+                    <a-button type="link" size="small" data-testid="approval-add-sign" @click="openTaskAction(record, 'add_sign')">
+                      加签
                     </a-button>
                   </template>
                 </div>
@@ -142,7 +148,42 @@
           <a-input v-model:value="startForm.title" :maxlength="200" placeholder="请输入申请标题" data-testid="approval-title" />
         </a-form-item>
         <a-form-item label="申请内容">
-          <a-textarea v-model:value="startForm.content" :rows="4" :maxlength="4000" placeholder="请输入申请说明" />
+          <a-textarea v-model:value="startForm.content" :rows="3" :maxlength="4000" placeholder="请输入申请说明" />
+        </a-form-item>
+        <a-form-item label="申请变量 JSON（可选，用于条件分支）">
+          <a-textarea
+            v-model:value="startForm.variablesJson"
+            :rows="3"
+            :maxlength="4000"
+            placeholder='如：{"days": 5, "amount": 1200, "department": "研发部"}'
+            data-testid="approval-variables"
+          />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+
+    <a-modal
+      v-model:open="taskAction.open"
+      :title="taskAction.type === 'transfer' ? '转交审批任务' : '加签审批人'"
+      :confirm-loading="taskAction.saving"
+      destroy-on-close
+      @ok="submitTaskAction"
+    >
+      <p>{{ taskAction.task?.instanceTitle }}（{{ taskAction.task?.nodeName }}）</p>
+      <a-form layout="vertical">
+        <a-form-item :label="taskAction.type === 'transfer' ? '转交给' : '加签给'" required>
+          <a-select
+            v-model:value="taskAction.userId"
+            show-search
+            option-filter-prop="label"
+            placeholder="选择目标用户"
+            style="width: 100%"
+            :options="taskUserOptions"
+            data-testid="approval-action-user"
+          />
+        </a-form-item>
+        <a-form-item label="说明（可选）">
+          <a-textarea v-model:value="taskAction.comment" :rows="2" :maxlength="1000" placeholder="请输入说明" />
         </a-form-item>
       </a-form>
     </a-modal>
@@ -172,6 +213,9 @@
             <a-descriptions-item label="申请人">{{ detail.data.instance.applicantName }}</a-descriptions-item>
             <a-descriptions-item label="发起时间">{{ formatTime(detail.data.instance.createTime) }}</a-descriptions-item>
             <a-descriptions-item label="申请内容" :span="2">{{ detail.data.instance.content || '-' }}</a-descriptions-item>
+            <a-descriptions-item v-if="detail.data.instance.variablesJson" label="申请变量" :span="2">
+              {{ detail.data.instance.variablesJson }}
+            </a-descriptions-item>
           </a-descriptions>
 
           <h4 class="detail-title">审批记录</h4>
@@ -215,14 +259,17 @@ import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
+  addSignApprovalTask,
   getApprovalDetail,
   getEnabledApprovalFlows,
   getMyApprovals,
   getMyApprovalTasks,
   handleApprovalTask,
   startApproval,
+  transferApprovalTask,
   withdrawApproval,
 } from '../../../api/approval';
+import { getUsers } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
@@ -248,7 +295,16 @@ const taskStatusMap = {
   2: { label: '已驳回', color: 'red' },
   3: { label: '已关闭', color: 'default' },
 };
-const actionLabels = { submit: '提交申请', approve: '通过', reject: '驳回', withdraw: '撤回申请', cc: '抄送' };
+const actionLabels = {
+  submit: '提交申请',
+  approve: '通过',
+  reject: '驳回',
+  withdraw: '撤回申请',
+  cc: '抄送',
+  transfer: '转交',
+  add_sign: '加签',
+  skip: '条件跳过',
+};
 function actionLabel(action) {
   return actionLabels[action] || action;
 }
@@ -289,7 +345,7 @@ const taskColumns = [
   { title: '签核方式', key: 'mode', width: 90 },
   { title: '申请人', dataIndex: 'applicantName', key: 'applicantName', width: 110 },
   { title: '到达时间', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 180, fixed: 'right' },
+  { title: '操作', key: 'actions', width: 320, fixed: 'right' },
 ];
 const detailTaskColumns = [
   { title: '节点', dataIndex: 'nodeName', key: 'nodeName', width: 120 },
@@ -356,7 +412,7 @@ function handleTaskTableChange(pager) {
 
 const startModal = reactive({ open: false, saving: false });
 const flowOptions = ref([]);
-const startForm = reactive({ flowId: undefined, title: '', content: '' });
+const startForm = reactive({ flowId: undefined, title: '', content: '', variablesJson: '' });
 async function openStart() {
   try {
     const flows = (await getEnabledApprovalFlows()) || [];
@@ -364,7 +420,7 @@ async function openStart() {
   } catch {
     flowOptions.value = [];
   }
-  Object.assign(startForm, { flowId: flowOptions.value[0]?.value, title: '', content: '' });
+  Object.assign(startForm, { flowId: flowOptions.value[0]?.value, title: '', content: '', variablesJson: '' });
   startModal.open = true;
 }
 async function handleStart() {
@@ -376,12 +432,27 @@ async function handleStart() {
     message.warning('请输入申请标题');
     return;
   }
+  let variablesJson = startForm.variablesJson.trim() || undefined;
+  if (variablesJson) {
+    try {
+      const parsed = JSON.parse(variablesJson);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        message.warning('申请变量必须是 JSON 对象');
+        return;
+      }
+      variablesJson = JSON.stringify(parsed);
+    } catch {
+      message.warning('申请变量 JSON 格式不正确');
+      return;
+    }
+  }
   startModal.saving = true;
   try {
     await startApproval({
       flowId: startForm.flowId,
       title: startForm.title.trim(),
       content: startForm.content.trim() || undefined,
+      variablesJson,
     });
     message.success('发起成功');
     startModal.open = false;
@@ -417,6 +488,52 @@ async function handleSubmit() {
     // 错误提示由拦截器处理。
   } finally {
     handleModal.saving = false;
+  }
+}
+
+const taskAction = reactive({ open: false, saving: false, type: 'transfer', task: null, userId: undefined, comment: '' });
+const taskUserOptions = ref([]);
+async function loadTaskUsers() {
+  if (taskUserOptions.value.length) return;
+  try {
+    const data = await getUsers({ pageIndex: 1, pageSize: 200 });
+    taskUserOptions.value = (data.items || []).map((item) => ({
+      value: item.id,
+      label: `${item.name}（${item.account}）`,
+    }));
+  } catch {
+    taskUserOptions.value = [];
+  }
+}
+async function openTaskAction(task, type) {
+  await loadTaskUsers();
+  taskAction.task = task;
+  taskAction.type = type;
+  taskAction.userId = undefined;
+  taskAction.comment = '';
+  taskAction.open = true;
+}
+async function submitTaskAction() {
+  if (!taskAction.userId) {
+    message.warning('请选择目标用户');
+    return;
+  }
+  taskAction.saving = true;
+  const payload = { userId: taskAction.userId, comment: taskAction.comment.trim() || undefined };
+  try {
+    if (taskAction.type === 'transfer') {
+      await transferApprovalTask(taskAction.task.id, payload);
+      message.success('转交成功');
+    } else {
+      await addSignApprovalTask(taskAction.task.id, payload);
+      message.success('加签成功');
+    }
+    taskAction.open = false;
+    loadTasks();
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    taskAction.saving = false;
   }
 }
 

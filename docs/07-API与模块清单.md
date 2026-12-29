@@ -340,6 +340,11 @@
 | POST | `/sm3` | `tools:use` | 计算国密 SM3 十六进制摘要 |
 | POST | `/sm4/encrypt` | `tools:use` | 国密 SM4 加密（ECB/CBC + PKCS7，密钥/Iv 支持 16 字节文本或 32 位十六进制） |
 | POST | `/sm4/decrypt` | `tools:use` | 国密 SM4 解密（输入十六进制密文），失败返回 400 |
+| POST | `/sm2/keypair` | `tools:use` | 生成 SM2 密钥对（私钥 64 位、公钥 128 位十六进制） |
+| POST | `/sm2/sign` | `tools:use` | SM2 签名（SM3 + 默认用户标识 1234567812345678，返回 r||s 十六进制） |
+| POST | `/sm2/verify` | `tools:use` | SM2 验签，返回布尔值 |
+| POST | `/sm2/encrypt` | `tools:use` | SM2 加密（C1C3C2 十六进制密文） |
+| POST | `/sm2/decrypt` | `tools:use` | SM2 解密，C3 校验失败或密钥错误返回 400 |
 | GET | `/uuid?count=N` | `tools:use` | 批量生成 UUID，1-100 个 |
 | GET | `/snowflake?count=N` | `tools:use` | 批量生成雪花 ID，1-100 个 |
 
@@ -429,9 +434,11 @@
 | GET | `/instances/{id}` | `approval:instance:list` | 申请详情（任务与流转记录；仅申请人、审批人或超管可查看） |
 | POST | `/instances/{id}/withdraw` | `approval:instance:create` | 撤回进行中的申请（仅申请人） |
 | GET | `/tasks/mine` | `approval:approve` | 我的待办任务分页 |
-| POST | `/tasks/{id}/handle` | `approval:approve` | 通过/驳回任务；或签任一通过推进节点，会签需全部通过，驳回结束流程，节点完成后自动进入下一节点并通知审批人/抄送人/申请人 |
+| POST | `/tasks/{id}/handle` | `approval:approve` | 通过/驳回任务；或签任一通过推进节点，会签需全部通过，比例通过达到阈值即推进，驳回结束流程，节点完成后自动进入下一节点并通知审批人/抄送人/申请人 |
+| POST | `/tasks/{id}/transfer` | `approval:approve` | 转交当前待办任务给目标用户并发送待办通知 |
+| POST | `/tasks/{id}/add-sign` | `approval:approve` | 为当前节点加签一名审批人并发送待办通知 |
 
-节点定义示例：`[{"name":"部门审批","mode":"all","approvers":[1],"cc":[2]}]`。
+节点定义示例：`[{"name":"部门审批","mode":"all","approvers":[1],"cc":[2]},{"name":"比例审批","mode":"ratio","approveRatio":0.6,"approvers":[1,2],"condition":{"field":"days","operator":"gte","value":3}}]`。条件运算符支持 `eq/ne/gt/gte/lt/lte/contains/in`，不满足条件的节点自动跳过并记录 `skip`；发起申请可携带 `variablesJson` 作为条件变量；前端流程编辑采用可视化节点设计器（拖动排序、节点属性面板配置）。
 
 ## 31. 在线表单 `/api/system/forms`
 
@@ -445,6 +452,9 @@
 | DELETE | `/{id}` | `system:form:delete` | 删除表单（已有提交数据时需改为停用） |
 | POST | `/{id}/data` | `system:form:submit` | 提交表单数据，按字段定义校验必填、类型、下拉选项与日期 |
 | GET | `/data` | `system:form:data` | 表单提交数据分页（按 formId、关键字筛选） |
+| PUT | `/data/{id}` | `system:form:update` | 编辑表单提交数据（按表单定义重新校验） |
+| DELETE | `/data/{id}` | `system:form:delete` | 删除表单提交数据（软删除） |
+| GET | `/data/export?formId=` | `system:form:data` | 导出表单提交数据为带 UTF-8 BOM 的 CSV（表头为字段名称，最多 5000 条） |
 
 ## 32. 后续阶段模块
 

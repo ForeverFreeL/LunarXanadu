@@ -57,6 +57,7 @@ public class ApprovalInstanceDto
     public string FlowName { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string? Content { get; set; }
+    public string? VariablesJson { get; set; }
     public int Status { get; set; }
     public int CurrentNode { get; set; }
     public long ApplicantId { get; set; }
@@ -115,6 +116,10 @@ public class StartApprovalRequest
 
     [StringLength(4000, ErrorMessage = "申请内容长度不能超过 4000")]
     public string? Content { get; set; }
+
+    /// <summary>可选审批变量 JSON 对象，用于节点条件判断，如 {"days": 5}。</summary>
+    [StringLength(4000, ErrorMessage = "申请变量长度不能超过 4000")]
+    public string? VariablesJson { get; set; }
 }
 
 public class HandleApprovalRequest
@@ -122,6 +127,15 @@ public class HandleApprovalRequest
     public bool Approved { get; set; }
 
     [StringLength(1000, ErrorMessage = "审批意见长度不能超过 1000")]
+    public string? Comment { get; set; }
+}
+
+public class TransferTaskRequest
+{
+    [Range(1, long.MaxValue, ErrorMessage = "目标用户不能为空")]
+    public long UserId { get; set; }
+
+    [StringLength(1000, ErrorMessage = "说明长度不能超过 1000")]
     public string? Comment { get; set; }
 }
 

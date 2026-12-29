@@ -149,7 +149,7 @@
 
     <a-modal
       v-model:open="fill.open"
-      :title="`填写表单：${fill.form?.name || ''}`"
+      :title="fill.editingId ? `编辑数据：${fill.form?.name || ''}` : `填写表单：${fill.form?.name || ''}`"
       :confirm-loading="fill.saving"
       width="640px"
       destroy-on-close
@@ -211,13 +211,21 @@
       :footer="null"
       destroy-on-close
     >
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <a-button v-if="can('system:form:data')" data-testid="form-data-export" @click="handleExportData">
+            <template #icon><DownloadOutlined /></template>
+            导出 CSV
+          </a-button>
+        </div>
+      </div>
       <a-table
         row-key="id"
         size="small"
         :loading="dataModal.loading"
         :columns="dataModal.columns"
         :data-source="dataModal.rows"
-        :scroll="{ x: 800 }"
+        :scroll="{ x: 900 }"
         :pagination="{ pageSize: 10, showTotal: (total) => `共 ${total} 条` }"
         data-testid="form-data-table"
       >
@@ -225,6 +233,27 @@
           <template v-if="column.key === 'submitTime'">{{ formatTime(record.submitTime) }}</template>
           <template v-else-if="column.key.startsWith('field_')">
             {{ formatFieldValue(fieldValue(record, column.key.slice(6)), column.field) }}
+          </template>
+          <template v-else-if="column.key === 'actions'">
+            <a-button
+              v-if="can('system:form:update')"
+              type="link"
+              size="small"
+              data-testid="form-data-edit"
+              @click="openEditData(record)"
+            >
+              编辑
+            </a-button>
+            <a-button
+              v-if="can('system:form:delete')"
+              type="link"
+              size="small"
+              danger
+              data-testid="form-data-delete"
+              @click="handleDeleteData(record)"
+            >
+              删除
+            </a-button>
           </template>
         </template>
       </a-table>
@@ -236,14 +265,17 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
-import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
+import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
   createForm,
   deleteForm,
+  deleteFormData,
+  exportFormData,
   getFormDataList,
   getForms,
   submitFormData,
   updateForm,
+  updateFormData,
 } from '../../../api/forms';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
@@ -448,8 +480,9 @@ function handleDelete(record) {
   });
 }
 
-const fill = reactive({ open: false, saving: false, form: null, fields: [], values: {} });
+const fill = reactive({ open: false, saving: false, editingId: null, form: null, fields: [], values: {} });
 function openFill(record) {
+  fill.editingId = null;
   fill.form = record;
   fill.fields = parseSchema(record.schemaJson);
   const values = {};
@@ -480,10 +513,17 @@ async function handleFillSubmit() {
   }
   fill.saving = true;
   try {
-    await submitFormData(fill.form.id, data);
-    message.success('提交成功');
-    fill.open = false;
-    loadData();
+    if (fill.editingId) {
+      await updateFormData(fill.editingId, data);
+      message.success('修改成功');
+      fill.open = false;
+      await refreshDataRows();
+    } else {
+      await submitFormData(fill.form.id, data);
+      message.success('提交成功');
+      fill.open = false;
+      loadData();
+    }
   } catch {
     // 错误提示由拦截器处理。
   } finally {
@@ -504,14 +544,26 @@ function formatFieldValue(value, field) {
   if (field?.type === 'switch') return value ? '是' : '否';
   return String(value);
 }
+async function refreshDataRows() {
+  if (!dataModal.form) return;
+  dataModal.loading = true;
+  try {
+    const data = await getFormDataList({ formId: dataModal.form.id, pageIndex: 1, pageSize: 100 });
+    dataModal.rows = data.items || [];
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    dataModal.loading = false;
+  }
+}
 async function openData(record) {
   dataModal.open = true;
   dataModal.form = record;
   dataModal.fields = parseSchema(record.schemaJson);
   dataModal.rows = [];
   dataModal.columns = [
-    { title: '提交人', dataIndex: 'submitBy', key: 'submitBy', width: 120 },
-    { title: '提交时间', key: 'submitTime', width: 165 },
+    { title: '提交人', dataIndex: 'submitBy', key: 'submitBy', width: 110 },
+    { title: '提交时间', key: 'submitTime', width: 160 },
     ...dataModal.fields.map((field) => ({
       title: field.label,
       key: `field_${field.key}`,
@@ -519,15 +571,64 @@ async function openData(record) {
       width: 140,
       ellipsis: true,
     })),
+    { title: '操作', key: 'actions', width: 120, fixed: 'right' },
   ];
-  dataModal.loading = true;
+  await refreshDataRows();
+}
+function openEditData(record) {
+  const formDef = dataModal.form;
+  if (!formDef) return;
+  fill.form = formDef;
+  fill.fields = parseSchema(formDef.schemaJson);
+  let data = {};
   try {
-    const data = await getFormDataList({ formId: record.id, pageIndex: 1, pageSize: 100 });
-    dataModal.rows = data.items || [];
+    data = JSON.parse(record.dataJson || '{}') || {};
+  } catch {
+    data = {};
+  }
+  const values = {};
+  for (const field of fill.fields) {
+    const value = data[field.key];
+    if (field.type === 'switch') values[field.key] = !!value;
+    else if (field.type === 'number') values[field.key] = value === null || value === undefined ? null : Number(value);
+    else values[field.key] = value === null || value === undefined ? '' : String(value);
+  }
+  fill.editingId = record.id;
+  fill.values = values;
+  fill.open = true;
+}
+function handleDeleteData(record) {
+  Modal.confirm({
+    title: '确认删除该条表单数据？',
+    okText: '删除',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      try {
+        await deleteFormData(record.id);
+        message.success('删除成功');
+        await refreshDataRows();
+        loadData();
+      } catch {
+        // 错误提示由拦截器处理。
+      }
+    },
+  });
+}
+async function handleExportData() {
+  if (!dataModal.form) return;
+  try {
+    const blob = await exportFormData({ formId: dataModal.form.id });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${dataModal.form.code}_data_${Date.now()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   } catch {
     // 错误提示由拦截器处理。
-  } finally {
-    dataModal.loading = false;
   }
 }
 

@@ -93,6 +93,59 @@ public class SendEmailTaskHandler : ITaskHandler
     }
 }
 
+public class SendEmailTemplateTaskHandler : ITaskHandler
+{
+    private readonly EmailTemplateService _templateService;
+    private readonly EmailService _emailService;
+
+    public SendEmailTemplateTaskHandler(EmailTemplateService templateService, EmailService emailService)
+    {
+        _templateService = templateService;
+        _emailService = emailService;
+    }
+
+    public string Name => "send-email-template";
+    public string Description => "按模板异步发送邮件，参数 JSON：{to,templateCode,variables:{},account?}";
+
+    public async Task<string?> ExecuteAsync(string? payload, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            throw new ArgumentException("send-email-template 缺少参数 JSON");
+        }
+
+        using var doc = System.Text.Json.JsonDocument.Parse(payload);
+        var root = doc.RootElement;
+        string Get(string name, string fallback = "") =>
+            root.TryGetProperty(name, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String ? el.GetString() ?? fallback : fallback;
+        var templateCode = Get("templateCode");
+        if (templateCode.Length == 0) throw new ArgumentException("send-email-template 缺少 templateCode");
+        var template = await _templateService.GetByCodeAsync(templateCode);
+        if (template.Status != 1) throw new InvalidOperationException($"邮件模板 {templateCode} 已停用");
+        var variables = new Dictionary<string, string>();
+        if (root.TryGetProperty("variables", out var varsEl) && varsEl.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            foreach (var property in varsEl.EnumerateObject())
+            {
+                variables[property.Name] = property.Value.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? property.Value.GetString() ?? string.Empty
+                    : property.Value.GetRawText();
+            }
+        }
+
+        var rendered = _templateService.RenderTemplate(template, variables);
+        var account = Get("account", "task-queue");
+        var log = await _emailService.SendAsync(new LunarXanadu.Core.Dtos.SendEmailRequest
+        {
+            To = Get("to"),
+            Subject = rendered.Subject,
+            Body = rendered.Body,
+            IsHtml = template.IsHtml
+        }, account);
+        return $"template email sent id={log.Id} to={log.ToAddress} template={template.Code}";
+    }
+}
+
 public class SimulateErrorTaskHandler : ITaskHandler
 {
     public string Name => "simulate-error";

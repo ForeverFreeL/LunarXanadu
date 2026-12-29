@@ -73,4 +73,27 @@ public class FormsController : ControllerBase
     [Permission(PermissionCodes.Form.Data)]
     public async Task<ApiResult<PageResult<FormDataDto>>> GetData([FromQuery] FormDataQuery query)
         => ApiResult<PageResult<FormDataDto>>.Ok(await _formService.GetDataPageAsync(query));
+
+    [HttpPut("data/{id:long}")]
+    [Permission(PermissionCodes.Form.Update)]
+    [OperationLog("在线表单", "编辑表单数据")]
+    public async Task<ApiResult<FormDataDto>> UpdateData(long id, [FromBody] SubmitFormDataRequest request)
+        => ApiResult<FormDataDto>.Ok(await _formService.UpdateDataAsync(id, request.Data, _currentUser.Account), "修改成功");
+
+    [HttpDelete("data/{id:long}")]
+    [Permission(PermissionCodes.Form.Delete)]
+    [OperationLog("在线表单", "删除表单数据")]
+    public async Task<ApiResult<object?>> DeleteData(long id)
+    {
+        await _formService.DeleteDataAsync(id, _currentUser.Account);
+        return ApiResult.Ok(null, "删除成功");
+    }
+
+    [HttpGet("data/export")]
+    [Permission(PermissionCodes.Form.Data)]
+    public async Task<IActionResult> ExportData([FromQuery] FormDataQuery query)
+    {
+        var (fileName, content) = await _formService.ExportDataCsvAsync(query);
+        return File(content, "text/csv; charset=utf-8", fileName);
+    }
 }

@@ -44,7 +44,13 @@
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'nodes'">{{ nodeCount(record.nodesJson) }} 个节点</template>
+          <template v-if="column.key === 'nodes'">
+            <a-space :size="4" wrap>
+              <a-tag v-for="(node, index) in parseNodes(record.nodesJson)" :key="index" color="blue">
+                {{ node.name }}<span v-if="node.mode === 'ratio'"> {{ Math.round((node.approveRatio || 0.6) * 100) }}%</span>
+              </a-tag>
+            </a-space>
+          </template>
           <template v-else-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '停用' }}</a-tag>
           </template>
@@ -61,77 +67,158 @@
 
     <a-modal
       v-model:open="modal.open"
-      :title="modal.mode === 'create' ? '新增审批流程' : '编辑审批流程'"
-      width="860px"
+      :title="modal.mode === 'create' ? '新增审批流程（可视化设计器）' : '编辑审批流程（可视化设计器）'"
+      width="1080px"
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-row :gutter="16">
-          <a-col :span="12">
+          <a-col :span="8">
             <a-form-item label="流程名称" name="name">
               <a-input v-model:value="form.name" :maxlength="128" data-testid="flow-name" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :span="8">
             <a-form-item label="流程编码" name="code">
-              <a-input v-model:value="form.code" :maxlength="64" placeholder="仅字母、数字、下划线和短横线" data-testid="flow-code" />
+              <a-input v-model:value="form.code" :maxlength="64" placeholder="字母、数字、下划线和短横线" data-testid="flow-code" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="8">
+            <a-form-item label="状态" name="status">
+              <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
             </a-form-item>
           </a-col>
         </a-row>
         <a-form-item label="流程说明" name="description">
           <a-input v-model:value="form.description" :maxlength="500" />
         </a-form-item>
-        <a-form-item label="状态" name="status">
-          <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
-        </a-form-item>
-        <a-form-item label="审批节点" required>
-          <div v-for="(node, index) in form.nodes" :key="index" class="node-row">
-            <div class="node-index">节点 {{ index + 1 }}</div>
-            <a-row :gutter="12">
-              <a-col :span="8">
-                <a-input v-model:value="node.name" placeholder="节点名称" :maxlength="128" :data-testid="`flow-node-name-${index}`" />
-              </a-col>
-              <a-col :span="5">
-                <a-select v-model:value="node.mode" style="width: 100%">
-                  <a-select-option value="any">或签</a-select-option>
-                  <a-select-option value="all">会签</a-select-option>
-                </a-select>
-              </a-col>
-              <a-col :span="11">
-                <a-select
-                  v-model:value="node.approvers"
-                  mode="multiple"
-                  placeholder="选择审批人（可多选）"
-                  style="width: 100%"
-                  :options="userOptions"
-                  :filter-option="filterUser"
-                  :data-testid="`flow-approvers-${index}`"
-                />
-              </a-col>
-              <a-col :span="24" style="margin-top: 8px">
-                <a-select
-                  v-model:value="node.cc"
-                  mode="multiple"
-                  placeholder="抄送人（可选）"
-                  style="width: 100%"
-                  :options="userOptions"
-                  :filter-option="filterUser"
-                />
-              </a-col>
-            </a-row>
-            <a-button type="link" danger size="small" class="node-remove" @click="removeNode(index)">删除节点</a-button>
+
+        <div class="designer" data-testid="flow-designer">
+          <div class="flow-canvas" data-testid="flow-canvas">
+            <div class="flow-terminal">发起申请</div>
+            <div class="flow-connector" />
+            <template v-for="(node, index) in form.nodes" :key="node.uid">
+              <div
+                class="flow-node-card"
+                :class="{ active: selectedIndex === index }"
+                draggable="true"
+                :data-testid="`flow-node-card-${index}`"
+                @click="selectedIndex = index"
+                @dragstart="dragIndex = index"
+                @dragover.prevent
+                @drop.prevent="dropNode(index)"
+              >
+                <div class="flow-node-head">
+                  <span class="flow-node-title">{{ index + 1 }}. {{ node.name || '未命名节点' }}</span>
+                  <a-tag :color="modeColor(node.mode)">{{ modeLabel(node) }}</a-tag>
+                </div>
+                <div class="flow-node-meta">
+                  审批人：{{ approverNames(node.approvers) || '未选择' }}（{{ node.approvers.length }} 人）
+                </div>
+                <div v-if="node.cc.length" class="flow-node-meta">抄送：{{ approverNames(node.cc) }}</div>
+                <div v-if="hasCondition(node)" class="flow-node-condition">
+                  条件：{{ node.condition.field }} {{ operatorLabel(node.condition.operator) }} {{ node.condition.valueText }}
+                </div>
+              </div>
+              <div class="flow-connector" />
+            </template>
+            <a-button type="dashed" block data-testid="flow-add-node" @click="addNode">+ 添加审批节点</a-button>
+            <div class="flow-connector" />
+            <div class="flow-terminal end">流程结束</div>
           </div>
-          <a-button type="dashed" block @click="addNode">+ 添加审批节点</a-button>
-        </a-form-item>
+
+          <div class="flow-panel" data-testid="flow-panel">
+            <template v-if="selectedNode">
+              <div class="panel-title">节点属性（第 {{ selectedIndex + 1 }} 节点）</div>
+              <a-form layout="vertical">
+                <a-form-item label="节点名称" required>
+                  <a-input
+                    v-model:value="selectedNode.name"
+                    :maxlength="128"
+                    placeholder="如：部门审批"
+                    :data-testid="`flow-node-name-${selectedIndex}`"
+                  />
+                </a-form-item>
+                <a-form-item label="签核方式">
+                  <a-select v-model:value="selectedNode.mode" style="width: 100%">
+                    <a-select-option value="any">或签（任一通过）</a-select-option>
+                    <a-select-option value="all">会签（全部通过）</a-select-option>
+                    <a-select-option value="ratio">比例通过（达到比例即通过）</a-select-option>
+                  </a-select>
+                </a-form-item>
+                <a-form-item v-if="selectedNode.mode === 'ratio'" label="通过比例（0-1）" required>
+                  <a-input-number
+                    v-model:value="selectedNode.approveRatio"
+                    :min="0.1"
+                    :max="1"
+                    :step="0.05"
+                    :precision="2"
+                    style="width: 100%"
+                    data-testid="flow-node-ratio"
+                  />
+                  <div class="panel-tip">例如 0.6 表示至少 60% 的审批人通过即进入下一节点</div>
+                </a-form-item>
+                <a-form-item label="审批人" required>
+                  <a-select
+                    v-model:value="selectedNode.approvers"
+                    mode="multiple"
+                    placeholder="选择审批人（可多选）"
+                    style="width: 100%"
+                    :options="userOptions"
+                    :filter-option="filterUser"
+                    :data-testid="`flow-approvers-${selectedIndex}`"
+                  />
+                </a-form-item>
+                <a-form-item label="抄送人">
+                  <a-select
+                    v-model:value="selectedNode.cc"
+                    mode="multiple"
+                    placeholder="选择抄送人（可选）"
+                    style="width: 100%"
+                    :options="userOptions"
+                    :filter-option="filterUser"
+                  />
+                </a-form-item>
+                <a-divider style="margin: 8px 0" />
+                <a-form-item label="条件分支">
+                  <a-switch
+                    v-model:checked="selectedNode.conditionEnabled"
+                    checked-children="启用"
+                    un-checked-children="关闭"
+                    data-testid="flow-condition-switch"
+                  />
+                  <div class="panel-tip">开启后仅当申请变量满足条件时才进入该节点，否则自动跳过</div>
+                </a-form-item>
+                <template v-if="selectedNode.conditionEnabled">
+                  <a-form-item label="变量字段" required>
+                    <a-input v-model:value="selectedNode.condition.field" placeholder="如：days" :maxlength="64" data-testid="flow-condition-field" />
+                  </a-form-item>
+                  <a-form-item label="运算符">
+                    <a-select v-model:value="selectedNode.condition.operator" style="width: 100%" :options="operatorOptions" />
+                  </a-form-item>
+                  <a-form-item label="比较值（in 用逗号分隔多个值）" required>
+                    <a-input v-model:value="selectedNode.condition.valueText" placeholder="如：3" data-testid="flow-condition-value" />
+                  </a-form-item>
+                </template>
+                <div class="panel-actions">
+                  <a-button size="small" :disabled="selectedIndex <= 0" @click="moveNode(selectedIndex, -1)">上移</a-button>
+                  <a-button size="small" :disabled="selectedIndex >= form.nodes.length - 1" @click="moveNode(selectedIndex, 1)">下移</a-button>
+                  <a-button size="small" danger @click="removeNode(selectedIndex)">删除节点</a-button>
+                </div>
+              </a-form>
+            </template>
+            <a-empty v-else description="点击左侧节点进行属性配置，拖动节点可调整顺序" />
+          </div>
+        </div>
       </a-form>
     </a-modal>
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
@@ -161,21 +248,53 @@ const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
 ];
+const operatorOptions = [
+  { value: 'eq', label: '等于 (eq)' },
+  { value: 'ne', label: '不等于 (ne)' },
+  { value: 'gt', label: '大于 (gt)' },
+  { value: 'gte', label: '大于等于 (gte)' },
+  { value: 'lt', label: '小于 (lt)' },
+  { value: 'lte', label: '小于等于 (lte)' },
+  { value: 'contains', label: '包含 (contains)' },
+  { value: 'in', label: '属于 (in)' },
+];
+const operatorLabel = (op) => operatorOptions.find((item) => item.value === op)?.label || op;
+const modeLabel = (node) => {
+  if (node.mode === 'all') return '会签';
+  if (node.mode === 'ratio') return `比例 ${Math.round((Number(node.approveRatio) || 0.6) * 100)}%`;
+  return '或签';
+};
+const modeColor = (mode) => (mode === 'all' ? 'purple' : mode === 'ratio' ? 'orange' : 'blue');
+
 const columns = [
-  { title: '流程名称', dataIndex: 'name', key: 'name', width: 180 },
-  { title: '流程编码', dataIndex: 'code', key: 'code', width: 150 },
+  { title: '流程名称', dataIndex: 'name', key: 'name', width: 170 },
+  { title: '流程编码', dataIndex: 'code', key: 'code', width: 140 },
   { title: '说明', dataIndex: 'description', key: 'description', ellipsis: true },
-  { title: '节点', key: 'nodes', width: 100 },
-  { title: '状态', key: 'status', width: 90 },
-  { title: '创建时间', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 150, fixed: 'right' },
+  { title: '节点', key: 'nodes', width: 260 },
+  { title: '状态', key: 'status', width: 85 },
+  { title: '创建时间', key: 'createTime', width: 160 },
+  { title: '操作', key: 'actions', width: 130, fixed: 'right' },
 ];
 
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
 const formRef = ref();
 const userOptions = ref([]);
-const emptyNode = () => ({ name: '', mode: 'any', approvers: [], cc: [] });
+const selectedIndex = ref(0);
+const dragIndex = ref(-1);
+let uidSeed = 1;
+const nextUid = () => `node_${uidSeed++}`;
+const emptyNode = () => ({
+  uid: nextUid(),
+  name: '',
+  mode: 'any',
+  approveRatio: 0.6,
+  approvers: [],
+  cc: [],
+  conditionEnabled: false,
+  condition: { field: '', operator: 'eq', valueText: '' },
+});
 const form = reactive({ name: '', code: '', description: '', status: 1, nodes: [emptyNode()] });
+const selectedNode = computed(() => form.nodes[selectedIndex.value] || null);
 const rules = {
   name: [{ required: true, message: '请输入流程名称', trigger: 'blur' }],
   code: [{ required: true, message: '请输入流程编码', trigger: 'blur' }],
@@ -184,12 +303,80 @@ const rules = {
 function filterUser(input, option) {
   return String(option?.label || '').toLowerCase().includes(String(input || '').toLowerCase());
 }
-function nodeCount(json) {
+function parseNodes(json) {
   try {
-    return (JSON.parse(json || '[]') || []).length;
+    const nodes = JSON.parse(json || '[]');
+    return Array.isArray(nodes) ? nodes : [];
   } catch {
-    return 0;
+    return [];
   }
+}
+function toDesignerNode(node) {
+  let conditionEnabled = false;
+  let field = '';
+  let operator = 'eq';
+  let valueText = '';
+  if (node.condition && node.condition.field) {
+    conditionEnabled = true;
+    field = node.condition.field || '';
+    operator = node.condition.operator || 'eq';
+    const value = node.condition.value;
+    if (Array.isArray(value)) valueText = value.join(',');
+    else if (value === null || value === undefined) valueText = '';
+    else valueText = String(value);
+  }
+  return {
+    uid: nextUid(),
+    name: node.name || '',
+    mode: ['any', 'all', 'ratio'].includes(node.mode) ? node.mode : 'any',
+    approveRatio: Number(node.approveRatio) || 0.6,
+    approvers: Array.isArray(node.approvers) ? node.approvers.map(Number) : [],
+    cc: Array.isArray(node.cc) ? node.cc.map(Number) : [],
+    conditionEnabled,
+    condition: { field, operator, valueText },
+  };
+}
+function hasCondition(node) {
+  return node.conditionEnabled && node.condition.field && node.condition.valueText !== '';
+}
+function approverNames(ids) {
+  return (ids || [])
+    .map((id) => userOptions.value.find((item) => item.value === id)?.label || `用户#${id}`)
+    .join('、');
+}
+function parseConditionValue(operator, valueText) {
+  const text = String(valueText || '').trim();
+  if (operator === 'in') {
+    return text
+      .split(/[,，]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
+  if (text === 'true') return true;
+  if (text === 'false') return false;
+  return text;
+}
+function serializeNodes() {
+  return form.nodes.map((node) => {
+    const item = {
+      name: node.name.trim(),
+      mode: node.mode,
+      approvers: node.approvers,
+      cc: node.cc || [],
+    };
+    if (node.mode === 'ratio') item.approveRatio = Number(node.approveRatio) || 0.6;
+    if (node.conditionEnabled) {
+      item.condition = {
+        field: node.condition.field.trim(),
+        operator: node.condition.operator,
+        value: parseConditionValue(node.condition.operator, node.condition.valueText),
+      };
+    }
+
+    return item;
+  });
 }
 async function loadUsers() {
   try {
@@ -234,41 +421,30 @@ function handleReset() {
   pagination.current = 1;
   loadData();
 }
-function parseNodes(json) {
-  try {
-    const nodes = JSON.parse(json || '[]');
-    if (!Array.isArray(nodes)) return [emptyNode()];
-    const parsed = nodes.map((node) => ({
-      name: node.name || '',
-      mode: node.mode === 'all' ? 'all' : 'any',
-      approvers: Array.isArray(node.approvers) ? node.approvers.map(Number) : [],
-      cc: Array.isArray(node.cc) ? node.cc.map(Number) : [],
-    }));
-    return parsed.length ? parsed : [emptyNode()];
-  } catch {
-    return [emptyNode()];
-  }
-}
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, { name: '', code: '', description: '', status: 1, nodes: [emptyNode()] });
+  selectedIndex.value = 0;
   modal.open = true;
 }
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
+  const nodes = parseNodes(record.nodesJson).map(toDesignerNode);
   Object.assign(form, {
     name: record.name,
     code: record.code,
     description: record.description || '',
     status: record.status,
-    nodes: parseNodes(record.nodesJson),
+    nodes: nodes.length ? nodes : [emptyNode()],
   });
+  selectedIndex.value = 0;
   modal.open = true;
 }
 function addNode() {
   form.nodes.push(emptyNode());
+  selectedIndex.value = form.nodes.length - 1;
 }
 function removeNode(index) {
   if (form.nodes.length <= 1) {
@@ -276,6 +452,21 @@ function removeNode(index) {
     return;
   }
   form.nodes.splice(index, 1);
+  selectedIndex.value = Math.min(selectedIndex.value, form.nodes.length - 1);
+}
+function moveNode(index, offset) {
+  const target = index + offset;
+  if (target < 0 || target >= form.nodes.length) return;
+  const [item] = form.nodes.splice(index, 1);
+  form.nodes.splice(target, 0, item);
+  selectedIndex.value = target;
+}
+function dropNode(targetIndex) {
+  if (dragIndex.value < 0 || dragIndex.value === targetIndex) return;
+  const [item] = form.nodes.splice(dragIndex.value, 1);
+  form.nodes.splice(targetIndex, 0, item);
+  selectedIndex.value = targetIndex;
+  dragIndex.value = -1;
 }
 async function handleSave() {
   try {
@@ -289,12 +480,26 @@ async function handleSave() {
   }
   for (const node of form.nodes) {
     if (!String(node.name || '').trim()) {
-      message.warning('请填写节点名称');
+      message.warning('请填写每个节点的名称');
       return;
     }
     if (!node.approvers?.length) {
       message.warning(`节点「${node.name}」至少选择一名审批人`);
       return;
+    }
+    if (node.mode === 'ratio' && (!(node.approveRatio > 0) || node.approveRatio > 1)) {
+      message.warning(`节点「${node.name}」通过比例必须在 0 到 1 之间`);
+      return;
+    }
+    if (node.conditionEnabled) {
+      if (!String(node.condition.field || '').trim()) {
+        message.warning(`节点「${node.name}」条件分支缺少变量字段`);
+        return;
+      }
+      if (!String(node.condition.valueText || '').trim()) {
+        message.warning(`节点「${node.name}」条件分支缺少比较值`);
+        return;
+      }
     }
   }
   const payload = {
@@ -302,14 +507,7 @@ async function handleSave() {
     code: form.code.trim(),
     description: form.description.trim() || undefined,
     status: form.status,
-    nodesJson: JSON.stringify(
-      form.nodes.map((node) => ({
-        name: node.name.trim(),
-        mode: node.mode,
-        approvers: node.approvers,
-        cc: node.cc || [],
-      })),
-    ),
+    nodesJson: JSON.stringify(serializeNodes()),
   };
   modal.saving = true;
   try {
@@ -353,19 +551,88 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.node-row {
+.designer {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.flow-canvas {
+  width: 46%;
+  max-height: 460px;
+  overflow: auto;
+  padding: 12px;
   border: 1px solid var(--lx-border, #f0f0f0);
   border-radius: 8px;
+  background: var(--lx-canvas-bg, #fafafa);
+}
+.flow-panel {
+  flex: 1;
+  min-width: 0;
+  max-height: 460px;
+  overflow: auto;
   padding: 12px;
-  margin-bottom: 12px;
-  position: relative;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
 }
-.node-index {
+.panel-title {
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
-.node-remove {
-  padding-left: 0;
+.panel-tip {
+  color: var(--lx-text-secondary, #8c8c8c);
+  font-size: 12px;
   margin-top: 4px;
+}
+.panel-actions {
+  display: flex;
+  gap: 8px;
+}
+.flow-terminal {
+  text-align: center;
+  padding: 8px;
+  border-radius: 18px;
+  background: #e6f4ff;
+  color: #1677ff;
+  font-weight: 600;
+}
+.flow-terminal.end {
+  background: #f6ffed;
+  color: #389e0d;
+}
+.flow-connector {
+  width: 2px;
+  height: 16px;
+  background: var(--lx-border, #d9d9d9);
+  margin: 0 auto;
+}
+.flow-node-card {
+  border: 1px solid var(--lx-border, #d9d9d9);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--lx-card-bg, #fff);
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.flow-node-card.active {
+  border-color: var(--lx-primary, #1677ff);
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.12);
+}
+.flow-node-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.flow-node-title {
+  font-weight: 600;
+}
+.flow-node-meta,
+.flow-node-condition {
+  color: var(--lx-text-secondary, #8c8c8c);
+  font-size: 12px;
+  margin-top: 4px;
+}
+.flow-node-condition {
+  color: #d46b08;
 }
 </style>

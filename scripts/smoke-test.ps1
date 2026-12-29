@@ -1513,6 +1513,20 @@ for ($i = 0; $i -lt 20; $i++) {
     if ($emailTaskData2.status -eq 2 -or $emailTaskData2.status -eq 3) { break }
 }
 Assert-True ($emailTaskCreate2.Status -eq 200 -and $emailTaskData2.status -eq 2 -and $emailTaskData2.result -like "email sent*") "async email task succeeds" ("status=$($emailTaskData2.status) result=$($emailTaskData2.result)")
+$asyncTemplateCode = "smoke_tpl_async_$suffix"
+$asyncTemplateCreate = Invoke-Api -Method POST -Path "/api/system/email-templates" -Token $adminToken -Body @{ code = $asyncTemplateCode; name = "Async Template"; subject = "Hi {{name}}"; body = "Async {{name}} body"; isHtml = $false; status = 1 }
+Assert-True ($asyncTemplateCreate.Status -eq 200) "create async email template"
+$templateTaskPayload = @{ to = "template@example.com"; templateCode = $asyncTemplateCode; variables = @{ name = "Async Template User" }; account = "task-queue" } | ConvertTo-Json -Compress -Depth 5
+$templateTaskCreate = Invoke-Api -Method POST -Path "/api/monitor/tasks" -Token $adminToken -Body @{ taskType = "send-email-template"; payload = $templateTaskPayload }
+$templateTaskId = $templateTaskCreate.Json.data
+$templateTaskData = $null
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 200
+    $templateTaskGet = Invoke-Api -Method GET -Path "/api/monitor/tasks/$templateTaskId" -Token $adminToken
+    $templateTaskData = $templateTaskGet.Json.data
+    if ($templateTaskData.status -eq 2 -or $templateTaskData.status -eq 3) { break }
+}
+Assert-True ($templateTaskCreate.Status -eq 200 -and $templateTaskData.status -eq 2 -and $templateTaskData.result -like "template email sent*") "async template email task succeeds" ("status=$($templateTaskData.status) result=$($templateTaskData.result) error=$($templateTaskData.error)")
 
 $robotConfig = Invoke-Api -Method GET -Path "/api/system/robots/config" -Token $adminToken
 Assert-True ($robotConfig.Status -eq 200 -and $robotConfig.Json.data.mode -eq "Log") "robot config available"
@@ -1571,6 +1585,100 @@ $formSubmit = Invoke-Api -Method POST -Path "/api/system/forms/$formId/data" -To
 Assert-True ($formSubmit.Status -eq 200 -and $formSubmit.Json.data.dataJson -match "Smoke User") "submit online form data" ("status=$($formSubmit.Status) content=$($formSubmit.Content)")
 $formDataList = Invoke-Api -Method GET -Path "/api/system/forms/data?pageIndex=1&pageSize=10&formId=$formId" -Token $adminToken
 Assert-True ($formDataList.Status -eq 200 -and $formDataList.Json.data.total -ge 1) "query online form data"
+
+# V14: approval conditions, ratio, transfer/add-sign and form data edit/export/delete
+$formDataId = $formSubmit.Json.data.id
+$formUpdate = Invoke-Api -Method PUT -Path "/api/system/forms/data/$formDataId" -Token $adminToken -Body @{ data = @{ userName = "Smoke Updated"; age = 20; level = "B" } }
+Assert-True ($formUpdate.Status -eq 200 -and $formUpdate.Json.data.dataJson -match "Smoke Updated") "update online form data" ("status=$($formUpdate.Status) content=$($formUpdate.Content)")
+$formExport = Invoke-Api -Method GET -Path "/api/system/forms/data/export?formId=$formId" -Token $adminToken
+Assert-True ($formExport.Status -eq 200 -and $formExport.Content -match "姓名" -and $formExport.Content -match "Smoke Updated") "export online form data csv" ("status=$($formExport.Status)")
+$formDeleteData = Invoke-Api -Method DELETE -Path "/api/system/forms/data/$formDataId" -Token $adminToken
+$formDataAfterDelete = Invoke-Api -Method GET -Path "/api/system/forms/data?pageIndex=1&pageSize=10&formId=$formId" -Token $adminToken
+Assert-True ($formDeleteData.Status -eq 200 -and $formDataAfterDelete.Json.data.total -eq 0) "delete online form data"
+
+$badRatioNodes = '[{"name":"比例","mode":"ratio","approveRatio":1.5,"approvers":[1]}]'
+$badRatioFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{ name = "Bad Ratio Flow"; code = "smoke_bad_ratio_$suffix"; nodesJson = $badRatioNodes; status = 1 }
+Assert-True ($badRatioFlow.Status -eq 400) "invalid approval ratio rejected" ("actual=$($badRatioFlow.Status)")
+$badConditionNodes = '[{"name":"条件","mode":"any","approvers":[1],"condition":{"field":"days","operator":"unknown","value":1}}]'
+$badConditionFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{ name = "Bad Condition Flow"; code = "smoke_bad_cond_$suffix"; nodesJson = $badConditionNodes; status = 1 }
+Assert-True ($badConditionFlow.Status -eq 400) "invalid approval condition rejected" ("actual=$($badConditionFlow.Status)")
+
+$enhancedNodeList = @(
+    @{ name = "大额审批"; mode = "any"; approvers = @(1); cc = @(); condition = @{ field = "days"; operator = "gt"; value = 3 } },
+    @{ name = "比例会签"; mode = "ratio"; approveRatio = 0.6; approvers = @(1, [long]$smokeUserId); cc = @(); condition = @{ field = "days"; operator = "gte"; value = 3 } },
+    @{ name = "普通审批"; mode = "any"; approvers = @(1); cc = @(); condition = @{ field = "days"; operator = "lt"; value = 3 } }
+)
+$enhancedNodesJson = "[" + (($enhancedNodeList | ForEach-Object { $_ | ConvertTo-Json -Depth 6 -Compress }) -join ",") + "]"
+$enhancedFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{ name = "Smoke 增强审批"; code = "smoke_adv_$suffix"; nodesJson = $enhancedNodesJson; status = 1 }
+Assert-True ($enhancedFlow.Status -eq 200 -and $enhancedFlow.Json.data -gt 0) "create advanced approval flow" ("status=$($enhancedFlow.Status) content=$($enhancedFlow.Content)")
+$enhancedFlowId = $enhancedFlow.Json.data
+
+$startLarge = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $enhancedFlowId; title = "Smoke 大额申请"; content = "days 5"; variablesJson = '{"days":5}' }
+Assert-True ($startLarge.Status -eq 200 -and $startLarge.Json.data.status -eq 0 -and $startLarge.Json.data.currentNode -eq 0) "start conditional approval" ("status=$($startLarge.Status) content=$($startLarge.Content)")
+$largeInstanceId = $startLarge.Json.data.id
+$largeTasks1 = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=50" -Token $adminToken
+$largeTask1 = $largeTasks1.Json.data.items | Where-Object { $_.instanceId -eq $largeInstanceId } | Select-Object -First 1
+$largeHandle1 = Invoke-Api -Method POST -Path "/api/approval/tasks/$($largeTask1.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "一级通过" }
+Assert-True ($largeHandle1.Status -eq 200 -and $largeHandle1.Json.data.instance.status -eq 0 -and $largeHandle1.Json.data.instance.currentNode -eq 1) "conditional approval advances to ratio node" ("status=$($largeHandle1.Status) content=$($largeHandle1.Content)")
+$largeTasks2 = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=50" -Token $adminToken
+$largeTask2 = $largeTasks2.Json.data.items | Where-Object { $_.instanceId -eq $largeInstanceId -and $_.nodeIndex -eq 1 } | Select-Object -First 1
+$largeHandle2 = Invoke-Api -Method POST -Path "/api/approval/tasks/$($largeTask2.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "比例一票" }
+Assert-True ($largeHandle2.Status -eq 200 -and $largeHandle2.Json.data.instance.status -eq 0 -and $largeHandle2.Json.data.instance.currentNode -eq 1) "ratio node waits for threshold" ("status=$($largeHandle2.Status) content=$($largeHandle2.Content)")
+$largeWithdraw = Invoke-Api -Method POST -Path "/api/approval/instances/$largeInstanceId/withdraw" -Token $adminToken
+Assert-True ($largeWithdraw.Status -eq 200) "withdraw ratio approval"
+
+$startSmall = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $enhancedFlowId; title = "Smoke 小额申请"; variablesJson = '{"days":1}' }
+Assert-True ($startSmall.Status -eq 200 -and $startSmall.Json.data.currentNode -eq 2) "conditional approval skips non-matching nodes" ("status=$($startSmall.Status) content=$($startSmall.Content)")
+$smallInstanceId = $startSmall.Json.data.id
+$smallDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$smallInstanceId" -Token $adminToken
+$skipCount = @($smallDetail.Json.data.records | Where-Object { $_.action -eq "skip" }).Count
+Assert-True ($smallDetail.Status -eq 200 -and $skipCount -eq 2) "skipped nodes recorded" ("skips=$skipCount")
+$smallTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=50" -Token $adminToken
+$smallTask = $smallTasks.Json.data.items | Where-Object { $_.instanceId -eq $smallInstanceId } | Select-Object -First 1
+$smallAddSign = Invoke-Api -Method POST -Path "/api/approval/tasks/$($smallTask.id)/add-sign" -Token $adminToken -Body @{ userId = [long]$smokeUserId }
+Assert-True ($smallAddSign.Status -eq 200) "add-sign approval task" ("status=$($smallAddSign.Status) content=$($smallAddSign.Content)")
+$smallHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($smallTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "通过" }
+Assert-True ($smallHandle.Status -eq 200 -and $smallHandle.Json.data.instance.status -eq 1) "or-sign approval completes and closes extra task" ("status=$($smallHandle.Status) content=$($smallHandle.Content)")
+
+$startTransfer = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $enhancedFlowId; title = "Smoke 转交申请"; variablesJson = '{"days":1}' }
+$transferInstanceId = $startTransfer.Json.data.id
+$transferTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=50" -Token $adminToken
+$transferTask = $transferTasks.Json.data.items | Where-Object { $_.instanceId -eq $transferInstanceId } | Select-Object -First 1
+$transferResult = Invoke-Api -Method POST -Path "/api/approval/tasks/$($transferTask.id)/transfer" -Token $adminToken -Body @{ userId = [long]$smokeUserId; comment = "请协助处理" }
+Assert-True ($transferResult.Status -eq 200) "transfer approval task" ("status=$($transferResult.Status) content=$($transferResult.Content)")
+$afterTransferTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=50" -Token $adminToken
+$stillOwned = @($afterTransferTasks.Json.data.items | Where-Object { $_.id -eq $transferTask.id }).Count
+Assert-True ($stillOwned -eq 0) "transferred task removed from my todo"
+$transferWithdraw = Invoke-Api -Method POST -Path "/api/approval/instances/$transferInstanceId/withdraw" -Token $adminToken
+Assert-True ($transferWithdraw.Status -eq 200) "withdraw transferred approval"
+
+# V15: SM2 sign/verify/encrypt/decrypt
+$sm2Key = Invoke-Api -Method POST -Path "/api/tools/sm2/keypair" -Token $adminToken
+Assert-True ($sm2Key.Status -eq 200 -and $sm2Key.Json.data.privateKey.Length -eq 64 -and $sm2Key.Json.data.publicKey.Length -eq 128) "sm2 generate keypair" ("status=$($sm2Key.Status)")
+$sm2Private = $sm2Key.Json.data.privateKey
+$sm2Public = $sm2Key.Json.data.publicKey
+$sm2Sign = Invoke-Api -Method POST -Path "/api/tools/sm2/sign" -Token $adminToken -Body @{ text = "LunarXanadu SM2"; privateKey = $sm2Private }
+Assert-True ($sm2Sign.Status -eq 200 -and $sm2Sign.Json.data.result.Length -eq 128) "sm2 sign" ("status=$($sm2Sign.Status) content=$($sm2Sign.Content)")
+$sm2Signature = $sm2Sign.Json.data.result
+$sm2Verify = Invoke-Api -Method POST -Path "/api/tools/sm2/verify" -Token $adminToken -Body @{ text = "LunarXanadu SM2"; publicKey = $sm2Public; signature = $sm2Signature }
+Assert-True ($sm2Verify.Status -eq 200 -and $sm2Verify.Json.data -eq $true) "sm2 verify" ("status=$($sm2Verify.Status) content=$($sm2Verify.Content)")
+$sm2VerifyBad = Invoke-Api -Method POST -Path "/api/tools/sm2/verify" -Token $adminToken -Body @{ text = "LunarXanadu SM2 tampered"; publicKey = $sm2Public; signature = $sm2Signature }
+Assert-True ($sm2VerifyBad.Status -eq 200 -and $sm2VerifyBad.Json.data -eq $false) "sm2 verify tampered text fails"
+$sm2StdVerify = Invoke-Api -Method POST -Path "/api/tools/sm2/verify" -Token $adminToken -Body @{
+    text = "message digest"
+    publicKey = "09F9DF311E5421A150DD7D161E4BC5C672179FAD1833FC076BB08FF356F35020CCEA490CE26775A52DC6EA718CC1AA600AED05FBF35E084A6632F6072DA9AD13"
+    signature = "F5A03B0648D2C4630EEAC513E1BB81A15944DA3827D5B74143AC7EACEEE720B3B1B6AA29DF212FD8763182BC0D421CA1BB9038FD1F7F42D4840B69C485BBC1AA"
+}
+Assert-True ($sm2StdVerify.Status -eq 200 -and $sm2StdVerify.Json.data -eq $true) "sm2 standard signature vector" ("status=$($sm2StdVerify.Status) content=$($sm2StdVerify.Content)")
+$sm2Encrypt = Invoke-Api -Method POST -Path "/api/tools/sm2/encrypt" -Token $adminToken -Body @{ text = "LunarXanadu SM2 加解密"; publicKey = $sm2Public }
+Assert-True ($sm2Encrypt.Status -eq 200 -and $sm2Encrypt.Json.data.result.Length -ge 128) "sm2 encrypt" ("status=$($sm2Encrypt.Status) content=$($sm2Encrypt.Content)")
+$sm2Decrypt = Invoke-Api -Method POST -Path "/api/tools/sm2/decrypt" -Token $adminToken -Body @{ cipher = $sm2Encrypt.Json.data.result; privateKey = $sm2Private }
+Assert-True ($sm2Decrypt.Status -eq 200 -and $sm2Decrypt.Json.data.result -eq "LunarXanadu SM2 加解密") "sm2 decrypt roundtrip" ("status=$($sm2Decrypt.Status) content=$($sm2Decrypt.Content)")
+$sm2WrongKey = Invoke-Api -Method POST -Path "/api/tools/sm2/keypair" -Token $adminToken
+$sm2DecryptBad = Invoke-Api -Method POST -Path "/api/tools/sm2/decrypt" -Token $adminToken -Body @{ cipher = $sm2Encrypt.Json.data.result; privateKey = $sm2WrongKey.Json.data.privateKey }
+Assert-True ($sm2DecryptBad.Status -eq 400) "sm2 decrypt wrong key rejected" ("actual=$($sm2DecryptBad.Status)")
+$sm2BadPrivate = Invoke-Api -Method POST -Path "/api/tools/sm2/sign" -Token $adminToken -Body @{ text = "bad"; privateKey = "short" }
+Assert-True ($sm2BadPrivate.Status -eq 400) "sm2 invalid private key rejected" ("actual=$($sm2BadPrivate.Status)")
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
