@@ -3,7 +3,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">3.0.0（V3 实时通信底座）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">3.1.0（V3 实时通信与运维能力）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
@@ -13,7 +13,7 @@
       </a-descriptions>
     </a-card>
 
-    <a-card title="V3 已交付能力（首批：实时通信底座）" class="page-card">
+    <a-card title="V3 已交付能力（实时通信 + 系统运维）" class="page-card">
       <a-list :data-source="v3Features" size="small">
         <template #renderItem="{ item }">
           <a-list-item>{{ item }}</a-list-item>
@@ -53,7 +53,12 @@ const v3Features = [
   '站内消息：个人消息列表、未读计数、标记已读、全部已读、定向发送',
   'SignalR 实时通知：公告发布与站内消息实时推送，顶栏消息抽屉与未读数徽标',
   '在线用户与强制下线：会话列表、强制下线实时通知，撤销令牌并立即使访问令牌失效',
-  '数据库迁移 V003 与菜单权限种子数据（公告管理、消息中心、系统监控/在线用户）',
+  '定时任务：Cron 调度、暂停/恢复、立即执行、执行日志',
+  '后台任务队列：持久化状态、异步执行、失败重试、取消与处理器扩展',
+  '服务监控：CPU、内存、磁盘、进程与运行时信息',
+  '敏感词管理：词库 CRUD、文本检测与公告/消息内容校验',
+  '小工具集：Base64、URL 编解码、哈希、UUID 与雪花 ID',
+  '接口文档切换为 Swagger UI，数据库迁移 V003/V004 与菜单权限幂等补齐',
 ];
 
 const v2Features = [
@@ -71,7 +76,7 @@ const principles = [
   '代码结构清晰：Core / Application / Infrastructure / Api 四层分离',
   '许可证可控：只选择宽松开源许可证依赖',
   '安全默认：密码 PBKDF2 哈希，后端强制权限校验，操作日志审计',
-  '分阶段交付：V1 核心权限后台、V2 平台增强、V3 实时通信底座已交付',
+  '分阶段交付：V1 核心权限后台、V2 平台增强、V3 实时通信与运维能力已交付',
   '可观测：TraceId 贯穿请求，统一响应与异常处理',
 ];
 </script>

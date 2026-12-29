@@ -10,11 +10,13 @@ public class NoticeService
 {
     private readonly ISqlSugarClient _db;
     private readonly IRealtimeNotifier _notifier;
+    private readonly SensitiveWordService _sensitiveWordService;
 
-    public NoticeService(ISqlSugarClient db, IRealtimeNotifier notifier)
+    public NoticeService(ISqlSugarClient db, IRealtimeNotifier notifier, SensitiveWordService sensitiveWordService)
     {
         _db = db;
         _notifier = notifier;
+        _sensitiveWordService = sensitiveWordService;
     }
 
     public async Task<PageResult<NoticeDto>> GetPageAsync(NoticeQuery query)
@@ -44,6 +46,7 @@ public class NoticeService
 
     public async Task<long> CreateAsync(SaveNoticeRequest request, string account)
     {
+        await _sensitiveWordService.EnsureCleanAsync(request.Title, request.Content);
         var entity = new SysNotice
         {
             Title = request.Title.Trim(),
@@ -65,6 +68,7 @@ public class NoticeService
             throw new BusinessException("已发布的公告请先关闭后再编辑");
         }
 
+        await _sensitiveWordService.EnsureCleanAsync(request.Title, request.Content);
         entity.Title = request.Title.Trim();
         entity.Type = request.Type;
         entity.Content = request.Content.Trim();

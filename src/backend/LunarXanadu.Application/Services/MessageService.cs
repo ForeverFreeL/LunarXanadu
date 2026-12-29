@@ -10,11 +10,13 @@ public class MessageService
 {
     private readonly ISqlSugarClient _db;
     private readonly IRealtimeNotifier _notifier;
+    private readonly SensitiveWordService _sensitiveWordService;
 
-    public MessageService(ISqlSugarClient db, IRealtimeNotifier notifier)
+    public MessageService(ISqlSugarClient db, IRealtimeNotifier notifier, SensitiveWordService sensitiveWordService)
     {
         _db = db;
         _notifier = notifier;
+        _sensitiveWordService = sensitiveWordService;
     }
 
     public async Task<PageResult<MessageDto>> GetMyPageAsync(long userId, MyMessageQuery query)
@@ -136,6 +138,8 @@ public class MessageService
         {
             throw new BusinessException("消息标题和内容不能为空");
         }
+
+        await _sensitiveWordService.EnsureCleanAsync(title, content);
 
         var now = DateTime.Now;
         var sender = string.IsNullOrWhiteSpace(senderName) ? senderAccount : senderName.Trim();

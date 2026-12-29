@@ -46,3 +46,18 @@ public interface IRealtimeNotifier
     Task NotifyMessageCreatedAsync(long receiverId, MessageCreatedEvent payload);
     Task ForceLogoutAsync(string sessionId, string? reason = null);
 }
+
+/// <summary>后台任务队列抽象，持久化状态由服务层维护。</summary>
+public interface IBackgroundTaskQueue
+{
+    ValueTask EnqueueAsync(long taskId, CancellationToken cancellationToken = default);
+    ValueTask<long> DequeueAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>后台任务处理器抽象。</summary>
+public interface ITaskHandler
+{
+    string Name { get; }
+    string Description { get; }
+    Task<string?> ExecuteAsync(string? payload, CancellationToken cancellationToken = default);
+}

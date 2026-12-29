@@ -322,6 +322,33 @@ foreach ($perm in $v3Permissions) {
 }
 Assert-True ($missingV3Permissions.Count -eq 0) "V3 permission menus exist" ("missing=" + ($missingV3Permissions -join ","))
 
+$v4Permissions = @(
+    "system:job:list",
+    "system:job:create",
+    "system:job:update",
+    "system:job:delete",
+    "system:job:run",
+    "system:sensitive:list",
+    "system:sensitive:create",
+    "system:sensitive:update",
+    "system:sensitive:delete",
+    "system:sensitive:check",
+    "monitor:task:list",
+    "monitor:task:create",
+    "monitor:task:cancel",
+    "monitor:task:retry",
+    "monitor:server:view",
+    "tools:use"
+)
+$missingV4Permissions = @()
+foreach ($perm in $v4Permissions) {
+    $found = $allMenus | Where-Object { $_.permissionCode -eq $perm } | Select-Object -First 1
+    if ($null -eq $found) {
+        $missingV4Permissions += $perm
+    }
+}
+Assert-True ($missingV4Permissions.Count -eq 0) "V4 permission menus exist" ("missing=" + ($missingV4Permissions -join ","))
+
 $orgTree = Invoke-Api -Method GET -Path "/api/system/orgs/tree" -Token $adminToken
 Assert-True ($orgTree.Status -eq 200 -and $orgTree.Json.data.Count -gt 0) "org tree"
 $hqOrg = $orgTree.Json.data | Where-Object { $_.code -eq "HQ" } | Select-Object -First 1
@@ -474,6 +501,16 @@ $forbiddenSendMessage = Invoke-Api -Method POST -Path "/api/system/messages/send
 Assert-True ($forbiddenSendMessage.Status -eq 403) "forbidden send message returns 403" "actual=$($forbiddenSendMessage.Status)"
 $smokeMyMessages = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=10" -Token $smokeToken2
 Assert-True ($smokeMyMessages.Status -eq 200) "personal messages accessible to logged-in user" "actual=$($smokeMyMessages.Status)"
+$forbiddenJobs = Invoke-Api -Method GET -Path "/api/system/jobs?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenJobs.Status -eq 403) "forbidden job list returns 403" "actual=$($forbiddenJobs.Status)"
+$forbiddenTasks = Invoke-Api -Method GET -Path "/api/monitor/tasks?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenTasks.Status -eq 403) "forbidden task list returns 403" "actual=$($forbiddenTasks.Status)"
+$forbiddenServer = Invoke-Api -Method GET -Path "/api/monitor/server" -Token $smokeToken2
+Assert-True ($forbiddenServer.Status -eq 403) "forbidden server monitor returns 403" "actual=$($forbiddenServer.Status)"
+$forbiddenSensitive = Invoke-Api -Method GET -Path "/api/system/sensitive-words?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenSensitive.Status -eq 403) "forbidden sensitive word list returns 403" "actual=$($forbiddenSensitive.Status)"
+$forbiddenTools = Invoke-Api -Method POST -Path "/api/tools/base64/encode" -Token $smokeToken2 -Body @{ text = "hello" }
+Assert-True ($forbiddenTools.Status -eq 403) "forbidden tools returns 403" "actual=$($forbiddenTools.Status)"
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1029,6 +1066,123 @@ Assert-True ($onlineAfter.Status -eq 200 -and $null -eq $importedSessionAfter) "
 
 $forceLogoutAgain = Invoke-Api -Method DELETE -Path "/api/system/online/$importedSessionId" -Token $adminToken
 Assert-True ($forceLogoutAgain.Status -eq 404) "force logout missing session returns 404" ("actual=$($forceLogoutAgain.Status)")
+
+# V4: jobs, background tasks, server monitor, sensitive words, tools
+$jobHandlers = Invoke-Api -Method GET -Path "/api/system/jobs/handlers" -Token $adminToken
+Assert-True ($jobHandlers.Status -eq 200 -and ($jobHandlers.Json.data | Where-Object { $_.name -eq "noop" })) "job handlers available" ("status=$($jobHandlers.Status)")
+$cronPreview = Invoke-Api -Method POST -Path "/api/system/jobs/cron/preview" -Token $adminToken -Body @{ cron = "*/5 * * * *" }
+Assert-True ($cronPreview.Status -eq 200 -and $cronPreview.Json.data.nextRuns.Count -eq 5) "cron preview returns 5 next runs" ("status=$($cronPreview.Status)")
+$cronBad = Invoke-Api -Method POST -Path "/api/system/jobs/cron/preview" -Token $adminToken -Body @{ cron = "bad" }
+Assert-True ($cronBad.Status -eq 400) "invalid cron rejected" ("actual=$($cronBad.Status)")
+
+$jobCreate = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke Job $suffix"
+    cron = "0 0 1 * *"
+    handler = "noop"
+    payload = "smoke-job"
+    status = 1
+    remark = "smoke"
+}
+Assert-True ($jobCreate.Status -eq 200 -and $jobCreate.Json.data -gt 0) "create job" ("status=$($jobCreate.Status) content=$($jobCreate.Content)")
+$jobId = $jobCreate.Json.data
+$jobList = Invoke-Api -Method GET -Path "/api/system/jobs?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString("Smoke Job $suffix"))" -Token $adminToken
+Assert-True ($jobList.Status -eq 200 -and $jobList.Json.data.total -eq 1 -and $jobList.Json.data.items[0].nextRunTime -ne $null -and $jobList.Json.data.items[0].runCount -eq 0) "query job" ("status=$($jobList.Status)")
+$jobPause = Invoke-Api -Method POST -Path "/api/system/jobs/$jobId/pause" -Token $adminToken
+$jobPaused = Invoke-Api -Method GET -Path "/api/system/jobs/$jobId" -Token $adminToken
+Assert-True ($jobPause.Status -eq 200 -and $jobPaused.Json.data.status -eq 0 -and $null -eq $jobPaused.Json.data.nextRunTime) "pause job clears next run time" ("pause=$($jobPause.Status) status=$($jobPaused.Json.data.status)")
+$jobResume = Invoke-Api -Method POST -Path "/api/system/jobs/$jobId/resume" -Token $adminToken
+$jobResumed = Invoke-Api -Method GET -Path "/api/system/jobs/$jobId" -Token $adminToken
+Assert-True ($jobResume.Status -eq 200 -and $jobResumed.Json.data.status -eq 1 -and $jobResumed.Json.data.nextRunTime -ne $null) "resume job restores next run time" ("resume=$($jobResume.Status) status=$($jobResumed.Json.data.status)")
+$jobRun = Invoke-Api -Method POST -Path "/api/system/jobs/$jobId/run" -Token $adminToken
+Assert-True ($jobRun.Status -eq 200 -and $jobRun.Json.data.status -eq 1 -and $jobRun.Json.data.result -like "*smoke-job*") "run job immediately" ("status=$($jobRun.Status) content=$($jobRun.Content)")
+$jobDetailAfterRun = Invoke-Api -Method GET -Path "/api/system/jobs/$jobId" -Token $adminToken
+Assert-True ($jobDetailAfterRun.Status -eq 200 -and $jobDetailAfterRun.Json.data.runCount -ge 1) "job run count updated" ("runCount=$($jobDetailAfterRun.Json.data.runCount)")
+$jobLogs = Invoke-Api -Method GET -Path "/api/system/jobs/logs?jobId=$jobId&pageIndex=1&pageSize=10" -Token $adminToken
+Assert-True ($jobLogs.Status -eq 200 -and $jobLogs.Json.data.total -ge 1 -and $jobLogs.Json.data.items[0].status -eq 1) "job log recorded" ("status=$($jobLogs.Status) total=$($jobLogs.Json.data.total)")
+$jobDelete = Invoke-Api -Method DELETE -Path "/api/system/jobs/$jobId" -Token $adminToken
+$jobDeleted = Invoke-Api -Method GET -Path "/api/system/jobs/$jobId" -Token $adminToken
+Assert-True ($jobDelete.Status -eq 200 -and $jobDeleted.Status -eq 404) "delete job" ("delete=$($jobDelete.Status) get=$($jobDeleted.Status)")
+
+$taskHandlers = Invoke-Api -Method GET -Path "/api/monitor/tasks/handlers" -Token $adminToken
+Assert-True ($taskHandlers.Status -eq 200 -and ($taskHandlers.Json.data | Where-Object { $_.name -eq "cleanup-online-sessions" })) "task handlers available" ("status=$($taskHandlers.Status)")
+$unknownTask = Invoke-Api -Method POST -Path "/api/monitor/tasks" -Token $adminToken -Body @{ taskType = "not-exists"; payload = "x" }
+Assert-True ($unknownTask.Status -eq 400) "unknown task type rejected" ("actual=$($unknownTask.Status)")
+$taskCreate = Invoke-Api -Method POST -Path "/api/monitor/tasks" -Token $adminToken -Body @{ taskType = "noop"; payload = "smoke-task" }
+Assert-True ($taskCreate.Status -eq 200 -and $taskCreate.Json.data -gt 0) "create background task" ("status=$($taskCreate.Status) content=$($taskCreate.Content)")
+$taskId = $taskCreate.Json.data
+$taskData = $null
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 200
+    $taskGet = Invoke-Api -Method GET -Path "/api/monitor/tasks/$taskId" -Token $adminToken
+    $taskData = $taskGet.Json.data
+    if ($taskData.status -eq 2 -or $taskData.status -eq 3) { break }
+}
+Assert-True ($null -ne $taskData -and $taskData.status -eq 2 -and $taskData.result -like "*smoke-task*") "background task succeeded" ("status=$($taskData.status) result=$($taskData.result)")
+$failTaskCreate = Invoke-Api -Method POST -Path "/api/monitor/tasks" -Token $adminToken -Body @{ taskType = "simulate-error"; payload = "boom" }
+$failTaskId = $failTaskCreate.Json.data
+$failTaskData = $null
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 200
+    $failTaskGet = Invoke-Api -Method GET -Path "/api/monitor/tasks/$failTaskId" -Token $adminToken
+    $failTaskData = $failTaskGet.Json.data
+    if ($failTaskData.status -eq 2 -or $failTaskData.status -eq 3) { break }
+}
+Assert-True ($null -ne $failTaskData -and $failTaskData.status -eq 3 -and $failTaskData.error -like "*simulated task failure*") "background task failure recorded" ("status=$($failTaskData.status) error=$($failTaskData.error)")
+$failTaskRetry = Invoke-Api -Method POST -Path "/api/monitor/tasks/$failTaskId/retry" -Token $adminToken
+Assert-True ($failTaskRetry.Status -eq 200) "retry failed background task" ("actual=$($failTaskRetry.Status)")
+
+$serverMonitor = Invoke-Api -Method GET -Path "/api/monitor/server" -Token $adminToken
+Assert-True ($serverMonitor.Status -eq 200 -and $serverMonitor.Json.data.processorCount -gt 0 -and $serverMonitor.Json.data.workingSetMb -gt 0 -and $null -ne $serverMonitor.Json.data.disks) "server monitor data" ("status=$($serverMonitor.Status)")
+
+$sensitiveWord = "SmokeSensitive$suffix"
+$swCreate = Invoke-Api -Method POST -Path "/api/system/sensitive-words" -Token $adminToken -Body @{
+    word = $sensitiveWord
+    category = "smoke"
+    status = 1
+    remark = "smoke"
+}
+Assert-True ($swCreate.Status -eq 200 -and $swCreate.Json.data -gt 0) "create sensitive word" ("status=$($swCreate.Status) content=$($swCreate.Content)")
+$swId = $swCreate.Json.data
+$swDuplicate = Invoke-Api -Method POST -Path "/api/system/sensitive-words" -Token $adminToken -Body @{ word = $sensitiveWord; category = "smoke"; status = 1 }
+Assert-True ($swDuplicate.Status -eq 400) "duplicate sensitive word rejected" ("actual=$($swDuplicate.Status)")
+$swList = Invoke-Api -Method GET -Path "/api/system/sensitive-words?pageIndex=1&pageSize=10&keyword=$sensitiveWord" -Token $adminToken
+Assert-True ($swList.Status -eq 200 -and $swList.Json.data.total -eq 1) "query sensitive word" ("status=$($swList.Status)")
+$swCheck = Invoke-Api -Method POST -Path "/api/system/sensitive-words/check" -Token $adminToken -Body @{ text = "prefix $sensitiveWord suffix" }
+Assert-True ($swCheck.Status -eq 200 -and $swCheck.Json.data.hit -eq $true -and ($swCheck.Json.data.matchedWords -contains $sensitiveWord)) "sensitive word check hit" ("status=$($swCheck.Status)")
+$sensitiveNotice = Invoke-Api -Method POST -Path "/api/system/notices" -Token $adminToken -Body @{
+    title = "Sensitive Blocked"
+    type = 1
+    content = "contains $sensitiveWord"
+    isPinned = $false
+}
+Assert-True ($sensitiveNotice.Status -eq 400) "notice rejects sensitive word" ("actual=$($sensitiveNotice.Status)")
+$sensitiveMessage = Invoke-Api -Method POST -Path "/api/system/messages/send" -Token $adminToken -Body @{
+    receiverIds = @(1)
+    title = "Sensitive Blocked"
+    content = "contains $sensitiveWord"
+    type = 1
+}
+Assert-True ($sensitiveMessage.Status -eq 400) "message rejects sensitive word" ("actual=$($sensitiveMessage.Status)")
+$swDelete = Invoke-Api -Method DELETE -Path "/api/system/sensitive-words/$swId" -Token $adminToken
+$swCheckAfter = Invoke-Api -Method POST -Path "/api/system/sensitive-words/check" -Token $adminToken -Body @{ text = "contains $sensitiveWord" }
+Assert-True ($swDelete.Status -eq 200 -and $swCheckAfter.Json.data.hit -eq $false) "delete sensitive word restores content" ("delete=$($swDelete.Status)")
+
+$b64Encode = Invoke-Api -Method POST -Path "/api/tools/base64/encode" -Token $adminToken -Body @{ text = "hello" }
+Assert-True ($b64Encode.Status -eq 200 -and $b64Encode.Json.data.result -eq "aGVsbG8=") "base64 encode" ("result=$($b64Encode.Json.data.result)")
+$b64Decode = Invoke-Api -Method POST -Path "/api/tools/base64/decode" -Token $adminToken -Body @{ text = "aGVsbG8=" }
+Assert-True ($b64Decode.Status -eq 200 -and $b64Decode.Json.data.result -eq "hello") "base64 decode" ("result=$($b64Decode.Json.data.result)")
+$b64BadDecode = Invoke-Api -Method POST -Path "/api/tools/base64/decode" -Token $adminToken -Body @{ text = "!!!invalid!!!" }
+Assert-True ($b64BadDecode.Status -eq 400) "invalid base64 rejected" ("actual=$($b64BadDecode.Status)")
+$urlEncode = Invoke-Api -Method POST -Path "/api/tools/url/encode" -Token $adminToken -Body @{ text = "a b&c" }
+$urlDecode = Invoke-Api -Method POST -Path "/api/tools/url/decode" -Token $adminToken -Body @{ text = $urlEncode.Json.data.result }
+Assert-True ($urlEncode.Status -eq 200 -and $urlEncode.Json.data.result -eq "a%20b%26c" -and $urlDecode.Json.data.result -eq "a b&c") "url encode and decode" ("encoded=$($urlEncode.Json.data.result)")
+$hashMd5 = Invoke-Api -Method POST -Path "/api/tools/hash" -Token $adminToken -Body @{ text = "abc"; algorithm = "MD5" }
+$hashSha256 = Invoke-Api -Method POST -Path "/api/tools/hash" -Token $adminToken -Body @{ text = "abc"; algorithm = "SHA256" }
+Assert-True ($hashMd5.Json.data.result -eq "900150983cd24fb0d6963f7d28e17f72" -and $hashSha256.Json.data.result -eq "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") "hash algorithms" ("md5=$($hashMd5.Json.data.result)")
+$uuidResult = Invoke-Api -Method GET -Path "/api/tools/uuid?count=3" -Token $adminToken
+Assert-True ($uuidResult.Status -eq 200 -and $uuidResult.Json.data.Count -eq 3 -and ($uuidResult.Json.data | Select-Object -Unique).Count -eq 3) "uuid generation" ("count=$($uuidResult.Json.data.Count)")
+$snowflakeResult = Invoke-Api -Method GET -Path "/api/tools/snowflake?count=2" -Token $adminToken
+Assert-True ($snowflakeResult.Status -eq 200 -and $snowflakeResult.Json.data.Count -eq 2 -and ($snowflakeResult.Json.data[0] -match '^\d+$')) "snowflake id tool" ("count=$($snowflakeResult.Json.data.Count)")
 
 $loginLogs = Invoke-Api -Method GET -Path "/api/system/logs/login?pageIndex=1&pageSize=20" -Token $adminToken
 Assert-True ($loginLogs.Status -eq 200 -and $loginLogs.Json.data.total -gt 0) "login logs"

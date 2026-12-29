@@ -49,6 +49,10 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysNotice>();
             db.CodeFirst.InitTables<SysMessage>();
             db.CodeFirst.InitTables<SysOnlineSession>();
+            db.CodeFirst.InitTables<SysJob>();
+            db.CodeFirst.InitTables<SysJobLog>();
+            db.CodeFirst.InitTables<SysBackgroundTask>();
+            db.CodeFirst.InitTables<SysSensitiveWord>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
@@ -68,6 +72,192 @@ public static class DbInitializer
 
         await EnsureV2SeedAsync(db);
         await EnsureV3SeedAsync(db);
+        await EnsureV4SeedAsync(db);
+    }
+
+    private static async Task EnsureV4SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
+            {
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is null)
+                {
+                    return;
+                }
+
+                foreach (var menuId in menuIds)
+                {
+                    var linked = await db.Queryable<SysRoleMenu>()
+                        .AnyAsync(x => x.RoleId == superRole.Id && x.MenuId == menuId);
+                    if (!linked)
+                    {
+                        await db.Insertable(new SysRoleMenu
+                        {
+                            RoleId = superRole.Id,
+                            MenuId = menuId,
+                            CreateTime = now
+                        }).ExecuteCommandAsync();
+                    }
+                }
+            }
+
+            async Task<long> AddButtonAsync(long parentId, string name, string permissionCode, int sort)
+            {
+                return await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = name,
+                    Type = 3,
+                    PermissionCode = permissionCode,
+                    Sort = sort,
+                    Visible = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+
+            async Task<long> AddMenuAsync(
+                long parentId,
+                string name,
+                string path,
+                string component,
+                string permissionCode,
+                string icon,
+                int sort)
+            {
+                return await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = name,
+                    Type = 2,
+                    Path = path,
+                    Component = component,
+                    PermissionCode = permissionCode,
+                    Icon = icon,
+                    Sort = sort,
+                    Visible = true,
+                    KeepAlive = true,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+
+            var systemDir = await db.Queryable<SysMenu>()
+                .Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted)
+                .FirstAsync();
+            var systemDirId = systemDir?.Id ?? 0;
+
+            // V4：定时任务
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Job.List && !x.IsDeleted))
+            {
+                var jobMenuId = await AddMenuAsync(
+                    systemDirId, "定时任务", "/system/job", "system/job/index",
+                    PermissionCodes.Job.List, "ClockCircleOutlined", 10);
+                var ids = new List<long> { jobMenuId };
+                ids.Add(await AddButtonAsync(jobMenuId, "新增任务", PermissionCodes.Job.Create, 1));
+                ids.Add(await AddButtonAsync(jobMenuId, "编辑任务", PermissionCodes.Job.Update, 2));
+                ids.Add(await AddButtonAsync(jobMenuId, "删除任务", PermissionCodes.Job.Delete, 3));
+                ids.Add(await AddButtonAsync(jobMenuId, "立即执行", PermissionCodes.Job.Run, 4));
+                await BindSuperRoleAsync(ids);
+            }
+
+            // V4：敏感词管理
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Sensitive.List && !x.IsDeleted))
+            {
+                var sensitiveMenuId = await AddMenuAsync(
+                    systemDirId, "敏感词管理", "/system/sensitive", "system/sensitive/index",
+                    PermissionCodes.Sensitive.List, "FilterOutlined", 11);
+                var ids = new List<long> { sensitiveMenuId };
+                ids.Add(await AddButtonAsync(sensitiveMenuId, "新增敏感词", PermissionCodes.Sensitive.Create, 1));
+                ids.Add(await AddButtonAsync(sensitiveMenuId, "编辑敏感词", PermissionCodes.Sensitive.Update, 2));
+                ids.Add(await AddButtonAsync(sensitiveMenuId, "删除敏感词", PermissionCodes.Sensitive.Delete, 3));
+                ids.Add(await AddButtonAsync(sensitiveMenuId, "检测敏感词", PermissionCodes.Sensitive.Check, 4));
+                await BindSuperRoleAsync(ids);
+            }
+
+            // V4：小工具
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Tools.Use && !x.IsDeleted))
+            {
+                var toolsMenuId = await AddMenuAsync(
+                    0, "小工具", "/tools", "tools/index",
+                    PermissionCodes.Tools.Use, "ToolOutlined", 6);
+                await BindSuperRoleAsync([toolsMenuId]);
+            }
+
+            // V4：系统监控 - 服务监控、后台任务
+            var monitorDir = await db.Queryable<SysMenu>()
+                .Where(x => x.ParentId == 0 && x.Type == 1 && x.Path == "/monitor" && !x.IsDeleted)
+                .FirstAsync();
+            var monitorDirId = monitorDir?.Id ?? 0;
+            if (monitorDir is null)
+            {
+                monitorDirId = await db.Insertable(new SysMenu
+                {
+                    ParentId = 0,
+                    Name = "系统监控",
+                    Type = 1,
+                    Path = "/monitor",
+                    Component = null,
+                    PermissionCode = null,
+                    Icon = "MonitorOutlined",
+                    Sort = 4,
+                    Visible = true,
+                    KeepAlive = false,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                await BindSuperRoleAsync([monitorDirId]);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Server.View && !x.IsDeleted))
+            {
+                var serverMenuId = await AddMenuAsync(
+                    monitorDirId, "服务监控", "/monitor/server", "monitor/server/index",
+                    PermissionCodes.Server.View, "DesktopOutlined", 2);
+                await BindSuperRoleAsync([serverMenuId]);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.TaskQueue.List && !x.IsDeleted))
+            {
+                var taskMenuId = await AddMenuAsync(
+                    monitorDirId, "后台任务", "/monitor/task", "monitor/task/index",
+                    PermissionCodes.TaskQueue.List, "ScheduleOutlined", 3);
+                var ids = new List<long> { taskMenuId };
+                ids.Add(await AddButtonAsync(taskMenuId, "创建任务", PermissionCodes.TaskQueue.Create, 1));
+                ids.Add(await AddButtonAsync(taskMenuId, "取消任务", PermissionCodes.TaskQueue.Cancel, 2));
+                ids.Add(await AddButtonAsync(taskMenuId, "重试任务", PermissionCodes.TaskQueue.Retry, 3));
+                await BindSuperRoleAsync(ids);
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>()
+                .Where(x => x.ConfigKey == "system.version" && !x.IsDeleted)
+                .FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "3.1.0")
+            {
+                versionConfig.ConfigValue = "3.1.0";
+                versionConfig.UpdateBy = "system";
+                versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureV3SeedAsync(ISqlSugarClient db)

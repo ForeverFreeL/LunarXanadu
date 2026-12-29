@@ -135,4 +135,40 @@ public static class PermissionCodes
         public const string List = "monitor:online:list";
         public const string ForceLogout = "monitor:online:force-logout";
     }
+
+    public static class Job
+    {
+        public const string List = "system:job:list";
+        public const string Create = "system:job:create";
+        public const string Update = "system:job:update";
+        public const string Delete = "system:job:delete";
+        public const string Run = "system:job:run";
+    }
+
+    public static class Sensitive
+    {
+        public const string List = "system:sensitive:list";
+        public const string Create = "system:sensitive:create";
+        public const string Update = "system:sensitive:update";
+        public const string Delete = "system:sensitive:delete";
+        public const string Check = "system:sensitive:check";
+    }
+
+    public static class TaskQueue
+    {
+        public const string List = "monitor:task:list";
+        public const string Create = "monitor:task:create";
+        public const string Cancel = "monitor:task:cancel";
+        public const string Retry = "monitor:task:retry";
+    }
+
+    public static class Server
+    {
+        public const string View = "monitor:server:view";
+    }
+
+    public static class Tools
+    {
+        public const string Use = "tools:use";
+    }
 }

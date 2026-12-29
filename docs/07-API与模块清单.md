@@ -275,10 +275,71 @@
 | `MessageCreated` | 指定接收用户 | `{ title, content, type, senderName, createTime }` |
 | `ForceLogout` | 指定会话分组 | `{ reason }` |
 
-## 18. 后续阶段模块
+## 18. 定时任务 `/api/system/jobs`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:job:list` | 任务分页，支持 `keyword`、`status` 筛选 |
+| GET | `/handlers` | `system:job:list` | 查询内置任务处理器列表 |
+| POST | `/cron/preview` | `system:job:list` | 校验 Cron 表达式并返回未来 5 次执行时间 |
+| GET | `/logs` | `system:job:list` | 执行日志分页，支持 `jobId`、`status`、`keyword` |
+| GET | `/{id}` | `system:job:list` | 任务详情 |
+| POST | `` | `system:job:create` | 新增任务；校验 Cron 与处理器，启用时计算下次执行时间 |
+| PUT | `/{id}` | `system:job:update` | 编辑任务并重算下次执行时间 |
+| DELETE | `/{id}` | `system:job:delete` | 软删除任务并停止调度 |
+| POST | `/{id}/run` | `system:job:run` | 立即执行任务并写入执行日志，返回日志 DTO |
+| POST | `/{id}/pause` | `system:job:update` | 暂停任务，清空下次执行时间 |
+| POST | `/{id}/resume` | `system:job:update` | 恢复任务并重新计算下次执行时间 |
+
+后台 `JobSchedulerHostedService` 每 5 秒扫描到期任务，串行执行并写入 `sys_job_log`，同时更新 `last_run_time`、`run_count` 与 `next_run_time`。
+
+## 19. 后台任务 `/api/monitor/tasks`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `monitor:task:list` | 任务分页，支持 `keyword`、`status`、`taskType` 筛选 |
+| GET | `/handlers` | `monitor:task:list` | 查询可用任务处理器（内置 `noop`、`cleanup-online-sessions`、`cleanup-finished-tasks`、`simulate-error`） |
+| GET | `/{id}` | `monitor:task:list` | 任务详情 |
+| POST | `` | `monitor:task:create` | 创建任务并写入内存队列；未知任务类型返回 400 |
+| POST | `/{id}/cancel` | `monitor:task:cancel` | 取消排队中的任务；执行中或已结束返回 400 |
+| POST | `/{id}/retry` | `monitor:task:retry` | 失败或已取消任务重新入队 |
+
+`BackgroundTaskWorker` 启动时恢复数据库中排队中的任务，按顺序执行并持久化 `status`、`result`、`error`、`started_at`、`finished_at`、`retry_count`。
+
+## 20. 服务监控 `/api/monitor/server`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `monitor:server:view` | 返回主机名、操作系统、运行时、CPU 使用率、工作集/私有/GC 内存、线程数、运行时长与磁盘使用情况 |
+
+## 21. 敏感词 `/api/system/sensitive-words`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:sensitive:list` | 敏感词分页，支持 `keyword`、`status`、`category` 筛选 |
+| GET | `/{id}` | `system:sensitive:list` | 敏感词详情 |
+| POST | `` | `system:sensitive:create` | 新增敏感词；重复词返回 400 |
+| PUT | `/{id}` | `system:sensitive:update` | 编辑敏感词 |
+| DELETE | `/{id}` | `system:sensitive:delete` | 软删除敏感词 |
+| POST | `/check` | `system:sensitive:check` | 检测文本是否命中敏感词，返回命中词列表与脱敏文本 |
+
+公告新增/编辑与站内消息发送时会校验启用中的敏感词，命中时返回 400。
+
+## 22. 小工具 `/api/tools`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/base64/encode` | `tools:use` | Base64 编码 |
+| POST | `/base64/decode` | `tools:use` | Base64 解码；非法输入返回 400 |
+| POST | `/url/encode` | `tools:use` | URL 编码 |
+| POST | `/url/decode` | `tools:use` | URL 解码 |
+| POST | `/hash` | `tools:use` | 计算 MD5、SHA1、SHA256、SHA512 十六进制摘要 |
+| GET | `/uuid?count=N` | `tools:use` | 批量生成 UUID，1-100 个 |
+| GET | `/snowflake?count=N` | `tools:use` | 批量生成雪花 ID，1-100 个 |
+
+## 23. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
-- `/api/system/jobs`：定时任务
 - `/api/plugins`：插件管理
 - `/api/workflow`：审批流
 - `/api/oauth`：第三方登录

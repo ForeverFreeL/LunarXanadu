@@ -131,7 +131,12 @@ function check(condition, name, detail = '') {
       dashboardText.includes('日志管理') &&
       dashboardText.includes('公告管理') &&
       dashboardText.includes('消息中心') &&
-      dashboardText.includes('在线用户'),
+      dashboardText.includes('在线用户') &&
+      dashboardText.includes('定时任务') &&
+      dashboardText.includes('敏感词管理') &&
+      dashboardText.includes('小工具') &&
+      dashboardText.includes('服务监控') &&
+      dashboardText.includes('后台任务'),
     'dynamic sidebar menus rendered',
   );
 
@@ -148,8 +153,13 @@ function check(condition, name, detail = '') {
     ['/log/operation', '操作日志'],
     ['/system/codegen', '代码生成'],
     ['/system/notice', '公告管理'],
+    ['/system/job', '定时任务'],
+    ['/system/sensitive', '敏感词管理'],
     ['/message', '消息中心'],
     ['/monitor/online', '在线用户'],
+    ['/monitor/server', '服务监控'],
+    ['/monitor/task', '后台任务'],
+    ['/tools', '小工具'],
     ['/about', '关于项目'],
   ];
 
@@ -496,6 +506,107 @@ function check(condition, name, detail = '') {
     fail('online force logout scenario', error.message);
   } finally {
     await victimContext.close();
+  }
+
+  // V4：小工具、服务监控、敏感词、定时任务与后台任务页面
+  try {
+    await page.goto(`${frontendUrl}/tools`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(500);
+    await page.locator('[data-testid="tool-base64-input"]').fill('hello');
+    await page.locator('[data-testid="tool-base64-encode"]').click();
+    await page.waitForTimeout(500);
+    const encoded = await page.locator('[data-testid="tool-base64-output"]').inputValue();
+    check(encoded === 'aGVsbG8=', 'tools base64 encode via UI', encoded);
+    await page.locator('[data-testid="tool-base64-input"]').fill('aGVsbG8=');
+    await page.locator('[data-testid="tool-base64-decode"]').click();
+    await page.waitForTimeout(500);
+    const decoded = await page.locator('[data-testid="tool-base64-output"]').inputValue();
+    check(decoded === 'hello', 'tools base64 decode via UI', decoded);
+  } catch (error) {
+    fail('tools UI scenario', error.message);
+  }
+
+  try {
+    await page.goto(`${frontendUrl}/monitor/server`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const monitorText = await page.locator('[data-testid="server-monitor"]').innerText();
+    check(
+      monitorText.includes('CPU 使用率') &&
+        monitorText.includes('工作集内存') &&
+        monitorText.includes('磁盘信息') &&
+        monitorText.includes('主机名'),
+      'server monitor rendered',
+    );
+  } catch (error) {
+    fail('server monitor UI scenario', error.message);
+  }
+
+  const e2eSensitiveWord = `E2E敏感词${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/system/sensitive`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="sensitive-create"]').click();
+    await page.locator('[data-testid="sensitive-word"]').fill(e2eSensitiveWord);
+    await page.locator('.ant-modal-footer .ant-btn-primary').click();
+    await page.locator('tbody tr', { hasText: e2eSensitiveWord }).first().waitFor({ state: 'visible', timeout: 8000 });
+    check(true, 'sensitive word created via UI');
+    await page.locator('[data-testid="sensitive-check-text"]').fill(`这是一段包含${e2eSensitiveWord}的文本`);
+    await page.locator('[data-testid="sensitive-check-btn"]').click();
+    await page.locator('[data-testid="sensitive-check-result"]').waitFor({ state: 'visible', timeout: 5000 });
+    const checkText = await page.locator('[data-testid="sensitive-check-result"]').innerText();
+    check(checkText.includes('命中敏感词') && checkText.includes(e2eSensitiveWord), 'sensitive word check via UI');
+  } catch (error) {
+    fail('sensitive UI scenario', error.message);
+  }
+
+  const e2eJobName = `E2E Job ${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/system/job`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="job-create"]').click();
+    await page.locator('[data-testid="job-name"]').fill(e2eJobName);
+    await page.locator('[data-testid="job-cron"]').fill('0 0 1 * *');
+    await page.locator('.ant-modal-footer .ant-btn-primary').click();
+    const jobRow = page.locator('tbody tr', { hasText: e2eJobName }).first();
+    await jobRow.waitFor({ state: 'visible', timeout: 8000 });
+    check(true, 'job created via UI');
+    await jobRow.getByRole('button', { name: /立即执行/ }).click();
+    check(await waitToast('执行成功'), 'job run immediately via UI');
+    await page.waitForTimeout(800);
+    await page.locator('tbody tr', { hasText: e2eJobName }).first().getByRole('button', { name: '日志' }).click();
+    const jobLogModal = page.locator('.ant-modal:visible', { hasText: '任务日志' }).last();
+    await jobLogModal.waitFor({ state: 'visible', timeout: 6000 });
+    await jobLogModal.getByText('noop executed').first().waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
+    const jobLogText = await jobLogModal.innerText();
+    check(jobLogText.includes('noop executed'), 'job log shown via UI', jobLogText.slice(0, 200));
+  } catch (error) {
+    fail('job UI scenario', error.message);
+  }
+
+  const e2eTaskPayload = `e2e-task-${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/monitor/task`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="task-create"]').click();
+    await page.locator('[data-testid="task-payload"]').fill(e2eTaskPayload);
+    await page.locator('.ant-modal-footer .ant-btn-primary').click();
+    const taskRow = page.locator('tbody tr', { hasText: e2eTaskPayload }).first();
+    await taskRow.waitFor({ state: 'visible', timeout: 8000 });
+    try {
+      await page.waitForFunction(
+        (payload) =>
+          Array.from(document.querySelectorAll('tbody tr')).some(
+            (tr) => (tr.textContent || '').includes(payload) && (tr.textContent || '').includes('成功'),
+          ),
+        e2eTaskPayload,
+        { timeout: 10000 },
+      );
+      check(true, 'background task completed via UI');
+    } catch {
+      check(false, 'background task completed via UI', await taskRow.innerText().catch(() => ''));
+    }
+  } catch (error) {
+    fail('background task UI scenario', error.message);
   }
 
   // 验证码 UI 场景
