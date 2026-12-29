@@ -4,6 +4,7 @@ import { message } from 'ant-design-vue';
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api';
 export const ACCESS_TOKEN_KEY = 'lunarxanadu_access_token';
 export const REFRESH_TOKEN_KEY = 'lunarxanadu_refresh_token';
+export const TENANT_ID_KEY = 'lunarxanadu_tenant_id';
 
 const http = axios.create({ baseURL, timeout: 20000 });
 const refreshClient = axios.create({ baseURL, timeout: 20000 });
@@ -60,6 +61,10 @@ http.interceptors.request.use((config) => {
   const token = localStorage.getItem(ACCESS_TOKEN_KEY);
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  const tenantId = localStorage.getItem(TENANT_ID_KEY);
+  if (token && tenantId) {
+    config.headers['X-Tenant-Id'] = tenantId;
   }
   return config;
 });

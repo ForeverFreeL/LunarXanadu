@@ -105,7 +105,7 @@ public class SysRole : EntityBase
 }
 
 [SugarTable("sys_menu")]
-public class SysMenu : EntityBase
+public class SysMenu : GlobalEntityBase
 {
     [SugarColumn(ColumnName = "parent_id", IsNullable = false)]
     public long ParentId { get; set; }

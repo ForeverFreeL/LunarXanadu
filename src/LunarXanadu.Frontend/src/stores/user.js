@@ -55,6 +55,7 @@ export const useUserStore = defineStore('user', {
     clearAuth() {
       localStorage.removeItem(ACCESS_TOKEN_KEY);
       localStorage.removeItem(REFRESH_TOKEN_KEY);
+      localStorage.removeItem('lunarxanadu_tenant_id');
       this.accessToken = '';
       this.refreshToken = '';
       this.userInfo = null;

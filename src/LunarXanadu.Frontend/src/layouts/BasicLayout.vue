@@ -161,6 +161,16 @@
             </a-button>
           </a-popover>
 
+          <a-select
+            v-if="userStore.isSuperAdmin && tenants.length"
+            :value="currentTenantId"
+            :options="tenantOptions"
+            size="small"
+            style="width: 128px"
+            data-testid="tenant-switch"
+            @change="onTenantChange"
+          />
+
           <a-tag color="blue">
             {{
               userStore.userInfo?.isSuperAdmin
@@ -306,6 +316,8 @@ import { useNotificationStore } from '../stores/notification';
 import { useThemeStore, themePresets, sidebarPresets, sidebarTextPresets } from '../stores/theme';
 import { useLocaleStore } from '../stores/locale';
 import { changePassword } from '../api/auth';
+import { TENANT_ID_KEY } from '../api/http';
+import { getTenants } from '../api/operations';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
 import { formatTime } from '../utils/format';
 
@@ -382,8 +394,33 @@ function goMessageCenter() {
   router.push('/message');
 }
 
+const tenants = ref([]);
+const currentTenantId = ref(Number(localStorage.getItem(TENANT_ID_KEY)) || 1);
+const tenantOptions = computed(() =>
+  tenants.value.map((item) => ({ value: item.id, label: `${item.name}（${item.code}）` })),
+);
+
+async function loadTenants() {
+  if (!userStore.isSuperAdmin) {
+    return;
+  }
+  try {
+    const data = await getTenants({ pageIndex: 1, pageSize: 200 });
+    tenants.value = data.items || [];
+  } catch {
+    tenants.value = [];
+  }
+}
+
+function onTenantChange(value) {
+  currentTenantId.value = value;
+  localStorage.setItem(TENANT_ID_KEY, String(value));
+  window.location.reload();
+}
+
 onMounted(() => {
   notificationStore.connect();
+  loadTenants();
 });
 
 onUnmounted(() => {

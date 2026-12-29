@@ -118,7 +118,7 @@ npm run dev
 - 页面水印：系统配置开关与文本，叠加当前用户信息
 - 日志归档：登录/操作日志按天归档为 JSON 文件，归档列表与下载
 - 数据备份恢复：SQLite 在线备份、下载、删除与恢复
-- 平台扩展：租户与套餐管理、租户字段级全局隔离（`tenant_id` 过滤器 + AOP 写入 + JWT `tid` + 超管 `X-Tenant-Id` 切换）、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
+- 平台扩展：租户与套餐管理、租户字段级全局隔离（`tenant_id` 过滤器 + AOP 写入 + JWT `tid`），超级管理员可在顶栏选择租户并通过 `X-Tenant-Id` 切换、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
