@@ -348,8 +348,33 @@
 | GET | `` | `system:email:list` | 邮件发送日志分页，支持 `keyword`、`status` 筛选 |
 | GET | `/{id}` | `system:email:list` | 邮件日志详情 |
 | POST | `/send` | `system:email:send` | 发送邮件；`Email:Mode=Log` 记录模拟成功，`Smtp` 通过 SMTP 发送；结果写入 `sys_email_log` 并发布 `EmailSentEvent` |
+| POST | `/send-template` | `system:email:send` | 按模板编码发送邮件，渲染 `{{变量}}` 占位符并写入发送日志 |
 
-## 24. 事件日志 `/api/monitor/events`
+## 24. 邮件模板 `/api/system/email-templates`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:email-template:list` | 模板分页，支持 `keyword`、`status` 筛选 |
+| GET | `/{id}` | `system:email-template:list` | 模板详情 |
+| POST | `` | `system:email-template:create` | 新增模板；编码需匹配 `^[a-zA-Z0-9_-]{2,64}$` 且不可重复 |
+| PUT | `/{id}` | `system:email-template:update` | 编辑模板 |
+| DELETE | `/{id}` | `system:email-template:delete` | 软删除模板 |
+| POST | `/preview` | `system:email-template:list` | 按变量字典渲染主题与正文 |
+
+## 25. IP 归属地 `/api/system/ip-locations`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:ip-location:list` | CIDR 网段分页，支持 `keyword`、`status` 筛选 |
+| GET | `/{id}` | `system:ip-location:list` | 网段详情 |
+| POST | `` | `system:ip-location:create` | 新增 IPv4 CIDR 网段并计算起止 IP；重复或非法 CIDR 返回 400 |
+| PUT | `/{id}` | `system:ip-location:update` | 编辑网段并重算起止 IP |
+| DELETE | `/{id}` | `system:ip-location:delete` | 软删除网段 |
+| GET | `/lookup?ip=...` | `system:ip-location:list` | 查询 IP 归属地，优先返回范围最小（最长前缀）的匹配网段 |
+
+在线用户接口会为会话 IP 匹配归属地并返回 `ipLocation` 字段。
+
+## 26. 事件日志 `/api/monitor/events`
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
@@ -357,7 +382,7 @@
 
 事件总线当前覆盖事件：`LoginSucceededEvent`、`NoticePublishedEvent`、`MessageSentEvent`、`BackgroundTaskFinishedEvent`、`JobExecutedEvent`、`EmailSentEvent`；发布时写入 `sys_domain_event` 并分发给注册的 `IEventHandler<TEvent>` 订阅者，订阅者异常不会影响主流程。
 
-## 25. 后续阶段模块
+## 27. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
 - `/api/plugins`：插件管理

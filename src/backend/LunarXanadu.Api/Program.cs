@@ -179,6 +179,8 @@ builder.Services.AddScoped<SensitiveWordService>();
 builder.Services.AddScoped<ToolService>();
 builder.Services.AddScoped<DomainEventService>();
 builder.Services.AddScoped<EmailService>();
+builder.Services.AddScoped<EmailTemplateService>();
+builder.Services.AddScoped<IpLocationService>();
 builder.Services.AddScoped<LogArchiveService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
 builder.Services.AddScoped<IEventHandler<LoginSucceededEvent>, LoginSucceededEventHandler>();

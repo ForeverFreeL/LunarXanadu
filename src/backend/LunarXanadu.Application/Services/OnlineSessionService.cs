@@ -16,19 +16,22 @@ public class OnlineSessionService
     private readonly IRealtimeNotifier _notifier;
     private readonly JwtSettings _jwtSettings;
     private readonly ILogger<OnlineSessionService> _logger;
+    private readonly IpLocationService _ipLocationService;
 
     public OnlineSessionService(
         ISqlSugarClient db,
         CacheService cache,
         IRealtimeNotifier notifier,
         JwtSettings jwtSettings,
-        ILogger<OnlineSessionService> logger)
+        ILogger<OnlineSessionService> logger,
+        IpLocationService ipLocationService)
     {
         _db = db;
         _cache = cache;
         _notifier = notifier;
         _jwtSettings = jwtSettings;
         _logger = logger;
+        _ipLocationService = ipLocationService;
     }
 
     private static string RevokedKey(string sessionId) => RevokedKeyPrefix + sessionId;
@@ -122,6 +125,7 @@ public class OnlineSessionService
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
 
+        var ipLocations = await _ipLocationService.ResolveManyAsync(list.Select(x => x.Ip));
         return new PageResult<OnlineSessionDto>
         {
             Items = list.Select(x => new OnlineSessionDto
@@ -131,6 +135,9 @@ public class OnlineSessionService
                 Account = x.Account,
                 UserName = x.UserName,
                 Ip = x.Ip,
+                IpLocation = x.Ip is not null && ipLocations.TryGetValue(x.Ip.Trim(), out var location)
+                    ? location.Location
+                    : null,
                 UserAgent = x.UserAgent,
                 LoginTime = x.LoginTime,
                 LastActiveTime = x.LastActiveTime,

@@ -55,6 +55,8 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysSensitiveWord>();
             db.CodeFirst.InitTables<SysDomainEvent>();
             db.CodeFirst.InitTables<SysEmailLog>();
+            db.CodeFirst.InitTables<SysEmailTemplate>();
+            db.CodeFirst.InitTables<SysIpLocation>();
             db.CodeFirst.InitTables<SysLogArchive>();
         }
 
@@ -77,6 +79,157 @@ public static class DbInitializer
         await EnsureV3SeedAsync(db);
         await EnsureV4SeedAsync(db);
         await EnsureV5SeedAsync(db);
+        await EnsureV6SeedAsync(db);
+    }
+
+    private static async Task EnsureV6SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
+            {
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is null)
+                {
+                    return;
+                }
+
+                foreach (var menuId in menuIds)
+                {
+                    var linked = await db.Queryable<SysRoleMenu>()
+                        .AnyAsync(x => x.RoleId == superRole.Id && x.MenuId == menuId);
+                    if (!linked)
+                    {
+                        await db.Insertable(new SysRoleMenu
+                        {
+                            RoleId = superRole.Id,
+                            MenuId = menuId,
+                            CreateTime = now
+                        }).ExecuteCommandAsync();
+                    }
+                }
+            }
+
+            async Task<long> AddMenuAsync(
+                long parentId,
+                string name,
+                string path,
+                string component,
+                string permissionCode,
+                string icon,
+                int sort)
+            {
+                return await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = name,
+                    Type = 2,
+                    Path = path,
+                    Component = component,
+                    PermissionCode = permissionCode,
+                    Icon = icon,
+                    Sort = sort,
+                    Visible = true,
+                    KeepAlive = true,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+
+            async Task<long> AddButtonAsync(long parentId, string name, string permissionCode, int sort)
+            {
+                return await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId,
+                    Name = name,
+                    Type = 3,
+                    PermissionCode = permissionCode,
+                    Sort = sort,
+                    Visible = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+
+            var systemDir = await db.Queryable<SysMenu>()
+                .Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted)
+                .FirstAsync();
+            var systemDirId = systemDir?.Id ?? 0;
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.EmailTemplate.List && !x.IsDeleted))
+            {
+                var menuId = await AddMenuAsync(
+                    systemDirId, "邮件模板", "/system/email-template", "system/email-template/index",
+                    PermissionCodes.EmailTemplate.List, "FileTextOutlined", 13);
+                var ids = new List<long> { menuId };
+                ids.Add(await AddButtonAsync(menuId, "新增模板", PermissionCodes.EmailTemplate.Create, 1));
+                ids.Add(await AddButtonAsync(menuId, "编辑模板", PermissionCodes.EmailTemplate.Update, 2));
+                ids.Add(await AddButtonAsync(menuId, "删除模板", PermissionCodes.EmailTemplate.Delete, 3));
+                await BindSuperRoleAsync(ids);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.IpLocation.List && !x.IsDeleted))
+            {
+                var menuId = await AddMenuAsync(
+                    systemDirId, "IP归属地", "/system/ip-location", "system/ip-location/index",
+                    PermissionCodes.IpLocation.List, "GlobalOutlined", 14);
+                var ids = new List<long> { menuId };
+                ids.Add(await AddButtonAsync(menuId, "新增 IP 段", PermissionCodes.IpLocation.Create, 1));
+                ids.Add(await AddButtonAsync(menuId, "编辑 IP 段", PermissionCodes.IpLocation.Update, 2));
+                ids.Add(await AddButtonAsync(menuId, "删除 IP 段", PermissionCodes.IpLocation.Delete, 3));
+                await BindSuperRoleAsync(ids);
+            }
+
+            // 内置私有/回环 IP 段，便于本地联调
+            if (!await db.Queryable<SysIpLocation>().AnyAsync(x => !x.IsDeleted))
+            {
+                var defaults = new (string Cidr, uint Start, uint End, string Location, string Isp)[]
+                {
+                    ("127.0.0.0/8", 0x7F000000, 0x7FFFFFFF, "本机回环", "Local"),
+                    ("10.0.0.0/8", 0x0A000000, 0x0AFFFFFF, "内网地址", "Private"),
+                    ("172.16.0.0/12", 0xAC100000, 0xAC1FFFFF, "内网地址", "Private"),
+                    ("192.168.0.0/16", 0xC0A80000, 0xC0A8FFFF, "内网地址", "Private")
+                };
+                var rows = defaults.Select(x => new SysIpLocation
+                {
+                    Cidr = x.Cidr,
+                    StartIp = x.Start,
+                    EndIp = x.End,
+                    Location = x.Location,
+                    Isp = x.Isp,
+                    Status = 1,
+                    Remark = "系统初始化 IP 段",
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ToList();
+                await db.Insertable(rows).ExecuteCommandAsync();
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>()
+                .Where(x => x.ConfigKey == "system.version" && !x.IsDeleted)
+                .FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "3.3.0")
+            {
+                versionConfig.ConfigValue = "3.3.0";
+                versionConfig.UpdateBy = "system";
+                versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+            {
+                await db.Ado.RollbackTranAsync();
+                throw;
+            }
     }
 
     private static async Task EnsureV5SeedAsync(ISqlSugarClient db)

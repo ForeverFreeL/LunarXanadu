@@ -364,6 +364,25 @@ foreach ($perm in $v5Permissions) {
 }
 Assert-True ($missingV5Permissions.Count -eq 0) "V5 permission menus exist" ("missing=" + ($missingV5Permissions -join ","))
 
+$v6Permissions = @(
+    "system:email-template:list",
+    "system:email-template:create",
+    "system:email-template:update",
+    "system:email-template:delete",
+    "system:ip-location:list",
+    "system:ip-location:create",
+    "system:ip-location:update",
+    "system:ip-location:delete"
+)
+$missingV6Permissions = @()
+foreach ($perm in $v6Permissions) {
+    $found = $allMenus | Where-Object { $_.permissionCode -eq $perm } | Select-Object -First 1
+    if ($null -eq $found) {
+        $missingV6Permissions += $perm
+    }
+}
+Assert-True ($missingV6Permissions.Count -eq 0) "V6 permission menus exist" ("missing=" + ($missingV6Permissions -join ","))
+
 $orgTree = Invoke-Api -Method GET -Path "/api/system/orgs/tree" -Token $adminToken
 Assert-True ($orgTree.Status -eq 200 -and $orgTree.Json.data.Count -gt 0) "org tree"
 $hqOrg = $orgTree.Json.data | Where-Object { $_.code -eq "HQ" } | Select-Object -First 1
@@ -532,6 +551,10 @@ $forbiddenEvents = Invoke-Api -Method GET -Path "/api/monitor/events?pageIndex=1
 Assert-True ($forbiddenEvents.Status -eq 403) "forbidden domain events returns 403" "actual=$($forbiddenEvents.Status)"
 $forbiddenArchives = Invoke-Api -Method GET -Path "/api/system/logs/archives?pageIndex=1&pageSize=10" -Token $smokeToken2
 Assert-True ($forbiddenArchives.Status -eq 403) "forbidden log archives returns 403" "actual=$($forbiddenArchives.Status)"
+$forbiddenEmailTemplates = Invoke-Api -Method GET -Path "/api/system/email-templates?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenEmailTemplates.Status -eq 403) "forbidden email templates returns 403" "actual=$($forbiddenEmailTemplates.Status)"
+$forbiddenIpLocations = Invoke-Api -Method GET -Path "/api/system/ip-locations?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenIpLocations.Status -eq 403) "forbidden ip locations returns 403" "actual=$($forbiddenIpLocations.Status)"
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1270,6 +1293,78 @@ $archiveList = Invoke-Api -Method GET -Path "/api/system/logs/archives?pageIndex
 Assert-True ($archiveList.Status -eq 200 -and $archiveList.Json.data.total -ge 1) "query log archives" ("status=$($archiveList.Status) total=$($archiveList.Json.data.total)")
 $archiveDownload = Invoke-Api -Method GET -Path "/api/system/logs/archives/$archiveId/download" -Token $adminToken
 Assert-True ($archiveDownload.Status -eq 200 -and $archiveDownload.Content -match '"module"' -and $archiveDownload.Content -match '"httpMethod"') "download archived log file" ("status=$($archiveDownload.Status) length=$($archiveDownload.Content.Length)")
+
+# V6: email templates and IP location
+$templateCode = "smoke_tpl_$suffix"
+$templateCreate = Invoke-Api -Method POST -Path "/api/system/email-templates" -Token $adminToken -Body @{
+    code = $templateCode
+    name = "Smoke Template"
+    subject = "Hello {{name}}"
+    body = "Welcome {{name}}, this is smoke template"
+    isHtml = $false
+    status = 1
+    remark = "smoke"
+}
+Assert-True ($templateCreate.Status -eq 200 -and $templateCreate.Json.data -gt 0) "create email template" ("status=$($templateCreate.Status) content=$($templateCreate.Content)")
+$templateId = $templateCreate.Json.data
+$templateDuplicate = Invoke-Api -Method POST -Path "/api/system/email-templates" -Token $adminToken -Body @{
+    code = $templateCode; name = "Dup"; subject = "Hi"; body = "Body"; isHtml = $false; status = 1
+}
+Assert-True ($templateDuplicate.Status -eq 400) "duplicate template code rejected" ("actual=$($templateDuplicate.Status)")
+$templateList = Invoke-Api -Method GET -Path "/api/system/email-templates?pageIndex=1&pageSize=10&keyword=$templateCode" -Token $adminToken
+Assert-True ($templateList.Status -eq 200 -and $templateList.Json.data.total -eq 1) "query email template" ("status=$($templateList.Status) total=$($templateList.Json.data.total)")
+$templatePreview = Invoke-Api -Method POST -Path "/api/system/email-templates/preview" -Token $adminToken -Body @{
+    subject = "Hello {{name}}"
+    body = "Welcome {{name}}"
+    variables = @{ name = "Smoke" }
+}
+Assert-True ($templatePreview.Status -eq 200 -and $templatePreview.Json.data.subject -eq "Hello Smoke" -and $templatePreview.Json.data.body -eq "Welcome Smoke") "preview email template variables" ("status=$($templatePreview.Status) content=$($templatePreview.Content)")
+$templateSend = Invoke-Api -Method POST -Path "/api/system/emails/send-template" -Token $adminToken -Body @{
+    templateCode = $templateCode
+    to = "smoke@example.com"
+    variables = @{ name = "Smoke" }
+}
+Assert-True ($templateSend.Status -eq 200 -and $templateSend.Json.data.status -eq 1 -and $templateSend.Json.data.subject -eq "Hello Smoke") "send email by template" ("status=$($templateSend.Status) content=$($templateSend.Content)")
+$templateEmailLogs = Invoke-Api -Method GET -Path "/api/system/emails?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString("Hello Smoke"))" -Token $adminToken
+Assert-True ($templateEmailLogs.Status -eq 200 -and $templateEmailLogs.Json.data.total -ge 1) "template email log recorded" ("status=$($templateEmailLogs.Status) total=$($templateEmailLogs.Json.data.total)")
+$templateDelete = Invoke-Api -Method DELETE -Path "/api/system/email-templates/$templateId" -Token $adminToken
+$templateDeleted = Invoke-Api -Method GET -Path "/api/system/email-templates/$templateId" -Token $adminToken
+Assert-True ($templateDelete.Status -eq 200 -and $templateDeleted.Status -eq 404) "delete email template" ("delete=$($templateDelete.Status) get=$($templateDeleted.Status)")
+
+$defaultLookup = Invoke-Api -Method GET -Path "/api/system/ip-locations/lookup?ip=127.0.0.1" -Token $adminToken
+Assert-True ($defaultLookup.Status -eq 200 -and $defaultLookup.Json.data.found -eq $true -and $defaultLookup.Json.data.location -eq "本机回环") "builtin loopback ip location" ("status=$($defaultLookup.Status) content=$($defaultLookup.Content)")
+$invalidIpLocation = Invoke-Api -Method POST -Path "/api/system/ip-locations" -Token $adminToken -Body @{ cidr = "999.1.1.1/24"; location = "invalid"; status = 1 }
+Assert-True ($invalidIpLocation.Status -eq 400) "invalid CIDR rejected" ("actual=$($invalidIpLocation.Status)")
+$ipLocationCreate = Invoke-Api -Method POST -Path "/api/system/ip-locations" -Token $adminToken -Body @{
+    cidr = "203.0.113.0/24"
+    location = "Smoke机房"
+    isp = "SmokeISP"
+    status = 1
+    remark = "smoke"
+}
+Assert-True ($ipLocationCreate.Status -eq 200 -and $ipLocationCreate.Json.data -gt 0) "create ip location range" ("status=$($ipLocationCreate.Status) content=$($ipLocationCreate.Content)")
+$ipLocationId = $ipLocationCreate.Json.data
+$ipLocationDuplicate = Invoke-Api -Method POST -Path "/api/system/ip-locations" -Token $adminToken -Body @{ cidr = "203.0.113.0/24"; location = "dup"; status = 1 }
+Assert-True ($ipLocationDuplicate.Status -eq 400) "duplicate CIDR rejected" ("actual=$($ipLocationDuplicate.Status)")
+$ipLookup = Invoke-Api -Method GET -Path "/api/system/ip-locations/lookup?ip=203.0.113.88" -Token $adminToken
+Assert-True ($ipLookup.Status -eq 200 -and $ipLookup.Json.data.found -eq $true -and $ipLookup.Json.data.location -eq "Smoke机房" -and $ipLookup.Json.data.cidr -eq "203.0.113.0/24") "lookup custom ip location" ("status=$($ipLookup.Status) content=$($ipLookup.Content)")
+$ipLocationList = Invoke-Api -Method GET -Path "/api/system/ip-locations?pageIndex=1&pageSize=10&keyword=203.0.113" -Token $adminToken
+Assert-True ($ipLocationList.Status -eq 200 -and $ipLocationList.Json.data.total -eq 1) "query ip location range" ("status=$($ipLocationList.Status) total=$($ipLocationList.Json.data.total)")
+$onlineWithLocation = Invoke-Api -Method GET -Path "/api/system/online?pageIndex=1&pageSize=20&keyword=admin" -Token $adminToken
+$locatedSession = $onlineWithLocation.Json.data.items | Where-Object { $_.ipLocation -eq "本机回环" } | Select-Object -First 1
+Assert-True ($onlineWithLocation.Status -eq 200 -and $null -ne $locatedSession) "online session shows ip location" ("status=$($onlineWithLocation.Status) content=$($onlineWithLocation.Content)")
+$ipLocationUpdate = Invoke-Api -Method PUT -Path "/api/system/ip-locations/$ipLocationId" -Token $adminToken -Body @{
+    cidr = "203.0.113.0/25"
+    location = "Smoke机房二期"
+    isp = "SmokeISP"
+    status = 1
+    remark = "updated"
+}
+$ipLookupAfterUpdate = Invoke-Api -Method GET -Path "/api/system/ip-locations/lookup?ip=203.0.113.10" -Token $adminToken
+Assert-True ($ipLocationUpdate.Status -eq 200 -and $ipLookupAfterUpdate.Json.data.location -eq "Smoke机房二期") "update ip location range" ("update=$($ipLocationUpdate.Status)")
+$ipLocationDelete = Invoke-Api -Method DELETE -Path "/api/system/ip-locations/$ipLocationId" -Token $adminToken
+$ipLookupAfterDelete = Invoke-Api -Method GET -Path "/api/system/ip-locations/lookup?ip=203.0.113.10" -Token $adminToken
+Assert-True ($ipLocationDelete.Status -eq 200 -and $ipLookupAfterDelete.Json.data.found -eq $false) "delete ip location range" ("delete=$($ipLocationDelete.Status)")
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

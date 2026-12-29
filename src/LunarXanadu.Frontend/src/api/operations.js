@@ -37,6 +37,22 @@ export const getEmailConfig = () => http.get('/system/emails/config');
 export const getEmailLogs = (params) => http.get('/system/emails', { params });
 export const sendEmail = (data) => http.post('/system/emails/send', data);
 
+// 邮件模板
+export const getEmailTemplates = (params) => http.get('/system/email-templates', { params });
+export const getEmailTemplate = (id) => http.get(`/system/email-templates/${id}`);
+export const createEmailTemplate = (data) => http.post('/system/email-templates', data);
+export const updateEmailTemplate = (id, data) => http.put(`/system/email-templates/${id}`, data);
+export const deleteEmailTemplate = (id) => http.delete(`/system/email-templates/${id}`);
+export const previewEmailTemplate = (data) => http.post('/system/email-templates/preview', data);
+export const sendTemplateEmail = (data) => http.post('/system/emails/send-template', data);
+
+// IP 归属地
+export const getIpLocations = (params) => http.get('/system/ip-locations', { params });
+export const createIpLocation = (data) => http.post('/system/ip-locations', data);
+export const updateIpLocation = (id, data) => http.put(`/system/ip-locations/${id}`, data);
+export const deleteIpLocation = (id) => http.delete(`/system/ip-locations/${id}`);
+export const lookupIpLocation = (ip) => http.get('/system/ip-locations/lookup', { params: { ip } });
+
 // 事件日志
 export const getDomainEvents = (params) => http.get('/monitor/events', { params });
 

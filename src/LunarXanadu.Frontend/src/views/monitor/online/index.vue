@@ -96,6 +96,7 @@ const columns = [
   { title: '账号', dataIndex: 'account', key: 'account', width: 130 },
   { title: '姓名', dataIndex: 'userName', key: 'userName', width: 120 },
   { title: '登录 IP', dataIndex: 'ip', key: 'ip', width: 130 },
+  { title: '归属地', dataIndex: 'ipLocation', key: 'ipLocation', width: 130 },
   { title: 'User-Agent', dataIndex: 'userAgent', key: 'userAgent', width: 240, ellipsis: true },
   { title: '登录时间', dataIndex: 'loginTime', key: 'loginTime', width: 165 },
   { title: '最近活跃', dataIndex: 'lastActiveTime', key: 'lastActiveTime', width: 165 },

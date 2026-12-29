@@ -122,6 +122,141 @@ public class SendEmailRequest
 
 #endregion
 
+#region 邮件模板
+
+public class EmailTemplateQuery : PagedQuery
+{
+    public int? Status { get; set; }
+}
+
+public class EmailTemplateDto
+{
+    public long Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Subject { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+    public bool IsHtml { get; set; }
+    public int Status { get; set; }
+    public string? Remark { get; set; }
+    public string CreateBy { get; set; } = string.Empty;
+    public DateTime CreateTime { get; set; }
+    public DateTime? UpdateTime { get; set; }
+}
+
+public class SaveEmailTemplateRequest
+{
+    [Required(ErrorMessage = "模板编码不能为空")]
+    [RegularExpression(@"^[a-zA-Z0-9_-]{2,64}$", ErrorMessage = "模板编码仅支持字母、数字、下划线和中划线，长度 2-64")]
+    public string Code { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "模板名称不能为空")]
+    [StringLength(128, ErrorMessage = "模板名称长度不能超过 128")]
+    public string Name { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "邮件主题不能为空")]
+    [StringLength(256, ErrorMessage = "邮件主题长度不能超过 256")]
+    public string Subject { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "邮件正文不能为空")]
+    [StringLength(4000, ErrorMessage = "邮件正文长度不能超过 4000")]
+    public string Body { get; set; } = string.Empty;
+
+    public bool IsHtml { get; set; }
+
+    [Range(0, 1, ErrorMessage = "状态仅支持 0（禁用）或 1（启用）")]
+    public int Status { get; set; } = 1;
+
+    [StringLength(256, ErrorMessage = "备注长度不能超过 256")]
+    public string? Remark { get; set; }
+}
+
+public class EmailTemplatePreviewRequest
+{
+    [Required(ErrorMessage = "邮件主题不能为空")]
+    [StringLength(256, ErrorMessage = "邮件主题长度不能超过 256")]
+    public string Subject { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "邮件正文不能为空")]
+    [StringLength(4000, ErrorMessage = "邮件正文长度不能超过 4000")]
+    public string Body { get; set; } = string.Empty;
+
+    public Dictionary<string, string> Variables { get; set; } = [];
+}
+
+public class EmailTemplateRenderDto
+{
+    public string Subject { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+}
+
+public class SendTemplateEmailRequest
+{
+    [Required(ErrorMessage = "模板编码不能为空")]
+    [StringLength(64, ErrorMessage = "模板编码长度不能超过 64")]
+    public string TemplateCode { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "收件人不能为空")]
+    [EmailAddress(ErrorMessage = "收件人邮箱格式不正确")]
+    [StringLength(256, ErrorMessage = "收件人长度不能超过 256")]
+    public string To { get; set; } = string.Empty;
+
+    public Dictionary<string, string> Variables { get; set; } = [];
+}
+
+#endregion
+
+#region IP 归属地
+
+public class IpLocationQuery : PagedQuery
+{
+    public int? Status { get; set; }
+}
+
+public class IpLocationDto
+{
+    public long Id { get; set; }
+    public string Cidr { get; set; } = string.Empty;
+    public string Location { get; set; } = string.Empty;
+    public string? Isp { get; set; }
+    public int Status { get; set; }
+    public string? Remark { get; set; }
+    public string CreateBy { get; set; } = string.Empty;
+    public DateTime CreateTime { get; set; }
+    public DateTime? UpdateTime { get; set; }
+}
+
+public class SaveIpLocationRequest
+{
+    [Required(ErrorMessage = "CIDR 不能为空")]
+    [StringLength(64, ErrorMessage = "CIDR 长度不能超过 64")]
+    public string Cidr { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "归属地不能为空")]
+    [StringLength(128, ErrorMessage = "归属地长度不能超过 128")]
+    public string Location { get; set; } = string.Empty;
+
+    [StringLength(64, ErrorMessage = "运营商长度不能超过 64")]
+    public string? Isp { get; set; }
+
+    [Range(0, 1, ErrorMessage = "状态仅支持 0（禁用）或 1（启用）")]
+    public int Status { get; set; } = 1;
+
+    [StringLength(256, ErrorMessage = "备注长度不能超过 256")]
+    public string? Remark { get; set; }
+}
+
+public class IpLookupResultDto
+{
+    public string Ip { get; set; } = string.Empty;
+    public bool Found { get; set; }
+    public string Location { get; set; } = "未知";
+    public string? Isp { get; set; }
+    public string? Cidr { get; set; }
+}
+
+#endregion
+
 #region 日志归档
 
 public class ArchiveLogsRequest

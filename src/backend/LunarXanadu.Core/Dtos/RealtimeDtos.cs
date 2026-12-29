@@ -108,6 +108,7 @@ public class OnlineSessionDto
     public string Account { get; set; } = string.Empty;
     public string UserName { get; set; } = string.Empty;
     public string? Ip { get; set; }
+    public string? IpLocation { get; set; }
     public string? UserAgent { get; set; }
     public DateTime LoginTime { get; set; }
     public DateTime LastActiveTime { get; set; }

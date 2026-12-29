@@ -14,11 +14,16 @@ namespace LunarXanadu.Api.Controllers;
 public class EmailsController : ControllerBase
 {
     private readonly EmailService _emailService;
+    private readonly EmailTemplateService _templateService;
     private readonly ICurrentUser _currentUser;
 
-    public EmailsController(EmailService emailService, ICurrentUser currentUser)
+    public EmailsController(
+        EmailService emailService,
+        EmailTemplateService templateService,
+        ICurrentUser currentUser)
     {
         _emailService = emailService;
+        _templateService = templateService;
         _currentUser = currentUser;
     }
 
@@ -42,4 +47,28 @@ public class EmailsController : ControllerBase
     [OperationLog("邮件发送", "发送邮件")]
     public async Task<ApiResult<EmailLogDto>> Send([FromBody] SendEmailRequest request)
         => ApiResult<EmailLogDto>.Ok(await _emailService.SendAsync(request, _currentUser.Account), "发送成功");
+
+    [HttpPost("send-template")]
+    [Permission(PermissionCodes.Email.Send)]
+    [OperationLog("邮件发送", "按模板发送邮件")]
+    public async Task<ApiResult<EmailLogDto>> SendTemplate([FromBody] SendTemplateEmailRequest request)
+    {
+        var template = await _templateService.GetByCodeAsync(request.TemplateCode.Trim());
+        if (template.Status != 1)
+        {
+            throw new BusinessException("邮件模板已禁用");
+        }
+
+        var rendered = _templateService.RenderTemplate(template, request.Variables);
+        var result = await _emailService.SendAsync(
+            new SendEmailRequest
+            {
+                To = request.To,
+                Subject = rendered.Subject,
+                Body = rendered.Body,
+                IsHtml = template.IsHtml
+            },
+            _currentUser.Account);
+        return ApiResult<EmailLogDto>.Ok(result, "发送成功");
+    }
 }

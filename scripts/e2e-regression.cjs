@@ -157,7 +157,9 @@ function check(condition, name, detail = '') {
       dashboardText.includes('服务监控') &&
       dashboardText.includes('后台任务') &&
       dashboardText.includes('邮件发送') &&
-      dashboardText.includes('日志归档'),
+      dashboardText.includes('日志归档') &&
+      dashboardText.includes('邮件模板') &&
+      dashboardText.includes('IP归属地'),
     'dynamic sidebar menus rendered',
   );
 
@@ -177,6 +179,8 @@ function check(condition, name, detail = '') {
     ['/system/job', '定时任务'],
     ['/system/sensitive', '敏感词管理'],
     ['/system/email', '邮件发送'],
+    ['/system/email-template', '邮件模板'],
+    ['/system/ip-location', 'IP归属地'],
     ['/message', '消息中心'],
     ['/monitor/online', '在线用户'],
     ['/monitor/server', '服务监控'],
@@ -749,6 +753,52 @@ function check(condition, name, detail = '') {
     } catch (error) {
       fail('page watermark UI scenario', error.message);
     }
+  }
+
+  // V6：邮件模板与 IP 归属地页面
+  const e2eTemplateCode = `e2e_tpl_${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/system/email-template`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="template-create"]').click();
+    await page.locator('[data-testid="template-code"]').fill(e2eTemplateCode);
+    await page.locator('[data-testid="template-name"]').fill('E2E 模板');
+    await page.locator('[data-testid="template-subject"]').fill('欢迎 {{name}}');
+    await page.locator('[data-testid="template-body"]').fill('你好 {{name}}，这是 E2E 模板邮件');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    const templateRow = page.locator('tbody tr', { hasText: e2eTemplateCode }).first();
+    await templateRow.waitFor({ state: 'visible', timeout: 8000 });
+    check(true, 'email template created via UI');
+    await templateRow.getByRole('button', { name: /发送测试/ }).click();
+    const sendModal = page.locator('.ant-modal:visible', { hasText: '发送测试邮件' }).last();
+    await sendModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="template-send-to"]').fill('e2e@example.com');
+    await page.locator('[data-testid="template-variables"]').fill('{"name":"E2E"}');
+    await sendModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('发送成功'), 'email template test send via UI');
+  } catch (error) {
+    fail('email template UI scenario', error.message);
+  }
+
+  const e2eIpHint = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
+  try {
+    await page.goto(`${frontendUrl}/system/ip-location`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="ip-location-create"]').click();
+    await page.locator('[data-testid="ip-location-cidr"]').fill('198.51.100.0/24');
+    await page.locator('[data-testid="ip-location-name"]').fill('E2E测试机房');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    const ipRow = page.locator('tbody tr', { hasText: '198.51.100.0/24' }).first();
+    await ipRow.waitFor({ state: 'visible', timeout: 8000 });
+    check(true, 'ip location range created via UI');
+    await page.locator('[data-testid="ip-location-lookup-input"]').fill(e2eIpHint);
+    await page.locator('[data-testid="ip-location-lookup-btn"]').click();
+    const lookupResult = page.locator('[data-testid="ip-location-lookup-result"]');
+    await lookupResult.waitFor({ state: 'visible', timeout: 5000 });
+    const lookupText = await lookupResult.innerText();
+    check(lookupText.includes('E2E测试机房') && lookupText.includes('198.51.100.0/24'), 'ip location lookup via UI');
+  } catch (error) {
+    fail('ip location UI scenario', error.message);
   }
 
   // 验证码 UI 场景

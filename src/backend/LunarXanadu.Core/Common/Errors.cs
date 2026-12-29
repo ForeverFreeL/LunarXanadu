@@ -115,6 +115,22 @@ public static class PermissionCodes
         public const string List = "monitor:event:list";
     }
 
+    public static class EmailTemplate
+    {
+        public const string List = "system:email-template:list";
+        public const string Create = "system:email-template:create";
+        public const string Update = "system:email-template:update";
+        public const string Delete = "system:email-template:delete";
+    }
+
+    public static class IpLocation
+    {
+        public const string List = "system:ip-location:list";
+        public const string Create = "system:ip-location:create";
+        public const string Update = "system:ip-location:update";
+        public const string Delete = "system:ip-location:delete";
+    }
+
     public static class CodeGen
     {
         public const string List = "system:codegen:list";
