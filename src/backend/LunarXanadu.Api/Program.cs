@@ -207,6 +207,7 @@ else
 builder.Services.AddScoped<TenantService>();
 builder.Services.AddScoped<PluginService>();
 builder.Services.AddScoped<IntegrationConfigService>();
+builder.Services.AddScoped<DemoDynamicApiService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
 builder.Services.AddScoped<IEventHandler<LoginSucceededEvent>, LoginSucceededEventHandler>();
 builder.Services.AddSingleton<ServerMonitorService>();

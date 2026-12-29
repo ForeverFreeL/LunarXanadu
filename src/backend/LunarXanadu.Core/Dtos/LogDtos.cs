@@ -15,6 +15,7 @@ public class LoginLogDto
     public string? Account { get; set; }
     public string? UserName { get; set; }
     public string? Ip { get; set; }
+    public string? IpLocation { get; set; }
     public string? UserAgent { get; set; }
     public bool Success { get; set; }
     public string? Message { get; set; }

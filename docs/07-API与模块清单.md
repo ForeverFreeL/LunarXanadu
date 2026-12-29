@@ -402,7 +402,16 @@
 | POST | `/plugins/{id}/toggle` | `system:plugin:update` | 启用/禁用插件 |
 | GET/POST/PUT/DELETE | `/integrations` | `system:integration:list/manage` | 对象存储/MQ/Elasticsearch 集成配置 CRUD，校验 JSON 与分类 |
 
-## 29. 后续阶段模块
+## 29. 动态 API `/api/dynamic`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/catalog` | 登录 | 自动扫描 `[DynamicApi]` 服务与 `[DynamicApiMethod]` 方法 |
+| POST | `/{service}/{methodName}` | 登录 | 反射调用标记方法，JSON 请求体按参数名绑定；业务异常转为 BusinessException |
+
+内置示例服务：`GET /api/dynamic/catalog`，`POST /api/dynamic/demo/echo`（`{ "text": "hello" }`）。
+
+## 30. 后续阶段模块
 
 - `/api/system/tenants`：租户管理
 - `/api/plugins`：插件管理

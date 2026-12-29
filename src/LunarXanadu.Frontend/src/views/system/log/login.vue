@@ -87,6 +87,7 @@ const columns = [
   { title: '账号', dataIndex: 'account', key: 'account', width: 130 },
   { title: '姓名', dataIndex: 'userName', key: 'userName', width: 110 },
   { title: 'IP', dataIndex: 'ip', key: 'ip', width: 140 },
+  { title: '归属地', dataIndex: 'ipLocation', key: 'ipLocation', width: 120 },
   { title: '结果', dataIndex: 'success', key: 'success', width: 85 },
   { title: '说明', dataIndex: 'message', key: 'message', width: 180 },
   { title: 'User-Agent', dataIndex: 'userAgent', key: 'userAgent', ellipsis: true },

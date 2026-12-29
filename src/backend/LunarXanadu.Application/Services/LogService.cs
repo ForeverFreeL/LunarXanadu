@@ -10,11 +10,13 @@ public class LogService
 {
     private readonly ISqlSugarClient _db;
     private readonly ILogger<LogService> _logger;
+    private readonly IpLocationService _ipLocationService;
 
-    public LogService(ISqlSugarClient db, ILogger<LogService> logger)
+    public LogService(ISqlSugarClient db, ILogger<LogService> logger, IpLocationService ipLocationService)
     {
         _db = db;
         _logger = logger;
+        _ipLocationService = ipLocationService;
     }
 
     public async Task WriteLoginAsync(string? account, string? userName, string? ip, string? userAgent, bool success, string? message, string? traceId)
@@ -76,9 +78,19 @@ public class LogService
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
 
+        var locations = await _ipLocationService.ResolveManyAsync(list.Select(x => x.Ip));
         return new PageResult<LoginLogDto>
         {
-            Items = list.Select(ToLoginLogDto).ToList(),
+            Items = list.Select(x =>
+            {
+                var dto = ToLoginLogDto(x);
+                if (x.Ip is not null && locations.TryGetValue(x.Ip.Trim(), out var location))
+                {
+                    dto.IpLocation = location.Location;
+                }
+
+                return dto;
+            }).ToList(),
             Total = total,
             PageIndex = query.NormalizedPageIndex,
             PageSize = query.NormalizedPageSize

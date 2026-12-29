@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
@@ -132,7 +133,34 @@ public class FileService
     public async Task<FileDownloadInfo> GetDownloadAsync(long id)
     {
         var entity = await GetEntityAsync(id);
-        var stream = await _storage.OpenReadAsync(entity.StoragePath);
+        Stream stream = await _storage.OpenReadAsync(entity.StoragePath);
+        if (entity.Extension is ".txt" or ".csv")
+        {
+            var configs = await _db.Queryable<SysConfig>()
+                .Where(x => !x.IsDeleted && (x.ConfigKey == "system.watermark.enabled" || x.ConfigKey == "system.watermark.text"))
+                .ToListAsync();
+            var enabled = configs.FirstOrDefault(x => x.ConfigKey == "system.watermark.enabled")?.ConfigValue
+                ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+            if (enabled)
+            {
+                var watermark = configs.FirstOrDefault(x => x.ConfigKey == "system.watermark.text")?.ConfigValue;
+                if (string.IsNullOrWhiteSpace(watermark))
+                {
+                    watermark = "LunarXanadu";
+                }
+
+                var original = stream;
+                string content;
+                using (original)
+                using (var reader = new StreamReader(original, Encoding.UTF8, true, 4096, leaveOpen: true))
+                {
+                    content = await reader.ReadToEndAsync();
+                }
+
+                stream = new MemoryStream(Encoding.UTF8.GetBytes($"{content}\n[watermark: {watermark}]"));
+            }
+        }
+
         return new FileDownloadInfo(
             stream,
             string.IsNullOrWhiteSpace(entity.ContentType) ? "application/octet-stream" : entity.ContentType,

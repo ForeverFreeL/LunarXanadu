@@ -1464,6 +1464,14 @@ Assert-True ($integrationList.Status -eq 200 -and $integrationList.Json.data.tot
 $integrationDelete = Invoke-Api -Method DELETE -Path "/api/system/extensions/integrations/$integrationId" -Token $adminToken
 Assert-True ($integrationDelete.Status -eq 200) "delete integration config"
 
+# V9: dynamic API and audit IP location
+$dynamicCatalog = Invoke-Api -Method GET -Path "/api/dynamic/catalog" -Token $adminToken
+Assert-True ($dynamicCatalog.Status -eq 200 -and ($dynamicCatalog.Json.data | Where-Object { $_.service -eq "demo" })) "dynamic api catalog discovered"
+$dynamicEcho = Invoke-Api -Method POST -Path "/api/dynamic/demo/echo" -Token $adminToken -Body @{ text = "hello dynamic" }
+Assert-True ($dynamicEcho.Status -eq 200 -and $dynamicEcho.Content -match "hello dynamic") "dynamic api invoke echo" ("status=$($dynamicEcho.Status) content=$($dynamicEcho.Content)")
+$loginLogsWithLocation = Invoke-Api -Method GET -Path "/api/system/logs/login?pageIndex=1&pageSize=20" -Token $adminToken
+Assert-True ($loginLogsWithLocation.Status -eq 200 -and ($loginLogsWithLocation.Json.data.items | Where-Object { $_.ipLocation -eq "本机回环" })) "login logs include ip location"
+
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
     Assert-True ($deleteCreated.Status -eq 200) "cleanup created user"
