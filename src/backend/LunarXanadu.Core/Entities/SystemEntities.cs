@@ -2,10 +2,18 @@ using SqlSugar;
 
 namespace LunarXanadu.Core.Entities;
 
-public abstract class EntityBase
+public interface ITenantEntity
+{
+    long TenantId { get; set; }
+}
+
+public abstract class EntityBase : ITenantEntity
 {
     [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
     public long Id { get; set; }
+
+    [SugarColumn(ColumnName = "tenant_id", IsNullable = false)]
+    public long TenantId { get; set; } = 1;
 
     [SugarColumn(ColumnName = "create_by", Length = 64, IsNullable = false)]
     public string CreateBy { get; set; } = "system";

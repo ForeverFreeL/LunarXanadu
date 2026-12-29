@@ -2,8 +2,24 @@ using SqlSugar;
 
 namespace LunarXanadu.Core.Entities;
 
+public abstract class GlobalEntityBase
+{
+    [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
+    public long Id { get; set; }
+    [SugarColumn(ColumnName = "create_by", Length = 64, IsNullable = false)]
+    public string CreateBy { get; set; } = "system";
+    [SugarColumn(ColumnName = "create_time", IsNullable = false)]
+    public DateTime CreateTime { get; set; } = DateTime.Now;
+    [SugarColumn(ColumnName = "update_by", Length = 64, IsNullable = true)]
+    public string? UpdateBy { get; set; }
+    [SugarColumn(ColumnName = "update_time", IsNullable = true)]
+    public DateTime? UpdateTime { get; set; }
+    [SugarColumn(ColumnName = "is_deleted", IsNullable = false)]
+    public bool IsDeleted { get; set; }
+}
+
 [SugarTable("sys_tenant_package")]
-public class SysTenantPackage : EntityBase
+public class SysTenantPackage : GlobalEntityBase
 {
     [SugarColumn(ColumnName = "name", Length = 64, IsNullable = false)]
     public string Name { get; set; } = string.Empty;
@@ -19,7 +35,7 @@ public class SysTenantPackage : EntityBase
 }
 
 [SugarTable("sys_tenant")]
-public class SysTenant : EntityBase
+public class SysTenant : GlobalEntityBase
 {
     [SugarColumn(ColumnName = "name", Length = 64, IsNullable = false)]
     public string Name { get; set; } = string.Empty;
@@ -41,7 +57,7 @@ public class SysTenant : EntityBase
 }
 
 [SugarTable("sys_plugin")]
-public class SysPlugin : EntityBase
+public class SysPlugin : GlobalEntityBase
 {
     [SugarColumn(ColumnName = "code", Length = 64, IsNullable = false)]
     public string Code { get; set; } = string.Empty;
@@ -60,7 +76,7 @@ public class SysPlugin : EntityBase
 }
 
 [SugarTable("sys_integration_config")]
-public class SysIntegrationConfig : EntityBase
+public class SysIntegrationConfig : GlobalEntityBase
 {
     [SugarColumn(ColumnName = "name", Length = 64, IsNullable = false)]
     public string Name { get; set; } = string.Empty;

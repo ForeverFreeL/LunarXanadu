@@ -313,6 +313,7 @@ app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseCors("Default");
 app.UseRateLimiter();
 app.UseAuthentication();
+app.UseMiddleware<TenantContextMiddleware>();
 app.UseAuthorization();
 
 app.UseSwagger();

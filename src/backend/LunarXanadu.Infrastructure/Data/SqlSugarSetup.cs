@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
+using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Infrastructure.Data;
 
@@ -63,6 +64,15 @@ public static class SqlSugarSetup
                 logger.LogDebug("SQL: {Sql}", sql);
             }
         };
+        db.Aop.DataExecuting = (_, entityInfo) =>
+        {
+            if (entityInfo.PropertyName == "TenantId")
+            {
+                entityInfo.SetValue(TenantContext.CurrentTenantId);
+            }
+        };
+        db.QueryFilter.AddTableFilter<LunarXanadu.Core.Entities.ITenantEntity>(
+            x => x.TenantId == TenantContext.CurrentTenantId);
 
         return db;
     }

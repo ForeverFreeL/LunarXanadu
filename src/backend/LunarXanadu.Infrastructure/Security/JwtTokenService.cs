@@ -33,6 +33,7 @@ public class JwtTokenService : ITokenService
             new("account", user.Account),
             new("name", user.Name),
             new("super", user.IsSuperAdmin ? "true" : "false"),
+            new("tid", user.TenantId.ToString(CultureInfo.InvariantCulture)),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             new("sid", sessionId)
         };
