@@ -130,6 +130,20 @@ function check(condition, name, detail = '') {
       (await page.locator('[data-testid="recent-login-table"]').count()) === 1,
     'dashboard ECharts and vxe-table rendered',
   );
+  const layoutFixedCheck = await page.evaluate(() => {
+    const layout = document.querySelector('.layout');
+    const sider = document.querySelector('.sider');
+    const content = document.querySelector('.content');
+    if (!layout || !sider || !content) {
+      return false;
+    }
+    return (
+      Math.abs(layout.getBoundingClientRect().height - window.innerHeight) < 2 &&
+      Math.abs(sider.getBoundingClientRect().height - window.innerHeight) < 2 &&
+      getComputedStyle(content).overflowY === 'auto'
+    );
+  });
+  check(layoutFixedCheck, 'sider stays fixed while content scrolls independently');
   check(
     dashboardText.includes('系统管理') &&
       dashboardText.includes('职位管理') &&

@@ -93,7 +93,7 @@ npm run dev
 - 系统配置
 - 登录日志、操作日志
 - 首页统计（Apache ECharts 数据概览图表、vxe-table 最近登录表格）
-- 前端主题设置（14 种主题色预设、菜单栏背景色与字体颜色预设/自定义、暗色模式、紧凑模式，本地持久化）
+- 前端主题设置（14 种主题色预设、菜单栏背景色与字体颜色预设/自定义、暗色模式、紧凑模式，本地持久化；左侧菜单固定不随内容滚动）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
 - 平台能力：数据库迁移脚本体系（`V001`-`V005`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
@@ -140,7 +140,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 ```
 
 - 接口冒烟：208 项全部通过
-- 浏览器 E2E：91 项全部通过，无控制台报错
+- 浏览器 E2E：92 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -150,7 +150,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
 - `scripts/smoke-test.ps1`：208 项接口冒烟测试全部通过
-- `scripts/e2e-regression.cjs`：91 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：92 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

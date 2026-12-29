@@ -1,12 +1,12 @@
 <template>
   <a-layout class="layout">
-    <a-layout-sider v-model:collapsed="collapsed" :trigger="null" collapsible :width="232" theme="dark" class="sider">
+    <a-layout-sider v-model:collapsed="collapsed" :trigger="null" collapsible :width="232" theme="light" class="sider">
       <div class="logo" @click="router.push('/dashboard')">
         <span class="logo-mark">L</span>
         <span v-if="!collapsed" class="logo-text">LunarXanadu</span>
       </div>
       <a-menu
-        theme="dark"
+        theme="light"
         mode="inline"
         class="sider-menu"
         :selected-keys="[route.path]"
@@ -18,7 +18,7 @@
       </a-menu>
     </a-layout-sider>
 
-    <a-layout>
+    <a-layout class="main-layout">
       <a-layout-header class="header">
         <div class="header-left">
           <a-button type="text" class="collapse-btn" @click="collapsed = !collapsed">
@@ -534,35 +534,68 @@ async function handleChangePasswordOk() {
   color: var(--lx-text);
 }
 .layout {
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   background: var(--lx-bg-layout);
 }
+.main-layout {
+  height: 100vh;
+  min-width: 0;
+  overflow: hidden;
+}
 .sider {
+  height: 100vh;
+  position: sticky;
+  top: 0;
+  overflow: hidden;
   background: var(--lx-sider-bg, #001529) !important;
 }
 .sider :deep(.ant-layout-sider-children) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   background: var(--lx-sider-bg, #001529) !important;
 }
 .sider-menu {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: transparent !important;
+  border-inline-end: none !important;
+}
+.sider-menu::-webkit-scrollbar {
+  width: 6px;
+}
+.sider-menu::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.35);
+  border-radius: 3px;
 }
 .sider-menu :deep(.ant-menu-sub.ant-menu-inline) {
-  background: rgba(0, 0, 0, 0.18) !important;
+  background: rgba(0, 0, 0, 0.12) !important;
+}
+.sider-menu :deep(.ant-menu-item),
+.sider-menu :deep(.ant-menu-submenu-title) {
+  background-color: transparent !important;
+  color: var(--lx-sider-text, #d9d9d9) !important;
+}
+.sider-menu :deep(.ant-menu-item a),
+.sider-menu :deep(.ant-menu-submenu-arrow) {
+  color: var(--lx-sider-text, #d9d9d9) !important;
+}
+.sider-menu :deep(.ant-menu-item:hover),
+.sider-menu :deep(.ant-menu-item-active),
+.sider-menu :deep(.ant-menu-submenu-title:hover),
+.sider-menu :deep(.ant-menu-submenu-active > .ant-menu-submenu-title),
+.sider-menu :deep(.ant-menu-submenu-open > .ant-menu-submenu-title) {
+  background-color: color-mix(in srgb, var(--lx-primary) 18%, transparent) !important;
 }
 .sider-menu :deep(.ant-menu-item-selected) {
   background-color: var(--lx-primary) !important;
 }
-.sider-menu :deep(.ant-menu-item),
-.sider-menu :deep(.ant-menu-submenu-title),
-.sider-menu :deep(.ant-menu-item a) {
-  color: var(--lx-sider-text, #d9d9d9) !important;
-}
 .sider-menu :deep(.ant-menu-item-selected),
-.sider-menu :deep(.ant-menu-item-selected a),
-.sider-menu :deep(.ant-menu-item:hover),
-.sider-menu :deep(.ant-menu-submenu-title:hover),
-.sider-menu :deep(.ant-menu-submenu-arrow) {
-  color: var(--lx-sider-text, #d9d9d9) !important;
+.sider-menu :deep(.ant-menu-item-selected a) {
+  color: var(--lx-sider-text, #ffffff) !important;
 }
 .logo {
   height: 56px;
@@ -635,6 +668,8 @@ async function handleChangePasswordOk() {
   color: var(--lx-text);
 }
 .content {
+  flex: 1;
+  min-height: 0;
   margin: 16px;
   padding: 16px;
   background: var(--lx-bg-container);
