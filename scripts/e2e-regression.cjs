@@ -126,6 +126,11 @@ function check(condition, name, detail = '') {
     'dashboard statistics rendered',
   );
   check(
+    (await page.locator('[data-testid="dashboard-chart"] canvas').count()) > 0 &&
+      (await page.locator('[data-testid="recent-login-table"]').count()) === 1,
+    'dashboard ECharts and vxe-table rendered',
+  );
+  check(
     dashboardText.includes('系统管理') &&
       dashboardText.includes('职位管理') &&
       dashboardText.includes('日志管理') &&
@@ -233,15 +238,34 @@ function check(condition, name, detail = '') {
   await page.locator('[data-testid="theme-settings"]').click();
   await page.waitForTimeout(350);
   check((await page.locator('[data-testid="theme-panel"]').count()) === 1, 'theme settings panel opens');
+  check(
+    (await page.locator('[data-testid^="theme-color-"]').count()) >= 12,
+    'theme preset palette expanded',
+    String(await page.locator('[data-testid^="theme-color-"]').count()),
+  );
   await page.locator('[data-testid="theme-color-52c41a"]').click();
   await page.waitForTimeout(250);
   const primaryColor = await page.evaluate(() => document.documentElement.style.getPropertyValue('--lx-primary'));
   check(primaryColor === '#52c41a', 'theme color preset applies', primaryColor);
+  await page.locator('[data-testid="sidebar-color-1f1f1f"]').click();
+  await page.waitForTimeout(250);
+  const siderVar = await page.evaluate(() => document.documentElement.style.getPropertyValue('--lx-sider-bg'));
+  const siderBg = await page.locator('.sider').evaluate((el) => getComputedStyle(el).backgroundColor);
+  check(
+    siderVar === '#1f1f1f' && siderBg === 'rgb(31, 31, 31)',
+    'sidebar background color preset applies',
+    `${siderVar}/${siderBg}`,
+  );
   await page.locator('[data-testid="theme-reset"]').click();
   await page.waitForTimeout(300);
   const resetMode = await page.evaluate(() => document.documentElement.dataset.theme);
   const resetColor = await page.evaluate(() => document.documentElement.style.getPropertyValue('--lx-primary'));
-  check(resetMode === 'light' && resetColor === '#1677ff', 'theme reset restores defaults', `${resetMode}/${resetColor}`);
+  const resetSider = await page.evaluate(() => document.documentElement.style.getPropertyValue('--lx-sider-bg'));
+  check(
+    resetMode === 'light' && resetColor === '#1677ff' && resetSider === '#001529',
+    'theme reset restores defaults',
+    `${resetMode}/${resetColor}/${resetSider}`,
+  );
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   await page.locator('.logo').click();

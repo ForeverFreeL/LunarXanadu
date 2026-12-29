@@ -3,7 +3,7 @@
     <a-row :gutter="[16, 16]">
       <a-col :xs="24" :sm="12" :xl="8">
         <a-card :loading="loading">
-          <a-statistic title="用户总数" :value="summary.userCount" suffix="人">
+          <a-statistic title="用户总数" :value="summary.userCount" suffix="个">
             <template #prefix><UserOutlined style="color: #1677ff" /></template>
           </a-statistic>
         </a-card>
@@ -24,7 +24,7 @@
       </a-col>
       <a-col :xs="24" :sm="12" :xl="8">
         <a-card :loading="loading">
-          <a-statistic title="菜单与按钮" :value="summary.menuCount" suffix="项">
+          <a-statistic title="菜单与按钮" :value="summary.menuCount" suffix="个">
             <template #prefix><MenuOutlined style="color: #722ed1" /></template>
           </a-statistic>
         </a-card>
@@ -52,30 +52,40 @@
       </a-col>
     </a-row>
 
+    <a-card title="系统数据概览" style="margin-top: 16px">
+      <div ref="chartRef" class="dashboard-chart" data-testid="dashboard-chart"></div>
+    </a-card>
+
     <a-card title="最近登录" style="margin-top: 16px">
-      <a-table
-        :columns="columns"
-        :data-source="summary.recentLogins"
+      <vxe-table
+        :data="summary.recentLogins"
         :loading="loading"
-        :pagination="false"
-        row-key="id"
         size="small"
+        border
+        stripe
+        :row-config="{ keyField: 'id' }"
+        data-testid="recent-login-table"
       >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'success'">
-            <a-tag :color="record.success ? 'green' : 'red'">{{ record.success ? '成功' : '失败' }}</a-tag>
+        <vxe-column field="account" title="账号" min-width="140" />
+        <vxe-column field="userName" title="姓名" min-width="140" />
+        <vxe-column field="ip" title="IP" min-width="150" />
+        <vxe-column field="success" title="结果" width="90">
+          <template #default="{ row }">
+            <a-tag :color="row.success ? 'green' : 'red'">{{ row.success ? '成功' : '失败' }}</a-tag>
           </template>
-          <template v-else-if="column.key === 'loginTime'">
-            {{ formatTime(record.loginTime) }}
-          </template>
-        </template>
-      </a-table>
+        </vxe-column>
+        <vxe-column field="message" title="说明" min-width="180" />
+        <vxe-column field="loginTime" title="登录时间" width="180">
+          <template #default="{ row }">{{ formatTime(row.loginTime) }}</template>
+        </vxe-column>
+      </vxe-table>
     </a-card>
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import * as echarts from 'echarts';
 import {
   ApartmentOutlined,
   AuditOutlined,
@@ -86,9 +96,13 @@ import {
   UserOutlined,
 } from '@ant-design/icons-vue';
 import { getDashboardSummary } from '../../api/dashboard';
+import { useThemeStore } from '../../stores/theme';
 import { formatTime } from '../../utils/format';
 
+const themeStore = useThemeStore();
 const loading = ref(false);
+const chartRef = ref(null);
+let chart = null;
 const summary = reactive({
   userCount: 0,
   roleCount: 0,
@@ -100,20 +114,69 @@ const summary = reactive({
   recentLogins: [],
 });
 
-const columns = [
-  { title: '账号', dataIndex: 'account', key: 'account', width: 140 },
-  { title: '姓名', dataIndex: 'userName', key: 'userName', width: 140 },
-  { title: 'IP', dataIndex: 'ip', key: 'ip', width: 150 },
-  { title: '结果', dataIndex: 'success', key: 'success', width: 90 },
-  { title: '说明', dataIndex: 'message', key: 'message' },
-  { title: '登录时间', dataIndex: 'loginTime', key: 'loginTime', width: 180 },
-];
+function renderChart() {
+  if (!chartRef.value) {
+    return;
+  }
+  if (!chart) {
+    chart = echarts.init(chartRef.value);
+  }
+  const textColor = themeStore.isDark ? 'rgba(255, 255, 255, 0.75)' : 'rgba(0, 0, 0, 0.75)';
+  const splitLineColor = themeStore.isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)';
+  const names = ['用户', '角色', '职位', '菜单', '机构', '今日登录', '今日操作'];
+  const values = [
+    summary.userCount,
+    summary.roleCount,
+    summary.positionCount,
+    summary.menuCount,
+    summary.orgCount,
+    summary.todayLoginCount,
+    summary.todayOperationCount,
+  ];
+  chart.setOption(
+    {
+      tooltip: { trigger: 'axis' },
+      grid: { left: 50, right: 24, top: 24, bottom: 36 },
+      xAxis: {
+        type: 'category',
+        data: names,
+        axisLabel: { color: textColor },
+        axisLine: { lineStyle: { color: splitLineColor } },
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: { color: textColor },
+        splitLine: { lineStyle: { color: splitLineColor } },
+      },
+      series: [
+        {
+          name: '数量',
+          type: 'bar',
+          data: values,
+          barMaxWidth: 42,
+          itemStyle: {
+            color: themeStore.primaryColor,
+            borderRadius: [6, 6, 0, 0],
+          },
+        },
+      ],
+    },
+    true,
+  );
+}
+
+function handleResize() {
+  chart?.resize();
+}
 
 async function loadData() {
   loading.value = true;
   try {
     const data = await getDashboardSummary();
     Object.assign(summary, data, { recentLogins: data.recentLogins || [] });
+    await nextTick();
+    renderChart();
   } catch {
     // 错误提示由拦截器处理。
   } finally {
@@ -121,5 +184,32 @@ async function loadData() {
   }
 }
 
-onMounted(loadData);
+watch(
+  () => [themeStore.primaryColor, themeStore.isDark],
+  () => {
+    if (chart) {
+      chart.dispose();
+      chart = null;
+    }
+    renderChart();
+  },
+);
+
+onMounted(() => {
+  window.addEventListener('resize', handleResize);
+  loadData();
+});
+
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize);
+  chart?.dispose();
+  chart = null;
+});
 </script>
+
+<style scoped>
+.dashboard-chart {
+  width: 100%;
+  height: 300px;
+}
+</style>

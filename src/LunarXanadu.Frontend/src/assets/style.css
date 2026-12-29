@@ -6,6 +6,7 @@
   --lx-text-secondary: rgba(0, 0, 0, 0.45);
   --lx-border: #f0f0f0;
   --lx-header-bg: #ffffff;
+  --lx-sider-bg: #001529;
 }
 
 html[data-theme='dark'] {

@@ -1,6 +1,6 @@
 <template>
   <a-layout class="layout">
-    <a-layout-sider v-model:collapsed="collapsed" :trigger="null" collapsible :width="232" theme="dark">
+    <a-layout-sider v-model:collapsed="collapsed" :trigger="null" collapsible :width="232" theme="dark" class="sider">
       <div class="logo" @click="router.push('/dashboard')">
         <span class="logo-mark">L</span>
         <span v-if="!collapsed" class="logo-text">LunarXanadu</span>
@@ -8,6 +8,7 @@
       <a-menu
         theme="dark"
         mode="inline"
+        class="sider-menu"
         :selected-keys="[route.path]"
         :open-keys="openKeys"
         @update:open-keys="(keys) => (openKeys = keys)"
@@ -96,6 +97,32 @@
                     :title="preset.name"
                     :data-testid="`theme-color-${preset.value.replace('#', '')}`"
                     @click="themeStore.setPrimaryColor(preset.value)"
+                  />
+                </div>
+                <div class="theme-row">
+                  <span>{{ t('layout.sidebarColor', '菜单栏背景色') }}</span>
+                </div>
+                <div class="theme-colors">
+                  <button
+                    v-for="preset in sidebarPresets"
+                    :key="preset.value"
+                    type="button"
+                    class="theme-color-btn"
+                    :class="{ active: themeStore.siderColor === preset.value }"
+                    :style="{ backgroundColor: preset.value }"
+                    :title="preset.name"
+                    :data-testid="`sidebar-color-${preset.value.replace('#', '')}`"
+                    @click="themeStore.setSiderColor(preset.value)"
+                  />
+                </div>
+                <div class="sidebar-custom-row">
+                  <span class="sidebar-custom-label">{{ t('layout.sidebarCustomColor', '自定义背景色') }}</span>
+                  <input
+                    type="color"
+                    class="sidebar-color-input"
+                    :value="themeStore.siderColor"
+                    data-testid="sidebar-color-custom"
+                    @input="(event) => themeStore.setSiderColor(event.target.value)"
                   />
                 </div>
                 <a-button size="small" block class="theme-reset" data-testid="theme-reset" @click="themeStore.reset()">
@@ -250,7 +277,7 @@ import {
 import SideMenu from './SideMenu.vue';
 import { useUserStore } from '../stores/user';
 import { useNotificationStore } from '../stores/notification';
-import { useThemeStore, themePresets } from '../stores/theme';
+import { useThemeStore, themePresets, sidebarPresets } from '../stores/theme';
 import { useLocaleStore } from '../stores/locale';
 import { changePassword } from '../api/auth';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
@@ -484,6 +511,21 @@ async function handleChangePasswordOk() {
   min-height: 100vh;
   background: var(--lx-bg-layout);
 }
+.sider {
+  background: var(--lx-sider-bg, #001529) !important;
+}
+.sider :deep(.ant-layout-sider-children) {
+  background: var(--lx-sider-bg, #001529) !important;
+}
+.sider-menu {
+  background: transparent !important;
+}
+.sider-menu :deep(.ant-menu-sub.ant-menu-inline) {
+  background: rgba(0, 0, 0, 0.18) !important;
+}
+.sider-menu :deep(.ant-menu-item-selected) {
+  background-color: var(--lx-primary) !important;
+}
 .logo {
   height: 56px;
   display: flex;
@@ -583,7 +625,7 @@ async function handleChangePasswordOk() {
   color: var(--lx-text);
 }
 .theme-panel {
-  width: 230px;
+  width: 252px;
 }
 .theme-row {
   display: flex;
@@ -593,8 +635,28 @@ async function handleChangePasswordOk() {
 }
 .theme-colors {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
+}
+.sidebar-custom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.sidebar-custom-label {
+  font-size: 12px;
+  color: var(--lx-text-secondary);
+}
+.sidebar-color-input {
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--lx-border);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
 }
 .theme-color-btn {
   width: 26px;
