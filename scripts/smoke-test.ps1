@@ -1471,6 +1471,8 @@ $dynamicEcho = Invoke-Api -Method POST -Path "/api/dynamic/demo/echo" -Token $ad
 Assert-True ($dynamicEcho.Status -eq 200 -and $dynamicEcho.Content -match "hello dynamic") "dynamic api invoke echo" ("status=$($dynamicEcho.Status) content=$($dynamicEcho.Content)")
 $loginLogsWithLocation = Invoke-Api -Method GET -Path "/api/system/logs/login?pageIndex=1&pageSize=20" -Token $adminToken
 Assert-True ($loginLogsWithLocation.Status -eq 200 -and ($loginLogsWithLocation.Json.data.items | Where-Object { $_.ipLocation -eq "本机回环" })) "login logs include ip location"
+$esStatus = Invoke-Api -Method GET -Path "/api/monitor/elasticsearch/status" -Token $adminToken
+Assert-True ($esStatus.Status -eq 200 -and $esStatus.Json.data.enabled -eq $false) "elasticsearch adapter configured and disabled by default"
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

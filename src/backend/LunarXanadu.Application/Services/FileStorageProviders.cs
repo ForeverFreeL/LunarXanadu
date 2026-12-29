@@ -76,7 +76,7 @@ public class MinioStorageProvider : IFileStorageProvider
             .Build();
     }
 
-    public string Name => "minio";
+    public string Name => string.IsNullOrWhiteSpace(_settings.Provider) ? "minio" : _settings.Provider.ToLowerInvariant();
 
     public async Task SaveAsync(string storagePath, Stream stream, string contentType, long length, CancellationToken cancellationToken = default)
     {

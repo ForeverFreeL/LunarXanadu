@@ -97,6 +97,9 @@ if (!Path.IsPathRooted(backupSettings.OutputPath))
     backupSettings.OutputPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, backupSettings.OutputPath));
 }
 
+var rabbitMqSettings = builder.Configuration.GetSection("RabbitMQ").Get<RabbitMqSettings>() ?? new RabbitMqSettings();
+var elasticsearchSettings = builder.Configuration.GetSection("Elasticsearch").Get<ElasticsearchSettings>() ?? new ElasticsearchSettings();
+
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
 builder.Services.AddSingleton(fileStorageSettings);
@@ -107,6 +110,8 @@ builder.Services.AddSingleton(codeGenSettings);
 builder.Services.AddSingleton(emailSettings);
 builder.Services.AddSingleton(logArchiveSettings);
 builder.Services.AddSingleton(backupSettings);
+builder.Services.AddSingleton(rabbitMqSettings);
+builder.Services.AddSingleton(elasticsearchSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -196,18 +201,21 @@ builder.Services.AddScoped<EmailTemplateService>();
 builder.Services.AddScoped<IpLocationService>();
 builder.Services.AddScoped<LogArchiveService>();
 builder.Services.AddScoped<BackupService>();
-if (string.Equals(fileStorageSettings.Provider, "Minio", StringComparison.OrdinalIgnoreCase))
+if (string.Equals(fileStorageSettings.Provider, "Local", StringComparison.OrdinalIgnoreCase))
 {
-    builder.Services.AddSingleton<IFileStorageProvider, MinioStorageProvider>();
+    builder.Services.AddSingleton<IFileStorageProvider, LocalStorageProvider>();
 }
 else
 {
-    builder.Services.AddSingleton<IFileStorageProvider, LocalStorageProvider>();
+    // Minio / S3 / Oss / Cos 均通过 S3 兼容协议端点与凭证配置接入
+    builder.Services.AddSingleton<IFileStorageProvider, MinioStorageProvider>();
 }
 builder.Services.AddScoped<TenantService>();
 builder.Services.AddScoped<PluginService>();
 builder.Services.AddScoped<IntegrationConfigService>();
 builder.Services.AddScoped<DemoDynamicApiService>();
+builder.Services.AddSingleton<RabbitMqEventPublisher>();
+builder.Services.AddSingleton<ElasticsearchService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
 builder.Services.AddScoped<IEventHandler<LoginSucceededEvent>, LoginSucceededEventHandler>();
 builder.Services.AddSingleton<ServerMonitorService>();

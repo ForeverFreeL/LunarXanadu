@@ -52,3 +52,25 @@ public class BackupSettings
 {
     public string OutputPath { get; set; } = "Data/backups";
 }
+
+public class RabbitMqSettings
+{
+    public bool Enabled { get; set; }
+    public string Host { get; set; } = "localhost";
+    public int Port { get; set; } = 5672;
+    public string UserName { get; set; } = "guest";
+    public string Password { get; set; } = "guest";
+    public string VirtualHost { get; set; } = "/";
+    public string Exchange { get; set; } = "lunarxanadu.events";
+    public string Queue { get; set; } = "lunarxanadu.events";
+}
+
+public class ElasticsearchSettings
+{
+    public bool Enabled { get; set; }
+    public string Url { get; set; } = "http://localhost:9200";
+    public string Index { get; set; } = "lunarxanadu-logs";
+    public string? UserName { get; set; }
+    public string? Password { get; set; }
+    public string? ApiKey { get; set; }
+}

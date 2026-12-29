@@ -11,19 +11,21 @@ public class LogService
     private readonly ISqlSugarClient _db;
     private readonly ILogger<LogService> _logger;
     private readonly IpLocationService _ipLocationService;
+    private readonly ElasticsearchService _elasticsearch;
 
-    public LogService(ISqlSugarClient db, ILogger<LogService> logger, IpLocationService ipLocationService)
+    public LogService(ISqlSugarClient db, ILogger<LogService> logger, IpLocationService ipLocationService, ElasticsearchService elasticsearch)
     {
         _db = db;
         _logger = logger;
         _ipLocationService = ipLocationService;
+        _elasticsearch = elasticsearch;
     }
 
     public async Task WriteLoginAsync(string? account, string? userName, string? ip, string? userAgent, bool success, string? message, string? traceId)
     {
         try
         {
-            await _db.Insertable(new SysLoginLog
+            var loginLog = new SysLoginLog
             {
                 Account = Truncate(account, 64),
                 UserName = Truncate(userName, 64),
@@ -33,7 +35,9 @@ public class LogService
                 Message = Truncate(message, 256),
                 LoginTime = DateTime.Now,
                 TraceId = Truncate(traceId, 64)
-            }).ExecuteCommandAsync();
+            };
+            await _db.Insertable(loginLog).ExecuteCommandAsync();
+            await _elasticsearch.IndexAsync("login_log", loginLog);
         }
         catch (Exception ex)
         {
@@ -54,6 +58,7 @@ public class LogService
             log.ErrorMessage = Truncate(log.ErrorMessage, 1024);
             log.TraceId = Truncate(log.TraceId, 64);
             await _db.Insertable(log).ExecuteCommandAsync();
+            await _elasticsearch.IndexAsync("operation_log", log);
         }
         catch (Exception ex)
         {

@@ -44,7 +44,9 @@ dotnet run
 可选配置（`appsettings.json` 或环境变量）：
 
 - `Cache:Provider`：`Memory`（默认）或 `Redis`，Redis 连接串为 `Cache:RedisConfiguration`
-- `FileStorage:Provider`：`Local`（默认）或 `Minio`；MinIO 连接参数为 `MinioEndpoint`、`MinioAccessKey`、`MinioSecretKey`、`MinioBucket`、`MinioUseSsl`
+- `FileStorage:Provider`：`Local`（默认）或 `Minio/S3/Oss/Cos`（S3 兼容端点）；连接参数为 `MinioEndpoint`、`MinioAccessKey`、`MinioSecretKey`、`MinioBucket`、`MinioUseSsl`
+- `RabbitMQ:Enabled`、`Host/Port/UserName/Password/VirtualHost/Exchange/Queue`：开启后领域事件同步发布到 RabbitMQ
+- `Elasticsearch:Enabled`、`Url/Index/UserName/Password/ApiKey`：开启后登录/操作日志写入 ES，并提供 `/api/monitor/elasticsearch/search`
 - `RemoteHttp:BaseAddress`、`RemoteHttp:AllowedHosts`：远程请求封装的基地址与 Host 白名单
 - `Snowflake:WorkerId`、`Snowflake:DatacenterId`、`Snowflake:EpochUtc`：雪花 ID 参数
 - `CodeGen:WriteFiles`、`CodeGen:OutputPath`：代码生成是否落盘及输出目录（默认 `Data/generated`）
@@ -145,7 +147,7 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：255 项全部通过
+- 接口冒烟：256 项全部通过
 - 浏览器 E2E：104 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -155,7 +157,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：255 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：256 项接口冒烟测试全部通过
 - `scripts/e2e-regression.cjs`：104 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 

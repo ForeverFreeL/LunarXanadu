@@ -11,11 +11,16 @@ public class InMemoryEventBus : IEventBus
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<InMemoryEventBus> _logger;
+    private readonly LunarXanadu.Application.Services.RabbitMqEventPublisher _rabbitMq;
 
-    public InMemoryEventBus(IServiceScopeFactory scopeFactory, ILogger<InMemoryEventBus> logger)
+    public InMemoryEventBus(
+        IServiceScopeFactory scopeFactory,
+        ILogger<InMemoryEventBus> logger,
+        LunarXanadu.Application.Services.RabbitMqEventPublisher rabbitMq)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _rabbitMq = rabbitMq;
     }
 
     public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
@@ -72,6 +77,8 @@ public class InMemoryEventBus : IEventBus
         {
             _logger.LogError(ex, "发布领域事件失败 Event={EventName}", eventName);
         }
+
+        await _rabbitMq.PublishAsync(eventName, payload);
     }
 
     private static string? Truncate(string? value, int maxLength)

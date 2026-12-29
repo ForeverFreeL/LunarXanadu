@@ -54,7 +54,7 @@
 | 系统配置 | 参数配置、分组、内置保护 | ✅ | V1 |
 | 公告管理 | 系统通知公告、SignalR 实时通知 | ✅ 公告 CRUD/发布/关闭，发布写入站内消息并推送 `NoticePublished` | V3 |
 | 文件管理 | 本地上传、下载、预览 | ✅ 本地存储上传/下载/列表/删除 | V2 |
-| 对象存储 | 阿里云 OSS、腾讯 COS、MinIO 等 | 🔨 已实现存储 Provider 抽象与本地/MinIO（S3 兼容）适配；OSS/COS 专用适配待后续 | V3 |
+| 对象存储 | 阿里云 OSS、腾讯 COS、MinIO 等 | ✅ 存储 Provider 抽象，本地 + S3 兼容端点适配（MinIO/S3/OSS/COS 通过端点与凭证配置） | V3 |
 | 导入导出 | Excel 导入导出、模板下载 | ✅ 用户导出与 .xlsx 导入（成功/失败明细） | V2 |
 | 打印模板 | 基于模板的打印/PDF | 🗓 | V4 |
 | 访问日志 | 登录/退出日志查询 | ✅ | V1 |
@@ -80,7 +80,7 @@
 | 参数校验 | DataAnnotations 统一校验 | ✅ | V1 |
 | 请求追踪 | TraceId 贯穿日志和响应 | ✅ | V1 |
 | 缓存抽象 | 内存/Redis 缓存封装 | ✅ `ICacheService`，`Cache:Provider` 切换 Memory/Redis | V2 |
-| 事件总线 | 进程内事件、MQ 事件 | ✅ `IEventBus` 进程内实现、事件持久化到 `sys_domain_event`、订阅者分发；MQ 事件待后续 | V3 |
+| 事件总线 | 进程内事件、MQ 事件 | ✅ `IEventBus` 进程内实现、事件持久化、订阅者分发，并支持 RabbitMQ 可选发布（`RabbitMQ:Enabled`） | V3 |
 | 远程请求封装 | HttpClient 统一封装 | ✅ `IHttpClientService`，支持相对路径、Host 白名单、超时与结构化日志 | V2 |
 | 定时任务 | Cron 调度、执行日志、暂停恢复 | ✅ 5 段 Cron 解析与预览、增删改查、暂停/恢复、立即执行、执行日志、后台调度器 | V3 |
 | 分布式 ID | 雪花 ID 等 | ✅ `ISnowflakeIdGenerator`，WorkerId/DatacenterId/EpochUtc 可配置、时钟回拨保护 | V2 |
