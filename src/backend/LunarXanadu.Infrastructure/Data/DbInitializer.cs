@@ -91,6 +91,48 @@ public static class DbInitializer
         await EnsureV7SeedAsync(db);
         await EnsureV8SeedAsync(db);
         await EnsureV9SeedAsync(db);
+        await EnsureV10SeedAsync(db);
+    }
+
+    private static async Task EnsureV10SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Robot.List && !x.IsDeleted))
+            {
+                var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
+                var menuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = systemDir?.Id ?? 0, Name = "机器人通知", Type = 2, Path = "/system/robot", Component = "system/robot/index",
+                    PermissionCode = PermissionCodes.Robot.List, Icon = "NotificationOutlined", Sort = 17, Visible = true, KeepAlive = true,
+                    IsExternal = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                var btnId = await db.Insertable(new SysMenu
+                {
+                    ParentId = menuId, Name = "发送测试", Type = 3, PermissionCode = PermissionCodes.Robot.Send, Sort = 1,
+                    Visible = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
+                if (superRole is not null)
+                {
+                    await db.Insertable(new[] { menuId, btnId }.Select(id => new SysRoleMenu { RoleId = superRole.Id, MenuId = id, CreateTime = now }).ToList()).ExecuteCommandAsync();
+                }
+            }
+            var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "4.1.0")
+            {
+                versionConfig.ConfigValue = "4.1.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureV9SeedAsync(ISqlSugarClient db)

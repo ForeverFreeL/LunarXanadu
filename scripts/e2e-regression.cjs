@@ -184,6 +184,7 @@ function check(condition, name, detail = '') {
     ['/system/email', '邮件发送'],
     ['/system/email-template', '邮件模板'],
     ['/system/sms', '短信发送'],
+    ['/system/robot', '机器人通知'],
     ['/system/ip-location', 'IP归属地'],
     ['/system/extension', '平台扩展'],
     ['/message', '消息中心'],
@@ -834,6 +835,17 @@ function check(condition, name, detail = '') {
     check((await smsRow.innerText()).includes('成功'), 'sms log visible via UI');
   } catch (error) {
     fail('sms UI scenario', error.message);
+  }
+
+  // 机器人通知页面
+  try {
+    await page.goto(`${frontendUrl}/system/robot`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(500);
+    await page.locator('[data-testid="robot-send"]').click();
+    await page.locator('[data-testid="robot-result"]').waitFor({ state: 'visible', timeout: 5000 });
+    check((await page.locator('[data-testid="robot-result"]').innerText()).includes('Log'), 'robot notify test via UI');
+  } catch (error) {
+    fail('robot notify UI scenario', error.message);
   }
 
   // V8：平台扩展页面

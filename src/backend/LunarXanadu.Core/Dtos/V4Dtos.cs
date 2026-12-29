@@ -27,6 +27,13 @@ public class SendSmsRequest
     [Required(ErrorMessage = "短信内容不能为空")]
     [StringLength(500)] public string Content { get; set; } = string.Empty;
 }
+public class RobotConfigDto { public string Mode { get; set; } = "Log"; public bool DingTalkConfigured { get; set; } public bool WeComConfigured { get; set; } }
+public class RobotTestRequest
+{
+    [Required(ErrorMessage = "渠道不能为空")] public string Channel { get; set; } = "dingtalk";
+    [Required(ErrorMessage = "消息内容不能为空")] [StringLength(2000)] public string Content { get; set; } = string.Empty;
+}
+public class RobotTestResultDto { public string Channel { get; set; } = string.Empty; public string Mode { get; set; } = string.Empty; public string Message { get; set; } = string.Empty; }
 public class OAuthProviderDto { public string Name { get; set; } = string.Empty; public bool Enabled { get; set; } }
 public class OAuthUrlDto { public string Url { get; set; } = string.Empty; }
 public class TotpSetupDto { public string Secret { get; set; } = string.Empty; public string OtpauthUri { get; set; } = string.Empty; }

@@ -145,6 +145,12 @@ public static class PermissionCodes
         public const string Send = "system:sms:send";
     }
 
+    public static class Robot
+    {
+        public const string List = "system:robot:list";
+        public const string Send = "system:robot:send";
+    }
+
     public static class Extension
     {
         public const string TenantList = "system:tenant:list";

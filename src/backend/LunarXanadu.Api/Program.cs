@@ -101,6 +101,7 @@ var rabbitMqSettings = builder.Configuration.GetSection("RabbitMQ").Get<RabbitMq
 var elasticsearchSettings = builder.Configuration.GetSection("Elasticsearch").Get<ElasticsearchSettings>() ?? new ElasticsearchSettings();
 var smsSettings = builder.Configuration.GetSection("Sms").Get<SmsSettings>() ?? new SmsSettings();
 var oauthSettings = builder.Configuration.GetSection("OAuth").Get<OAuthSettings>() ?? new OAuthSettings();
+var robotNotifySettings = builder.Configuration.GetSection("RobotNotify").Get<RobotNotifySettings>() ?? new RobotNotifySettings();
 
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
@@ -116,6 +117,7 @@ builder.Services.AddSingleton(rabbitMqSettings);
 builder.Services.AddSingleton(elasticsearchSettings);
 builder.Services.AddSingleton(smsSettings);
 builder.Services.AddSingleton(oauthSettings);
+builder.Services.AddSingleton(robotNotifySettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -213,6 +215,7 @@ builder.Services.AddScoped<DemoDynamicApiService>();
 builder.Services.AddScoped<TotpService>();
 builder.Services.AddScoped<SmsService>();
 builder.Services.AddScoped<OAuthService>();
+builder.Services.AddScoped<RobotNotifyService>();
 builder.Services.AddSingleton<RabbitMqEventPublisher>();
 builder.Services.AddScoped<ElasticsearchService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();

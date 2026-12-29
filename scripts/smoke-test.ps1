@@ -1510,6 +1510,13 @@ for ($i = 0; $i -lt 20; $i++) {
 }
 Assert-True ($emailTaskCreate2.Status -eq 200 -and $emailTaskData2.status -eq 2 -and $emailTaskData2.result -like "email sent*") "async email task succeeds" ("status=$($emailTaskData2.status) result=$($emailTaskData2.result)")
 
+$robotConfig = Invoke-Api -Method GET -Path "/api/system/robots/config" -Token $adminToken
+Assert-True ($robotConfig.Status -eq 200 -and $robotConfig.Json.data.mode -eq "Log") "robot config available"
+$robotTest = Invoke-Api -Method POST -Path "/api/system/robots/test" -Token $adminToken -Body @{ channel = "dingtalk"; content = "smoke robot message" }
+Assert-True ($robotTest.Status -eq 200 -and $robotTest.Json.data.mode -eq "Log") "robot notify log mode"
+$robotBad = Invoke-Api -Method POST -Path "/api/system/robots/test" -Token $adminToken -Body @{ channel = "unknown"; content = "bad" }
+Assert-True ($robotBad.Status -eq 400) "robot unknown channel rejected"
+
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
     Assert-True ($deleteCreated.Status -eq 200) "cleanup created user"

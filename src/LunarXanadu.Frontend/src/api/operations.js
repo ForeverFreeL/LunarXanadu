@@ -37,6 +37,10 @@ export const getEmailConfig = () => http.get('/system/emails/config');
 export const getEmailLogs = (params) => http.get('/system/emails', { params });
 export const sendEmail = (data) => http.post('/system/emails/send', data);
 
+// 机器人通知
+export const getRobotConfig = () => http.get('/system/robots/config');
+export const testRobotNotify = (data) => http.post('/system/robots/test', data);
+
 // 短信发送
 export const getSmsConfig = () => http.get('/system/sms/config');
 export const getSmsLogs = (params) => http.get('/system/sms', { params });
