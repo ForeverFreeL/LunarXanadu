@@ -250,7 +250,7 @@
       </a-layout-header>
 
       <!-- 历史打开记录标签栏：位于页头下方独立成栏，记录访问过的页面标签，支持点击切换与关闭并持久化到本地存储 -->
-      <div class="route-tabs-bar" data-testid="route-history-tabs">
+      <div ref="routeTabsBarRef" class="route-tabs-bar" data-testid="route-history-tabs">
         <div
           v-for="tab in historyTabs"
           :key="tab.path"
@@ -573,6 +573,7 @@ onMounted(() => {
   startOnlineHeartbeat();
   loadTenants();
   document.addEventListener('click', handleDocumentClick);
+  scrollActiveTabIntoView();
   // 登录接口在密码过期/首次登录等场景会写入该标记，这里读取后立即清除，防止刷新后重复弹窗。
   if (localStorage.getItem('lunarxanadu_force_password_change') === '1') {
     localStorage.removeItem('lunarxanadu_force_password_change');
@@ -597,6 +598,8 @@ const menuSearchKeyword = ref('');
 const menuSearchOpen = ref(false);
 // 菜单搜索框 DOM 引用：用于判断点击是否发生在搜索框外部以关闭下拉面板
 const menuSearchBoxRef = ref(null);
+// 历史打开记录标签栏 DOM 引用：用于在新增标签或切换页面时自动横向滚动使当前标签保持可见
+const routeTabsBarRef = ref(null);
 
 // 从 localStorage 读取历史打开页面记录，过滤非法结构；存储损坏时安全降级为空数组
 function loadHistoryTabs() {
@@ -679,6 +682,26 @@ function addHistoryTab(path) {
   saveHistoryTabs();
 }
 
+/**
+ * 将当前激活的历史标签滚动到可视区域内：当标签数量超出标签栏宽度时，
+ * 自动向右滚动保证新打开的页面标签和当前页面标签始终可见，避免被隐藏在滚动区域外。
+ */
+function scrollActiveTabIntoView() {
+  nextTick(() => {
+    const bar = routeTabsBarRef.value;
+    if (!bar) return;
+    const active = bar.querySelector('.history-tab.is-active');
+    if (!active) return;
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    if (left < bar.scrollLeft) {
+      bar.scrollTo({ left: Math.max(0, left - 12) });
+    } else if (right > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollTo({ left: right - bar.clientWidth + 12 });
+    }
+  });
+}
+
 // 点击历史标签在当前页面跳转到对应功能页面
 function goHistoryTab(tab) {
   if (route.path !== tab.path) {
@@ -757,6 +780,7 @@ watch(
   (path) => {
     addHistoryTab(path);
     menuSearchOpen.value = false;
+    scrollActiveTabIntoView();
   },
   { immediate: true },
 );
@@ -1072,6 +1096,7 @@ async function handleChangePasswordOk() {
 
 /* 历史打开记录标签栏：独立位于页头与内容区之间，横向滚动展示已访问页面并隐藏滚动条 */
 .route-tabs-bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;

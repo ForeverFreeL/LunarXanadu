@@ -227,11 +227,20 @@ async function clickRowAction(page, anchorRow, action) {
     check(text.includes(title) && !page.url().endsWith('/404'), `route ${route}`);
   }
 
-  // 顶部历史打开记录标签栏：展示已访问页面记录
+  // 顶部历史打开记录标签栏：展示已访问页面记录，并自动滚动保证当前新打开标签在可视区域内
   check(
     (await page.locator('[data-testid="route-history-tabs"] .history-tab').count()) > 1,
     'route history tabs show opened pages',
   );
+  const activeHistoryTabVisible = await page.evaluate(() => {
+    const bar = document.querySelector('[data-testid="route-history-tabs"]');
+    const active = bar?.querySelector('.history-tab.is-active');
+    if (!bar || !active) return false;
+    const barRect = bar.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    return activeRect.left >= barRect.left - 1 && activeRect.right <= barRect.right + 1;
+  });
+  check(activeHistoryTabVisible, 'active route history tab scrolled into view');
   // 顶部菜单搜索：输入关键字显示匹配菜单下拉项，点击后在当前页面跳转
   await page.locator('[data-testid="menu-search-input"]').fill('用户管理');
   await page.waitForTimeout(300);
