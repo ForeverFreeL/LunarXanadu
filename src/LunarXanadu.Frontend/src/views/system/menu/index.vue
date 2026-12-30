@@ -47,36 +47,47 @@
           <template v-else-if="column.key === 'type'">
             <a-tag :color="typeColors[record.type] || 'default'">{{ typeLabels[record.type] || '未知' }}</a-tag>
           </template>
-          <!-- 路由路径：页面菜单渲染为可点击链接，点击后在新标签页直接打开对应功能页面 -->
+          <!-- 路由路径：页面菜单渲染为可点击链接，点击后在当前页面直接跳转到对应功能页面 -->
           <template v-else-if="column.key === 'path'">
             <a
               v-if="record.type === 2 && record.path"
               class="menu-path-link"
               :href="resolveMenuPathHref(record)"
-              target="_blank"
-              rel="noopener noreferrer"
               :title="`打开 ${record.path}`"
-              @click.stop
+              @click.prevent.stop="openMenuPage(record)"
             >
               {{ record.path }}
             </a>
             <span v-else>{{ record.path || '-' }}</span>
           </template>
-          <!-- 排序：具备菜单编辑权限时直接行内输入新排序值，失焦或回车后立即保存并刷新菜单树 -->
+          <!-- 排序：默认展示数字，点击后切换为输入框；失焦或回车保存，Esc 取消，避免列表默认堆满输入框 -->
           <template v-else-if="column.key === 'sort'">
-            <a-input-number
-              v-if="can('system:menu:update')"
-              v-model:value="record.sort"
-              size="small"
-              :min="0"
-              :max="999999"
-              :precision="0"
-              style="width: 80px"
-              data-testid="menu-sort-input"
-              @click.stop
-              @blur="handleInlineSortChange(record)"
-              @keyup.enter="handleInlineSortChange(record)"
-            />
+            <template v-if="can('system:menu:update')">
+              <a-input-number
+                v-if="editingSortId === record.id"
+                v-model:value="editingSortValue"
+                size="small"
+                :min="0"
+                :max="999999"
+                :precision="0"
+                :disabled="sortSaving"
+                style="width: 80px"
+                data-testid="menu-sort-input"
+                @click.stop
+                @blur="commitInlineSort(record)"
+                @keyup.enter.stop="commitInlineSort(record)"
+                @keyup.esc="cancelInlineSort"
+              />
+              <span
+                v-else
+                class="menu-sort-display"
+                data-testid="menu-sort-display"
+                title="点击修改排序"
+                @click.stop="startInlineSortEdit(record)"
+              >
+                {{ record.sort }}
+              </span>
+            </template>
             <span v-else>{{ record.sort }}</span>
           </template>
           <template v-else-if="column.key === 'visible'">
@@ -397,7 +408,7 @@
 
 <script setup>
 // ===== 脚本逻辑：树形菜单维护、父菜单树选择转换与权限码配置 =====
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons-vue';
@@ -574,8 +585,12 @@ const rules = {
 
 // 行内排序保存前的原始值映射（菜单 ID -> 最近一次成功保存的排序值），用于变更判断与失败回滚
 const savedSortMap = new Map();
-// 正在提交行内排序的菜单 ID 集合，避免回车与失焦连续触发重复保存请求
-const inlineSortSavingIds = new Set();
+// 当前正在行内编辑排序的菜单 ID，为 null 时排序列展示普通数字而不是输入框
+const editingSortId = ref(null);
+// 当前行内编辑中的排序草稿值
+const editingSortValue = ref(0);
+// 排序行内保存提交中标记，防止回车与失焦同时触发重复保存
+const sortSaving = ref(false);
 
 // 递归记录菜单树中每个节点的当前排序值，加载菜单树后调用
 function rememberMenuSorts(nodes) {
@@ -593,6 +608,17 @@ function resolveMenuPathHref(record) {
   if (!path) return '#';
   if (/^https?:\/\//i.test(path)) return path;
   return router.resolve(path).href;
+}
+
+// 点击路由路径后在当前页面直接跳转到对应功能页面：站内路由走前端路由跳转，外链在当前页打开
+function openMenuPage(record) {
+  const path = String(record.path || '').trim();
+  if (!path) return;
+  if (/^https?:\/\//i.test(path)) {
+    window.location.assign(path);
+    return;
+  }
+  router.push(path);
 }
 
 // 构造行内修改排序提交给更新菜单接口的完整请求体：保留当前行其他配置（含编码规则）不变，仅覆盖排序值
@@ -618,29 +644,52 @@ function buildMenuPayloadForSort(record, sort) {
   };
 }
 
-// 行内排序修改：失焦或回车后校验非负整数并调用更新菜单接口，成功后刷新菜单树，失败时恢复原排序值
-async function handleInlineSortChange(record) {
-  if (!can('system:menu:update') || inlineSortSavingIds.has(record.id)) return;
+// 点击排序数字进入行内编辑：记录当前编辑行与草稿值，并聚焦输入框方便直接修改
+function startInlineSortEdit(record) {
+  if (!can('system:menu:update') || sortSaving.value) return;
+  editingSortId.value = record.id;
+  editingSortValue.value = Number(record.sort) || 0;
+  nextTick(() => {
+    const input = document.querySelector('[data-testid="menu-sort-input"] input');
+    if (input) {
+      input.focus();
+      input.select?.();
+    }
+  });
+}
+
+// 取消行内排序编辑：按 Esc 或校验不通过时退出输入框状态，不改动原排序值
+function cancelInlineSort() {
+  if (sortSaving.value) return;
+  editingSortId.value = null;
+}
+
+// 提交行内排序修改：失焦或回车时校验非负整数并调用更新菜单接口，成功后刷新菜单树，失败时恢复显示原值
+async function commitInlineSort(record) {
+  if (editingSortId.value !== record.id || sortSaving.value) return;
   const previousSort = savedSortMap.get(record.id) ?? 0;
-  const rawSort = Number(record.sort);
+  const rawSort = Number(editingSortValue.value);
   if (!Number.isFinite(rawSort) || rawSort < 0) {
-    record.sort = previousSort;
     message.warning('排序值必须为大于等于 0 的数字');
+    editingSortId.value = null;
     return;
   }
   const nextSort = Math.trunc(rawSort);
-  record.sort = nextSort;
-  if (nextSort === previousSort) return;
-  inlineSortSavingIds.add(record.id);
+  if (nextSort === previousSort) {
+    editingSortId.value = null;
+    return;
+  }
+  sortSaving.value = true;
   try {
     await updateMenu(record.id, buildMenuPayloadForSort(record, nextSort));
     savedSortMap.set(record.id, nextSort);
+    editingSortId.value = null;
     message.success('排序已更新');
     await loadData();
   } catch {
-    record.sort = previousSort;
+    editingSortId.value = null;
   } finally {
-    inlineSortSavingIds.delete(record.id);
+    sortSaving.value = false;
   }
 }
 
@@ -1014,6 +1063,21 @@ onMounted(loadData);
 }
 .menu-path-link:hover {
   text-decoration: underline;
+}
+
+/* 排序数字展示态：默认只显示数字，悬停呈现可点击编辑提示，点击后切换为输入框 */
+.menu-sort-display {
+  display: inline-block;
+  min-width: 36px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+.menu-sort-display:hover {
+  background: rgba(22, 119, 255, 0.08);
+  color: #1677ff;
 }
 
 /* 页面选项开关组：横向紧凑排列显示/缓存/外链开关 */
