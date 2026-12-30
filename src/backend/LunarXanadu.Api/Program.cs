@@ -302,6 +302,7 @@ builder.Services.AddScoped<OAuthService>();
 builder.Services.AddScoped<RobotNotifyService>();
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddScoped<FormService>();
+builder.Services.AddScoped<PrintDataSourceService>();
 builder.Services.AddScoped<PrintTemplateService>();
 builder.Services.AddScoped<WechatService>();
 builder.Services.AddScoped<PaymentService>();

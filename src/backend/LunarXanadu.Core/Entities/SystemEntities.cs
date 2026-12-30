@@ -321,6 +321,19 @@ public class SysMenu : GlobalEntityBase
     /// </summary>
     [SugarColumn(ColumnName = "code_rule", Length = 512, IsNullable = true)]
     public string? CodeRule { get; set; }
+
+    /// <summary>
+    /// 菜单绑定的数据对象类型：table 表示数据表、view 表示数据库视图、为空表示未绑定；
+    /// 打印模板绑定菜单后通过该数据源读取字段与记录数据。
+    /// </summary>
+    [SugarColumn(ColumnName = "data_source_type", Length = 16, IsNullable = true)]
+    public string? DataSourceType { get; set; }
+
+    /// <summary>
+    /// 菜单绑定的数据表名或数据库视图名（SQLite 实际对象名），仅当 DataSourceType 非空时生效。
+    /// </summary>
+    [SugarColumn(ColumnName = "data_source_name", Length = 128, IsNullable = true)]
+    public string? DataSourceName { get; set; }
 }
 
 /// <summary>

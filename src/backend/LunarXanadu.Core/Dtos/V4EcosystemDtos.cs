@@ -210,6 +210,10 @@ public class PrintTemplateDto
     /// 模板最近一次修改时间，新增后未修改时为 null。
     /// </summary>
     public DateTime? UpdateTime { get; set; }
+    /// <summary>结构化模板绑定的菜单主键，为空表示兼容旧版 HTML 模板。</summary>
+    public long? MenuId { get; set; }
+    /// <summary>结构化模板布局配置，为空表示兼容旧版 HTML 模板。</summary>
+    public PrintLayoutConfig? LayoutConfig { get; set; }
 }
 
 /// <summary>
@@ -233,11 +237,16 @@ public class SavePrintTemplateRequest
     public string Code { get; set; } = string.Empty;
 
     /// <summary>
-    /// 模板 HTML 内容，必填，最长 50000 个字符，保存时去除首尾空白；支持 {{变量名}} 占位符。
+    /// 兼容旧版 HTML 模板内容，最长 50000 个字符；未提供结构化 LayoutConfig 时必填，支持 {{变量名}} 占位符。
     /// </summary>
-    [Required(ErrorMessage = "模板内容不能为空")]
     [StringLength(50000, ErrorMessage = "模板内容长度不能超过 50000")]
     public string Content { get; set; } = string.Empty;
+
+    /// <summary>结构化模板绑定的菜单主键；配置 LayoutConfig 时必填且菜单需已绑定数据表或视图。</summary>
+    public long? MenuId { get; set; }
+
+    /// <summary>结构化打印模板布局配置；提供时按绑定菜单的数据源渲染字段与明细表格。</summary>
+    public PrintLayoutConfig? LayoutConfig { get; set; }
 
     /// <summary>
     /// 模板备注说明，可选，最长 500 个字符，保存时去除首尾空白。
@@ -267,6 +276,9 @@ public class PrintRenderRequest
     /// 模板占位符变量字典，键为 {{}} 中的变量名（匹配时忽略大小写），值为待替换文本；值为空按空字符串处理，变量值写入模板前会进行 HTML 编码防止标签/脚本注入。
     /// </summary>
     public Dictionary<string, string>? Variables { get; set; }
+
+    /// <summary>结构化模板按数据源主键打印单条记录时的记录 ID；留空时取数据源前 50 条用于预览/列表打印。</summary>
+    public long? RecordId { get; set; }
 }
 
 /// <summary>

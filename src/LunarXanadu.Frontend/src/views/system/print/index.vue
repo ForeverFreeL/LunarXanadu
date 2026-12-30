@@ -1,8 +1,11 @@
 <!--
   页面说明：系统管理 - 打印模板管理页（src/LunarXanadu.Frontend/src/views/system/print/index.vue）
-  对应后端：Ecosystem API 的 /system/print-templates 系列接口（分页列表、创建、更新、删除、模板渲染、PDF 渲染）
-  核心流程：分页维护 HTML 打印模板（支持 {{变量}} 占位符）；编辑弹窗维护名称、编码、HTML 内容、状态与备注；
-           预览弹窗输入变量 JSON 后调用后端渲染得到 HTML 写入 iframe 预览，支持浏览器打印当前 iframe 与导出 PDF 下载。
+  对应后端：/system/print-templates 系列接口（分页列表、创建、更新、删除、模板渲染、PDF 渲染、
+            可绑定菜单清单、菜单数据源字段与样例数据、设计器即时预览）
+  核心流程：支持“可视化设计”与“HTML模板（兼容旧版）”两种模式；
+            可视化设计通过绑定已配置数据表/数据库视图的页面菜单，读取字段后配置纸张、标题、
+            信息区字段、明细表格列与页脚，实时预览并保存 layoutConfig，打印时由后端按数据源渲染；
+            旧版 HTML 模板保留 {{变量}} 占位符渲染，预览弹窗支持变量 JSON 编辑、浏览器打印与服务端导出 PDF。
 -->
 <template>
   <div>
@@ -29,14 +32,14 @@
         </div>
       </div>
 
-      <!-- 打印模板分页表格：展示模板名称、编码、备注、状态与创建时间，操作列按权限提供预览打印、编辑与删除 -->
+      <!-- 打印模板分页表格：展示模板名称、编码、类型、绑定菜单、备注、状态与创建时间，操作列按权限提供预览打印、编辑与删除 -->
       <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
         :loading="loading"
         :pagination="pagination"
-        :scroll="{ x: 980 }"
+        :scroll="{ x: 1180 }"
         @change="handleTableChange"
       >
         <template #toolbar-buttons>
@@ -46,7 +49,13 @@
           </a-button>
         </template>
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'status'">
+          <template v-if="column.key === 'mode'">
+            <a-tag :color="record.layoutConfig ? 'blue' : 'default'">{{ record.layoutConfig ? '可视化设计' : 'HTML模板' }}</a-tag>
+          </template>
+          <template v-else-if="column.key === 'boundMenu'">
+            <span>{{ menuNameOf(record.menuId) }}</span>
+          </template>
+          <template v-else-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '停用' }}</a-tag>
           </template>
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
@@ -63,37 +72,197 @@
       </app-data-table>
     </a-card>
 
-    <!-- 打印模板编辑弹窗：维护模板名称、编码、HTML 内容（含 {{变量}} 占位符）、启用状态与备注 -->
+    <!-- 打印模板编辑弹窗：顶部为基本信息与模板模式切换，下方按模式展示可视化设计器或旧版 HTML 编辑区 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增打印模板' : '编辑打印模板'"
-      width="820px"
+      width="1180px"
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form layout="vertical">
         <a-row :gutter="16">
-          <a-col :span="12">
+          <a-col :span="8">
             <a-form-item label="模板名称" required>
               <a-input v-model:value="form.name" :maxlength="128" data-testid="print-name" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :span="8">
             <a-form-item label="模板编码" required>
               <a-input v-model:value="form.code" :maxlength="64" placeholder="字母、数字、下划线和短横线" data-testid="print-code" />
             </a-form-item>
           </a-col>
+          <a-col :span="8">
+            <a-form-item label="模板模式">
+              <a-radio-group v-model:value="form.mode" option-type="button" data-testid="print-mode">
+                <a-radio-button value="design">可视化设计</a-radio-button>
+                <a-radio-button value="html">HTML模板</a-radio-button>
+              </a-radio-group>
+            </a-form-item>
+          </a-col>
         </a-row>
-        <a-form-item label="模板内容（HTML，支持 {{变量}} 占位符）" required>
-          <a-textarea
-            v-model:value="form.content"
-            :rows="12"
-            :maxlength="50000"
-            placeholder="<h1>{{title}}</h1><p>姓名：{{name}}</p>"
-            data-testid="print-content"
-          />
-        </a-form-item>
+
+        <!-- 可视化设计器：左侧字段面板、中间布局配置、右侧实时预览 -->
+        <div v-if="form.mode === 'design'" class="designer" data-testid="print-designer">
+          <div class="designer-head">
+            <div class="designer-head-item">
+              <span class="designer-label">绑定菜单</span>
+              <a-select
+                v-model:value="form.menuId"
+                show-search
+                allow-clear
+                :loading="designer.menusLoading"
+                :options="menuOptions"
+                option-filter-prop="label"
+                placeholder="选择已绑定数据表/视图的页面菜单"
+                style="width: 360px"
+                data-testid="print-menu-select"
+              />
+            </div>
+            <div v-if="designer.source" class="designer-source">
+              数据源：{{ designer.source.dataSourceType === 'view' ? '视图' : '数据表' }} / {{ designer.source.dataSourceName }}
+              （{{ designer.source.fields.length }} 个字段）
+            </div>
+            <div class="designer-head-actions">
+              <a-button size="small" :loading="designer.previewLoading" data-testid="print-refresh-preview" @click="renderDesignPreview">刷新预览</a-button>
+            </div>
+          </div>
+
+          <div class="designer-body">
+            <!-- 字段面板：展示绑定数据源的全部字段，可点击或拖拽加入信息区或明细表格 -->
+            <div class="designer-panel field-panel">
+              <div class="designer-panel-title">字段面板</div>
+              <div v-if="!form.menuId" class="designer-empty">请先选择绑定菜单，菜单需在“菜单管理 - 数据绑定”配置数据表或视图</div>
+              <div v-else-if="!designer.source?.fields?.length" class="designer-empty">当前菜单暂无字段元数据</div>
+              <div v-else class="field-list" data-testid="print-field-list">
+                <div
+                  v-for="field in designer.source.fields"
+                  :key="field.name"
+                  class="field-item"
+                  draggable="true"
+                  @dragstart="onFieldDragStart($event, field)"
+                >
+                  <div class="field-item-main">
+                    <span class="field-name">{{ field.name }}</span>
+                    <span class="field-comment">{{ field.comment || field.dataType }}</span>
+                  </div>
+                  <div class="field-item-actions">
+                    <a-tooltip title="加入信息区">
+                      <a-button size="small" type="link" data-testid="print-add-info" @click="addInfoField(field)">+信息</a-button>
+                    </a-tooltip>
+                    <a-tooltip title="加入明细表格">
+                      <a-button size="small" type="link" data-testid="print-add-column" @click="addTableColumn(field)">+表格</a-button>
+                    </a-tooltip>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 中间配置区：纸张与页脚、信息区字段、明细表格列 -->
+            <div class="designer-panel config-panel">
+              <div class="designer-panel-title">纸张与标题</div>
+              <a-row :gutter="10">
+                <a-col :span="8">
+                  <div class="designer-label">纸张大小</div>
+                  <a-select v-model:value="form.layout.paperSize" :options="paperOptions" style="width: 100%" />
+                </a-col>
+                <a-col :span="8">
+                  <div class="designer-label">纸张方向</div>
+                  <a-select v-model:value="form.layout.orientation" :options="orientationOptions" style="width: 100%" />
+                </a-col>
+                <a-col :span="8">
+                  <div class="designer-label">页边距（毫米）</div>
+                  <a-input-number v-model:value="form.layout.marginMm" :min="5" :max="40" style="width: 100%" />
+                </a-col>
+              </a-row>
+              <a-row :gutter="10" style="margin-top: 10px">
+                <a-col :span="12">
+                  <div class="designer-label">打印标题（支持 &#123;字段名&#125; 占位符）</div>
+                  <a-input v-model:value="form.layout.title" :maxlength="200" placeholder="如：销售订单打印" />
+                </a-col>
+                <a-col :span="12">
+                  <div class="designer-label">页脚文本</div>
+                  <a-input v-model:value="form.layout.footerText" :maxlength="500" placeholder="如：本单据仅供内部使用" />
+                </a-col>
+              </a-row>
+              <div class="designer-switches">
+                <span>显示打印时间 <a-switch v-model:checked="form.layout.showPrintTime" size="small" /></span>
+                <span>显示页码 <a-switch v-model:checked="form.layout.showPageNumber" size="small" /></span>
+              </div>
+
+              <!-- 信息区字段配置：两列网格输出，取单条记录字段值 -->
+              <div class="designer-section-head">
+                <span class="designer-panel-title">信息区字段（{{ form.layout.infoFields.length }}）</span>
+                <span class="designer-tip">可在左侧字段面板点击“+信息”或拖拽到本区域</span>
+              </div>
+              <div class="drop-zone" data-testid="print-info-fields" @dragover.prevent @drop="onDropInfo">
+                <div v-if="!form.layout.infoFields.length" class="designer-empty small">暂未配置信息区字段</div>
+                <div v-for="(item, index) in form.layout.infoFields" :key="`info-${index}-${item.field}`" class="config-row info-row">
+                  <span class="config-field">{{ item.field }}</span>
+                  <a-input v-model:value="item.label" size="small" placeholder="显示标签" />
+                  <a-button size="small" type="text" :disabled="index === 0" @click="moveItem(form.layout.infoFields, index, -1)">↑</a-button>
+                  <a-button size="small" type="text" :disabled="index === form.layout.infoFields.length - 1" @click="moveItem(form.layout.infoFields, index, 1)">↓</a-button>
+                  <a-button size="small" type="text" danger @click="form.layout.infoFields.splice(index, 1)">删除</a-button>
+                </div>
+              </div>
+
+              <!-- 明细表格列配置：支持列标题、相对列宽、对齐、排序与删除 -->
+              <div class="designer-section-head">
+                <span class="designer-panel-title">明细表格列（{{ form.layout.tableColumns.length }}）</span>
+                <span class="designer-tip">多行记录逐行输出，超出页面自动分页</span>
+              </div>
+              <div class="drop-zone table-zone" data-testid="print-table-columns" @dragover.prevent @drop="onDropTable">
+                <div v-if="!form.layout.tableColumns.length" class="designer-empty small">暂未配置明细表格列</div>
+                <div class="config-row table-row">
+                  <span class="col-head">字段</span>
+                  <span class="col-head">列标题</span>
+                  <span class="col-head">宽度</span>
+                  <span class="col-head">对齐</span>
+                  <span class="col-head"></span>
+                </div>
+                <div v-for="(col, index) in form.layout.tableColumns" :key="`col-${index}-${col.field}`" class="config-row table-row">
+                  <span class="config-field">{{ col.field }}</span>
+                  <a-input v-model:value="col.label" size="small" placeholder="列标题" />
+                  <a-input-number v-model:value="col.width" size="small" :min="1" :max="100" style="width: 100%" />
+                  <a-select v-model:value="col.align" size="small" :options="alignOptions" style="width: 100%" />
+                  <span class="row-actions">
+                    <a-button size="small" type="text" :disabled="index === 0" @click="moveItem(form.layout.tableColumns, index, -1)">↑</a-button>
+                    <a-button size="small" type="text" :disabled="index === form.layout.tableColumns.length - 1" @click="moveItem(form.layout.tableColumns, index, 1)">↓</a-button>
+                    <a-button size="small" type="text" danger @click="form.layout.tableColumns.splice(index, 1)">删</a-button>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧实时预览：调用后端设计器预览接口按当前配置与数据源渲染 HTML -->
+            <div class="designer-panel preview-panel">
+              <div class="designer-panel-title">实时预览</div>
+              <div v-if="designer.previewError" class="designer-empty">{{ designer.previewError }}</div>
+              <iframe
+                v-else
+                class="designer-preview-frame"
+                title="设计器实时预览"
+                :srcdoc="designer.previewHtml"
+                data-testid="print-design-preview"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- 旧版 HTML 模板编辑区：保持 {{变量}} 占位符渲染方式兼容 -->
+        <template v-else>
+          <a-form-item label="模板内容（HTML，支持 {{变量}} 占位符）" required>
+            <a-textarea
+              v-model:value="form.content"
+              :rows="12"
+              :maxlength="50000"
+              placeholder="<h1>{{title}}</h1><p>姓名：{{name}}</p>"
+              data-testid="print-content"
+            />
+          </a-form-item>
+        </template>
+
         <a-row :gutter="16">
           <a-col :span="12">
             <a-form-item label="状态">
@@ -109,22 +278,32 @@
       </a-form>
     </a-modal>
 
-    <!-- 打印预览弹窗：编辑变量 JSON，支持重新渲染、浏览器打印与导出 PDF -->
+    <!-- 打印预览弹窗：旧版可编辑变量 JSON，可视化模板可输入记录 ID；均支持重新渲染、浏览器打印与导出 PDF -->
     <a-modal
       v-model:open="preview.open"
       :title="`打印预览：${preview.template?.name || ''}`"
-      width="860px"
+      width="920px"
       destroy-on-close
     >
       <div class="toolbar">
         <div class="toolbar-left" style="flex: 1">
           <a-textarea
+            v-if="!preview.template?.layoutConfig"
             v-model:value="preview.variablesText"
             :rows="2"
             placeholder='变量 JSON，例如 {"name":"张三","date":"2026-12-30"}'
             style="flex: 1; min-width: 420px"
             data-testid="print-variables"
           />
+          <template v-else>
+            <a-input
+              v-model:value="preview.recordId"
+              placeholder="记录 ID（留空按数据源前 50 条预览）"
+              allow-clear
+              style="width: 280px"
+              data-testid="print-record-id"
+            />
+          </template>
         </div>
         <div>
           <a-button type="primary" data-testid="print-render" @click="renderPreview">渲染</a-button>
@@ -139,14 +318,17 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑：打印模板 CRUD、变量渲染预览、浏览器打印与 PDF 导出 =====
-import { onMounted, reactive, ref } from 'vue';
+// ===== 脚本逻辑：打印模板 CRUD、可视化设计器字段配置与实时预览、旧版变量渲染、浏览器打印与 PDF 导出 =====
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
   createPrintTemplate,
   deletePrintTemplate,
+  getPrintableMenus,
+  getPrintMenuSource,
   getPrintTemplates,
+  previewPrintDesign,
   renderPrintPdf,
   renderPrintTemplate,
   updatePrintTemplate,
@@ -177,27 +359,100 @@ const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
 ];
-// 模板列表列定义：模板名称、编码、备注、状态、创建时间与固定右侧操作列
+// 纸张大小与方向、对齐方式选项
+const paperOptions = [
+  { value: 'A4', label: 'A4（210 × 297 毫米）' },
+  { value: 'A5', label: 'A5（148 × 210 毫米）' },
+  { value: 'LETTER', label: 'Letter（216 × 279 毫米）' },
+];
+const orientationOptions = [
+  { value: 'portrait', label: '纵向' },
+  { value: 'landscape', label: '横向' },
+];
+const alignOptions = [
+  { value: 'left', label: '左对齐' },
+  { value: 'center', label: '居中' },
+  { value: 'right', label: '右对齐' },
+];
+// 模板列表列定义：模板名称、编码、类型、绑定菜单、备注、状态、创建时间与固定右侧操作列
 const columns = [
-  { title: '模板名称', dataIndex: 'name', key: 'name', width: 190 },
+  { title: '模板名称', dataIndex: 'name', key: 'name', width: 180 },
   { title: '模板编码', dataIndex: 'code', key: 'code', width: 160 },
+  { title: '类型', key: 'mode', width: 110 },
+  { title: '绑定菜单', key: 'boundMenu', width: 140, ellipsis: true },
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
-  { title: '状态', key: 'status', width: 90 },
+  { title: '状态', key: 'status', width: 80 },
   { title: '创建时间', key: 'createTime', width: 165 },
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
 // 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 新建模板预置的 HTML 示例内容：包含基础打印样式及 {{title}}/{{name}}/{{date}}/{{amount}} 占位符
+// 新建 HTML 模板预置的示例内容：包含基础打印样式及 {{title}}/{{name}}/{{date}}/{{amount}} 占位符
 const defaultContent =
   '<style>body{font-family:sans-serif;padding:24px} h1{font-size:22px} table{width:100%;border-collapse:collapse} td,th{border:1px solid #999;padding:6px 10px}</style>\n' +
   '<h1>{{title}}</h1>\n' +
   '<p>姓名：{{name}}</p>\n' +
   '<p>日期：{{date}}</p>\n' +
   '<p>金额：{{amount}}</p>';
-// 打印模板新增/编辑表单：内容默认使用示例 HTML，状态默认启用
-const form = reactive({ name: '', code: '', content: defaultContent, remark: '', status: 1 });
+// 生成默认可视化布局配置，避免编辑时字段缺失
+const defaultLayout = () => ({
+  paperSize: 'A4',
+  orientation: 'portrait',
+  marginMm: 12,
+  title: '',
+  infoFields: [],
+  tableColumns: [],
+  footerText: '',
+  showPrintTime: true,
+  showPageNumber: true,
+});
+// 打印模板新增/编辑表单：mode 为 design 可视化设计 / html 兼容旧版；旧版默认启用并预填示例 HTML
+const form = reactive({
+  name: '',
+  code: '',
+  remark: '',
+  status: 1,
+  mode: 'html',
+  content: defaultContent,
+  menuId: undefined,
+  layout: defaultLayout(),
+});
+// 设计器状态：可绑定菜单清单、当前菜单数据源、实时预览 HTML 与加载标记
+const designer = reactive({
+  menus: [],
+  menusLoading: false,
+  source: null,
+  previewHtml: '',
+  previewLoading: false,
+  previewError: '',
+});
+// 可绑定菜单下拉选项：展示菜单名称与数据源类型/名称
+const menuOptions = computed(() =>
+  designer.menus.map((item) => ({
+    value: item.id,
+    label: `${item.name}（${item.dataSourceType === 'view' ? '视图' : '表'}：${item.dataSourceName}）`,
+  })),
+);
+// 设计器预览防抖定时器：连续修改布局配置时合并预览请求
+let previewTimer = null;
 
+// 根据菜单 ID 在可绑定菜单清单中查找名称，供列表展示
+function menuNameOf(menuId) {
+  if (!menuId) return '-';
+  return designer.menus.find((item) => item.id === menuId)?.name || `#${menuId}`;
+}
+// 加载可绑定菜单清单（页签初始化与弹窗打开时调用）
+async function loadPrintableMenus() {
+  if (designer.menusLoading) return;
+  designer.menusLoading = true;
+  try {
+    designer.menus = (await getPrintableMenus()) || [];
+  } catch {
+    designer.menus = [];
+  } finally {
+    designer.menusLoading = false;
+  }
+}
 // 分页加载打印模板：携带页码、每页条数与筛选条件，空值转 undefined，异常由拦截器提示
 async function loadData() {
   loading.value = true;
@@ -234,40 +489,208 @@ function handleReset() {
   pagination.current = 1;
   loadData();
 }
-// 打开新增模板弹窗：重置表单为默认值并预填示例 HTML 模板
+// 重置设计器状态与数据源
+function resetDesigner() {
+  sourceLoadingMenuId = null;
+  designer.source = null;
+  designer.previewHtml = '';
+  designer.previewError = '';
+}
+// 打开新增模板弹窗：默认旧版 HTML 模式兼容历史用法，可切换为可视化设计
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
-  Object.assign(form, { name: '', code: '', content: defaultContent, remark: '', status: 1 });
+  Object.assign(form, {
+    name: '',
+    code: '',
+    remark: '',
+    status: 1,
+    mode: 'html',
+    content: defaultContent,
+    menuId: undefined,
+    layout: defaultLayout(),
+  });
+  resetDesigner();
   modal.open = true;
+  loadPrintableMenus();
 }
-// 打开编辑模板弹窗：将模板行数据（含 HTML 内容）回填到表单
+// 打开编辑模板弹窗：回显模板行数据，结构化模板进入可视化设计模式并加载对应菜单数据源
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
+  const hasLayout = !!record.layoutConfig;
   Object.assign(form, {
     name: record.name,
     code: record.code,
-    content: record.content,
     remark: record.remark || '',
     status: record.status,
+    mode: hasLayout ? 'design' : 'html',
+    content: record.content || '',
+    menuId: record.menuId || undefined,
+    layout: hasLayout
+      ? {
+          ...defaultLayout(),
+          ...record.layoutConfig,
+          infoFields: (record.layoutConfig.infoFields || []).map((x) => ({ ...x })),
+          tableColumns: (record.layoutConfig.tableColumns || []).map((x) => ({ ...x })),
+        }
+      : defaultLayout(),
   });
+  resetDesigner();
   modal.open = true;
+  loadPrintableMenus();
+  if (hasLayout && form.menuId) {
+    loadMenuSource(form.menuId);
+  }
 }
-// 保存打印模板：校验名称/编码/内容必填后按创建/编辑模式提交，成功后关闭弹窗并刷新列表
+// 正在加载数据源的菜单 ID：防止编辑回显与监听器同时触发重复请求
+let sourceLoadingMenuId = null;
+// 加载绑定菜单的数据源字段与示例数据
+async function loadMenuSource(menuId) {
+  if (!menuId) {
+    designer.source = null;
+    designer.previewHtml = '';
+    return;
+  }
+  if (sourceLoadingMenuId === menuId || designer.source?.menuId === menuId) return;
+  sourceLoadingMenuId = menuId;
+  try {
+    designer.source = await getPrintMenuSource(menuId);
+    renderDesignPreview();
+  } catch {
+    designer.source = null;
+  } finally {
+    if (sourceLoadingMenuId === menuId) sourceLoadingMenuId = null;
+  }
+}
+// 将字段加入信息区
+function addInfoField(field) {
+  if (form.layout.infoFields.some((x) => x.field === field.name)) {
+    message.info('信息区已包含该字段');
+    return;
+  }
+  form.layout.infoFields.push({ field: field.name, label: field.comment || field.name });
+}
+// 将字段加入明细表格列
+function addTableColumn(field) {
+  if (form.layout.tableColumns.some((x) => x.field === field.name)) {
+    message.info('明细表格已包含该字段');
+    return;
+  }
+  form.layout.tableColumns.push({ field: field.name, label: field.comment || field.name, width: 20, align: 'left' });
+}
+// 拖拽字段：记录当前拖拽字段对象供放置区域读取
+let draggingField = null;
+function onFieldDragStart(event, field) {
+  draggingField = field;
+  event.dataTransfer?.setData('text/plain', field.name);
+}
+// 放置到信息区
+function onDropInfo() {
+  if (draggingField) addInfoField(draggingField);
+  draggingField = null;
+}
+// 放置到明细表格
+function onDropTable() {
+  if (draggingField) addTableColumn(draggingField);
+  draggingField = null;
+}
+// 上移/下移配置项
+function moveItem(list, index, offset) {
+  const target = index + offset;
+  if (target < 0 || target >= list.length) return;
+  const [item] = list.splice(index, 1);
+  list.splice(target, 0, item);
+}
+// 组装预览与保存使用的布局配置，去除 Vue 响应式包装并清理空标签
+function buildLayoutPayload() {
+  return {
+    paperSize: form.layout.paperSize,
+    orientation: form.layout.orientation,
+    marginMm: Number(form.layout.marginMm) || 12,
+    title: form.layout.title?.trim() || null,
+    infoFields: form.layout.infoFields.map((x) => ({ field: x.field, label: x.label?.trim() || null })),
+    tableColumns: form.layout.tableColumns.map((x) => ({
+      field: x.field,
+      label: x.label?.trim() || null,
+      width: Number(x.width) || 20,
+      align: x.align || 'left',
+    })),
+    footerText: form.layout.footerText?.trim() || null,
+    showPrintTime: !!form.layout.showPrintTime,
+    showPageNumber: !!form.layout.showPageNumber,
+  };
+}
+// 设计器即时预览：调用后端渲染接口并按纸张配置生成完整 HTML 供 iframe 展示
+async function renderDesignPreview() {
+  if (!form.menuId) {
+    designer.previewHtml = '';
+    designer.previewError = '请选择绑定菜单后查看实时预览';
+    return;
+  }
+  designer.previewLoading = true;
+  designer.previewError = '';
+  try {
+    const data = await previewPrintDesign({ menuId: form.menuId, layoutConfig: buildLayoutPayload() });
+    const layout = buildLayoutPayload();
+    const width = layout.orientation === 'landscape' ? '100%' : layout.paperSize === 'A5' ? '148mm' : layout.paperSize === 'LETTER' ? '216mm' : '210mm';
+    designer.previewHtml =
+      `<!doctype html><html><head><meta charset="utf-8"><title>预览</title><style>` +
+      `body{margin:0;background:#eef0f3;padding:12px}.paper{background:#fff;width:${width};max-width:100%;margin:0 auto;box-shadow:0 1px 6px rgba(0,0,0,.12);box-sizing:border-box}@media print{body{background:#fff;padding:0}.paper{box-shadow:none;width:auto;max-width:none}}` +
+      `</style></head><body><div class="paper">${data.html || ''}</div></body></html>`;
+  } catch (err) {
+    designer.previewError = err?.message || '预览渲染失败';
+  } finally {
+    designer.previewLoading = false;
+  }
+}
+// 监听绑定菜单变化：切换时清空旧字段并加载新菜单数据源；编辑回显时避免重复请求
+watch(
+  () => form.menuId,
+  (menuId, old) => {
+    if (!modal.open || form.mode !== 'design' || menuId === old) return;
+    if (!menuId) {
+      resetDesigner();
+      return;
+    }
+    if (!designer.source || designer.source.menuId !== menuId) {
+      loadMenuSource(menuId);
+    }
+  },
+);
+// 监听设计器布局配置变化：防抖刷新实时预览
+watch(
+  () => (modal.open && form.mode === 'design' ? JSON.stringify(buildLayoutPayload()) : ''),
+  () => {
+    if (!modal.open || form.mode !== 'design' || !form.menuId) return;
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => renderDesignPreview(), 450);
+  },
+);
+// 保存打印模板：按模式校验必填项，可视化模式提交绑定菜单与布局配置，HTML 模式提交内容
 async function handleSave() {
-  if (!form.name.trim() || !form.code.trim() || !form.content.trim()) {
-    message.warning('请填写模板名称、编码和内容');
+  if (!form.name.trim() || !form.code.trim()) {
+    message.warning('请填写模板名称和编码');
+    return;
+  }
+  if (form.mode === 'html' && !form.content.trim()) {
+    message.warning('请填写模板内容');
+    return;
+  }
+  if (form.mode === 'design' && !form.menuId) {
+    message.warning('请选择绑定菜单');
     return;
   }
   modal.saving = true;
-  // 组装提交数据：名称与编码去首尾空白，HTML 内容保留原始格式，备注为空传 undefined
+  // 组装提交数据：HTML 模式只提交 content，可视化模式提交 menuId 与 layoutConfig
   const payload = {
     name: form.name.trim(),
     code: form.code.trim(),
-    content: form.content,
     remark: form.remark.trim() || undefined,
     status: form.status,
+    content: form.mode === 'html' ? form.content : '',
+    menuId: form.mode === 'design' ? form.menuId : null,
+    layoutConfig: form.mode === 'design' ? buildLayoutPayload() : null,
   };
   try {
     // 按弹窗模式选择创建或更新接口，成功后关闭弹窗并刷新列表
@@ -305,41 +728,53 @@ function handleDelete(record) {
   });
 }
 
-// 打印预览状态：open 控制显隐、template 当前模板、variablesText 变量 JSON 文本、html 后端渲染结果（iframe srcdoc）、exporting 导出 PDF 中标记
+// 打印预览状态：open 控制显隐、template 当前模板、variablesText 旧版变量 JSON、recordId 结构化记录 ID、html 渲染结果、exporting 导出 PDF 中标记
 const preview = reactive({
   open: false,
   template: null,
   variablesText: '{"title":"打印通知","name":"张三","date":"2026-12-30","amount":"100.00"}',
+  recordId: '',
   html: '',
   exporting: false,
 });
 // 预览 iframe DOM 引用，浏览器打印时通过其 contentWindow 触发打印对话框
 const previewFrame = ref();
-// 打开打印预览弹窗：记录当前模板并清空旧渲染结果，随后立即按当前变量文本渲染预览
+// 打开打印预览弹窗：记录当前模板并清空旧渲染结果，随后立即渲染预览
 function openPreview(record) {
   preview.template = record;
   preview.html = '';
+  preview.recordId = '';
   preview.open = true;
+  loadPrintableMenus();
   renderPreview();
 }
-// 渲染打印预览：校验变量 JSON 必须为普通对象，调用后端替换模板占位符得到 HTML 并写入 iframe
+// 渲染打印预览：旧版解析变量 JSON 并调用渲染接口；结构化模板按记录 ID/前 50 条渲染
 async function renderPreview() {
   if (!preview.template) return;
-  // 解析变量 JSON：空文本按空对象处理，解析失败或结果不是普通对象时提示并中止渲染
   let variables = {};
-  try {
-    variables = preview.variablesText.trim() ? JSON.parse(preview.variablesText) : {};
-    if (!variables || typeof variables !== 'object' || Array.isArray(variables)) {
-      message.warning('变量必须是 JSON 对象');
+  let recordId = null;
+  if (!preview.template.layoutConfig) {
+    // 解析变量 JSON：空文本按空对象处理，解析失败或结果不是普通对象时提示并中止渲染
+    try {
+      variables = preview.variablesText.trim() ? JSON.parse(preview.variablesText) : {};
+      if (!variables || typeof variables !== 'object' || Array.isArray(variables)) {
+        message.warning('变量必须是 JSON 对象');
+        return;
+      }
+    } catch {
+      message.warning('变量 JSON 格式不正确');
       return;
     }
-  } catch {
-    message.warning('变量 JSON 格式不正确');
-    return;
+  } else if (preview.recordId?.toString().trim()) {
+    recordId = Number(preview.recordId);
+    if (!Number.isInteger(recordId) || recordId <= 0) {
+      message.warning('记录 ID 必须为正整数');
+      return;
+    }
   }
   try {
-    // 调用后端渲染接口，把模板中的 {{变量}} 占位符替换为变量值并返回标题与 HTML 片段
-    const data = await renderPrintTemplate({ templateId: preview.template.id, variables });
+    // 调用后端渲染接口，旧版替换占位符，结构化模板按菜单数据源输出打印 HTML
+    const data = await renderPrintTemplate({ templateId: preview.template.id, variables, recordId });
     // 拼装带 UTF-8 声明的完整 HTML 文档写入 iframe srcdoc，确保打印样式与中文正常显示
     const wrap = `<!doctype html><html><head><meta charset="utf-8"><title>${data.title || ''}</title></head><body>${data.html || ''}</body></html>`;
     preview.html = wrap;
@@ -355,21 +790,30 @@ function printFrame() {
     frame.contentWindow.print();
   }
 }
-// 导出 PDF：解析变量 JSON 后调用后端 PDF 渲染接口，将返回 Blob 通过临时链接触发下载
+// 导出 PDF：旧版解析变量 JSON，结构化模板校验记录 ID 后调用后端 PDF 渲染接口，下载返回的文件流
 async function exportPdf() {
   if (!preview.template) return;
   let variables = {};
-  try {
-    variables = preview.variablesText.trim() ? JSON.parse(preview.variablesText) : {};
-  } catch {
-    message.warning('变量 JSON 格式不正确');
-    return;
+  let recordId = null;
+  if (!preview.template.layoutConfig) {
+    try {
+      variables = preview.variablesText.trim() ? JSON.parse(preview.variablesText) : {};
+    } catch {
+      message.warning('变量 JSON 格式不正确');
+      return;
+    }
+  } else if (preview.recordId?.toString().trim()) {
+    recordId = Number(preview.recordId);
+    if (!Number.isInteger(recordId) || recordId <= 0) {
+      message.warning('记录 ID 必须为正整数');
+      return;
+    }
   }
   // 解析并校验变量 JSON 通过后进入导出中状态，防止重复生成 PDF
   preview.exporting = true;
   try {
-    // 请求后端按模板与变量渲染 PDF，返回二进制 Blob
-    const blob = await renderPrintPdf({ templateId: preview.template.id, variables });
+    // 请求后端按模板与变量/记录 ID 渲染 PDF，返回二进制 Blob
+    const blob = await renderPrintPdf({ templateId: preview.template.id, variables, recordId });
     // 通过临时对象 URL 自动下载 PDF，文件名使用模板编码加时间戳，随后释放对象 URL
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -387,8 +831,11 @@ async function exportPdf() {
   }
 }
 
-// 页面挂载后加载第一页打印模板
-onMounted(loadData);
+// 页面挂载后加载第一页打印模板与可绑定菜单清单
+onMounted(() => {
+  loadData();
+  loadPrintableMenus();
+});
 </script>
 
 <style scoped>
@@ -399,5 +846,180 @@ onMounted(loadData);
   border-radius: 6px;
   background: #fff;
   margin-top: 12px;
+}
+/* 可视化设计器：左侧字段面板、中间布局配置、右侧实时预览三栏布局 */
+.designer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.designer-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--lx-canvas-bg, #fafafa);
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+}
+.designer-head-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.designer-head-actions {
+  margin-left: auto;
+}
+.designer-source {
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.designer-label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.65));
+}
+.designer-body {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 340px;
+  gap: 10px;
+  align-items: start;
+}
+.designer-panel {
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+  padding: 10px;
+  background: #fff;
+  min-width: 0;
+}
+.designer-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+}
+.designer-tip {
+  font-size: 11px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+}
+.designer-empty {
+  padding: 16px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  border: 1px dashed var(--lx-border, #d9d9d9);
+  border-radius: 6px;
+}
+.designer-empty.small {
+  padding: 8px;
+}
+.field-list {
+  max-height: 520px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 6px;
+  cursor: grab;
+  background: var(--lx-canvas-bg, #fafafa);
+}
+.field-item-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.field-name {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field-comment {
+  font-size: 11px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field-item-actions {
+  display: flex;
+  flex-shrink: 0;
+}
+.config-panel {
+  max-height: 620px;
+  overflow-y: auto;
+}
+.designer-switches {
+  display: flex;
+  gap: 18px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.designer-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 6px;
+}
+.designer-section-head .designer-panel-title {
+  margin-bottom: 0;
+}
+.drop-zone {
+  min-height: 42px;
+  padding: 6px;
+  border: 1px dashed var(--lx-border, #d9d9d9);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.config-row {
+  display: grid;
+  gap: 6px;
+  align-items: center;
+}
+.info-row {
+  grid-template-columns: 110px minmax(0, 1fr) 28px 28px 42px;
+}
+.table-row {
+  grid-template-columns: 90px minmax(0, 1fr) 64px 86px 88px;
+}
+.config-field {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.col-head {
+  font-size: 11px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+}
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.preview-panel {
+  height: 620px;
+  display: flex;
+  flex-direction: column;
+}
+.designer-preview-frame {
+  flex: 1;
+  width: 100%;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 6px;
+  background: #eef0f3;
 }
 </style>

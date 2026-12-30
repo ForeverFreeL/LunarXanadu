@@ -38,13 +38,23 @@ public class MenusController : ControllerBase
     private readonly MenuCodeRuleService _codeRuleService;
 
     /// <summary>
-    /// 构造函数：注入菜单业务服务、编码规则服务和当前用户上下文，分别负责菜单维护、编码规则读取校验与操作账号获取。
+    /// 打印数据源服务：提供菜单“数据绑定”标签页所需的数据表/数据库视图清单与字段元数据。
     /// </summary>
-    public MenusController(MenuService menuService, ICurrentUser currentUser, MenuCodeRuleService codeRuleService)
+    private readonly LunarXanadu.Application.Services.Modules.Print.PrintDataSourceService _printDataSourceService;
+
+    /// <summary>
+    /// 构造函数：注入菜单业务服务、编码规则服务、打印数据源服务与当前用户上下文。
+    /// </summary>
+    public MenusController(
+        MenuService menuService,
+        ICurrentUser currentUser,
+        MenuCodeRuleService codeRuleService,
+        LunarXanadu.Application.Services.Modules.Print.PrintDataSourceService printDataSourceService)
     {
         _menuService = menuService;
         _currentUser = currentUser;
         _codeRuleService = codeRuleService;
+        _printDataSourceService = printDataSourceService;
     }
 
     /// <summary>
@@ -122,6 +132,24 @@ public class MenusController : ControllerBase
     [Permission(PermissionCodes.Menu.List)]
     public async Task<ApiResult<List<CodeGenTableDto>>> GetCodeRuleTables()
         => ApiResult<List<CodeGenTableDto>>.Ok(await _codeRuleService.GetTablesAsync());
+
+    /// <summary>
+    /// 查询菜单“数据绑定”标签可选的数据表或数据库视图清单：查询参数 type 取 table 或 view，
+    /// 返回对象名称、类型与字段数量，供菜单选择打印数据源；要求具备菜单列表查看权限。
+    /// </summary>
+    [HttpGet("data-sources")]
+    [Permission(PermissionCodes.Menu.List)]
+    public async Task<ApiResult<List<PrintDataSourceObjectDto>>> GetDataSources([FromQuery] string type)
+        => ApiResult<List<PrintDataSourceObjectDto>>.Ok(await _printDataSourceService.GetObjectsAsync(type));
+
+    /// <summary>
+    /// 查询指定数据表或数据库视图的字段元数据：type 为 table/view，name 为真实对象名；
+    /// 返回字段名、类型、主键/可空、默认值与中文注释，用于菜单绑定后的字段预览与打印设计器字段面板。
+    /// </summary>
+    [HttpGet("data-sources/fields")]
+    [Permission(PermissionCodes.Menu.List)]
+    public async Task<ApiResult<List<PrintDataSourceFieldDto>>> GetDataSourceFields([FromQuery] string type, [FromQuery] string name)
+        => ApiResult<List<PrintDataSourceFieldDto>>.Ok(await _printDataSourceService.GetFieldsAsync(type, name));
 
     /// <summary>
     /// 查询指定数据表的字段元数据（字段名、类型、可空、主键），供编码规则弹窗选择目标编码字段与规则参与字段。

@@ -108,9 +108,15 @@ public class PdfService
     /// </summary>
     public async Task<(string FileName, byte[] Content)> RenderTemplatePdfAsync(PrintRenderRequest request)
     {
-        var rendered = await _printTemplates.RenderAsync(request);
+        var (rendered, structured) = await _printTemplates.RenderForPdfAsync(request);
         // PdfSharp 绘图前必须已设置字体解析器，否则无法解析或加载中文字体。
         EnsureFontResolver();
+        if (structured is not null)
+        {
+            var structuredPdf = RenderStructuredPdf(structured);
+            return ($"{rendered.TemplateCode}_{DateTime.Now:yyyyMMddHHmmss}.pdf", structuredPdf);
+        }
+
         var lines = HtmlToLines(rendered.Html);
         using var document = new PdfDocument();
         var font = new XFont("LunarChinese", 12, XFontStyleEx.Regular);
@@ -150,6 +156,236 @@ public class PdfService
         using var stream = new MemoryStream();
         document.Save(stream);
         return ($"{rendered.TemplateCode}_{DateTime.Now:yyyyMMddHHmmss}.pdf", stream.ToArray());
+    }
+
+    /// <summary>
+    /// 将结构化打印文档绘制为 PDF：按纸张尺寸与方向创建页面、绘制标题、两列信息网格、
+    /// 带表头重复与自动分页的明细表格，最后逐页绘制页脚（含页脚文本、打印时间与页码）。
+    /// </summary>
+    private static byte[] RenderStructuredPdf(PrintStructuredDocument doc)
+    {
+        const double mmToPoint = 72d / 25.4;
+        var (widthMm, heightMm) = StructuredPrintRenderer.GetPaperSize(doc.Layout);
+        var pageWidth = widthMm * mmToPoint;
+        var pageHeight = heightMm * mmToPoint;
+        var margin = (double)Math.Clamp(doc.Layout.MarginMm, 5m, 40m) * mmToPoint;
+        var contentWidth = pageWidth - margin * 2;
+        var titleFont = new XFont("LunarChinese", 16, XFontStyleEx.Bold);
+        var headerFont = new XFont("LunarChinese", 9.5, XFontStyleEx.Bold);
+        var bodyFont = new XFont("LunarChinese", 9.5, XFontStyleEx.Regular);
+        var footerFont = new XFont("LunarChinese", 8, XFontStyleEx.Regular);
+        var gridPen = new XPen(XColor.FromArgb(80, 80, 80), 0.6);
+        var headerBrush = new XSolidBrush(XColor.FromArgb(243, 244, 246));
+        var pages = new List<PdfPage>();
+        using var document = new PdfDocument();
+        PdfPage page = document.AddPage();
+        page.Width = XUnit.FromPoint(pageWidth);
+        page.Height = XUnit.FromPoint(pageHeight);
+        pages.Add(page);
+        var gfx = XGraphics.FromPdfPage(page);
+        var y = margin;
+        var bottomLimit = pageHeight - margin - 18;
+        try
+        {
+            // 标题居中对齐绘制，超长自动换行。
+            var title = string.IsNullOrWhiteSpace(doc.Layout.Title) ? doc.MenuName : StructuredPrintRenderer.ResolveText(doc.Layout.Title, doc.Variables);
+            if (string.IsNullOrWhiteSpace(title)) title = "打印单据";
+            foreach (var line in WrapText(gfx, titleFont, title, contentWidth))
+            {
+                gfx.DrawString(line, titleFont, XBrushes.Black, new XRect(margin, y, contentWidth, 22), XStringFormats.TopCenter);
+                y += 22;
+            }
+
+            y += 6;
+            // 信息区：每行两组「标签 + 值」，按可用宽度换行并自动分页。
+            var firstRow = doc.Rows.Count > 0 ? doc.Rows[0] : new Dictionary<string, object?>();
+            for (var i = 0; i < doc.Layout.InfoFields.Count; i += 2)
+            {
+                var fields = new[] { doc.Layout.InfoFields[i] };
+                if (i + 1 < doc.Layout.InfoFields.Count) fields = [doc.Layout.InfoFields[i], doc.Layout.InfoFields[i + 1]];
+                var cellWidth = contentWidth / 2;
+                var labelWidth = cellWidth * 0.3;
+                var valueWidth = cellWidth - labelWidth;
+                var maxLines = 1;
+                var linesList = new List<(string Label, List<string> Value)>();
+                foreach (var field in fields)
+                {
+                    var value = doc.Rows.Count > 0
+                        ? StructuredPrintRenderer.ReadValue(firstRow, doc.Variables, field.Field)
+                        : (doc.Variables.TryGetValue(field.Field, out var v) ? v : string.Empty);
+                    var wrapped = WrapText(gfx, bodyFont, value, valueWidth - 8).ToList();
+                    if (wrapped.Count == 0) wrapped.Add(string.Empty);
+                    maxLines = Math.Max(maxLines, wrapped.Count);
+                    linesList.Add((StructuredPrintRenderer.LabelOf(field.Label, field.Field), wrapped));
+                }
+
+                var rowHeight = maxLines * 13 + 8;
+                if (y + rowHeight > bottomLimit) { gfx = AddStructuredPage(document, pages, pageWidth, pageHeight, gfx); y = margin; bottomLimit = pageHeight - margin - 18; }
+                for (var c = 0; c < 2; c++)
+                {
+                    var x = margin + c * cellWidth;
+                    gfx.DrawRectangle(headerBrush, x, y, labelWidth, rowHeight);
+                    gfx.DrawRectangle(gridPen, x, y, labelWidth, rowHeight);
+                    gfx.DrawRectangle(gridPen, x + labelWidth, y, valueWidth, rowHeight);
+                    if (c < linesList.Count)
+                    {
+                        DrawCell(gfx, headerFont, linesList[c].Label, x + 4, y + 4, labelWidth - 8, rowHeight);
+                        DrawLines(gfx, bodyFont, linesList[c].Value, x + labelWidth + 4, y + 4);
+                    }
+                }
+
+                y += rowHeight;
+            }
+
+            if (doc.Layout.InfoFields.Count > 0) y += 8;
+            // 明细表格：按相对列宽分配宽度，表头浅灰底色，跨页时重新绘制表头。
+            if (doc.Layout.TableColumns.Count > 0)
+            {
+                var totalWeight = doc.Layout.TableColumns.Sum(x => Math.Max(1, x.Width));
+                var colWidths = doc.Layout.TableColumns.Select(x => contentWidth * Math.Max(1, x.Width) / totalWeight).ToArray();
+                var headerHeight = 22;
+                if (y + headerHeight > bottomLimit) { gfx = AddStructuredPage(document, pages, pageWidth, pageHeight, gfx); y = margin; bottomLimit = pageHeight - margin - 18; }
+                DrawTableHeader(gfx, doc.Layout, colWidths, margin, y, headerHeight, headerFont, gridPen, headerBrush);
+                y += headerHeight;
+                foreach (var row in doc.Rows)
+                {
+                    var cells = new List<List<string>>();
+                    var maxLines = 1;
+                    for (var c = 0; c < doc.Layout.TableColumns.Count; c++)
+                    {
+                        var column = doc.Layout.TableColumns[c];
+                        var value = StructuredPrintRenderer.ReadValue(row, doc.Variables, column.Field);
+                        var wrapped = WrapText(gfx, bodyFont, value, colWidths[c] - 8).ToList();
+                        if (wrapped.Count == 0) wrapped.Add(string.Empty);
+                        maxLines = Math.Max(maxLines, wrapped.Count);
+                        cells.Add(wrapped);
+                    }
+
+                    var rowHeight = maxLines * 13 + 8;
+                    if (y + rowHeight > bottomLimit)
+                    {
+                        gfx = AddStructuredPage(document, pages, pageWidth, pageHeight, gfx);
+                        y = margin;
+                        bottomLimit = pageHeight - margin - 18;
+                        DrawTableHeader(gfx, doc.Layout, colWidths, margin, y, headerHeight, headerFont, gridPen, headerBrush);
+                        y += headerHeight;
+                    }
+
+                    var x = margin;
+                    for (var c = 0; c < doc.Layout.TableColumns.Count; c++)
+                    {
+                        var column = doc.Layout.TableColumns[c];
+                        gfx.DrawRectangle(gridPen, x, y, colWidths[c], rowHeight);
+                        var textWidth = colWidths[c] - 8;
+                        var align = StructuredPrintRenderer.NormalizeAlign(column.Align);
+                        for (var lineIndex = 0; lineIndex < cells[c].Count; lineIndex++)
+                        {
+                            var line = cells[c][lineIndex];
+                            var textY = y + 4 + lineIndex * 13;
+                            if (align == "center")
+                                gfx.DrawString(line, bodyFont, XBrushes.Black, new XRect(x + 4, textY, textWidth, 13), XStringFormats.TopCenter);
+                            else if (align == "right")
+                                gfx.DrawString(line, bodyFont, XBrushes.Black, new XRect(x + 4, textY, textWidth, 13), XStringFormats.TopRight);
+                            else
+                                gfx.DrawString(line, bodyFont, XBrushes.Black, new XRect(x + 4, textY, textWidth, 13), XStringFormats.TopLeft);
+                        }
+
+                        x += colWidths[c];
+                    }
+
+                    y += rowHeight;
+                }
+            }
+        }
+        finally
+        {
+            gfx.Dispose();
+        }
+
+        // 所有页面内容绘制完成后统一在页脚区域绘制页脚文本、打印时间与页码。
+        var footerText = StructuredPrintRenderer.ResolveText(doc.Layout.FooterText, doc.Variables);
+        for (var index = 0; index < pages.Count; index++)
+        {
+            var footerGfx = XGraphics.FromPdfPage(pages[index]);
+            try
+            {
+                var footerY = pageHeight - margin + 2;
+                footerGfx.DrawLine(new XPen(XColor.FromArgb(160, 160, 160), 0.5), margin, footerY - 4, pageWidth - margin, footerY - 4);
+                var left = footerText;
+                if (doc.Layout.ShowPrintTime)
+                {
+                    var timeText = $"打印时间：{doc.PrintTime:yyyy-MM-dd HH:mm:ss}";
+                    left = string.IsNullOrWhiteSpace(left) ? timeText : $"{left}    {timeText}";
+                }
+
+                if (!string.IsNullOrWhiteSpace(left))
+                    footerGfx.DrawString(left, footerFont, XBrushes.DimGray, margin, footerY + 5, XStringFormats.TopLeft);
+                if (doc.Layout.ShowPageNumber)
+                    footerGfx.DrawString($"第 {index + 1} / {pages.Count} 页", footerFont, XBrushes.DimGray, pageWidth - margin, footerY + 5, XStringFormats.TopRight);
+            }
+            finally
+            {
+                footerGfx.Dispose();
+            }
+        }
+
+        using var stream = new MemoryStream();
+        document.Save(stream);
+        return stream.ToArray();
+    }
+
+    /// <summary>为结构化 PDF 追加一页并返回新页绘图对象（旧页绘图对象在调用前已释放）。</summary>
+    private static XGraphics AddStructuredPage(PdfDocument document, List<PdfPage> pages, double width, double height, XGraphics previous)
+    {
+        previous.Dispose();
+        var page = document.AddPage();
+        page.Width = XUnit.FromPoint(width);
+        page.Height = XUnit.FromPoint(height);
+        pages.Add(page);
+        return XGraphics.FromPdfPage(page);
+    }
+
+    /// <summary>绘制明细表格表头：浅灰背景、单元格边框与居中文字。</summary>
+    private static void DrawTableHeader(XGraphics gfx, PrintLayoutConfig layout, double[] colWidths, double margin, double y, double height, XFont font, XPen pen, XBrush headerBrush)
+    {
+        var x = margin;
+        for (var c = 0; c < layout.TableColumns.Count; c++)
+        {
+            gfx.DrawRectangle(headerBrush, x, y, colWidths[c], height);
+            gfx.DrawRectangle(pen, x, y, colWidths[c], height);
+            var label = StructuredPrintRenderer.LabelOf(layout.TableColumns[c].Label, layout.TableColumns[c].Field);
+            gfx.DrawString(label, font, XBrushes.Black, new XRect(x + 4, y + 4, colWidths[c] - 8, height - 8), XStringFormats.TopCenter);
+            x += colWidths[c];
+        }
+    }
+
+    /// <summary>在限宽区域内逐行绘制已换行的文本列表。</summary>
+    private static void DrawLines(XGraphics gfx, XFont font, List<string> lines, double x, double y)
+    {
+        for (var i = 0; i < lines.Count; i++)
+        {
+            gfx.DrawString(lines[i], font, XBrushes.Black, x, y + i * 13, XStringFormats.TopLeft);
+        }
+    }
+
+    /// <summary>在单元格内绘制可能多行的标签文本。</summary>
+    private static void DrawCell(XGraphics gfx, XFont font, string text, double x, double y, double width, double height)
+    {
+        var lines = WrapText(gfx, font, text, width).ToList();
+        for (var i = 0; i < lines.Count && y + i * 13 < y + height; i++)
+        {
+            gfx.DrawString(lines[i], font, XBrushes.Black, x, y + i * 13, XStringFormats.TopLeft);
+        }
+    }
+
+    /// <summary>按可用宽度逐字符换行并返回行列表；空文本返回空列表。</summary>
+    private static IEnumerable<string> WrapText(XGraphics gfx, XFont font, string? text, double maxWidth)
+    {
+        if (string.IsNullOrEmpty(text)) yield break;
+        foreach (var paragraph in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            foreach (var line in WrapLine(gfx, font, paragraph, maxWidth)) yield return line;
+        }
     }
 
     /// <summary>

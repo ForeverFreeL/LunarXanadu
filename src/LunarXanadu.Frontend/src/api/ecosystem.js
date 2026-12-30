@@ -60,6 +60,20 @@ export const renderPrintTemplate = (data) => http.post('/system/print-templates/
  * @param {object} data 模板标识与填充数据
  */
 export const renderPrintPdf = (data) => http.post('/system/print-templates/render-pdf', data, { responseType: 'blob' });
+/**
+ * 查询已绑定数据源（数据表或数据库视图）的页面菜单清单，供打印模板设计器选择绑定菜单。
+ */
+export const getPrintableMenus = () => http.get('/system/print-templates/printable-menus');
+/**
+ * 查询指定菜单绑定数据源的字段元数据与示例数据，供打印模板设计器字段面板与预览。
+ * @param {string|number} menuId 菜单主键
+ */
+export const getPrintMenuSource = (menuId) => http.get(`/system/print-templates/menu-source/${menuId}`);
+/**
+ * 设计器即时预览：不保存模板，按菜单与结构化布局配置渲染 HTML。
+ * @param {object} data { menuId, layoutConfig, recordId, variables }
+ */
+export const previewPrintDesign = (data) => http.post('/system/print-templates/design-preview', data);
 
 // MQTT：查询 MQTT 服务连接与运行状态。
 export const getMqttStatus = () => http.get('/system/mqtt/status');

@@ -547,6 +547,10 @@ public class MenuDto
     /// 菜单备注说明，可选，最长 512 个字符。
     /// </summary>
     public string? Remark { get; set; }
+    /// <summary>菜单绑定的打印数据源类型：table 数据表、view 数据库视图，为空表示未绑定。</summary>
+    public string? DataSourceType { get; set; }
+    /// <summary>菜单绑定的数据表名或数据库视图名，未绑定时为空。</summary>
+    public string? DataSourceName { get; set; }
     /// <summary>
     /// 编码规则绑定的业务数据表名，页面菜单可选配置；为空表示未启用编码规则。
     /// </summary>
@@ -700,6 +704,14 @@ public class CreateMenuRequest
     /// 页面内嵌按钮权限列表：仅 Type=2 页面菜单生效。创建页面时在事务中插入这些按钮；编辑页面时按 Id 同步（有 Id 更新、无 Id 新增、未出现的旧按钮软删除），传空集合表示清空该页面全部按钮，传 null 表示不修改按钮。
     /// </summary>
     public List<SaveMenuButtonRequest>? Buttons { get; set; }
+
+    /// <summary>菜单绑定的打印数据源类型：table 数据表、view 数据库视图，为空表示未绑定。</summary>
+    [StringLength(16, ErrorMessage = "数据源类型长度不能超过 16")]
+    public string? DataSourceType { get; set; }
+
+    /// <summary>菜单绑定的数据表名或数据库视图名，最长 128 个字符；与 DataSourceType 同时为空表示未绑定。</summary>
+    [StringLength(128, ErrorMessage = "数据源名称长度不能超过 128")]
+    public string? DataSourceName { get; set; }
 
     /// <summary>
     /// 编码规则绑定的业务数据表名，最长 128 个字符；配置编码规则时必填，且必须为当前数据库真实存在的表。
