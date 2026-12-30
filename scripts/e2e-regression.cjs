@@ -264,6 +264,25 @@ function check(condition, name, detail = '') {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
 
+  // 菜单管理：主列表仅展示目录与页面（按钮不单独占行），按钮权限在页面编辑弹窗内维护
+  await page.goto(`${frontendUrl}/system/menu`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(700);
+  const menuTableText = await page.locator('tbody').innerText();
+  check(
+    menuTableText.includes('用户管理') && !menuTableText.includes('新增用户'),
+    'menu management main list hides button rows',
+  );
+  const userMenuRow = page.locator('tbody tr', { hasText: '用户管理' }).first();
+  await userMenuRow.getByRole('button', { name: '编辑' }).click();
+  await page.locator('[data-testid="menu-buttons-editor"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(500);
+  check(
+    (await page.locator('[data-testid="menu-buttons-editor"] [data-testid^="menu-button-row-"]').count()) > 0,
+    'page edit modal shows embedded buttons',
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+
   await page.locator('.user-trigger').click();
   await page.waitForTimeout(400);
   await page.getByText('修改密码', { exact: true }).click();

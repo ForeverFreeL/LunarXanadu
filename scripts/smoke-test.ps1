@@ -289,6 +289,54 @@ $userListMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:user:li
 $userCreateMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:user:create" } | Select-Object -First 1
 Assert-True ($null -ne $dashboardMenu -and $null -ne $userListMenu -and $null -ne $userCreateMenu) "required seed menus exist"
 
+# V21: 页面内嵌按钮权限（菜单管理主树不返回按钮，按页面加载并随页面事务同步）
+$menuTreeNoButtons = Invoke-Api -Method GET -Path "/api/system/menus/tree?includeButtons=false" -Token $adminToken
+$flatNoButtons = Flatten-Menus -Nodes $menuTreeNoButtons.Json.data
+Assert-True ($menuTreeNoButtons.Status -eq 200 -and @($flatNoButtons | Where-Object { $_.type -eq 3 }).Count -eq 0 -and @($flatNoButtons | Where-Object { $_.type -eq 2 }).Count -gt 0) "menu tree excludes buttons when includeButtons=false" ("status=$($menuTreeNoButtons.Status)")
+$seedPageButtons = Invoke-Api -Method GET -Path "/api/system/menus/$($userListMenu.id)/buttons" -Token $adminToken
+Assert-True ($seedPageButtons.Status -eq 200 -and @($seedPageButtons.Json.data | Where-Object { $_.permissionCode -eq "system:user:create" }).Count -eq 1) "page buttons endpoint returns seed buttons" ("status=$($seedPageButtons.Status) content=$($seedPageButtons.Content)")
+
+$menuPageCreate = Invoke-Api -Method POST -Path "/api/system/menus" -Token $adminToken -Body @{
+    name = "Smoke Page Buttons"
+    type = 2
+    path = "/smoke-buttons-$suffix"
+    component = "smoke/buttons/index"
+    icon = "AppstoreOutlined"
+    sort = 999
+    visible = $false
+    status = 1
+    buttons = @(
+        @{ name = "Query"; permissionCode = "smoke:page:query_$suffix"; sort = 1; status = 1; remark = "query button" },
+        @{ name = "Create"; permissionCode = "smoke:page:create_$suffix"; sort = 2; status = 1 }
+    )
+}
+Assert-True ($menuPageCreate.Status -eq 200 -and $menuPageCreate.Json.data -gt 0) "create page with embedded buttons" ("status=$($menuPageCreate.Status) content=$($menuPageCreate.Content)")
+$menuPageId = $menuPageCreate.Json.data
+$menuPageButtons = Invoke-Api -Method GET -Path "/api/system/menus/$menuPageId/buttons" -Token $adminToken
+Assert-True ($menuPageButtons.Status -eq 200 -and @($menuPageButtons.Json.data).Count -eq 2) "created page returns embedded buttons" ("status=$($menuPageButtons.Status) content=$($menuPageButtons.Content)")
+$queryButton = $menuPageButtons.Json.data | Where-Object { $_.permissionCode -eq "smoke:page:query_$suffix" } | Select-Object -First 1
+$menuPageUpdate = Invoke-Api -Method PUT -Path "/api/system/menus/$menuPageId" -Token $adminToken -Body @{
+    name = "Smoke Page Buttons"
+    type = 2
+    path = "/smoke-buttons-$suffix"
+    component = "smoke/buttons/index"
+    icon = "AppstoreOutlined"
+    sort = 999
+    visible = $false
+    status = 1
+    buttons = @(
+        @{ id = [long]$queryButton.id; name = "Query Updated"; permissionCode = "smoke:page:query_$suffix"; sort = 3; status = 1 },
+        @{ name = "Export"; permissionCode = "smoke:page:export_$suffix"; sort = 4; status = 1 }
+    )
+}
+Assert-True ($menuPageUpdate.Status -eq 200) "update page syncs embedded buttons" ("status=$($menuPageUpdate.Status) content=$($menuPageUpdate.Content)")
+$menuPageButtonsAfter = Invoke-Api -Method GET -Path "/api/system/menus/$menuPageId/buttons" -Token $adminToken
+$menuPageButtonNames = @($menuPageButtonsAfter.Json.data | ForEach-Object { $_.name })
+Assert-True ($menuPageButtonsAfter.Status -eq 200 -and @($menuPageButtonsAfter.Json.data).Count -eq 2 -and ($menuPageButtonNames -contains "Query Updated") -and ($menuPageButtonNames -contains "Export")) "page buttons updated and removed" ("names=" + ($menuPageButtonNames -join ","))
+$menuPageDelete = Invoke-Api -Method DELETE -Path "/api/system/menus/$menuPageId" -Token $adminToken
+$menuPageAfterDelete = Invoke-Api -Method GET -Path "/api/system/menus/$menuPageId/buttons" -Token $adminToken
+Assert-True ($menuPageDelete.Status -eq 200 -and $menuPageAfterDelete.Status -eq 404) "delete page cascades embedded buttons" ("delete=$($menuPageDelete.Status) buttons=$($menuPageAfterDelete.Status)")
+
 $v2Permissions = @(
     "system:user:export",
     "system:user:import",

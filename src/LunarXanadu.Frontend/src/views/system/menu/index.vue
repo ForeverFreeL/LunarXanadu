@@ -1,8 +1,9 @@
 <!--
   页面说明：系统管理 - 菜单与权限码管理页（src/LunarXanadu.Frontend/src/views/system/menu/index.vue）
-  对应后端：system API 的 /system/menus 系列接口（菜单树查询、创建、更新、删除）
-  核心流程：树形表格展示目录/菜单/按钮三级结构；支持新增根菜单或指定父级的新增子项、编辑、删除；
-           弹窗维护父级（仅目录/菜单可选）、类型、路由路径、组件路径、图标、权限码及显示/缓存/外链开关。
+  对应后端：system API 的 /system/menus 系列接口（菜单树查询、页面按钮列表查询、创建/更新同步内嵌按钮、删除）
+  核心流程：主列表仅加载目录与页面菜单（includeButtons=false），按钮权限不再作为独立菜单行展示以精简菜单数据量；
+           页面菜单（类型 2）的按钮权限统一放在编辑弹窗的“页面按钮权限”区域维护，随页面保存时批量同步；
+           弹窗同时维护父级（仅目录/菜单可选）、类型、路由路径、组件路径、图标、权限码及显示/缓存/外链开关。
 -->
 <template>
   <div>
@@ -11,7 +12,7 @@
       <div class="toolbar">
         <div class="toolbar-left">
           <span style="font-weight: 600">菜单管理</span>
-          <span style="color: rgba(0, 0, 0, 0.45)">配置目录、页面菜单和按钮权限码</span>
+          <span style="color: rgba(0, 0, 0, 0.45)">配置目录、页面菜单；页面按钮权限在对应页面编辑中维护</span>
         </div>
         <div>
           <a-button v-if="can('system:menu:create')" type="primary" @click="openCreate(null)">
@@ -25,7 +26,7 @@
         </div>
       </div>
 
-      <!-- 菜单树形表格：按层级展示名称（自动解析图标）、类型、路由、组件、权限码、显示与状态，操作列按权限控制 -->
+      <!-- 菜单树形表格：仅展示目录与页面菜单，按钮权限在各页面编辑弹窗中维护，减少主列表菜单数据量 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -54,8 +55,9 @@
           </template>
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
+              <!-- 仅目录节点允许在列表行内直接新增子页面，页面菜单的按钮统一在编辑弹窗中维护 -->
               <a-button
-                v-if="can('system:menu:create') && record.type !== 3"
+                v-if="can('system:menu:create') && record.type === 1"
                 type="link"
                 size="small"
                 @click="openCreate(record)"
@@ -70,12 +72,12 @@
       </a-table>
     </a-card>
 
-    <!-- 菜单编辑弹窗：维护父菜单、类型（目录/菜单/按钮）、路由/组件/图标、权限码、排序、状态及显示/缓存/外链开关 -->
+    <!-- 菜单编辑弹窗：维护父菜单、类型（目录/菜单）、路由/组件/图标、权限码、排序、状态、显示/缓存/外链开关及页面内嵌按钮权限 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增菜单' : '编辑菜单'"
       :confirm-loading="modal.saving"
-      :width="640"
+      :width="760"
       destroy-on-close
       @ok="handleSave"
     >
@@ -97,7 +99,7 @@
           </a-col>
           <a-col :span="12">
             <a-form-item label="类型" name="type">
-              <a-select v-model:value="form.type" :options="typeOptions" />
+              <a-select v-model:value="form.type" :options="typeOptions" @change="onMenuTypeChange" />
             </a-form-item>
           </a-col>
           <a-col v-if="form.type !== 3" :span="12">
@@ -150,6 +152,47 @@
               <a-textarea v-model:value="form.remark" :rows="2" :maxlength="512" placeholder="选填" />
             </a-form-item>
           </a-col>
+          <!-- 页面内嵌按钮权限编辑区：仅页面类型菜单显示，保存页面时随页面一起批量同步到后端 -->
+          <a-col v-if="form.type === 2" :span="24">
+            <a-form-item label="页面按钮权限">
+              <div class="button-editor" data-testid="menu-buttons-editor">
+                <div v-if="!form.buttons.length" class="button-empty">暂无按钮权限，点击下方「添加按钮」新增</div>
+                <div
+                  v-for="(btn, index) in form.buttons"
+                  :key="btn._key"
+                  class="button-row"
+                  :data-testid="`menu-button-row-${index}`"
+                >
+                  <div class="button-row-main">
+                    <a-input
+                      v-model:value="btn.name"
+                      placeholder="按钮名称，如 新增用户"
+                      :maxlength="64"
+                      style="flex: 1; min-width: 150px"
+                      :data-testid="`menu-button-name-${index}`"
+                    />
+                    <a-input
+                      v-model:value="btn.permissionCode"
+                      placeholder="权限码，如 system:user:create"
+                      :maxlength="128"
+                      style="flex: 1; min-width: 200px"
+                      :data-testid="`menu-button-code-${index}`"
+                    />
+                    <a-input-number v-model:value="btn.sort" :min="0" placeholder="排序" style="width: 96px" />
+                    <a-select v-model:value="btn.status" :options="statusOptions" style="width: 96px" />
+                    <a-button type="link" size="small" danger @click="removeButton(index)">删除</a-button>
+                  </div>
+                  <a-input
+                    v-model:value="btn.remark"
+                    placeholder="按钮备注（选填）"
+                    :maxlength="512"
+                    size="small"
+                  />
+                </div>
+                <a-button type="dashed" block data-testid="menu-button-add" @click="addButton">+ 添加按钮</a-button>
+              </div>
+            </a-form-item>
+          </a-col>
         </a-row>
       </a-form>
     </a-modal>
@@ -161,7 +204,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue';
-import { createMenu, deleteMenu, getMenuTree, updateMenu } from '../../../api/system';
+import { createMenu, deleteMenu, getMenuButtons, getMenuTree, updateMenu } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { resolveIcon } from '../../../utils/icons';
 
@@ -176,13 +219,12 @@ const rows = ref([]);
 // 表格当前展开的行 ID 集合，加载后默认全部展开，用户折叠/展开时由表格事件同步
 const expandedKeys = ref([]);
 
-// 菜单类型元数据：1=目录、2=菜单、3=按钮；标签/颜色用于表格展示，选项用于表单下拉
-const typeLabels = { 1: '目录', 2: '菜单', 3: '按钮' };
-const typeColors = { 1: 'blue', 2: 'green', 3: 'orange' };
+// 菜单类型元数据：1=目录、2=菜单（按钮权限作为页面的内嵌子项维护，不再作为独立菜单类型在主表单中选择）
+const typeLabels = { 1: '目录', 2: '菜单' };
+const typeColors = { 1: 'blue', 2: 'green' };
 const typeOptions = [
   { value: 1, label: '目录' },
   { value: 2, label: '菜单' },
-  { value: 3, label: '按钮' },
 ];
 // 状态选项：1=启用、0=禁用
 const statusOptions = [
@@ -233,11 +275,15 @@ function collectAllKeys(nodes, result = []) {
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
 // 菜单表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 生成默认菜单表单：默认类型为菜单、父级为根目录(0)、显示且启用，供新增与复位使用
+// 页面内嵌按钮行的本地 key 生成器：用于 v-for 稳定渲染新增但尚未保存到后端的按钮行
+let buttonKeySeed = 0;
+// 生成按钮行本地唯一 key，避免新增行使用 index 导致输入框状态错位
+const nextButtonKey = () => `btn-${++buttonKeySeed}`;
+// 生成默认菜单表单：默认类型为目录、父级为根目录(0)、显示且启用，并初始化空的页面按钮权限列表
 const emptyForm = () => ({
   parentId: 0,
   name: '',
-  type: 2,
+  type: 1,
   path: '',
   component: '',
   permissionCode: '',
@@ -248,8 +294,9 @@ const emptyForm = () => ({
   isExternal: false,
   status: 1,
   remark: '',
+  buttons: [],
 });
-// 菜单新增/编辑弹窗的响应式表单数据
+// 菜单新增/编辑弹窗的响应式表单数据（buttons 保存当前页面内嵌的按钮权限行）
 const form = reactive(emptyForm());
 // 表单校验规则：菜单名称与类型必填
 const rules = {
@@ -257,11 +304,12 @@ const rules = {
   type: [{ required: true, message: '请选择类型' }],
 };
 
-// 加载完整菜单树：更新表格数据后自动展开全部节点，失败时由拦截器提示
+// 加载菜单管理主列表树：传 includeButtons=false 仅加载目录与页面菜单，减少主表格行数；
+// 加载成功后自动展开全部节点，按钮权限不在此处加载而由编辑弹窗按页面单独请求。
 async function loadData() {
   loading.value = true;
   try {
-    const data = await getMenuTree();
+    const data = await getMenuTree({ includeButtons: false });
     rows.value = data || [];
     // 每次重新加载后展开整棵树，便于一次查看完整菜单层级
     expandedKeys.value = collectAllKeys(rows.value);
@@ -272,15 +320,15 @@ async function loadData() {
   }
 }
 
-// 打开新增菜单弹窗：从行内新增子项时继承父级并按父类型推导子类型，从工具栏新增时作为根目录
+// 打开新增菜单弹窗：从目录行内新增子项时继承父级并创建页面菜单，从工具栏新增时默认创建根级目录
 function openCreate(parent) {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, emptyForm());
-  // 指定父节点时新增子项：父级为目录默认创建菜单，父级为菜单默认创建按钮；否则默认创建根级目录
   if (parent) {
     form.parentId = parent.id;
-    form.type = parent.type === 1 ? 2 : 3;
+    // 目录下新增子项默认为页面菜单（按钮权限在页面编辑弹窗内维护）
+    form.type = 2;
   } else {
     form.parentId = 0;
     form.type = 1;
@@ -288,8 +336,8 @@ function openCreate(parent) {
   modal.open = true;
 }
 
-// 将菜单行数据回填到表单并切换编辑模式，空字段归一为默认值
-function openEdit(record) {
+// 将菜单行数据回填到表单并切换编辑模式；页面类型菜单异步加载其内嵌按钮权限列表回显到按钮编辑区
+async function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
   Object.assign(form, {
@@ -306,38 +354,108 @@ function openEdit(record) {
     isExternal: !!record.isExternal,
     status: record.status ?? 1,
     remark: record.remark || '',
+    buttons: [],
   });
+  if (record.type === 2) {
+    try {
+      const buttons = await getMenuButtons(record.id);
+      form.buttons = (buttons || []).map((item) => ({
+        id: item.id,
+        name: item.name || '',
+        permissionCode: item.permissionCode || '',
+        sort: item.sort ?? 0,
+        status: item.status ?? 1,
+        remark: item.remark || '',
+        _key: nextButtonKey(),
+      }));
+    } catch {
+      // 按钮加载失败时按空列表展示，错误提示由拦截器统一处理。
+      form.buttons = [];
+    }
+  }
   modal.open = true;
 }
 
-// 保存菜单：校验通过后按类型裁剪字段并按创建/编辑模式提交，成功后关闭弹窗并刷新菜单树
+// 在页面按钮编辑区追加一行空白按钮配置，默认启用并按当前按钮数量给出顺序值
+function addButton() {
+  form.buttons.push({
+    id: null,
+    name: '',
+    permissionCode: '',
+    sort: form.buttons.length + 1,
+    status: 1,
+    remark: '',
+    _key: nextButtonKey(),
+  });
+}
+
+// 删除页面按钮编辑区中的指定行；已有按钮在保存页面时由后端识别并软删除
+function removeButton(index) {
+  form.buttons.splice(index, 1);
+}
+
+// 菜单类型变更拦截：页面下若已配置按钮权限，则不允许直接改回目录类型，避免按钮挂在目录下形成非法层级
+function onMenuTypeChange(value) {
+  if (value !== 2 && form.buttons.length > 0) {
+    message.warning('当前页面下存在按钮权限，请先删除按钮后再修改类型');
+    form.type = 2;
+  }
+}
+
+// 保存菜单：校验页面字段与内嵌按钮配置后，按创建/编辑模式提交；
+// 页面类型会携带 buttons 数组，由后端在同一事务内同步新增、更新和软删除该页面的按钮权限节点。
 async function handleSave() {
   try {
     await formRef.value.validate();
   } catch {
     return;
   }
+  if (form.type === 2) {
+    const codes = new Set();
+    for (const btn of form.buttons) {
+      const name = String(btn.name || '').trim();
+      const code = String(btn.permissionCode || '').trim();
+      if (!name || !code) {
+        message.warning('请填写按钮名称和权限码');
+        return;
+      }
+      if (codes.has(code.toLowerCase())) {
+        message.warning(`页面内按钮权限码重复：${code}`);
+        return;
+      }
+      codes.add(code.toLowerCase());
+    }
+  }
 
   modal.saving = true;
-  // 按类型裁剪字段：按钮不需要路由/组件/图标，仅菜单类型保留组件路径，空值统一转 null
-  const isButton = form.type === 3;
   const payload = {
     parentId: form.parentId ?? 0,
     name: form.name.trim(),
     type: form.type,
-    path: isButton ? null : form.path?.trim() || null,
+    path: form.path?.trim() || null,
     component: form.type === 2 ? form.component?.trim() || null : null,
     permissionCode: form.permissionCode?.trim() || null,
-    icon: isButton ? null : form.icon?.trim() || null,
+    icon: form.icon?.trim() || null,
     sort: form.sort || 0,
     visible: form.visible,
     keepAlive: form.keepAlive,
     isExternal: form.isExternal,
     status: form.status,
     remark: form.remark?.trim() || null,
+    buttons:
+      form.type === 2
+        ? form.buttons.map(({ _key, ...btn }) => ({
+            id: btn.id || null,
+            name: String(btn.name || '').trim(),
+            permissionCode: String(btn.permissionCode || '').trim(),
+            sort: btn.sort || 0,
+            status: btn.status ?? 1,
+            remark: btn.remark?.trim() || null,
+          }))
+        : undefined,
   };
   try {
-    // 按弹窗模式调用创建或更新接口，成功后关闭弹窗并刷新树
+    // 按弹窗模式调用创建或更新接口，成功后关闭弹窗并刷新菜单树
     if (modal.mode === 'create') {
       await createMenu(payload);
       message.success('新增成功');
@@ -354,11 +472,11 @@ async function handleSave() {
   }
 }
 
-// 删除菜单：二次确认并提示存在子菜单不可删及角色关联会被清理，成功后刷新菜单树
+// 删除菜单：二次确认并提示存在下级目录/页面不可删；页面删除会级联删除内嵌按钮并清理角色关联，成功后刷新菜单树
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除「${record.name}」？`,
-    content: '存在子菜单时不能删除，删除后角色关联会被清理。',
+    content: '存在下级目录或页面时不能删除；删除页面时会同时删除其按钮权限并清理相关角色授权关联。',
     okText: '删除',
     okType: 'danger',
     cancelText: '取消',
@@ -377,3 +495,36 @@ function handleDelete(record) {
 // 页面挂载后加载菜单树
 onMounted(loadData);
 </script>
+
+<style scoped>
+/* 页面按钮权限编辑区：纵向排列按钮行与新增按钮，输入区域自适应弹窗宽度 */
+.button-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.button-empty {
+  padding: 10px 12px;
+  border: 1px dashed var(--lx-border, #d9d9d9);
+  border-radius: 6px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  font-size: 12px;
+  text-align: center;
+}
+.button-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 6px;
+  background: var(--lx-canvas-bg, #fafafa);
+}
+.button-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+</style>

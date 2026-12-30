@@ -97,8 +97,17 @@ export const deleteRole = (id) => http.delete(`/system/roles/${id}`);
  */
 export const assignRoleMenus = (id, data) => http.put(`/system/roles/${id}/menus`, data);
 
-// 菜单管理：获取完整菜单树（用于菜单管理页与角色授权树）。
-export const getMenuTree = () => http.get('/system/menus/tree');
+/**
+ * 获取菜单树：角色授权树默认获取包含按钮权限点的完整树；
+ * 菜单管理主列表可传 `{ includeButtons: false }` 只加载目录与页面菜单，减少菜单列表数据量。
+ * @param {object} [params] 查询参数，例如 `{ includeButtons: false }`
+ */
+export const getMenuTree = (params) => http.get('/system/menus/tree', { params });
+/**
+ * 获取指定页面菜单下的按钮权限列表，用于菜单管理页在页面编辑弹窗中回显按钮配置。
+ * @param {string|number} id 页面菜单 ID
+ */
+export const getMenuButtons = (id) => http.get(`/system/menus/${id}/buttons`);
 /**
  * 查询单个菜单详情。
  * @param {string|number} id 菜单 ID

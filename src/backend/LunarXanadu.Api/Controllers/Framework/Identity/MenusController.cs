@@ -42,13 +42,14 @@ public class MenusController : ControllerBase
     }
 
     /// <summary>
-    /// 查询全部未删除菜单并按父子关系组装为树返回。服务层先按排序号和 ID 升序读取目录、菜单、按钮节点，
-    /// 返回的每个节点包含路由路径、组件、权限码、图标、显示/缓存/外链标记、状态及子节点集合，供菜单管理页和角色授权选择使用。
+    /// 查询未删除菜单并按父子关系组装为树返回。includeButtons 默认为 true，读取目录、菜单、按钮全部节点，
+    /// 供角色授权与套餐授权选择使用；传 includeButtons=false 时过滤 Type=3 按钮节点，仅返回目录与页面菜单，
+    /// 供菜单管理主列表减少数据量，按钮改由页面编辑弹窗通过 {id}/buttons 接口按页面单独加载。
     /// </summary>
     [HttpGet("tree")]
     [Permission(PermissionCodes.Menu.List)]
-    public async Task<ApiResult<List<MenuDto>>> GetTree()
-        => ApiResult<List<MenuDto>>.Ok(await _menuService.GetTreeAsync());
+    public async Task<ApiResult<List<MenuDto>>> GetTree([FromQuery] bool includeButtons = true)
+        => ApiResult<List<MenuDto>>.Ok(await _menuService.GetTreeAsync(includeButtons));
 
     /// <summary>
     /// 按 ID 查询单个未删除的菜单节点详情，返回该节点的父级、名称、类型（1 目录、2 菜单、3 按钮）、
@@ -60,9 +61,18 @@ public class MenusController : ControllerBase
         => ApiResult<MenuDto>.Ok(await _menuService.GetAsync(id));
 
     /// <summary>
+    /// 查询指定页面菜单下的按钮权限列表。用于菜单管理页打开页面编辑弹窗时按需加载该页面的按钮配置，
+    /// 返回按钮主键、名称、权限码、排序、状态与备注；页面菜单不存在或已删除时返回 404 业务异常。
+    /// </summary>
+    [HttpGet("{id:long}/buttons")]
+    [Permission(PermissionCodes.Menu.List)]
+    public async Task<ApiResult<List<MenuButtonDto>>> GetButtons(long id)
+        => ApiResult<List<MenuButtonDto>>.Ok(await _menuService.GetButtonsAsync(id));
+
+    /// <summary>
     /// 新增菜单节点（目录、菜单或按钮）。request 包含父节点 ID、名称、类型、路由、组件、权限码、图标、排序、显示/缓存/外链、状态和备注；
-    /// 服务层校验父节点存在且不是按钮类型，按钮必须填写权限码，菜单类型必须填写路由路径与组件路径；
-    /// 保存成功后使权限缓存失效，并返回新菜单 ID，同时写入“菜单管理/新增菜单”操作日志。
+    /// 页面菜单（Type=2）还可携带 Buttons 列表，服务端在同一事务中创建页面及其按钮权限节点；
+    /// 校验通过并保存成功后使权限缓存失效，返回新菜单 ID，同时写入“菜单管理/新增菜单”操作日志。
     /// </summary>
     [HttpPost]
     [Permission(PermissionCodes.Menu.Create)]
@@ -71,9 +81,9 @@ public class MenusController : ControllerBase
         => ApiResult<long>.Ok(await _menuService.CreateAsync(request, _currentUser.Account), "新增成功");
 
     /// <summary>
-    /// 编辑指定 ID 的菜单节点。服务层先确认节点存在并校验父节点合法（不能选择自身或自己的子孙节点，父节点不能是按钮），
-    /// 存在子菜单时不允许把当前节点改为按钮类型；同时按节点类型校验权限码、路由路径和组件路径，更新全部菜单配置与修改人/时间。
-    /// 保存成功后使权限缓存失效，返回修改成功并写入“菜单管理/编辑菜单”操作日志。
+    /// 编辑指定 ID 的菜单节点。服务层确认节点存在并校验父节点合法（不能选择自身或自己的子孙节点，父节点不能是按钮），
+    /// 存在子菜单时不允许改为按钮类型且带按钮的页面不允许改为目录；页面菜单可在 Buttons 中携带内嵌按钮列表，
+    /// 服务端按 Id 同步新增、修改与删除按钮并清理被删除按钮的角色授权；保存成功后使权限缓存失效，并写入编辑操作日志。
     /// </summary>
     [HttpPut("{id:long}")]
     [Permission(PermissionCodes.Menu.Update)]
@@ -85,7 +95,8 @@ public class MenusController : ControllerBase
     }
 
     /// <summary>
-    /// 删除指定 ID 的菜单节点。存在未删除的子菜单时服务层拒绝删除；删除采用软删除，并在同一数据库事务中清理所有角色与该菜单的授权关联；
+    /// 删除指定 ID 的菜单节点。存在未删除的目录/页面子菜单时服务层拒绝删除；页面下挂载的 Type=3 按钮随页面级联软删除；
+    /// 删除采用软删除，并在同一数据库事务中清理菜单及其按钮对应的全部角色授权关联；
     /// 成功后使权限缓存失效，返回删除成功并写入“菜单管理/删除菜单”操作日志。
     /// </summary>
     [HttpDelete("{id:long}")]

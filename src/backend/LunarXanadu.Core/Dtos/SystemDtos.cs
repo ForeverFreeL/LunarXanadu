@@ -501,6 +501,53 @@ public class MenuDto
 }
 
 /// <summary>
+/// 页面按钮权限响应模型，用于菜单管理页在页面编辑弹窗中加载该页面下的按钮权限列表（GET api/system/menus/{id}/buttons）。
+/// 按钮仍然作为 SysMenu 中 Type=3 的权限节点存储以兼容角色菜单授权，但不再出现在菜单管理主树的独立行中。
+/// </summary>
+public class MenuButtonDto
+{
+    /// <summary>按钮权限节点主键编号（SysMenu.Id），更新时用于定位已有按钮。</summary>
+    public long Id { get; set; }
+    /// <summary>所属页面菜单主键编号（SysMenu.ParentId）。</summary>
+    public long ParentId { get; set; }
+    /// <summary>按钮显示名称，例如“新增用户”“导出用户”，最长 64 个字符。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>按钮对应的接口/前端权限码，例如 system:user:create，最长 128 个字符。</summary>
+    public string PermissionCode { get; set; } = string.Empty;
+    /// <summary>页面内按钮显示排序值，数值越小越靠前，相同时按主键 Id 升序。</summary>
+    public int Sort { get; set; }
+    /// <summary>按钮启用状态：0 停用、1 启用；停用的按钮权限码不参与权限判定。</summary>
+    public int Status { get; set; } = 1;
+    /// <summary>按钮备注说明，可选，最长 512 个字符。</summary>
+    public string? Remark { get; set; }
+}
+
+/// <summary>
+/// 页面编辑弹窗内嵌按钮的保存请求模型，随页面菜单的新增/编辑请求一起提交，由服务端在同一事务中按 Id 新增、更新或软删除对应按钮节点。
+/// </summary>
+public class SaveMenuButtonRequest
+{
+    /// <summary>已有按钮主键：为空表示新增按钮；有值时必须属于当前正在编辑的页面菜单。</summary>
+    public long? Id { get; set; }
+    /// <summary>按钮显示名称，必填，最长 64 个字符，保存时去除首尾空白。</summary>
+    [Required(ErrorMessage = "按钮名称不能为空")]
+    [StringLength(64, ErrorMessage = "按钮名称长度不能超过 64")]
+    public string Name { get; set; } = string.Empty;
+    /// <summary>按钮权限码，必填，最长 128 个字符，用于后端 [Permission] 校验与前端按钮显隐控制。</summary>
+    [Required(ErrorMessage = "按钮权限码不能为空")]
+    [StringLength(128, ErrorMessage = "按钮权限码长度不能超过 128")]
+    public string PermissionCode { get; set; } = string.Empty;
+    /// <summary>按钮在页面内的排序值，数值越小越靠前，默认 0。</summary>
+    public int Sort { get; set; }
+    /// <summary>按钮启用状态：0 停用、1 启用，默认 1。</summary>
+    [Range(0, 1, ErrorMessage = "状态取值不正确")]
+    public int Status { get; set; } = 1;
+    /// <summary>按钮备注说明，可选，最长 512 个字符。</summary>
+    [StringLength(512, ErrorMessage = "备注长度不能超过 512")]
+    public string? Remark { get; set; }
+}
+
+/// <summary>
 /// 新增菜单请求体（POST api/system/menus）。服务端校验父节点存在且非按钮类型、不能将父节点设为自身或自身子节点，并按类型校验必填项（菜单需 Path 与 Component，按钮需 PermissionCode 且不能作为父节点），成功后清空权限缓存。
 /// </summary>
 public class CreateMenuRequest
@@ -575,10 +622,15 @@ public class CreateMenuRequest
     /// </summary>
     [StringLength(512, ErrorMessage = "备注长度不能超过 512")]
     public string? Remark { get; set; }
+
+    /// <summary>
+    /// 页面内嵌按钮权限列表：仅 Type=2 页面菜单生效。创建页面时在事务中插入这些按钮；编辑页面时按 Id 同步（有 Id 更新、无 Id 新增、未出现的旧按钮软删除），传空集合表示清空该页面全部按钮，传 null 表示不修改按钮。
+    /// </summary>
+    public List<SaveMenuButtonRequest>? Buttons { get; set; }
 }
 
 /// <summary>
-/// 编辑菜单请求体（PUT api/system/menus/{id}）。字段与校验规则与 CreateMenuRequest 完全一致；编辑时额外校验父节点不能是自身或自身子孙，已存在子节点时不允许改为按钮类型（Type=3），更新后清空权限缓存。
+/// 编辑菜单请求体（PUT api/system/menus/{id}）。字段与校验规则与 CreateMenuRequest 完全一致；编辑时额外校验父节点不能是自身或自身子孙，已存在子节点时不允许改为按钮类型（Type=3），页面菜单可通过 Buttons 同步内嵌按钮权限，更新后清空权限缓存。
 /// </summary>
 public class UpdateMenuRequest : CreateMenuRequest
 {

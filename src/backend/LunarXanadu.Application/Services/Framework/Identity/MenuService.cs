@@ -38,12 +38,14 @@ public class MenuService
     /// <summary>
     /// 查询全部未删除菜单并组装为树形结构：先按 Sort 升序、Id 升序加载全局菜单平铺列表，
     /// 再由 TreeBuilder 按 ParentId 挂接子节点并对各层递归排序；父节点缺失的节点作为根节点返回。
-    /// 不按状态过滤，禁用菜单也会返回以便管理端展示与编辑。
+    /// includeButtons=false 时过滤 Type=3 按钮权限节点，仅返回目录与页面菜单，减少菜单管理主列表数据量；
+    /// 角色授权、套餐授权等仍需按钮权限点的场景使用默认 true 返回完整树。不按状态过滤，禁用菜单也会返回以便管理端展示与编辑。
     /// </summary>
-    public async Task<List<MenuDto>> GetTreeAsync()
+    public async Task<List<MenuDto>> GetTreeAsync(bool includeButtons = true)
     {
         var menus = await _db.Queryable<SysMenu>()
             .Where(x => !x.IsDeleted)
+            .WhereIF(!includeButtons, x => x.Type != 3)
             .OrderBy(x => x.Sort, OrderByType.Asc)
             .OrderBy(x => x.Id, OrderByType.Asc)
             .ToListAsync();
@@ -62,15 +64,41 @@ public class MenuService
     }
 
     /// <summary>
+    /// 查询指定页面菜单下的按钮权限列表，供菜单管理页在页面编辑弹窗中加载按钮配置。
+    /// 先校验所属菜单存在且未删除（不存在抛 404），再按 Sort、Id 升序返回未删除的 Type=3 子按钮；
+    /// 返回专用 MenuButtonDto 而非完整菜单树，避免把按钮作为独立菜单行加载到主列表。
+    /// </summary>
+    public async Task<List<MenuButtonDto>> GetButtonsAsync(long menuId)
+    {
+        _ = await GetEntityAsync(menuId);
+        return await _db.Queryable<SysMenu>()
+            .Where(x => x.ParentId == menuId && x.Type == 3 && !x.IsDeleted)
+            .OrderBy(x => x.Sort, OrderByType.Asc)
+            .OrderBy(x => x.Id, OrderByType.Asc)
+            .Select(x => new MenuButtonDto
+            {
+                Id = x.Id,
+                ParentId = x.ParentId,
+                Name = x.Name,
+                PermissionCode = x.PermissionCode ?? string.Empty,
+                Sort = x.Sort,
+                Status = x.Status,
+                Remark = x.Remark
+            })
+            .ToListAsync();
+    }
+
+    /// <summary>
     /// 新增菜单节点：先执行校验（父节点存在且非按钮、按钮/菜单类型必填字段齐全；新增无成环风险），
     /// 再对名称去空白并把路径、组件、权限码、图标、备注等可选字段空白归一为 null，
-    /// 写入创建人与创建时间后插入并返回新菜单 Id；成功后清空全部用户权限缓存，
-    /// 使新权限点立即对所有用户的权限判定生效。本操作仅插入单表，无需显式事务。
+    /// 在事务内写入菜单与 Type=2 页面附带的内嵌按钮列表，返回新菜单 Id；
+    /// 成功后清空全部用户权限缓存，使新权限点立即对所有用户的权限判定生效。
     /// </summary>
     public async Task<long> CreateAsync(CreateMenuRequest request, string currentAccount)
     {
         await ValidateAsync(request, null);
 
+        var now = DateTime.Now;
         var menu = new SysMenu
         {
             ParentId = request.ParentId,
@@ -87,10 +115,19 @@ public class MenuService
             Status = request.Status,
             Remark = TrimToNull(request.Remark),
             CreateBy = currentAccount,
-            CreateTime = DateTime.Now
+            CreateTime = now
         };
 
-        var id = await _db.Insertable(menu).ExecuteReturnBigIdentityAsync();
+        var id = 0L;
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            id = await _db.Insertable(menu).ExecuteReturnBigIdentityAsync();
+            // 页面类型菜单可在编辑弹窗中一并维护按钮权限，创建页面时随页面在同一事务内写入按钮
+            if (request.Type == 2 && request.Buttons is not null)
+            {
+                await SyncButtonsAsync(id, request.Buttons, currentAccount);
+            }
+        });
         await _permissionService.InvalidateAllAsync();
         return id;
     }
@@ -98,7 +135,8 @@ public class MenuService
     /// <summary>
     /// 修改菜单节点：加载未删除菜单后执行与新增相同的字段/父节点校验（附加父节点不得为自身或
     /// 自身后代的成环检测）；若该菜单仍存在未删除子节点，则禁止将其类型改为 3（按钮），
-    /// 因为按钮不能拥有子节点。随后覆盖各业务字段及更新审计字段，成功后清空全部用户权限缓存。
+    /// 已存在按钮权限的页面也不允许改为目录类型；随后在事务内更新菜单字段并同步页面内嵌按钮列表
+    /// （按 Id 更新、新增或软删除按钮并清理按钮的角色授权），成功后清空全部用户权限缓存。
     /// </summary>
     public async Task UpdateAsync(long id, UpdateMenuRequest request, string currentAccount)
     {
@@ -106,10 +144,17 @@ public class MenuService
         await ValidateAsync(request, id);
 
         // 按钮为叶子权限点，若当前节点已有子菜单则改类型会造成非法层级
-        var hasChildren = await _db.Queryable<SysMenu>().AnyAsync(x => x.ParentId == id && !x.IsDeleted);
-        if (hasChildren && request.Type == 3)
+        var children = await _db.Queryable<SysMenu>()
+            .Where(x => x.ParentId == id && !x.IsDeleted)
+            .ToListAsync();
+        if (children.Count > 0 && request.Type == 3)
         {
             throw new BusinessException("存在子菜单，不能修改为按钮类型");
+        }
+        // 页面下的按钮权限由页面编辑弹窗维护，页面改回目录前必须先清空按钮，避免按钮挂在目录下成为非法层级
+        if (request.Type != 2 && children.Any(x => x.Type == 3))
+        {
+            throw new BusinessException("页面下存在按钮权限，请先删除按钮或保持菜单类型");
         }
 
         menu.ParentId = request.ParentId;
@@ -127,36 +172,136 @@ public class MenuService
         menu.Remark = TrimToNull(request.Remark);
         menu.UpdateBy = currentAccount;
         menu.UpdateTime = DateTime.Now;
-        await _db.Updateable(menu).ExecuteCommandAsync();
+
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            await _db.Updateable(menu).ExecuteCommandAsync();
+            // 仅页面类型且请求显式传入 Buttons 时同步按钮：null 表示不修改，空集合表示清空页面全部按钮
+            if (request.Type == 2 && request.Buttons is not null)
+            {
+                await SyncButtonsAsync(id, request.Buttons, currentAccount);
+            }
+        });
 
         await _permissionService.InvalidateAllAsync();
     }
 
     /// <summary>
-    /// 软删除菜单：加载未删除菜单后，如存在未删除子菜单则拒绝删除；
-    /// 随后在一个事务内将菜单标记 IsDeleted 并物理删除 SysRoleMenu 中所有引用该菜单的角色授权记录，
-    /// 防止角色残留指向已删除菜单的无效绑定；事务成功后清空全部用户权限缓存。
+    /// 删除菜单节点：存在未删除的目录/页面子菜单时拒绝删除；页面下挂载的 Type=3 按钮权限允许随页面级联删除。
+    /// 在事务内将菜单及其按钮标记为软删除，并清理这些菜单在 SysRoleMenu 中的全部角色授权记录，
+    /// 防止角色残留指向已删除菜单/按钮的无效绑定；事务成功后清空全部用户权限缓存。
     /// </summary>
     public async Task DeleteAsync(long id, string currentAccount)
     {
         var menu = await GetEntityAsync(id);
-        var hasChildren = await _db.Queryable<SysMenu>().AnyAsync(x => x.ParentId == id && !x.IsDeleted);
-        if (hasChildren)
+        var children = await _db.Queryable<SysMenu>()
+            .Where(x => x.ParentId == id && !x.IsDeleted)
+            .ToListAsync();
+        if (children.Any(x => x.Type != 3))
         {
             throw new BusinessException("存在子菜单，不能删除");
         }
 
+        var buttons = children.Where(x => x.Type == 3).ToList();
+        var now = DateTime.Now;
         menu.IsDeleted = true;
         menu.UpdateBy = currentAccount;
-        menu.UpdateTime = DateTime.Now;
+        menu.UpdateTime = now;
 
         await _db.ExecuteInTransactionAsync(async () =>
         {
             await _db.Updateable(menu).ExecuteCommandAsync();
             await _db.Deleteable<SysRoleMenu>().Where(x => x.MenuId == id).ExecuteCommandAsync();
+            foreach (var button in buttons)
+            {
+                button.IsDeleted = true;
+                button.UpdateBy = currentAccount;
+                button.UpdateTime = now;
+                await _db.Updateable(button).ExecuteCommandAsync();
+                await _db.Deleteable<SysRoleMenu>().Where(x => x.MenuId == button.Id).ExecuteCommandAsync();
+            }
         });
 
         await _permissionService.InvalidateAllAsync();
+    }
+
+    /// <summary>
+    /// 同步页面菜单下的按钮权限点：校验按钮名称与权限码非空且同一页面内权限码不重复；
+    /// 请求项带 Id 时必须是当前页面已有的未删除按钮并更新名称、权限码、排序、状态和备注，
+    /// 不带 Id 时新增 Type=3 且 Visible=false 的按钮节点；本次请求未保留的旧按钮执行软删除
+    /// 并同步删除其角色授权记录。方法由 CreateAsync/UpdateAsync 在事务中调用，任一步失败由外层回滚。
+    /// </summary>
+    private async Task SyncButtonsAsync(long menuId, List<SaveMenuButtonRequest> buttons, string currentAccount)
+    {
+        var normalized = new List<(SaveMenuButtonRequest Request, string Name, string PermissionCode)>();
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var button in buttons)
+        {
+            var name = (button.Name ?? string.Empty).Trim();
+            var permissionCode = (button.PermissionCode ?? string.Empty).Trim();
+            if (name.Length == 0 || permissionCode.Length == 0)
+            {
+                throw new BusinessException("按钮名称和权限码不能为空");
+            }
+            if (!codes.Add(permissionCode))
+            {
+                throw new BusinessException($"页面内按钮权限码重复：{permissionCode}");
+            }
+            normalized.Add((button, name, permissionCode));
+        }
+
+        var existing = await _db.Queryable<SysMenu>()
+            .Where(x => x.ParentId == menuId && x.Type == 3 && !x.IsDeleted)
+            .ToListAsync();
+        var keepIds = new HashSet<long>();
+        var now = DateTime.Now;
+        foreach (var item in normalized)
+        {
+            var remark = TrimToNull(item.Request.Remark);
+            if (item.Request.Id.HasValue && item.Request.Id.Value > 0)
+            {
+                var entity = existing.FirstOrDefault(x => x.Id == item.Request.Id.Value)
+                    ?? throw new BusinessException("要更新的按钮不存在或不属于当前页面");
+                entity.Name = item.Name;
+                entity.PermissionCode = item.PermissionCode;
+                entity.Sort = item.Request.Sort;
+                entity.Status = item.Request.Status;
+                entity.Remark = remark;
+                entity.UpdateBy = currentAccount;
+                entity.UpdateTime = now;
+                await _db.Updateable(entity).ExecuteCommandAsync();
+                keepIds.Add(entity.Id);
+            }
+            else
+            {
+                var entity = new SysMenu
+                {
+                    ParentId = menuId,
+                    Name = item.Name,
+                    Type = 3,
+                    PermissionCode = item.PermissionCode,
+                    Visible = false,
+                    KeepAlive = false,
+                    IsExternal = false,
+                    Sort = item.Request.Sort,
+                    Status = item.Request.Status,
+                    Remark = remark,
+                    CreateBy = currentAccount,
+                    CreateTime = now
+                };
+                var newId = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
+                keepIds.Add(newId);
+            }
+        }
+
+        foreach (var removed in existing.Where(x => !keepIds.Contains(x.Id)))
+        {
+            removed.IsDeleted = true;
+            removed.UpdateBy = currentAccount;
+            removed.UpdateTime = now;
+            await _db.Updateable(removed).ExecuteCommandAsync();
+            await _db.Deleteable<SysRoleMenu>().Where(x => x.MenuId == removed.Id).ExecuteCommandAsync();
+        }
     }
 
     /// <summary>

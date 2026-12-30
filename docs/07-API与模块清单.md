@@ -126,11 +126,12 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/tree` | `system:menu:list` | 菜单树（含按钮） |
+| GET | `/tree?includeButtons=true` | `system:menu:list` | 菜单树；默认包含按钮节点供角色/套餐授权；菜单管理主列表传 `includeButtons=false` 仅返回目录与页面菜单，减少菜单数据量 |
+| GET | `/{id}/buttons` | `system:menu:list` | 查询指定页面菜单下内嵌的按钮权限列表（按 Sort、Id 排序），供菜单编辑弹窗回显 |
 | GET | `/{id}` | `system:menu:list` | 详情 |
-| POST | `` | `system:menu:create` | 新增菜单/按钮 |
-| PUT | `/{id}` | `system:menu:update` | 修改 |
-| DELETE | `/{id}` | `system:menu:delete` | 删除（有子节点禁止） |
+| POST | `` | `system:menu:create` | 新增目录/页面菜单；页面类型可携带 `buttons` 数组，在同一事务内创建页面及内嵌按钮权限 |
+| PUT | `/{id}` | `system:menu:update` | 修改菜单；页面类型可携带 `buttons` 数组，按按钮 Id 同步新增、修改与删除（未保留按钮软删除并清理角色关联） |
+| DELETE | `/{id}` | `system:menu:delete` | 删除菜单（存在下级目录/页面禁止）；页面内嵌按钮随页面级联软删除并清理角色菜单授权 |
 
 ## 6. 机构管理 `/api/system/orgs`
 
