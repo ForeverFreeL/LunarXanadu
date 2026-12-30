@@ -31,6 +31,15 @@
             <template #prefix><LockOutlined /></template>
           </a-input-password>
         </a-form-item>
+        <a-form-item label="租户ID（可选，独立库租户登录）" name="tenantId">
+          <a-input
+            v-model:value="form.tenantId"
+            size="large"
+            placeholder="默认平台租户无需填写"
+            allow-clear
+            data-testid="login-tenant"
+          />
+        </a-form-item>
         <a-form-item v-if="captcha.enabled" :label="t('login.captcha')" name="captchaCode">
           <div class="captcha-row">
             <a-input
@@ -89,6 +98,7 @@ const loading = ref(false);
 const form = reactive({
   account: 'admin',
   password: '',
+  tenantId: '',
   captchaCode: '',
 });
 
@@ -145,7 +155,7 @@ async function onSubmit() {
       captchaId: captcha.enabled ? captcha.id : undefined,
       captchaCode: captcha.enabled ? form.captchaCode.trim() : undefined,
     };
-    await userStore.login(payload);
+    await userStore.login(payload, form.tenantId.trim() || undefined);
     message.success(t('login.success'));
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
     router.replace(redirect.startsWith('/') ? redirect : '/');

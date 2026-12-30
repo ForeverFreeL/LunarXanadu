@@ -1,10 +1,16 @@
+using System.Data.Common;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using SqlSugar;
 using LunarXanadu.Api.Filters;
 using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
+using LunarXanadu.Infrastructure.Data;
 
 namespace LunarXanadu.Api.Controllers;
 
@@ -17,13 +23,29 @@ public class ExtensionsController : ControllerBase
     private readonly PluginService _pluginService;
     private readonly IntegrationConfigService _integrationService;
     private readonly ICurrentUser _currentUser;
+    private readonly IConfiguration _configuration;
+    private readonly IWebHostEnvironment _environment;
+    private readonly IPasswordHasher _passwordHasher;
+    private readonly ILoggerFactory _loggerFactory;
 
-    public ExtensionsController(TenantService tenantService, PluginService pluginService, IntegrationConfigService integrationService, ICurrentUser currentUser)
+    public ExtensionsController(
+        TenantService tenantService,
+        PluginService pluginService,
+        IntegrationConfigService integrationService,
+        ICurrentUser currentUser,
+        IConfiguration configuration,
+        IWebHostEnvironment environment,
+        IPasswordHasher passwordHasher,
+        ILoggerFactory loggerFactory)
     {
         _tenantService = tenantService;
         _pluginService = pluginService;
         _integrationService = integrationService;
         _currentUser = currentUser;
+        _configuration = configuration;
+        _environment = environment;
+        _passwordHasher = passwordHasher;
+        _loggerFactory = loggerFactory;
     }
 
     [HttpGet("tenants")]
@@ -53,6 +75,60 @@ public class ExtensionsController : ControllerBase
     {
         await _tenantService.DeleteTenantAsync(id, _currentUser.Account);
         return ApiResult.Ok(null, "删除成功");
+    }
+
+    [HttpPost("tenants/{id:long}/database/init")]
+    [Permission(PermissionCodes.Extension.TenantManage)]
+    [OperationLog("多租户", "初始化租户独立数据库")]
+    public async Task<ApiResult<TenantDatabaseInitDto>> InitTenantDatabase(long id)
+    {
+        var tenant = await _tenantService.GetAsync(id);
+        var dbTypeText = _configuration["Database:DbType"] ?? "Sqlite";
+        if (!Enum.TryParse<DbType>(dbTypeText, ignoreCase: true, out var dbType))
+        {
+            throw new BusinessException($"不支持的数据库类型：{dbTypeText}");
+        }
+
+        if (dbType != DbType.Sqlite)
+        {
+            throw new BusinessException("当前在线初始化仅支持 SQLite 独立库文件；其他数据库类型请扩展租户连接串配置");
+        }
+
+        var baseConnection = _configuration.GetConnectionString("Default");
+        if (string.IsNullOrWhiteSpace(baseConnection)) throw new BusinessException("缺少默认数据库连接串");
+        var safeCode = string.Concat(tenant.Code.Where(ch => char.IsLetterOrDigit(ch) || ch is '_' or '-'));
+        if (safeCode.Length == 0) safeCode = "tenant";
+        var relativePath = $"Data/tenants/tenant_{id}_{safeCode}.db";
+        var configuredRoot = _configuration["TenantDatabase:RootPath"];
+        var root = string.IsNullOrWhiteSpace(configuredRoot)
+            ? Path.GetFullPath(_environment.ContentRootPath)
+            : Path.GetFullPath(configuredRoot);
+        var fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
+        if (!fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new BusinessException("租户独立数据库路径不合法");
+        var directory = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        var builder = new DbConnectionStringBuilder { ConnectionString = baseConnection };
+        builder["Data Source"] = fullPath;
+        var logger = _loggerFactory.CreateLogger("TenantDatabase");
+        await DbInitializer.InitializeIndependentTenantDatabaseAsync(
+            id, builder.ConnectionString, dbType, _environment, _passwordHasher, logger);
+        await _tenantService.SetIndependentDatabaseAsync(id, relativePath, _currentUser.Account);
+        return ApiResult<TenantDatabaseInitDto>.Ok(new TenantDatabaseInitDto
+        {
+            TenantId = id,
+            DatabasePath = relativePath,
+            Initialized = true,
+            Message = "独立数据库已初始化，该租户登录后将读写独立数据库文件"
+        }, "初始化成功");
+    }
+
+    [HttpDelete("tenants/{id:long}/database")]
+    [Permission(PermissionCodes.Extension.TenantManage)]
+    [OperationLog("多租户", "关闭租户独立数据库")]
+    public async Task<ApiResult<object?>> DisableTenantDatabase(long id)
+    {
+        await _tenantService.SetIndependentDatabaseAsync(id, null, _currentUser.Account);
+        return ApiResult.Ok(null, "已关闭独立数据库配置（数据文件保留）");
     }
 
     [HttpGet("packages")]

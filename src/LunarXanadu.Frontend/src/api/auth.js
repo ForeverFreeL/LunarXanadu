@@ -1,6 +1,7 @@
 import http from './http';
 
-export const login = (data) => http.post('/auth/login', data);
+export const login = (data, tenantId) =>
+  http.post('/auth/login', data, tenantId ? { headers: { 'X-Tenant-Id': String(tenantId) } } : undefined);
 export const getCaptcha = () => http.get('/auth/captcha');
 export const changePassword = (data) => http.post('/auth/change-password', data);
 export const refresh = (data) => http.post('/auth/refresh', data);

@@ -38,8 +38,9 @@ async function refreshAccessToken() {
   }
 
   if (!refreshPromise) {
+    const refreshTenantId = localStorage.getItem(TENANT_ID_KEY);
     refreshPromise = refreshClient
-      .post('/auth/refresh', { refreshToken })
+      .post('/auth/refresh', { refreshToken }, refreshTenantId ? { headers: { 'X-Tenant-Id': refreshTenantId } } : undefined)
       .then((response) => {
         const body = response.data;
         if (body?.code === 200 && body.data?.accessToken) {

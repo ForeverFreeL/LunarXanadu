@@ -14,6 +14,8 @@ public class TenantDto
     public int Status { get; set; }
     public DateTime? ExpireTime { get; set; }
     public string? Remark { get; set; }
+    public bool IndependentDatabase { get; set; }
+    public string? DatabasePath { get; set; }
     public string CreateBy { get; set; } = string.Empty;
     public DateTime CreateTime { get; set; }
 }

@@ -551,7 +551,16 @@
 
 内置插件在 `PluginService.SyncAsync` 时自动补全当前版本记录到 `sys_plugin_version`。
 
-## 40. 后续阶段模块
+## 40. 租户独立数据库管理
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/system/extensions/tenants/{id}/database/init` | `system:tenant:manage` | 初始化租户独立 SQLite 数据库（迁移 + 完整种子），写入 `sys_tenant.db_path` 并切换为独立库模式 |
+| DELETE | `/api/system/extensions/tenants/{id}/database` | `system:tenant:manage` | 关闭独立库配置（数据文件保留） |
+
+独立库租户登录、刷新 Token、验证码等匿名请求通过 `X-Tenant-Id` 请求头指定租户 ID；登录后 JWT `tid` 声明为租户 ID，后续请求由 `SqlSugarSetup` 按租户路由到独立数据库。默认 `TenantDatabase:RootPath` 为空时独立库文件位于内容根目录 `Data/tenants/`。
+
+## 41. 后续阶段模块
 
 - V5：独立库多租户、分库分表、开放平台 API Key/签名、工作流可视化设计器、移动端、插件市场、性能压测与安全加固
 - 真实微信/支付宝/K3Cloud/ReZero/MQTT 联调需在部署环境配置厂商凭证与网络后验证；本地默认 Mock/Log 模式可完成全流程回归

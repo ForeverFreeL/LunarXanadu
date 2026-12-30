@@ -26,7 +26,9 @@ public class TenantService
             {
                 Id = x.Id, Name = x.Name, Code = x.Code, PackageId = x.PackageId,
                 PackageName = pkgs.FirstOrDefault(p => p.Id == x.PackageId)?.Name,
-                Status = x.Status, ExpireTime = x.ExpireTime, Remark = x.Remark, CreateBy = x.CreateBy, CreateTime = x.CreateTime
+                Status = x.Status, ExpireTime = x.ExpireTime, Remark = x.Remark,
+                IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath), DatabasePath = x.DbPath,
+                CreateBy = x.CreateBy, CreateTime = x.CreateTime
             }).ToList(),
             Total = total, PageIndex = q.NormalizedPageIndex, PageSize = q.NormalizedPageSize
         };
@@ -51,6 +53,30 @@ public class TenantService
     public async Task DeleteTenantAsync(long id, string account)
     {
         await _db.Updateable<SysTenant>().SetColumns(x => new SysTenant { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
+    }
+
+    public async Task<TenantDto> GetAsync(long id)
+    {
+        var x = await _db.Queryable<SysTenant>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("租户不存在", 404);
+        var packageName = x.PackageId.HasValue
+            ? (await _db.Queryable<SysTenantPackage>().Where(p => p.Id == x.PackageId.Value).FirstAsync())?.Name
+            : null;
+        return new TenantDto
+        {
+            Id = x.Id, Name = x.Name, Code = x.Code, PackageId = x.PackageId, PackageName = packageName,
+            Status = x.Status, ExpireTime = x.ExpireTime, Remark = x.Remark,
+            IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath), DatabasePath = x.DbPath,
+            CreateBy = x.CreateBy, CreateTime = x.CreateTime
+        };
+    }
+
+    public async Task SetIndependentDatabaseAsync(long id, string? databasePath, string account)
+    {
+        var entity = await _db.Queryable<SysTenant>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("租户不存在", 404);
+        entity.DbPath = databasePath;
+        entity.UpdateBy = account;
+        entity.UpdateTime = DateTime.Now;
+        await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
     public async Task<List<TenantPackageDto>> GetPackagesAsync()

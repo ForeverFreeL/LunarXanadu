@@ -121,6 +121,7 @@ $uploadRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-uploads-
 $codegenRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-generated-" + [Guid]::NewGuid().ToString("N"))
 $archiveRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-archives-" + [Guid]::NewGuid().ToString("N"))
 $backupRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-backups-" + [Guid]::NewGuid().ToString("N"))
+$tenantRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-tenants-" + [Guid]::NewGuid().ToString("N"))
 $apiLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".out.log")
 $apiErrLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".err.log")
 $frontLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-front-" + [Guid]::NewGuid().ToString("N") + ".out.log")
@@ -134,6 +135,7 @@ $oldBackupOutput = $env:Backup__OutputPath
 $oldRemoteHttpBase = $env:RemoteHttp__BaseAddress
 $oldLoginPermitLimit = $env:Security__RateLimit__LoginPermitLimit
 $oldSwaggerEnabled = $env:Swagger__Enabled
+$oldTenantRoot = $env:TenantDatabase__RootPath
 $apiProcess = $null
 $frontendProcess = $null
 $failed = $false
@@ -149,6 +151,7 @@ try {
     # Smoke and E2E run against the same instance; relax login rate limit to avoid interference.
     $env:Security__RateLimit__LoginPermitLimit = "200"
     $env:Swagger__Enabled = "true"
+    $env:TenantDatabase__RootPath = $tenantRoot
     $apiProcess = Start-Process -FilePath "dotnet" -ArgumentList @($apiDll, "--urls", $apiBase) -WorkingDirectory $apiWorkDir -PassThru -RedirectStandardOutput $apiLog -RedirectStandardError $apiErrLog -WindowStyle Hidden
     Wait-Http -Url "$apiBase/health" -Description "backend health"
 
@@ -217,6 +220,9 @@ try {
     if (Test-Path $backupRoot) {
         Remove-Item -Path $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if (Test-Path $tenantRoot) {
+        Remove-Item -Path $tenantRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($null -eq $oldConnectionString) {
         Remove-Item Env:ConnectionStrings__Default -ErrorAction SilentlyContinue
     } else {
@@ -256,6 +262,11 @@ try {
         Remove-Item Env:Swagger__Enabled -ErrorAction SilentlyContinue
     } else {
         $env:Swagger__Enabled = $oldSwaggerEnabled
+    }
+    if ($null -eq $oldTenantRoot) {
+        Remove-Item Env:TenantDatabase__RootPath -ErrorAction SilentlyContinue
+    } else {
+        $env:TenantDatabase__RootPath = $oldTenantRoot
     }
 }
 

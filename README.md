@@ -35,7 +35,8 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V016`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`；生产环境 Swagger 默认关闭，可通过 `Swagger:Enabled=true` 显式开启
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V017`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`；生产环境 Swagger 默认关闭，可通过 `Swagger:Enabled=true` 显式开启
+- 租户独立库：`TenantDatabase:RootPath` 可配置独立库文件根目录（默认内容根目录 `Data/tenants/`），独立租户登录/刷新需携带 `X-Tenant-Id` 请求头（前端登录页已提供可选租户 ID 输入）
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
 - Swagger UI 接口文档：`http://localhost:5080/swagger`
@@ -101,7 +102,7 @@ npm run dev
 - 首页统计（Apache ECharts 数据概览图表、vxe-table 最近登录表格）
 - 前端主题设置（14 种主题色预设、菜单栏背景色与字体颜色预设/自定义、暗色模式、紧凑模式，本地持久化；左侧菜单固定不随内容滚动）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
-- 平台能力：数据库迁移脚本体系（`V001`-`V016`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 平台能力：数据库迁移脚本体系（`V001`-`V017`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
 - 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
 - SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
@@ -135,6 +136,7 @@ npm run dev
 - 插件市场（`/system/plugin-market`）：内置市场目录、安装/升级/卸载、版本历史、内置插件版本同步
 - 安全加固：CSV 导出公式注入防护、Swagger 生产环境默认关闭、安全响应头增强（X-Permitted-Cross-Domain-Policies / HTTPS HSTS）、`scripts/security-scan.ps1` 安全基线扫描已纳入全量回归
 - 性能与移动端：`scripts/load-test.cjs` 并发压测脚本与 `docs/11-性能压测与容量规划.md`；窄屏断点自动折叠侧栏的移动端响应式适配与移动端 E2E 验证
+- 独立库多租户：`sys_tenant.db_path` 记录独立 SQLite 数据库路径，`/api/system/extensions/tenants/{id}/database/init` 在线初始化（完整迁移 + 完整种子），独立租户通过 `X-Tenant-Id` 登录/刷新，JWT `tid` 决定请求数据库路由，已通过独立租户登录、数据写入与共享租户不可见隔离验证
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
@@ -167,7 +169,7 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：375 项全部通过
+- 接口冒烟：387 项全部通过
 - 安全基线扫描：17 项全部通过
 - 浏览器 E2E：158 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
@@ -178,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：375 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：387 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：17 项安全基线扫描全部通过
 - `scripts/e2e-regression.cjs`：158 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过

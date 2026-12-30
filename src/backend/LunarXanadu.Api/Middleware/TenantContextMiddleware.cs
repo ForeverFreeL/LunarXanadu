@@ -26,6 +26,12 @@ public class TenantContextMiddleware
                 tenantId = claimTenant;
             }
         }
+        else if (IsTenantAwareAnonymousPath(context.Request.Path)
+                 && long.TryParse(context.Request.Headers["X-Tenant-Id"].FirstOrDefault(), out var anonymousTenant)
+                 && anonymousTenant > 0)
+        {
+            tenantId = anonymousTenant;
+        }
 
         TenantContext.Set(tenantId);
         try
@@ -37,4 +43,10 @@ public class TenantContextMiddleware
             TenantContext.Reset();
         }
     }
+
+    private static bool IsTenantAwareAnonymousPath(PathString path)
+        => path.StartsWithSegments("/api/auth/login")
+           || path.StartsWithSegments("/api/auth/refresh")
+           || path.StartsWithSegments("/api/auth/captcha")
+           || path.StartsWithSegments("/api/auth/wechat/login");
 }

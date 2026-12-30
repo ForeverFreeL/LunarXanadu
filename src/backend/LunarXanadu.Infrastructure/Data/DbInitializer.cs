@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
@@ -108,6 +110,56 @@ public static class DbInitializer
         await EnsureV13SeedAsync(db);
     }
 
+    /// <summary>初始化独立库租户的数据库：执行完整迁移、基础种子与各版本幂等菜单/权限种子。</summary>
+    public static async Task InitializeIndependentTenantDatabaseAsync(
+        long tenantId,
+        string connectionString,
+        DbType dbType,
+        IWebHostEnvironment environment,
+        IPasswordHasher passwordHasher,
+        ILogger logger)
+    {
+        var previousTenant = TenantContext.CurrentTenantId;
+        var db = SqlSugarSetup.CreateClient(connectionString, dbType, environment.IsDevelopment(), logger);
+        TenantContext.Set(tenantId);
+        try
+        {
+            await DatabaseMigrationRunner.RunAsync(db, logger);
+            if (!await db.Queryable<SysUser>().AnyAsync())
+            {
+                await db.Ado.BeginTranAsync();
+                try
+                {
+                    await SeedAsync(db, passwordHasher);
+                    await db.Ado.CommitTranAsync();
+                }
+                catch
+                {
+                    await db.Ado.RollbackTranAsync();
+                    throw;
+                }
+            }
+
+            await EnsureV2SeedAsync(db);
+            await EnsureV3SeedAsync(db);
+            await EnsureV4SeedAsync(db);
+            await EnsureV5SeedAsync(db);
+            await EnsureV6SeedAsync(db);
+            await EnsureV7SeedAsync(db);
+            await EnsureV8SeedAsync(db);
+            await EnsureV9SeedAsync(db);
+            await EnsureV10SeedAsync(db);
+            await EnsureV11SeedAsync(db);
+            await EnsureV12SeedAsync(db);
+            await EnsureV13SeedAsync(db);
+        }
+        finally
+        {
+            db.Dispose();
+            TenantContext.Set(previousTenant);
+        }
+    }
+
     private static async Task EnsureV13SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -151,9 +203,9 @@ public static class DbInitializer
             await AddMenuAsync("插件市场", "/system/plugin-market", "system/plugin-market/index", PermissionCodes.Extension.PluginList, "AppstoreOutlined", 25);
 
             var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
-            if (versionConfig is not null && versionConfig.ConfigValue != "5.0.0")
+            if (versionConfig is not null && versionConfig.ConfigValue != "5.1.0")
             {
-                versionConfig.ConfigValue = "5.0.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
+                versionConfig.ConfigValue = "5.1.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
                 await db.Updateable(versionConfig).ExecuteCommandAsync();
             }
 

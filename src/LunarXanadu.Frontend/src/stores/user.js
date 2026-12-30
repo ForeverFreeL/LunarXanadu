@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import * as authApi from '../api/auth';
-import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from '../api/http';
+import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, TENANT_ID_KEY } from '../api/http';
 
 export const useUserStore = defineStore('user', {
   state: () => ({
@@ -32,8 +32,16 @@ export const useUserStore = defineStore('user', {
         localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
       }
     },
-    async login(form) {
-      const data = await authApi.login(form);
+    async login(form, tenantId) {
+      const normalizedTenantId = tenantId && Number(tenantId) > 1 ? String(Number(tenantId)) : '';
+      if (normalizedTenantId) {
+        try {
+          localStorage.setItem(TENANT_ID_KEY, normalizedTenantId);
+        } catch {
+          // 忽略隐私模式下的 localStorage 写入异常。
+        }
+      }
+      const data = await authApi.login(form, normalizedTenantId || undefined);
       this.setTokens(data.accessToken, data.refreshToken);
       return data;
     },

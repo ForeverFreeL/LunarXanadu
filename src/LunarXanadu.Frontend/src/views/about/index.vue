@@ -3,7 +3,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">5.0.0（V5 企业级：开放平台、插件市场、安全加固与移动端适配）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">5.1.0（V5 企业级：开放平台、插件市场、独立库多租户与安全加固）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
@@ -83,6 +83,7 @@ const v3Features = [
   '插件市场：目录浏览、安装/升级/卸载、版本历史与内置插件版本同步',
   '安全与性能：CSV 公式注入防护、Swagger 生产环境默认关闭、安全响应头增强、安全基线扫描脚本与 HTTP 压测脚本',
   '移动端适配：响应式断点自动折叠侧栏、窄屏布局优化与移动端 E2E 验证',
+  '独立库多租户：按租户初始化独立 SQLite 数据库（完整迁移与种子）、独立登录/刷新与会话隔离，共享库与独立库双模式',
   '接口文档切换为 Swagger UI，数据库迁移 V003-V013 与菜单权限幂等补齐',
 ];
 

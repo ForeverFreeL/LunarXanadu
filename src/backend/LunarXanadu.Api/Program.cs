@@ -161,7 +161,7 @@ builder.Services.AddCors(options =>
         .AllowAnyMethod());
 });
 
-builder.Services.AddSingleton<ISqlSugarClient>(SqlSugarSetup.Create);
+builder.Services.AddScoped<ISqlSugarClient>(SqlSugarSetup.Create);
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
@@ -190,9 +190,9 @@ builder.Services.AddHttpClient<IHttpClientService, RemoteHttpClient>(client =>
 });
 
 builder.Services.AddSingleton<ExcelService>();
-builder.Services.AddSingleton<PermissionService>();
+builder.Services.AddScoped<PermissionService>();
 builder.Services.AddSingleton<PasswordPolicyService>();
-builder.Services.AddSingleton<CaptchaService>();
+builder.Services.AddScoped<CaptchaService>();
 builder.Services.AddScoped<LogService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<DataScopeService>();
@@ -314,6 +314,11 @@ builder.Services
             },
             OnTokenValidated = async context =>
             {
+                // 按令牌租户声明设置租户上下文，确保独立库租户的会话校验与后续请求均路由到对应数据库。
+                if (long.TryParse(context.Principal?.FindFirst("tid")?.Value, out var tokenTenantId) && tokenTenantId > 0)
+                {
+                    TenantContext.Set(tokenTenantId);
+                }
                 // 会话被登出、修改密码或强制下线后，立即拒绝其 Access Token。
                 var sid = context.Principal?.FindFirst("sid")?.Value;
                 var onlineSessionService = context.HttpContext.RequestServices.GetRequiredService<OnlineSessionService>();

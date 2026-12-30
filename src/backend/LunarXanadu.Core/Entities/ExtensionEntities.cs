@@ -57,6 +57,10 @@ public class SysTenant : GlobalEntityBase
 
     [SugarColumn(ColumnName = "remark", Length = 256, IsNullable = true)]
     public string? Remark { get; set; }
+
+    /// <summary>独立数据库配置：SQLite 为相对项目根目录的数据库文件路径；为空表示使用共享库。</summary>
+    [SugarColumn(ColumnName = "db_path", Length = 512, IsNullable = true)]
+    public string? DbPath { get; set; }
 }
 
 [SugarTable("sys_plugin")]

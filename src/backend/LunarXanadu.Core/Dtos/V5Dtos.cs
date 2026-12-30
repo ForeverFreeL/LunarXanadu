@@ -63,6 +63,14 @@ public class ApiKeySecretDto
 
 #endregion
 
+public class TenantDatabaseInitDto
+{
+    public long TenantId { get; set; }
+    public string DatabasePath { get; set; } = string.Empty;
+    public bool Initialized { get; set; }
+    public string Message { get; set; } = string.Empty;
+}
+
 #region 插件市场
 
 public class PluginMarketQuery : PagedQuery

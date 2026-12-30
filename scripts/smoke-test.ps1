@@ -603,6 +603,8 @@ $forbiddenApiKeys = Invoke-Api -Method GET -Path "/api/system/api-keys?pageIndex
 Assert-True ($forbiddenApiKeys.Status -eq 403) "forbidden api key list returns 403" ("actual=$($forbiddenApiKeys.Status)")
 $forbiddenMarket = Invoke-Api -Method GET -Path "/api/system/plugin-market?pageIndex=1&pageSize=10" -Token $smokeToken2
 Assert-True ($forbiddenMarket.Status -eq 403) "forbidden plugin market list returns 403" ("actual=$($forbiddenMarket.Status)")
+$forbiddenTenantDb = Invoke-Api -Method POST -Path "/api/system/extensions/tenants/1/database/init" -Token $smokeToken2
+Assert-True ($forbiddenTenantDb.Status -eq 403) "forbidden tenant database init returns 403" ("actual=$($forbiddenTenantDb.Status)")
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1855,6 +1857,35 @@ Assert-True ($uninstallPlugin.Status -eq 200) "uninstall market plugin"
 $marketAfterUninstall = Invoke-Api -Method GET -Path "/api/system/plugin-market?pageIndex=1&pageSize=20" -Token $adminToken
 $approvalMarket = $marketAfterUninstall.Json.data.items | Where-Object { $_.code -eq "approval-suite" } | Select-Object -First 1
 Assert-True ($marketAfterUninstall.Status -eq 200 -and $approvalMarket.installed -eq $false) "uninstalled plugin marked not installed"
+
+# V18: Independent tenant database (SQLite file per tenant)
+$indepTenant = Invoke-Api -Method POST -Path "/api/system/extensions/tenants" -Token $adminToken -Body @{ name = "Smoke 独立库租户"; code = "smoke_indep_$suffix"; status = 1 }
+Assert-True ($indepTenant.Status -eq 200 -and $indepTenant.Json.data -gt 0) "create independent-db tenant" ("status=$($indepTenant.Status) content=$($indepTenant.Content)")
+$indepTenantId = [long]$indepTenant.Json.data
+$initDb = Invoke-Api -Method POST -Path "/api/system/extensions/tenants/$indepTenantId/database/init" -Token $adminToken
+Assert-True ($initDb.Status -eq 200 -and $initDb.Json.data.initialized -eq $true -and $initDb.Json.data.databasePath -like "Data/tenants/*") "initialize independent tenant database" ("status=$($initDb.Status) content=$($initDb.Content)")
+$tenantListAfterInit = Invoke-Api -Method GET -Path "/api/system/extensions/tenants?pageIndex=1&pageSize=50&keyword=smoke_indep" -Token $adminToken
+$indepRow = $tenantListAfterInit.Json.data.items | Where-Object { $_.id -eq $indepTenantId } | Select-Object -First 1
+Assert-True ($tenantListAfterInit.Status -eq 200 -and $indepRow.independentDatabase -eq $true) "tenant list shows independent database"
+$indepLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = "admin"; password = "Admin@123456" } -ExtraHeaders @{ "X-Tenant-Id" = [string]$indepTenantId }
+Assert-True ($indepLogin.Status -eq 200 -and $indepLogin.Json.data.accessToken) "login independent tenant database" ("status=$($indepLogin.Status) content=$($indepLogin.Content)")
+$indepToken = $indepLogin.Json.data.accessToken
+$indepRefresh = $indepLogin.Json.data.refreshToken
+$indepProfile = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $indepToken
+Assert-True ($indepProfile.Status -eq 200 -and $indepProfile.Json.data.account -eq "admin") "independent tenant profile works" ("status=$($indepProfile.Status) content=$($indepProfile.Content)")
+$indepNoticeTitle = "Independent DB Notice $suffix"
+$indepNotice = Invoke-Api -Method POST -Path "/api/system/notices" -Token $indepToken -Body @{ title = $indepNoticeTitle; type = 1; content = "created in independent tenant database" }
+Assert-True ($indepNotice.Status -eq 200 -and $indepNotice.Json.data -gt 0) "create notice in independent tenant database" ("status=$($indepNotice.Status) content=$($indepNotice.Content)")
+$indepNotices = Invoke-Api -Method GET -Path "/api/system/notices?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($indepNoticeTitle))" -Token $indepToken
+Assert-True ($indepNotices.Status -eq 200 -and $indepNotices.Json.data.total -ge 1) "independent tenant sees its notice"
+$sharedNotices = Invoke-Api -Method GET -Path "/api/system/notices?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($indepNoticeTitle))" -Token $adminToken
+Assert-True ($sharedNotices.Status -eq 200 -and $sharedNotices.Json.data.total -eq 0) "shared tenant cannot see independent database notice" ("total=$($sharedNotices.Json.data.total)")
+$indepRefreshResult = Invoke-Api -Method POST -Path "/api/auth/refresh" -Body @{ refreshToken = $indepRefresh } -ExtraHeaders @{ "X-Tenant-Id" = [string]$indepTenantId }
+Assert-True ($indepRefreshResult.Status -eq 200 -and $indepRefreshResult.Json.data.accessToken) "refresh independent tenant token with tenant header" ("status=$($indepRefreshResult.Status) content=$($indepRefreshResult.Content)")
+$disableDb = Invoke-Api -Method DELETE -Path "/api/system/extensions/tenants/$indepTenantId/database" -Token $adminToken
+Assert-True ($disableDb.Status -eq 200) "disable independent tenant database"
+$deleteIndepTenant = Invoke-Api -Method DELETE -Path "/api/system/extensions/tenants/$indepTenantId" -Token $adminToken
+Assert-True ($deleteIndepTenant.Status -eq 200) "delete independent tenant"
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
