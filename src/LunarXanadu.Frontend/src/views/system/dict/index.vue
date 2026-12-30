@@ -129,69 +129,83 @@
     </a-col>
   </a-row>
 
-  <!-- 字典类型新增/编辑弹窗：包含字典名称、编码、状态与备注校验 -->
+  <!-- 字典类型新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，包含字典名称、编码、状态与备注校验 -->
   <a-modal
     v-model:open="typeModal.open"
     :title="typeModal.mode === 'create' ? '新增字典类型' : '编辑字典类型'"
     :confirm-loading="typeModal.saving"
+    :width="1160"
     destroy-on-close
     @ok="handleSaveType"
   >
     <a-form ref="typeFormRef" :model="typeForm" :rules="typeRules" layout="vertical">
-      <a-form-item label="字典名称" name="name">
-        <a-input v-model:value="typeForm.name" placeholder="例如 用户状态" />
-      </a-form-item>
-      <a-form-item label="字典编码" name="code">
-        <a-input v-model:value="typeForm.code" placeholder="例如 user_status" />
-      </a-form-item>
-      <a-form-item label="状态" name="status">
-        <a-select v-model:value="typeForm.status" :options="statusOptions" />
-      </a-form-item>
-      <a-form-item label="备注" name="remark">
-        <a-textarea v-model:value="typeForm.remark" :rows="2" :maxlength="512" />
-      </a-form-item>
+      <a-row :gutter="[16, 0]">
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
+          <a-form-item label="字典名称" name="name">
+            <a-input v-model:value="typeForm.name" placeholder="例如 用户状态" />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
+          <a-form-item label="字典编码" name="code">
+            <a-input v-model:value="typeForm.code" placeholder="例如 user_status" />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
+          <a-form-item label="状态" name="status">
+            <a-select v-model:value="typeForm.status" :options="statusOptions" />
+          </a-form-item>
+        </a-col>
+        <a-col :span="24">
+          <a-form-item label="备注" name="remark">
+            <a-textarea v-model:value="typeForm.remark" :rows="2" :maxlength="512" />
+          </a-form-item>
+        </a-col>
+      </a-row>
     </a-form>
   </a-modal>
 
-  <!-- 字典数据新增/编辑弹窗：所属字典类型只读展示，可配置标签、值、排序、状态、默认标记、样式类与备注 -->
+  <!-- 字典数据新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，所属字典类型只读展示，可配置标签、值、排序、状态、默认标记、样式类与备注 -->
   <a-modal
     v-model:open="dataModal.open"
     :title="dataModal.mode === 'create' ? '新增字典数据' : '编辑字典数据'"
     :confirm-loading="dataModal.saving"
+    :width="1160"
     destroy-on-close
     @ok="handleSaveData"
   >
     <a-form ref="dataFormRef" :model="dataForm" :rules="dataRules" layout="vertical">
-      <a-form-item label="字典类型">
-        <a-input :value="selectedType?.name || ''" disabled />
-      </a-form-item>
-      <a-row :gutter="16">
-        <a-col :span="12">
+      <a-row :gutter="[16, 0]">
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
+          <a-form-item label="字典类型">
+            <a-input :value="selectedType?.name || ''" disabled />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
           <a-form-item label="标签" name="label">
             <a-input v-model:value="dataForm.label" placeholder="展示名称" />
           </a-form-item>
         </a-col>
-        <a-col :span="12">
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
           <a-form-item label="值" name="value">
             <a-input v-model:value="dataForm.value" placeholder="实际存储值" />
           </a-form-item>
         </a-col>
-        <a-col :span="12">
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
           <a-form-item label="排序" name="sort">
             <a-input-number v-model:value="dataForm.sort" :min="0" style="width: 100%" />
           </a-form-item>
         </a-col>
-        <a-col :span="12">
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
           <a-form-item label="状态" name="status">
             <a-select v-model:value="dataForm.status" :options="statusOptions" />
           </a-form-item>
         </a-col>
-        <a-col :span="12">
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
           <a-form-item label="是否默认">
             <a-switch v-model:checked="dataForm.isDefault" />
           </a-form-item>
         </a-col>
-        <a-col :span="12">
+        <a-col :xs="24" :sm="12" :md="8" :lg="6">
           <a-form-item label="样式类名" name="cssClass">
             <a-input v-model:value="dataForm.cssClass" placeholder="选填" />
           </a-form-item>

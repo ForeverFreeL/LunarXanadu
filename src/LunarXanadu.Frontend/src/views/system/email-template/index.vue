@@ -64,25 +64,35 @@
       </app-data-table>
     </a-card>
 
-    <!-- 邮件模板新增/编辑弹窗：模板正文支持 {{变量名}} 占位符，由发送阶段替换 -->
+    <!-- 邮件模板新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，模板正文支持 {{变量名}} 占位符，由发送阶段替换 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增邮件模板' : '编辑邮件模板'"
       :confirm-loading="modal.saving"
-      :width="680"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="模板编码" name="code">
               <a-input v-model:value="form.code" :maxlength="64" placeholder="例如 welcome_user" data-testid="template-code" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="模板名称" name="name">
               <a-input v-model:value="form.name" :maxlength="128" placeholder="例如 用户欢迎邮件" data-testid="template-name" />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="HTML 格式" name="isHtml">
+              <a-switch v-model:checked="form.isHtml" />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="状态" name="status">
+              <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>
           </a-col>
           <a-col :span="24">
@@ -102,17 +112,7 @@
               />
             </a-form-item>
           </a-col>
-          <a-col :span="8">
-            <a-form-item label="HTML 格式" name="isHtml">
-              <a-switch v-model:checked="form.isHtml" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="状态" name="status">
-              <a-select v-model:value="form.status" :options="statusOptions" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
+          <a-col :span="24">
             <a-form-item label="备注" name="remark">
               <a-input v-model:value="form.remark" :maxlength="256" placeholder="选填" />
             </a-form-item>
@@ -121,30 +121,38 @@
       </a-form>
     </a-modal>
 
-    <!-- 发送测试弹窗：模板编码只读，填写收件邮箱与 JSON 变量对象进行渲染后测试发送 -->
+    <!-- 发送测试弹窗：宽度加宽至 1160px 并使用响应式栅格，模板编码只读，填写收件邮箱与 JSON 变量对象进行渲染后测试发送 -->
     <a-modal
       v-model:open="sendModal.open"
       title="发送测试邮件"
       :confirm-loading="sendModal.saving"
-      :width="580"
+      :width="1160"
       destroy-on-close
       @ok="handleSendTest"
     >
       <a-form layout="vertical">
-        <a-form-item label="模板编码">
-          <a-input :value="sendModal.code" disabled />
-        </a-form-item>
-        <a-form-item label="收件人邮箱">
-          <a-input v-model:value="sendModal.to" placeholder="例如 user@example.com" data-testid="template-send-to" />
-        </a-form-item>
-        <a-form-item label="变量（JSON）">
-          <a-textarea
-            v-model:value="sendModal.variablesText"
-            :rows="4"
-            placeholder='{"name":"测试用户"}'
-            data-testid="template-variables"
-          />
-        </a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="12" :lg="12">
+            <a-form-item label="模板编码">
+              <a-input :value="sendModal.code" disabled />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="12" :lg="12">
+            <a-form-item label="收件人邮箱">
+              <a-input v-model:value="sendModal.to" placeholder="例如 user@example.com" data-testid="template-send-to" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="变量（JSON）">
+              <a-textarea
+                v-model:value="sendModal.variablesText"
+                :rows="4"
+                placeholder='{"name":"测试用户"}'
+                data-testid="template-variables"
+              />
+            </a-form-item>
+          </a-col>
+        </a-row>
       </a-form>
     </a-modal>
   </div>

@@ -93,88 +93,158 @@
       </a-tabs>
     </a-card>
 
-    <!-- 租户新增/编辑弹窗：套餐下拉复用已加载的 packages 列表，可清空表示不绑定套餐 -->
-    <a-modal v-model:open="tenantModal.open" :title="tenantModal.id ? '编辑租户' : '新增租户'" :confirm-loading="tenantModal.saving" destroy-on-close @ok="saveTenant">
+    <!-- 租户新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，套餐下拉复用已加载的 packages 列表，可清空表示不绑定套餐 -->
+    <a-modal v-model:open="tenantModal.open" :title="tenantModal.id ? '编辑租户' : '新增租户'" :width="1160" :confirm-loading="tenantModal.saving" destroy-on-close @ok="saveTenant">
       <a-form :model="tenantForm" layout="vertical">
-        <a-form-item label="租户名称" required><a-input v-model:value="tenantForm.name" data-testid="tenant-name" /></a-form-item>
-        <a-form-item label="租户编码" required><a-input v-model:value="tenantForm.code" data-testid="tenant-code" /></a-form-item>
-        <a-form-item label="套餐"><a-select v-model:value="tenantForm.packageId" allow-clear :options="packages.map(p => ({ value: p.id, label: p.name }))" /></a-form-item>
-        <a-form-item label="状态"><a-select v-model:value="tenantForm.status" :options="statusOptions" /></a-form-item>
-        <a-form-item label="备注"><a-input v-model:value="tenantForm.remark" /></a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="租户名称" required><a-input v-model:value="tenantForm.name" data-testid="tenant-name" /></a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="租户编码" required><a-input v-model:value="tenantForm.code" data-testid="tenant-code" /></a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="套餐"><a-select v-model:value="tenantForm.packageId" allow-clear :options="packages.map(p => ({ value: p.id, label: p.name }))" /></a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="状态"><a-select v-model:value="tenantForm.status" :options="statusOptions" /></a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="备注"><a-input v-model:value="tenantForm.remark" /></a-form-item>
+          </a-col>
+        </a-row>
       </a-form>
     </a-modal>
 
-    <!-- 套餐新增/编辑弹窗：宽度拉宽至 760 适配多选树展示；授权菜单使用可勾选的多选树，选项来自菜单树转换后的 menuTreeData，
+    <!-- 套餐新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格；授权菜单使用可勾选的多选树，选项来自菜单树转换后的 menuTreeData，
          已选菜单只展示前 6 项，其余折叠为“+N 项菜单”，避免菜单较多时弹窗被标签撑得过高 -->
-    <a-modal v-model:open="packageModal.open" :title="packageModal.id ? '编辑套餐' : '新增套餐'" :width="760" :confirm-loading="packageModal.saving" destroy-on-close @ok="savePackage">
+    <a-modal v-model:open="packageModal.open" :title="packageModal.id ? '编辑套餐' : '新增套餐'" :width="1160" :confirm-loading="packageModal.saving" destroy-on-close @ok="savePackage">
       <a-form :model="packageForm" layout="vertical">
-        <a-form-item label="套餐名称" required><a-input v-model:value="packageForm.name" data-testid="package-name" /></a-form-item>
-        <a-form-item label="套餐编码" required><a-input v-model:value="packageForm.code" data-testid="package-code" /></a-form-item>
-        <a-form-item label="说明"><a-textarea v-model:value="packageForm.description" :rows="3" /></a-form-item>
-        <a-form-item label="授权菜单">
-          <a-tree-select
-            v-model:value="packageForm.menuIds"
-            :tree-data="menuTreeData"
-            multiple
-            tree-checkable
-            allow-clear
-            :max-tag-count="6"
-            :max-tag-placeholder="formatMenuTagPlaceholder"
-            placeholder="选择套餐可访问的菜单"
-            style="width: 100%"
-          />
-        </a-form-item>
-        <a-form-item label="状态"><a-select v-model:value="packageForm.status" :options="statusOptions" /></a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="套餐名称" required><a-input v-model:value="packageForm.name" data-testid="package-name" /></a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="套餐编码" required><a-input v-model:value="packageForm.code" data-testid="package-code" /></a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="状态"><a-select v-model:value="packageForm.status" :options="statusOptions" /></a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="说明"><a-textarea v-model:value="packageForm.description" :rows="3" /></a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="授权菜单">
+              <a-tree-select
+                v-model:value="packageForm.menuIds"
+                :tree-data="menuTreeData"
+                multiple
+                tree-checkable
+                allow-clear
+                :max-tag-count="6"
+                :max-tag-placeholder="formatMenuTagPlaceholder"
+                placeholder="选择套餐可访问的菜单"
+                style="width: 100%"
+              />
+            </a-form-item>
+          </a-col>
+        </a-row>
       </a-form>
     </a-modal>
 
-    <!-- 集成配置弹窗：按分类（storage/mq/elasticsearch）动态切换 Provider 选项与连接参数字段，保存时序列化为 configJson -->
-    <a-modal v-model:open="integrationModal.open" :title="integrationModal.id ? '编辑集成配置' : '新增集成配置'" :confirm-loading="integrationModal.saving" :width="620" destroy-on-close @ok="saveIntegration">
+    <!-- 集成配置弹窗：宽度加宽至 1160px 并使用响应式栅格，按分类（storage/mq/elasticsearch）动态切换 Provider 选项与连接参数字段，保存时序列化为 configJson -->
+    <a-modal v-model:open="integrationModal.open" :title="integrationModal.id ? '编辑集成配置' : '新增集成配置'" :confirm-loading="integrationModal.saving" :width="1160" destroy-on-close @ok="saveIntegration">
       <a-form :model="integrationForm" layout="vertical">
-        <a-form-item label="配置名称" required><a-input v-model:value="integrationForm.name" data-testid="integration-name" /></a-form-item>
-        <a-form-item label="分类" required><a-select v-model:value="integrationForm.category" :options="categoryOptions" data-testid="integration-category" /></a-form-item>
-        <a-form-item label="Provider" required>
-          <a-select
-            v-if="integrationForm.category === 'storage'"
-            v-model:value="integrationForm.provider"
-            :options="[{ value: 'local', label: 'Local 本地存储' }, { value: 'minio', label: 'MinIO' }, { value: 's3', label: 'S3 兼容' }, { value: 'oss', label: '阿里云 OSS（S3兼容端点）' }, { value: 'cos', label: '腾讯云 COS（S3兼容端点）' }]"
-          />
-          <a-select
-            v-else-if="integrationForm.category === 'mq'"
-            v-model:value="integrationForm.provider"
-            :options="[{ value: 'rabbitmq', label: 'RabbitMQ' }]"
-          />
-          <a-select
-            v-else
-            v-model:value="integrationForm.provider"
-            :options="[{ value: 'http', label: 'Elasticsearch HTTP REST' }]"
-          />
-        </a-form-item>
-        <template v-if="integrationForm.category === 'storage'">
-          <a-form-item v-if="integrationForm.provider !== 'local'" label="Endpoint"><a-input v-model:value="integrationForm.endpoint" placeholder="http://localhost:9000" /></a-form-item>
-          <a-form-item v-if="integrationForm.provider !== 'local'" label="AccessKey"><a-input v-model:value="integrationForm.accessKey" /></a-form-item>
-          <a-form-item v-if="integrationForm.provider !== 'local'" label="SecretKey"><a-input-password v-model:value="integrationForm.secretKey" /></a-form-item>
-          <a-form-item v-if="integrationForm.provider !== 'local'" label="Bucket"><a-input v-model:value="integrationForm.bucket" /></a-form-item>
-          <a-form-item v-if="integrationForm.provider !== 'local'" label="使用 SSL"><a-switch v-model:checked="integrationForm.useSsl" /></a-form-item>
-        </template>
-        <template v-else-if="integrationForm.category === 'mq'">
-          <a-form-item label="Host"><a-input v-model:value="integrationForm.mqHost" placeholder="localhost" /></a-form-item>
-          <a-form-item label="Port"><a-input-number v-model:value="integrationForm.mqPort" :min="1" :max="65535" style="width: 100%" /></a-form-item>
-          <a-form-item label="用户名"><a-input v-model:value="integrationForm.mqUserName" /></a-form-item>
-          <a-form-item label="密码"><a-input-password v-model:value="integrationForm.mqPassword" /></a-form-item>
-          <a-form-item label="VirtualHost"><a-input v-model:value="integrationForm.mqVirtualHost" /></a-form-item>
-          <a-form-item label="Exchange"><a-input v-model:value="integrationForm.mqExchange" /></a-form-item>
-          <a-form-item label="Queue"><a-input v-model:value="integrationForm.mqQueue" /></a-form-item>
-        </template>
-        <template v-else>
-          <a-form-item label="Elasticsearch URL"><a-input v-model:value="integrationForm.esUrl" placeholder="http://localhost:9200" /></a-form-item>
-          <a-form-item label="索引"><a-input v-model:value="integrationForm.esIndex" /></a-form-item>
-          <a-form-item label="用户名"><a-input v-model:value="integrationForm.esUserName" /></a-form-item>
-          <a-form-item label="密码"><a-input-password v-model:value="integrationForm.esPassword" /></a-form-item>
-          <a-form-item label="ApiKey"><a-input v-model:value="integrationForm.esApiKey" /></a-form-item>
-        </template>
-        <a-form-item label="状态"><a-select v-model:value="integrationForm.status" :options="statusOptions" /></a-form-item>
-        <a-form-item label="备注"><a-input v-model:value="integrationForm.remark" /></a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="配置名称" required><a-input v-model:value="integrationForm.name" data-testid="integration-name" /></a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="分类" required><a-select v-model:value="integrationForm.category" :options="categoryOptions" data-testid="integration-category" /></a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="Provider" required>
+              <a-select
+                v-if="integrationForm.category === 'storage'"
+                v-model:value="integrationForm.provider"
+                :options="[{ value: 'local', label: 'Local 本地存储' }, { value: 'minio', label: 'MinIO' }, { value: 's3', label: 'S3 兼容' }, { value: 'oss', label: '阿里云 OSS（S3兼容端点）' }, { value: 'cos', label: '腾讯云 COS（S3兼容端点）' }]"
+              />
+              <a-select
+                v-else-if="integrationForm.category === 'mq'"
+                v-model:value="integrationForm.provider"
+                :options="[{ value: 'rabbitmq', label: 'RabbitMQ' }]"
+              />
+              <a-select
+                v-else
+                v-model:value="integrationForm.provider"
+                :options="[{ value: 'http', label: 'Elasticsearch HTTP REST' }]"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="状态"><a-select v-model:value="integrationForm.status" :options="statusOptions" /></a-form-item>
+          </a-col>
+          <template v-if="integrationForm.category === 'storage'">
+            <a-col v-if="integrationForm.provider !== 'local'" :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="Endpoint"><a-input v-model:value="integrationForm.endpoint" placeholder="http://localhost:9000" /></a-form-item>
+            </a-col>
+            <a-col v-if="integrationForm.provider !== 'local'" :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="AccessKey"><a-input v-model:value="integrationForm.accessKey" /></a-form-item>
+            </a-col>
+            <a-col v-if="integrationForm.provider !== 'local'" :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="SecretKey"><a-input-password v-model:value="integrationForm.secretKey" /></a-form-item>
+            </a-col>
+            <a-col v-if="integrationForm.provider !== 'local'" :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="Bucket"><a-input v-model:value="integrationForm.bucket" /></a-form-item>
+            </a-col>
+            <a-col v-if="integrationForm.provider !== 'local'" :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="使用 SSL"><a-switch v-model:checked="integrationForm.useSsl" /></a-form-item>
+            </a-col>
+          </template>
+          <template v-else-if="integrationForm.category === 'mq'">
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="Host"><a-input v-model:value="integrationForm.mqHost" placeholder="localhost" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="Port"><a-input-number v-model:value="integrationForm.mqPort" :min="1" :max="65535" style="width: 100%" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="用户名"><a-input v-model:value="integrationForm.mqUserName" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="密码"><a-input-password v-model:value="integrationForm.mqPassword" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="VirtualHost"><a-input v-model:value="integrationForm.mqVirtualHost" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="Exchange"><a-input v-model:value="integrationForm.mqExchange" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="Queue"><a-input v-model:value="integrationForm.mqQueue" /></a-form-item>
+            </a-col>
+          </template>
+          <template v-else>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="Elasticsearch URL"><a-input v-model:value="integrationForm.esUrl" placeholder="http://localhost:9200" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="索引"><a-input v-model:value="integrationForm.esIndex" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="用户名"><a-input v-model:value="integrationForm.esUserName" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="密码"><a-input-password v-model:value="integrationForm.esPassword" /></a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="ApiKey"><a-input v-model:value="integrationForm.esApiKey" /></a-form-item>
+            </a-col>
+          </template>
+          <a-col :span="24">
+            <a-form-item label="备注"><a-input v-model:value="integrationForm.remark" /></a-form-item>
+          </a-col>
+        </a-row>
       </a-form>
     </a-modal>
   </div>

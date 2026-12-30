@@ -123,25 +123,30 @@
       </app-data-table>
     </a-card>
 
-    <!-- 公告编辑弹窗：维护公告标题、类型（通知/公告）、正文内容与是否置顶 -->
+    <!-- 公告编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，维护公告标题、类型（通知/公告）、正文内容与是否置顶 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增公告' : '编辑公告'"
       :confirm-loading="modal.saving"
-      :width="640"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="16">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="16" :md="12" :lg="12">
             <a-form-item label="公告标题" name="title">
               <a-input v-model:value="form.title" :maxlength="128" placeholder="请输入公告标题" data-testid="notice-title" />
             </a-form-item>
           </a-col>
-          <a-col :span="8">
+          <a-col :xs="24" :sm="8" :md="6" :lg="6">
             <a-form-item label="类型" name="type">
               <a-select v-model:value="form.type" :options="typeOptions" />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="8" :md="6" :lg="6">
+            <a-form-item label="是否置顶" name="isPinned">
+              <a-switch v-model:checked="form.isPinned" />
             </a-form-item>
           </a-col>
           <a-col :span="24">
@@ -154,11 +159,6 @@
                 placeholder="请输入公告内容"
                 data-testid="notice-content"
               />
-            </a-form-item>
-          </a-col>
-          <a-col :span="24">
-            <a-form-item label="是否置顶" name="isPinned">
-              <a-switch v-model:checked="form.isPinned" />
             </a-form-item>
           </a-col>
         </a-row>

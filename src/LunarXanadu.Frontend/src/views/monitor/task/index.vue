@@ -94,7 +94,7 @@
       v-model:open="modal.open"
       title="新建后台任务"
       :confirm-loading="modal.saving"
-      :width="900"
+      :width="1160"
       centered
       :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
       destroy-on-close

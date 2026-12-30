@@ -82,35 +82,33 @@
       </app-data-table>
     </a-card>
 
-    <!-- 表单设计器弹窗：基础信息 + 三栏式字段设计器（组件库 / 画布 / 属性面板） -->
+    <!-- 表单设计器弹窗：宽度加宽至 1160px 并使用响应式栅格，基础信息 + 三栏式字段设计器（组件库 / 画布 / 属性面板） -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增在线表单' : '编辑在线表单'"
-      width="900px"
+      width="1160px"
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="表单名称" name="name">
               <a-input v-model:value="form.name" :maxlength="128" data-testid="form-name" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="表单编码" name="code">
               <a-input v-model:value="form.code" :maxlength="64" placeholder="仅字母、数字、下划线和短横线" data-testid="form-code" />
             </a-form-item>
           </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="16">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="表单说明" name="description">
               <a-input v-model:value="form.description" :maxlength="500" />
             </a-form-item>
           </a-col>
-          <a-col :span="8">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态" name="status">
               <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
             </a-form-item>
@@ -197,69 +195,78 @@
       </a-form>
     </a-modal>
 
-    <!-- 填写/编辑数据弹窗：按字段类型动态渲染输入控件，editingId 存在时为编辑已提交记录 -->
+    <!-- 填写/编辑数据弹窗：宽度加宽至 1160px 并使用响应式栅格，按字段类型动态渲染输入控件，editingId 存在时为编辑已提交记录 -->
     <a-modal
       v-model:open="fill.open"
       :title="fill.editingId ? `编辑数据：${fill.form?.name || ''}` : `填写表单：${fill.form?.name || ''}`"
       :confirm-loading="fill.saving"
-      width="640px"
+      width="1160px"
       destroy-on-close
       @ok="handleFillSubmit"
     >
       <a-form layout="vertical">
-        <a-form-item
-          v-for="field in fill.fields"
-          :key="field.key"
-          :label="field.label"
-          :required="field.required"
-        >
-          <a-input
-            v-if="field.type === 'text'"
-            v-model:value="fill.values[field.key]"
-            :maxlength="2000"
-            :data-testid="`form-input-${field.key}`"
-          />
-          <a-textarea
-            v-else-if="field.type === 'textarea'"
-            v-model:value="fill.values[field.key]"
-            :rows="3"
-            :maxlength="2000"
-            :data-testid="`form-input-${field.key}`"
-          />
-          <a-input-number
-            v-else-if="field.type === 'number'"
-            v-model:value="fill.values[field.key]"
-            style="width: 100%"
-            :data-testid="`form-input-${field.key}`"
-          />
-          <a-select
-            v-else-if="field.type === 'select'"
-            v-model:value="fill.values[field.key]"
-            style="width: 100%"
-            :options="(field.options || []).map((item) => ({ value: item, label: item }))"
-            :data-testid="`form-input-${field.key}`"
-          />
-          <a-input
-            v-else-if="field.type === 'date'"
-            v-model:value="fill.values[field.key]"
-            type="date"
-            :data-testid="`form-input-${field.key}`"
-          />
-          <a-switch
-            v-else-if="field.type === 'switch'"
-            v-model:checked="fill.values[field.key]"
-            :data-testid="`form-input-${field.key}`"
-          />
-        </a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col
+            v-for="field in fill.fields"
+            :key="field.key"
+            :xs="24"
+            :sm="field.type === 'textarea' ? 24 : 12"
+            :md="field.type === 'textarea' ? 24 : 8"
+            :lg="field.type === 'textarea' ? 24 : 6"
+          >
+            <a-form-item
+              :label="field.label"
+              :required="field.required"
+            >
+              <a-input
+                v-if="field.type === 'text'"
+                v-model:value="fill.values[field.key]"
+                :maxlength="2000"
+                :data-testid="`form-input-${field.key}`"
+              />
+              <a-textarea
+                v-else-if="field.type === 'textarea'"
+                v-model:value="fill.values[field.key]"
+                :rows="3"
+                :maxlength="2000"
+                :data-testid="`form-input-${field.key}`"
+              />
+              <a-input-number
+                v-else-if="field.type === 'number'"
+                v-model:value="fill.values[field.key]"
+                style="width: 100%"
+                :data-testid="`form-input-${field.key}`"
+              />
+              <a-select
+                v-else-if="field.type === 'select'"
+                v-model:value="fill.values[field.key]"
+                style="width: 100%"
+                :options="(field.options || []).map((item) => ({ value: item, label: item }))"
+                :data-testid="`form-input-${field.key}`"
+              />
+              <a-input
+                v-else-if="field.type === 'date'"
+                v-model:value="fill.values[field.key]"
+                type="date"
+                :data-testid="`form-input-${field.key}`"
+              />
+              <a-switch
+                v-else-if="field.type === 'switch'"
+                v-model:checked="fill.values[field.key]"
+                :data-testid="`form-input-${field.key}`"
+              />
+            </a-form-item>
+          </a-col>
+        </a-row>
         <a-empty v-if="!fill.fields.length" description="该表单暂无字段" />
       </a-form>
     </a-modal>
 
-    <!-- 表单数据弹窗：导出 CSV 工具栏 + 按表单字段动态生成列的提交数据表格 -->
+    <!-- 表单数据弹窗：宽度加宽至 1160px，导出 CSV 工具栏 + 按表单字段动态生成列的提交数据表格 -->
     <a-modal
       v-model:open="dataModal.open"
       :title="`表单数据：${dataModal.form?.name || ''}`"
-      width="900px"
+      width="1160px"
       :footer="null"
       destroy-on-close
     >

@@ -127,7 +127,7 @@
     <a-modal
       v-model:open="versions.open"
       :title="`版本历史：${versions.plugin?.name || ''}`"
-      width="720px"
+      width="1160px"
       :footer="null"
       destroy-on-close
     >

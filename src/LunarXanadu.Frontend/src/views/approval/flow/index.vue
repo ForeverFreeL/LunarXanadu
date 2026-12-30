@@ -79,7 +79,7 @@
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增审批流程（可视化设计器）' : '编辑审批流程（可视化设计器）'"
-      width="1080px"
+      width="1160px"
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"

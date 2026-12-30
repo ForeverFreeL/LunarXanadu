@@ -53,69 +53,73 @@
       </app-data-table>
     </a-card>
 
-    <!-- 机构编辑弹窗：上级机构通过树选择指定，机构编码需符合格式校验，联系信息均为选填 -->
+    <!-- 机构编辑弹窗：宽度加宽至 1160px 并使用响应式栅格（宽屏 4 列/中屏 3 列），上级机构通过树选择指定，机构编码需符合格式校验，联系信息均为选填 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增机构' : '编辑机构'"
       :confirm-loading="modal.saving"
-      :width="600"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-form-item label="上级机构" name="parentId">
-          <a-tree-select
-            v-model:value="form.parentKey"
-            :tree-data="orgTreeSelect"
-            placeholder="不选则为根机构"
-            tree-default-expand-all
-            allow-clear
-            @change="handleParentChange"
-          />
-        </a-form-item>
-        <!-- 所属租户：新增根机构时必填（超级管理员可选择目标租户，普通管理员默认当前租户只读）；子机构自动继承上级机构租户只读；编辑时租户不可修改 -->
-        <a-form-item label="所属租户" name="tenantId">
-          <a-select
-            v-if="userStore.isSuperAdmin && modal.mode === 'create' && form.parentId === 0"
-            v-model:value="form.tenantId"
-            :options="tenantOptions"
-            placeholder="请选择所属租户"
-            data-testid="org-tenant"
-          />
-          <a-input v-else :value="currentOrgTenantDisplay" disabled />
-        </a-form-item>
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="上级机构" name="parentId">
+              <a-tree-select
+                v-model:value="form.parentKey"
+                :tree-data="orgTreeSelect"
+                placeholder="不选则为根机构"
+                tree-default-expand-all
+                allow-clear
+                @change="handleParentChange"
+              />
+            </a-form-item>
+          </a-col>
+          <!-- 所属租户：新增根机构时必填（超级管理员可选择目标租户，普通管理员默认当前租户只读）；子机构自动继承上级机构租户只读；编辑时租户不可修改 -->
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="所属租户" name="tenantId">
+              <a-select
+                v-if="userStore.isSuperAdmin && modal.mode === 'create' && form.parentId === 0"
+                v-model:value="form.tenantId"
+                :options="tenantOptions"
+                placeholder="请选择所属租户"
+                data-testid="org-tenant"
+              />
+              <a-input v-else :value="currentOrgTenantDisplay" disabled />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="机构名称" name="name">
               <a-input v-model:value="form.name" placeholder="请输入机构名称" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="机构编码" name="code">
               <a-input v-model:value="form.code" placeholder="例如 HQ" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="排序" name="sort">
               <a-input-number v-model:value="form.sort" :min="0" style="width: 100%" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态" name="status">
               <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="负责人" name="leader">
               <a-input v-model:value="form.leader" placeholder="选填" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="联系电话" name="phone">
               <a-input v-model:value="form.phone" placeholder="选填" />
             </a-form-item>
           </a-col>
-          <a-col :span="24">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="邮箱" name="email">
               <a-input v-model:value="form.email" placeholder="选填" />
             </a-form-item>

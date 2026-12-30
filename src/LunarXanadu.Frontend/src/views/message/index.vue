@@ -111,51 +111,55 @@
       </app-data-table>
     </a-card>
 
-    <!-- 发送站内消息弹窗：选择接收用户（远程搜索多选）并填写标题、类型与内容 -->
+    <!-- 发送站内消息弹窗：宽度加宽至 1160px 并使用响应式栅格，选择接收用户（远程搜索多选）并填写标题、类型与内容 -->
     <a-modal
       v-model:open="sendModal.open"
       title="发送站内消息"
       :confirm-loading="sendModal.saving"
-      :width="640"
+      :width="1160"
       destroy-on-close
       @ok="handleSend"
     >
       <a-form ref="sendFormRef" :model="sendForm" :rules="sendRules" layout="vertical">
-        <a-form-item label="接收用户" name="receiverIds">
-          <a-select
-            v-model:value="sendForm.receiverIds"
-            mode="multiple"
-            show-search
-            :filter-option="false"
-            :options="receiverOptions"
-            :loading="receiverLoading"
-            placeholder="搜索并选择接收用户（最多 200 人）"
-            data-testid="message-receiver"
-            @search="handleReceiverSearch"
-          />
-        </a-form-item>
-        <a-row :gutter="16">
-          <a-col :span="16">
+        <a-row :gutter="[16, 0]">
+          <a-col :span="24">
+            <a-form-item label="接收用户" name="receiverIds">
+              <a-select
+                v-model:value="sendForm.receiverIds"
+                mode="multiple"
+                show-search
+                :filter-option="false"
+                :options="receiverOptions"
+                :loading="receiverLoading"
+                placeholder="搜索并选择接收用户（最多 200 人）"
+                data-testid="message-receiver"
+                @search="handleReceiverSearch"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="16" :md="12" :lg="12">
             <a-form-item label="消息标题" name="title">
               <a-input v-model:value="sendForm.title" :maxlength="128" placeholder="请输入消息标题" data-testid="message-title" />
             </a-form-item>
           </a-col>
-          <a-col :span="8">
+          <a-col :xs="24" :sm="8" :md="6" :lg="6">
             <a-form-item label="类型" name="type">
               <a-select v-model:value="sendForm.type" :options="typeOptions" />
             </a-form-item>
           </a-col>
+          <a-col :span="24">
+            <a-form-item label="消息内容" name="content">
+              <a-textarea
+                v-model:value="sendForm.content"
+                :rows="5"
+                :maxlength="2000"
+                show-count
+                placeholder="请输入消息内容"
+                data-testid="message-content"
+              />
+            </a-form-item>
+          </a-col>
         </a-row>
-        <a-form-item label="消息内容" name="content">
-          <a-textarea
-            v-model:value="sendForm.content"
-            :rows="5"
-            :maxlength="2000"
-            show-count
-            placeholder="请输入消息内容"
-            data-testid="message-content"
-          />
-        </a-form-item>
       </a-form>
     </a-modal>
   </div>

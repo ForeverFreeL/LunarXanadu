@@ -142,73 +142,92 @@
       </a-tabs>
     </a-card>
 
-    <!-- 发起申请弹窗：选择启用的审批流程，填写标题/内容与可选 JSON 变量用于条件分支 -->
+    <!-- 发起申请弹窗：宽度加宽至 1160px 并使用响应式栅格，选择启用的审批流程，填写标题/内容与可选 JSON 变量用于条件分支 -->
     <a-modal
       v-model:open="startModal.open"
       title="发起审批申请"
       :confirm-loading="startModal.saving"
+      :width="1160"
       destroy-on-close
       @ok="handleStart"
     >
       <a-form layout="vertical">
-        <a-form-item label="审批流程" required>
-          <a-select
-            v-model:value="startForm.flowId"
-            placeholder="请选择审批流程"
-            :options="flowOptions"
-            data-testid="approval-flow-select"
-          />
-        </a-form-item>
-        <a-form-item label="申请标题" required>
-          <a-input v-model:value="startForm.title" :maxlength="200" placeholder="请输入申请标题" data-testid="approval-title" />
-        </a-form-item>
-        <a-form-item label="申请内容">
-          <a-textarea v-model:value="startForm.content" :rows="3" :maxlength="4000" placeholder="请输入申请说明" />
-        </a-form-item>
-        <a-form-item label="申请变量 JSON（可选，用于条件分支）">
-          <a-textarea
-            v-model:value="startForm.variablesJson"
-            :rows="3"
-            :maxlength="4000"
-            placeholder='如：{"days": 5, "amount": 1200, "department": "研发部"}'
-            data-testid="approval-variables"
-          />
-        </a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="12" :lg="12">
+            <a-form-item label="审批流程" required>
+              <a-select
+                v-model:value="startForm.flowId"
+                placeholder="请选择审批流程"
+                :options="flowOptions"
+                data-testid="approval-flow-select"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="12" :lg="12">
+            <a-form-item label="申请标题" required>
+              <a-input v-model:value="startForm.title" :maxlength="200" placeholder="请输入申请标题" data-testid="approval-title" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="申请内容">
+              <a-textarea v-model:value="startForm.content" :rows="3" :maxlength="4000" placeholder="请输入申请说明" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="申请变量 JSON（可选，用于条件分支）">
+              <a-textarea
+                v-model:value="startForm.variablesJson"
+                :rows="3"
+                :maxlength="4000"
+                placeholder='如：{"days": 5, "amount": 1200, "department": "研发部"}'
+                data-testid="approval-variables"
+              />
+            </a-form-item>
+          </a-col>
+        </a-row>
       </a-form>
     </a-modal>
 
-    <!-- 转交/加签弹窗：复用同一表单，按 taskAction.type 切换标题与提示，选择目标用户并填写可选说明 -->
+    <!-- 转交/加签弹窗：宽度加宽至 1160px，复用同一表单，按 taskAction.type 切换标题与提示，选择目标用户并填写可选说明 -->
     <a-modal
       v-model:open="taskAction.open"
       :title="taskAction.type === 'transfer' ? '转交审批任务' : '加签审批人'"
       :confirm-loading="taskAction.saving"
+      :width="1160"
       destroy-on-close
       @ok="submitTaskAction"
     >
       <p>{{ taskAction.task?.instanceTitle }}（{{ taskAction.task?.nodeName }}）</p>
       <a-form layout="vertical">
-        <a-form-item :label="taskAction.type === 'transfer' ? '转交给' : '加签给'" required>
-          <a-select
-            v-model:value="taskAction.userId"
-            show-search
-            option-filter-prop="label"
-            placeholder="选择目标用户"
-            style="width: 100%"
-            :options="taskUserOptions"
-            data-testid="approval-action-user"
-          />
-        </a-form-item>
-        <a-form-item label="说明（可选）">
-          <a-textarea v-model:value="taskAction.comment" :rows="2" :maxlength="1000" placeholder="请输入说明" />
-        </a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="12" :lg="12">
+            <a-form-item :label="taskAction.type === 'transfer' ? '转交给' : '加签给'" required>
+              <a-select
+                v-model:value="taskAction.userId"
+                show-search
+                option-filter-prop="label"
+                placeholder="选择目标用户"
+                style="width: 100%"
+                :options="taskUserOptions"
+                data-testid="approval-action-user"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="12" :lg="12">
+            <a-form-item label="说明（可选）">
+              <a-textarea v-model:value="taskAction.comment" :rows="2" :maxlength="1000" placeholder="请输入说明" />
+            </a-form-item>
+          </a-col>
+        </a-row>
       </a-form>
     </a-modal>
 
-    <!-- 通过/驳回弹窗：展示申请标题与当前节点，填写可选审批意见后提交 -->
+    <!-- 通过/驳回弹窗：宽度加宽至 1160px，展示申请标题与当前节点，填写可选审批意见后提交 -->
     <a-modal
       v-model:open="handleModal.open"
       :title="handleModal.approved ? '通过审批' : '驳回审批'"
       :confirm-loading="handleModal.saving"
+      :width="1160"
       destroy-on-close
       @ok="handleSubmit"
     >

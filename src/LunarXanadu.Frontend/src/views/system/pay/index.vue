@@ -100,32 +100,43 @@
       </app-data-table>
     </a-card>
 
-    <!-- 创建支付订单弹窗：选择渠道、填写商品标题、支付金额与备注 -->
+    <!-- 创建支付订单弹窗：宽度加宽至 1160px 并使用响应式栅格，选择渠道、填写商品标题、支付金额与备注 -->
     <a-modal
       v-model:open="modal.open"
       title="创建支付订单"
       :confirm-loading="modal.saving"
+      :width="1160"
       destroy-on-close
       @ok="handleCreate"
     >
       <a-form layout="vertical">
-        <a-form-item label="支付渠道" required>
-          <a-select v-model:value="form.channel" :options="channelOptions" data-testid="pay-channel" />
-        </a-form-item>
-        <a-form-item label="商品标题" required>
-          <a-input v-model:value="form.subject" :maxlength="200" data-testid="pay-subject" />
-        </a-form-item>
-        <a-form-item label="支付金额（元）" required>
-          <a-input-number v-model:value="form.amount" :min="0.01" :max="1000000" :precision="2" style="width: 100%" data-testid="pay-amount" />
-        </a-form-item>
-        <a-form-item label="备注">
-          <a-textarea v-model:value="form.remark" :rows="2" :maxlength="500" />
-        </a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="支付渠道" required>
+              <a-select v-model:value="form.channel" :options="channelOptions" data-testid="pay-channel" />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="12">
+            <a-form-item label="商品标题" required>
+              <a-input v-model:value="form.subject" :maxlength="200" data-testid="pay-subject" />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="支付金额（元）" required>
+              <a-input-number v-model:value="form.amount" :min="0.01" :max="1000000" :precision="2" style="width: 100%" data-testid="pay-amount" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="备注">
+              <a-textarea v-model:value="form.remark" :rows="2" :maxlength="500" />
+            </a-form-item>
+          </a-col>
+        </a-row>
       </a-form>
     </a-modal>
 
-    <!-- 支付参数弹窗：以格式化文本只读展示订单的渠道支付参数 -->
-    <a-modal v-model:open="paramsModal.open" title="支付参数" :footer="null" width="640px">
+    <!-- 支付参数弹窗：加宽至 760px 以格式化文本只读展示订单的渠道支付参数 -->
+    <a-modal v-model:open="paramsModal.open" title="支付参数" :footer="null" width="760px">
       <pre class="params-pre">{{ paramsModal.content }}</pre>
     </a-modal>
   </div>

@@ -67,33 +67,33 @@
       </app-data-table>
     </a-card>
 
-    <!-- 职位编辑弹窗：维护职位名称、编码、排序、启用状态与备注 -->
+    <!-- 职位编辑弹窗：宽度加宽至 1160px 并使用响应式栅格（宽屏 4 列/中屏 3 列），维护职位名称、编码、排序、启用状态与备注 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增职位' : '编辑职位'"
       :confirm-loading="modal.saving"
-      :width="520"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="职位名称" name="name">
               <a-input v-model:value="form.name" placeholder="例如 系统管理员" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="职位编码" name="code">
               <a-input v-model:value="form.code" placeholder="例如 admin" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="排序" name="sort">
               <a-input-number v-model:value="form.sort" :min="0" style="width: 100%" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态" name="status">
               <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>

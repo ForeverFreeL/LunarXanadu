@@ -89,28 +89,28 @@
       </div>
     </a-card>
 
-    <!-- 敏感词编辑弹窗：维护敏感词、分类、启用状态与备注 -->
+    <!-- 敏感词编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，维护敏感词、分类、启用状态与备注 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增敏感词' : '编辑敏感词'"
       :confirm-loading="modal.saving"
-      :width="520"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="敏感词" name="word">
               <a-input v-model:value="form.word" :maxlength="64" placeholder="请输入敏感词" data-testid="sensitive-word" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="分类" name="category">
               <a-input v-model:value="form.category" :maxlength="64" placeholder="选填，例如 广告" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态" name="status">
               <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>

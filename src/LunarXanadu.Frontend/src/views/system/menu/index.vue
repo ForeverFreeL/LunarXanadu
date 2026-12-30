@@ -120,7 +120,7 @@
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增菜单' : '编辑菜单'"
       :confirm-loading="modal.saving"
-      :width="1040"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >

@@ -60,48 +60,48 @@
       </app-data-table>
     </a-card>
 
-    <!-- 新增/编辑数据库视图弹窗：填写视图名称、编码、单条 SELECT/WITH 查询 SQL、状态与说明 -->
+    <!-- 新增/编辑数据库视图弹窗：宽度加宽至 1160px 并使用响应式栅格，填写视图名称、编码、状态、说明与单条 SELECT/WITH 查询 SQL -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增数据库视图' : '编辑数据库视图'"
-      width="760px"
+      :width="1160"
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="视图名称" required>
               <a-input v-model:value="form.name" :maxlength="128" data-testid="dbview-name" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="视图编码" required>
               <a-input v-model:value="form.code" :maxlength="48" placeholder="字母开头，字母/数字/下划线" data-testid="dbview-code" />
             </a-form-item>
           </a-col>
-        </a-row>
-        <a-form-item label="查询 SQL（仅支持单条 SELECT / WITH 查询）" required>
-          <a-textarea v-model:value="form.sqlDefinition" :rows="8" :maxlength="5000" placeholder="SELECT id, account, name FROM sys_user WHERE is_deleted = 0" data-testid="dbview-sql" />
-        </a-form-item>
-        <a-row :gutter="16">
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态">
               <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="说明">
               <a-input v-model:value="form.description" :maxlength="500" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="查询 SQL（仅支持单条 SELECT / WITH 查询）" required>
+              <a-textarea v-model:value="form.sqlDefinition" :rows="8" :maxlength="5000" placeholder="SELECT id, account, name FROM sys_user WHERE is_deleted = 0" data-testid="dbview-sql" />
             </a-form-item>
           </a-col>
         </a-row>
       </a-form>
     </a-modal>
 
-    <!-- 视图预览弹窗：动态列渲染后端返回的查询结果，最多展示 100 条 -->
-    <a-modal v-model:open="preview.open" :title="`视图预览：${preview.viewName || ''}`" width="860px" :footer="null" destroy-on-close>
+    <!-- 视图预览弹窗：宽度加宽至 1160px，动态列渲染后端返回的查询结果，最多展示 100 条 -->
+    <a-modal v-model:open="preview.open" :title="`视图预览：${preview.viewName || ''}`" width="1160px" :footer="null" destroy-on-close>
       <a-alert v-if="preview.data" type="info" show-icon :message="`共返回 ${preview.data.returnedCount} 条（最多 100 条）`" style="margin-bottom: 12px" />
       <app-data-table
         row-key="__rowKey"

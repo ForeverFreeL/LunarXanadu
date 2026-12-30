@@ -76,7 +76,7 @@
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增打印模板' : '编辑打印模板'"
-      width="1180px"
+      width="1160px"
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
@@ -282,7 +282,7 @@
     <a-modal
       v-model:open="preview.open"
       :title="`打印预览：${preview.template?.name || ''}`"
-      width="920px"
+      width="1160px"
       destroy-on-close
     >
       <div class="toolbar">

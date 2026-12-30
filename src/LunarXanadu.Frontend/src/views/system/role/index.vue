@@ -83,65 +83,75 @@
       </app-data-table>
     </a-card>
 
-    <!-- 角色编辑弹窗：维护角色编码/名称/排序/状态/数据范围；选择“自定义”时展示机构树多选，super_admin 编辑时禁用编码 -->
+    <!-- 角色编辑弹窗：宽度加宽至 1160px 并使用响应式栅格（宽屏 4 列/中屏 3 列），维护角色编码/名称/排序/状态/数据范围；选择“自定义”时展示机构树多选，super_admin 编辑时禁用编码 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增角色' : '编辑角色'"
       :confirm-loading="modal.saving"
-      :width="560"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="formRules" layout="vertical">
-        <a-form-item label="角色编码" name="code">
-          <a-input
-            v-model:value="form.code"
-            :disabled="codeRuleConfig.configured || (modal.mode === 'edit' && modal.isSuperAdminRole)"
-            :placeholder="
-              codeRuleConfig.configured
-                ? modal.mode === 'edit'
-                  ? '已配置编码规则，编辑时编码不可修改'
-                  : '保存时按编码规则自动生成'
-                : '例如 operator'
-            "
-            data-testid="role-code-input"
-          />
-          <!-- 已配置编码规则时展示规则说明，帮助用户理解编码由规则生成且编辑时保持不变 -->
-          <div v-if="codeRuleConfig.configured" class="code-rule-tip" data-testid="role-code-rule-tip">
-            编码规则：<code>{{ codeRuleConfig.rule }}</code>；新增角色保存时自动生成，编辑角色时不可修改。
-          </div>
-        </a-form-item>
-        <a-form-item label="角色名称" name="name">
-          <a-input v-model:value="form.name" placeholder="请输入角色名称" />
-        </a-form-item>
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="角色编码" name="code">
+              <a-input
+                v-model:value="form.code"
+                :disabled="codeRuleConfig.configured || (modal.mode === 'edit' && modal.isSuperAdminRole)"
+                :placeholder="
+                  codeRuleConfig.configured
+                    ? modal.mode === 'edit'
+                      ? '已配置编码规则，编辑时编码不可修改'
+                      : '保存时按编码规则自动生成'
+                    : '例如 operator'
+                "
+                data-testid="role-code-input"
+              />
+              <!-- 已配置编码规则时展示规则说明，帮助用户理解编码由规则生成且编辑时保持不变 -->
+              <div v-if="codeRuleConfig.configured" class="code-rule-tip" data-testid="role-code-rule-tip">
+                编码规则：<code>{{ codeRuleConfig.rule }}</code>；新增角色保存时自动生成，编辑角色时不可修改。
+              </div>
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="角色名称" name="name">
+              <a-input v-model:value="form.name" placeholder="请输入角色名称" />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="排序" name="sort">
               <a-input-number v-model:value="form.sort" :min="0" style="width: 100%" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态" name="status">
               <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>
           </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="数据范围" name="dataScope">
+              <a-select v-model:value="form.dataScope" :options="dataScopeOptions" />
+            </a-form-item>
+          </a-col>
+          <a-col v-if="form.dataScope === 5" :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="自定义机构" name="dataScopeOrgIds">
+              <a-tree-select
+                v-model:value="form.dataScopeOrgIds"
+                :tree-data="orgTreeSelect"
+                multiple
+                placeholder="请选择可查看数据的机构"
+                tree-default-expand-all
+                allow-clear
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="备注" name="remark">
+              <a-textarea v-model:value="form.remark" :rows="3" :maxlength="512" placeholder="选填" />
+            </a-form-item>
+          </a-col>
         </a-row>
-        <a-form-item label="数据范围" name="dataScope">
-          <a-select v-model:value="form.dataScope" :options="dataScopeOptions" />
-        </a-form-item>
-        <a-form-item v-if="form.dataScope === 5" label="自定义机构" name="dataScopeOrgIds">
-          <a-tree-select
-            v-model:value="form.dataScopeOrgIds"
-            :tree-data="orgTreeSelect"
-            multiple
-            placeholder="请选择可查看数据的机构"
-            tree-default-expand-all
-            allow-clear
-          />
-        </a-form-item>
-        <a-form-item label="备注" name="remark">
-          <a-textarea v-model:value="form.remark" :rows="3" :maxlength="512" placeholder="选填" />
-        </a-form-item>
       </a-form>
     </a-modal>
 
@@ -150,7 +160,7 @@
       v-model:open="assignModal.open"
       :title="`分配菜单权限 - ${assignModal.roleName}`"
       :confirm-loading="assignModal.saving"
-      :width="560"
+      :width="1160"
       destroy-on-close
       @ok="handleAssignSave"
     >
@@ -173,7 +183,7 @@
     <a-modal
       v-model:open="apiScopeModal.open"
       :title="`接口数据范围 - ${apiScopeModal.roleName}`"
-      :width="780"
+      :width="1160"
       centered
       :confirm-loading="apiScopeModal.saving"
       destroy-on-close

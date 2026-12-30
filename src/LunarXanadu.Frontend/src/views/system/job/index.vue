@@ -97,25 +97,25 @@
       </app-data-table>
     </a-card>
 
-    <!-- 新增/编辑任务弹窗：维护任务名称、处理器、Cron 表达式（可预览下次执行时间）、状态、备注与任务参数 -->
+    <!-- 新增/编辑任务弹窗：宽度加宽至 1160px 并使用响应式栅格，维护任务名称、处理器、调度方式/Cron 表达式、状态、备注与任务参数 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增定时任务' : '编辑定时任务'"
       :confirm-loading="modal.saving"
-      :width="980"
+      :width="1160"
       centered
       :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="任务名称" name="name">
               <a-input v-model:value="form.name" :maxlength="64" placeholder="例如 清理过期会话" data-testid="job-name" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="任务处理器" name="handler">
               <a-select
                 v-model:value="form.handler"
@@ -136,7 +136,7 @@
               </div>
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item :label="t('job.scheduleType', '调度方式')" name="scheduleType">
               <a-radio-group
                 v-model:value="form.scheduleType"
@@ -147,7 +147,7 @@
               />
             </a-form-item>
           </a-col>
-          <a-col v-if="form.scheduleType === 'interval'" :span="12">
+          <a-col v-if="form.scheduleType === 'interval'" :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item :label="t('job.intervalLabel', '执行间隔（秒）')" name="intervalSeconds">
               <a-input-number
                 v-model:value="form.intervalSeconds"
@@ -180,12 +180,12 @@
               {{ t('job.intervalTip', '固定间隔模式：每隔指定秒数执行一次（1-86400 秒）；上一轮未结束时跳过本轮，不补跑错过的周期。') }}
             </div>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态" name="status">
               <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="备注" name="remark">
               <a-input v-model:value="form.remark" :maxlength="256" placeholder="选填" />
             </a-form-item>
@@ -216,7 +216,7 @@
     <a-modal
       v-model:open="handlerModal.open"
       title="任务处理器管理"
-      :width="1060"
+      :width="1160"
       centered
       :footer="null"
       destroy-on-close
@@ -279,7 +279,7 @@
     <a-modal
       v-model:open="customModal.open"
       :title="customModal.mode === 'create' ? '新增自定义任务处理器' : '编辑自定义任务处理器'"
-      :width="960"
+      :width="1160"
       centered
       :confirm-loading="customModal.saving"
       :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
@@ -421,7 +421,7 @@
     </a-modal>
 
     <!-- 任务执行日志弹窗：分页展示该任务每次执行的状态、开始时间、耗时、处理器与结果/错误信息 -->
-    <a-modal v-model:open="logModal.open" :title="`任务日志 - ${logModal.jobName}`" :width="960" :footer="null" destroy-on-close>
+    <a-modal v-model:open="logModal.open" :title="`任务日志 - ${logModal.jobName}`" :width="1160" :footer="null" destroy-on-close>
       <app-data-table @refresh="loadLogs"
         row-key="id"
         :columns="logColumns"

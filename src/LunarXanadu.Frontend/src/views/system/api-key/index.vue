@@ -82,32 +82,43 @@
       </app-data-table>
     </a-card>
 
-    <!-- 新增/编辑弹窗：新增仅填写名称、过期时间、备注；编辑时可额外切换启用/停用状态 -->
+    <!-- 新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，新增仅填写名称、过期时间、备注；编辑时可额外切换启用/停用状态 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增 API Key' : '编辑 API Key'"
       :confirm-loading="modal.saving"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form layout="vertical">
-        <a-form-item label="名称" required>
-          <a-input v-model:value="form.name" :maxlength="64" data-testid="apikey-name" />
-        </a-form-item>
-        <a-form-item label="过期时间（可选，格式 2027-12-31T23:59:59）">
-          <a-input v-model:value="form.expireTime" placeholder="留空表示永不过期" />
-        </a-form-item>
-        <a-form-item v-if="modal.mode === 'edit'" label="状态">
-          <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
-        </a-form-item>
-        <a-form-item label="备注">
-          <a-textarea v-model:value="form.remark" :rows="2" :maxlength="256" />
-        </a-form-item>
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="名称" required>
+              <a-input v-model:value="form.name" :maxlength="64" data-testid="apikey-name" />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="过期时间（可选，格式 2027-12-31T23:59:59）">
+              <a-input v-model:value="form.expireTime" placeholder="留空表示永不过期" />
+            </a-form-item>
+          </a-col>
+          <a-col v-if="modal.mode === 'edit'" :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="状态">
+              <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="备注">
+              <a-textarea v-model:value="form.remark" :rows="2" :maxlength="256" />
+            </a-form-item>
+          </a-col>
+        </a-row>
       </a-form>
     </a-modal>
 
     <!-- 密钥展示弹窗：仅在新增成功或重置密钥后弹出一次，不得再次查询明文 SecretKey -->
-    <a-modal v-model:open="secretModal.open" title="API Key 密钥（仅展示一次）" :footer="null" destroy-on-close>
+    <a-modal v-model:open="secretModal.open" title="API Key 密钥（仅展示一次）" :width="760" :footer="null" destroy-on-close>
       <div data-testid="apikey-secret-modal">
         <a-alert type="warning" show-icon :message="secretModal.data?.message || '请妥善保存密钥'" style="margin-bottom: 12px" />
         <a-descriptions :column="1" bordered size="small">

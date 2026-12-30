@@ -204,6 +204,7 @@
       v-model:open="assignModal.open"
       :title="`分配角色 - ${assignModal.userName}`"
       :confirm-loading="assignModal.saving"
+      :width="760"
       destroy-on-close
       @ok="handleAssignSave"
     >
@@ -225,6 +226,7 @@
       v-model:open="resetModal.open"
       :title="`重置密码 - ${resetModal.userName}`"
       :confirm-loading="resetModal.saving"
+      :width="760"
       destroy-on-close
       @ok="handleResetSave"
     >

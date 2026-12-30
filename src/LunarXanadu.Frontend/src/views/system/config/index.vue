@@ -79,40 +79,40 @@
       </app-data-table>
     </a-card>
 
-    <!-- 新增/编辑配置弹窗：通过 formRef 做字段必填与配置键格式校验 -->
+    <!-- 新增/编辑配置弹窗：宽度加宽至 1160px 并使用响应式栅格（宽屏 4 列/中屏 3 列），通过 formRef 做字段必填与配置键格式校验 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增配置' : '编辑配置'"
       :confirm-loading="modal.saving"
-      :width="600"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="配置名称" name="name">
               <a-input v-model:value="form.name" placeholder="请输入配置名称" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="配置键" name="configKey">
               <a-input v-model:value="form.configKey" placeholder="例如 system.name" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="分组" name="groupName">
               <a-input v-model:value="form.groupName" placeholder="例如 system" />
+            </a-form-item>
+          </a-col>
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="备注" name="remark">
+              <a-input v-model:value="form.remark" :maxlength="512" placeholder="选填" />
             </a-form-item>
           </a-col>
           <a-col :span="24">
             <a-form-item label="配置值" name="configValue">
               <a-textarea v-model:value="form.configValue" :rows="3" :maxlength="2048" placeholder="请输入配置值" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="24">
-            <a-form-item label="备注" name="remark">
-              <a-input v-model:value="form.remark" :maxlength="512" placeholder="选填" />
             </a-form-item>
           </a-col>
         </a-row>

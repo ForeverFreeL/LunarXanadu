@@ -87,33 +87,33 @@
       </app-data-table>
     </a-card>
 
-    <!-- 新增/编辑 IP 段弹窗：同一表单按 modal.mode 区分创建或更新，CIDR 与归属地为必填 -->
+    <!-- 新增/编辑 IP 段弹窗：宽度加宽至 1160px 并使用响应式栅格，同一表单按 modal.mode 区分创建或更新，CIDR 与归属地为必填 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增 IP 段' : '编辑 IP 段'"
       :confirm-loading="modal.saving"
-      :width="540"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="CIDR 网段" name="cidr">
               <a-input v-model:value="form.cidr" placeholder="例如 203.0.113.0/24" data-testid="ip-location-cidr" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="归属地" name="location">
               <a-input v-model:value="form.location" :maxlength="128" placeholder="例如 浙江杭州" data-testid="ip-location-name" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="运营商" name="isp">
               <a-input v-model:value="form.isp" :maxlength="64" placeholder="选填，例如 电信" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态" name="status">
               <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>
