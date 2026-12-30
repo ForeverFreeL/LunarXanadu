@@ -47,25 +47,6 @@
             <MenuUnfoldOutlined v-if="collapsed" />
             <MenuFoldOutlined v-else />
           </a-button>
-          <!-- 历史打开记录标签栏：记录访问过的页面，支持点击切换与关闭，持久化到本地存储 -->
-          <div class="history-tabs" data-testid="route-history-tabs">
-            <div
-              v-for="tab in historyTabs"
-              :key="tab.path"
-              class="history-tab"
-              :class="{ 'is-active': route.path === tab.path }"
-              :data-testid="`route-history-tab-${tab.path}`"
-              :title="getHistoryTabTitle(tab)"
-              @click="goHistoryTab(tab)"
-            >
-              <span class="history-tab-title">{{ getHistoryTabTitle(tab) }}</span>
-              <CloseOutlined
-                v-if="tab.path !== '/dashboard'"
-                class="history-tab-close"
-                @click.stop="closeHistoryTab(tab)"
-              />
-            </div>
-          </div>
         </div>
         <div class="header-right">
           <!-- 菜单搜索：输入关键字匹配当前用户可访问的页面菜单，下拉结果点击后在当前页面跳转 -->
@@ -267,6 +248,26 @@
           </a-dropdown>
         </div>
       </a-layout-header>
+
+      <!-- 历史打开记录标签栏：位于页头下方独立成栏，记录访问过的页面标签，支持点击切换与关闭并持久化到本地存储 -->
+      <div class="route-tabs-bar" data-testid="route-history-tabs">
+        <div
+          v-for="tab in historyTabs"
+          :key="tab.path"
+          class="history-tab"
+          :class="{ 'is-active': route.path === tab.path }"
+          :data-testid="`route-history-tab-${tab.path}`"
+          :title="getHistoryTabTitle(tab)"
+          @click="goHistoryTab(tab)"
+        >
+          <span class="history-tab-title">{{ getHistoryTabTitle(tab) }}</span>
+          <CloseOutlined
+            v-if="tab.path !== '/dashboard'"
+            class="history-tab-close"
+            @click.stop="closeHistoryTab(tab)"
+          />
+        </div>
+      </div>
 
       <a-layout-content class="content">
         <router-view />
@@ -1069,32 +1070,35 @@ async function handleChangePasswordOk() {
   flex-shrink: 0;
 }
 
-/* 历史打开记录标签栏：横向滚动展示已访问页面，隐藏滚动条保持顶部整洁 */
-.history-tabs {
+/* 历史打开记录标签栏：独立位于页头与内容区之间，横向滚动展示已访问页面并隐藏滚动条 */
+.route-tabs-bar {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  min-height: 40px;
+  padding: 5px 16px;
+  border-bottom: 1px solid var(--lx-border, #f0f0f0);
+  background: var(--lx-header-bg, #ffffff);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  padding: 0 4px;
+  flex-shrink: 0;
 }
-.history-tabs::-webkit-scrollbar {
+.route-tabs-bar::-webkit-scrollbar {
   display: none;
 }
 .history-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 28px;
   padding: 0 10px;
   border: 1px solid var(--lx-border, #f0f0f0);
   border-radius: 6px;
   background: transparent;
   color: var(--lx-text-secondary, rgba(0, 0, 0, 0.65));
   font-size: 13px;
-  line-height: 30px;
+  line-height: 28px;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.2s, color 0.2s, border-color 0.2s;
