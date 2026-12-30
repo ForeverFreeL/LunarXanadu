@@ -1349,8 +1349,8 @@ async function handleChangePasswordOk() {
 .content {
   flex: 1;
   min-height: 0;
-  margin: 16px;
-  padding: 16px;
+  margin: 6px;
+  padding: 10px;
   background: var(--lx-bg-container);
   border-radius: 8px;
   overflow: auto;
