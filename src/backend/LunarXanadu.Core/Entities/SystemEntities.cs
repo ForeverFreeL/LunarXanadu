@@ -365,7 +365,7 @@ public class SysCodeSequence
 /// 组织机构（sys_org）。以 ParentId 构成机构树，用于用户归属和数据权限范围划分；编码建有唯一索引，数据权限会按该树计算“本机构及所有下级机构”。
 /// </summary>
 [SugarTable("sys_org")]
-[SugarIndex("ux_sys_org_code", nameof(Code), OrderByType.Asc, true)]
+[SugarIndex("ux_sys_org_code", nameof(TenantId), OrderByType.Asc, nameof(Code), OrderByType.Asc, true)]
 public class SysOrg : EntityBase
 {
     /// <summary>

@@ -188,13 +188,14 @@ export const getOrgTree = (tenantId) => http.get('/system/orgs/tree', tenantRequ
 export const getOrg = (id) => http.get(`/system/orgs/${id}`);
 /**
  * 新建组织机构。
- * @param {object} data 机构名称、编码、上级机构与负责人等
+ * @param {object} data 机构配置（根机构创建时必须携带 tenantId 选择所属租户，子机构租户继承上级机构）
+ * @param {string|number} [tenantId] 超级管理员为其他租户创建根机构时的目标租户 ID（作为 X-Tenant-Id 请求头）
  */
-export const createOrg = (data) => http.post('/system/orgs', data);
+export const createOrg = (data, tenantId) => http.post('/system/orgs', data, tenantRequestConfig(tenantId));
 /**
  * 更新指定机构信息。
  * @param {string|number} id 机构 ID
- * @param {object} data 机构配置
+ * @param {object} data 机构配置（所属租户创建后不可修改）
  */
 export const updateOrg = (id, data) => http.put(`/system/orgs/${id}`, data);
 /**

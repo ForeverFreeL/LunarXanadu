@@ -185,13 +185,14 @@ public class CreateUserRequest
     public int Status { get; set; } = 1;
 
     /// <summary>
-    /// 所属机构主键，可选；非空时服务端校验机构存在且未删除，并校验当前操作人对其具备机构数据权限。
+    /// 所属机构主键，必填；用户租户由所选机构 SysOrg.TenantId 自动确定，创建/编辑用户必须选择机构。
     /// </summary>
+    [Required(ErrorMessage = "请选择所属机构")]
     public long? OrgId { get; set; }
 
     /// <summary>
-    /// 创建账号的目标租户主键：仅超级管理员可手动指定并生效，普通管理员提交该字段会被忽略并强制使用当前登录账号所属租户；
-    /// 超级管理员指定其他租户时需通过 X-Tenant-Id 请求头切换到目标租户，后端会校验二者一致，避免跨库写入错误租户。
+    /// 所属租户主键兼容字段：用户租户由所属机构决定，普通管理员提交的该字段忽略，任何人与机构租户不一致时后端拒绝；
+    /// 前端用户表单不再直接编辑该字段。
     /// </summary>
     public long? TenantId { get; set; }
 
@@ -250,13 +251,13 @@ public class UpdateUserRequest
     public int Status { get; set; } = 1;
 
     /// <summary>
-    /// 所属机构主键，可选；变更时同样校验机构存在及当前操作人的机构数据权限。
+    /// 所属机构主键，必填；变更时同样校验机构存在及当前操作人的机构数据权限，用户租户由所属机构 TenantId 自动确定。
     /// </summary>
+    [Required(ErrorMessage = "请选择所属机构")]
     public long? OrgId { get; set; }
 
     /// <summary>
-    /// 修改用户归属租户：仅超级管理员可修改变更并生效，普通管理员提交该字段会被忽略；当前仅支持共享主库租户之间迁移，
-    /// 目标租户使用独立数据库或用户当前位于独立库时服务端会拒绝并提示在目标租户下新建账号。
+    /// 所属租户主键兼容字段：用户租户由所属机构决定，提交值与机构租户不一致时后端拒绝，前端用户表单不再直接编辑该字段。
     /// </summary>
     public long? TenantId { get; set; }
 
@@ -853,6 +854,14 @@ public class OrgDto
     /// </summary>
     public long ParentId { get; set; }
     /// <summary>
+    /// 机构所属租户主键编号（SysOrg.TenantId）：根机构创建时必须选择所属租户，子机构默认继承上级机构租户且创建后不可修改。
+    /// </summary>
+    public long TenantId { get; set; }
+    /// <summary>
+    /// 机构所属租户显示名称，由服务层按租户目录回填，仅用于列表与编辑回显。
+    /// </summary>
+    public string? TenantName { get; set; }
+    /// <summary>
     /// 机构名称，最长 64 个字符。
     /// </summary>
     public string Name { get; set; } = string.Empty;
@@ -903,6 +912,12 @@ public class CreateOrgRequest
     /// 父机构主键编号，必填；0 表示新建根机构，非 0 时父机构必须存在且未删除。
     /// </summary>
     public long ParentId { get; set; }
+
+    /// <summary>
+    /// 所属租户主键：创建根机构（ParentId=0）时必填且仅超级管理员可指定非当前租户（需通过 X-Tenant-Id 切换到目标租户）；
+    /// 创建子机构时忽略传入的租户，后端强制继承父机构 TenantId。编辑机构时该字段不可修改所属租户。
+    /// </summary>
+    public long? TenantId { get; set; }
 
     /// <summary>
     /// 机构名称，必填，最长 64 个字符，保存时去除首尾空白。

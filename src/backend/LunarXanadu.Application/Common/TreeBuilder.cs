@@ -75,6 +75,7 @@ public static class TreeBuilder
     {
         Id = o.Id,
         ParentId = o.ParentId,
+        TenantId = o.TenantId,
         Name = o.Name,
         Code = o.Code,
         Sort = o.Sort,

@@ -515,6 +515,7 @@ $userCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminTok
     name = "Smoke User"
     gender = 0
     status = 1
+    orgId = [long]$hqOrgId
     roleIds = @([long]$roleId)
     positionIds = @([long]$positionId)
     remark = "smoke test user"
@@ -535,6 +536,7 @@ $duplicate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToke
     name = "Duplicate"
     gender = 0
     status = 1
+    orgId = [long]$hqOrgId
     roleIds = @()
 }
 Assert-True ($duplicate.Status -eq 409) "duplicate account rejected" "actual=$($duplicate.Status)"
@@ -557,6 +559,7 @@ $forbiddenCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $smo
     name = "Denied"
     gender = 0
     status = 1
+    orgId = [long]$hqOrgId
     roleIds = @()
 }
 Assert-True ($forbiddenCreate.Status -eq 403) "forbidden user create returns 403" "actual=$($forbiddenCreate.Status)"
@@ -581,6 +584,7 @@ $createdBySmoke = Invoke-Api -Method POST -Path "/api/system/users" -Token $smok
     name = "Created By Smoke"
     gender = 0
     status = 1
+    orgId = [long]$hqOrgId
     roleIds = @()
 }
 Assert-True ($createdBySmoke.Status -eq 200 -and $createdBySmoke.Json.data -gt 0) "permission cache invalidated after grant"
@@ -597,6 +601,7 @@ $forbiddenAgain = Invoke-Api -Method POST -Path "/api/system/users" -Token $smok
     name = "Denied Again"
     gender = 0
     status = 1
+    orgId = [long]$hqOrgId
     roleIds = @()
 }
 Assert-True ($forbiddenAgain.Status -eq 403) "permission cache invalidated after revoke" "actual=$($forbiddenAgain.Status)"
@@ -836,6 +841,7 @@ $lockCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminTok
     name = "Lock User"
     gender = 0
     status = 1
+    orgId = [long]$hqOrgId
     roleIds = @()
     positionIds = @()
 }
@@ -860,6 +866,7 @@ $pwdCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToke
     name = "Password User"
     gender = 0
     status = 1
+    orgId = [long]$hqOrgId
     roleIds = @()
     positionIds = @()
 }
@@ -1471,7 +1478,7 @@ $jobRoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$jobLimitedRoleI
 }
 $jobLimitedAccount = "smoke_job_user_$suffix"
 $jobLimitedUserResp = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
-    account = $jobLimitedAccount; password = "Smoke@123456"; name = "Smoke Job User"; gender = 0; status = 1; roleIds = @([long]$jobLimitedRoleId); positionIds = @(); remark = "smoke limited job user"
+    account = $jobLimitedAccount; password = "Smoke@123456"; name = "Smoke Job User"; gender = 0; status = 1; orgId = [long]$hqOrgId; roleIds = @([long]$jobLimitedRoleId); positionIds = @(); remark = "smoke limited job user"
 }
 $jobLimitedLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $jobLimitedAccount; password = "Smoke@123456" }
 $jobLimitedToken = $jobLimitedLogin.Json.data.accessToken
@@ -2258,7 +2265,7 @@ $qrConfirmNoAuth = Invoke-Api -Method POST -Path "/api/auth/qr/notexists/confirm
 Assert-True ($qrConfirmNoAuth.Status -eq 401) "qr confirm requires login" ("actual=$($qrConfirmNoAuth.Status)")
 
 $maskAccount = "mask_$suffix"
-$maskUser = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{ account = $maskAccount; password = "Mask@123456"; name = "Mask User"; email = "maskuser@example.com"; phone = "13812345678"; gender = 0; status = 1; roleIds = @(); positionIds = @() }
+$maskUser = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{ account = $maskAccount; password = "Mask@123456"; name = "Mask User"; email = "maskuser@example.com"; phone = "13812345678"; gender = 0; status = 1; orgId = [long]$hqOrgId; roleIds = @(); positionIds = @() }
 Assert-True ($maskUser.Status -eq 200 -and $maskUser.Json.data -gt 0) "create user for masking test" ("status=$($maskUser.Status) content=$($maskUser.Content)")
 $maskUserId = $maskUser.Json.data
 $maskList = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=10&keyword=$maskAccount" -Token $adminToken
@@ -2296,11 +2303,14 @@ $tenantHeaders = @{ "X-Tenant-Id" = [string]$pkgTenantId }
 $pkgRole = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{ code = "pkg_role_$suffix"; name = "Package Role"; sort = 1; status = 1; dataScope = 1; dataScopeOrgIds = @(); remark = "smoke" } -ExtraHeaders $tenantHeaders
 Assert-True ($pkgRole.Status -eq 200 -and $pkgRole.Json.data -gt 0) "create role in package tenant" ("status=$($pkgRole.Status) content=$($pkgRole.Content)")
 $pkgRoleId = [long]$pkgRole.Json.data
+# 租户套餐租户下创建根机构：根机构必须选择/绑定所属租户，用户必须归属机构才能创建
+$pkgOrg = Invoke-Api -Method POST -Path "/api/system/orgs" -Token $adminToken -Body @{ parentId = 0; tenantId = $pkgTenantId; name = "Package Root Org"; code = "pkg_org_$suffix"; sort = 1; status = 1 } -ExtraHeaders $tenantHeaders
+$pkgOrgId = [long]$pkgOrg.Json.data
 $roleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$pkgRoleId/menus" -Token $adminToken -Body @{ menuIds = @([long]$dashMenu.id, [long]$noticeMenu.id, [long]$userMenu.id) } -ExtraHeaders $tenantHeaders
 Assert-True ($roleMenus.Status -eq 200) "assign menus to package tenant role" ("status=$($roleMenus.Status) content=$($roleMenus.Content)")
 $pkgAccount = "pkguser_$suffix"
-$pkgUser = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{ account = $pkgAccount; password = "Pkg@123456"; name = "Package User"; gender = 0; status = 1; roleIds = @($pkgRoleId); positionIds = @() } -ExtraHeaders $tenantHeaders
-Assert-True ($pkgUser.Status -eq 200 -and $pkgUser.Json.data -gt 0) "create user in package tenant" ("status=$($pkgUser.Status) content=$($pkgUser.Content)")
+$pkgUser = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{ account = $pkgAccount; password = "Pkg@123456"; name = "Package User"; gender = 0; status = 1; orgId = $pkgOrgId; roleIds = @($pkgRoleId); positionIds = @() } -ExtraHeaders $tenantHeaders
+Assert-True ($pkgOrg.Status -eq 200 -and $pkgUser.Status -eq 200 -and $pkgUser.Json.data -gt 0) "create user in package tenant" ("orgStatus=$($pkgOrg.Status) status=$($pkgUser.Status) content=$($pkgUser.Content)")
 $pkgLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $pkgAccount; password = "Pkg@123456" } -ExtraHeaders $tenantHeaders
 Assert-True ($pkgLogin.Status -eq 200 -and $pkgLogin.Json.data.accessToken) "login package tenant user" ("status=$($pkgLogin.Status) content=$($pkgLogin.Content)")
 $pkgToken = $pkgLogin.Json.data.accessToken
@@ -2504,7 +2514,7 @@ $apiScopeSaveResp = Invoke-Api -Method PUT -Path "/api/system/roles/$apiScopeRol
 }
 $apiScopeUserAccount = "smoke_scope_user_$suffix"
 $apiScopeUserResp = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
-    account = $apiScopeUserAccount; password = "Smoke@123456"; name = "Smoke Scope User"; gender = 0; status = 1; roleIds = @([long]$apiScopeRoleId); positionIds = @(); remark = "smoke scope user"
+    account = $apiScopeUserAccount; password = "Smoke@123456"; name = "Smoke Scope User"; gender = 0; status = 1; orgId = [long]$hqOrgId; roleIds = @([long]$apiScopeRoleId); positionIds = @(); remark = "smoke scope user"
 }
 $apiScopeLoginResp = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $apiScopeUserAccount; password = "Smoke@123456" }
 $apiScopeToken = $apiScopeLoginResp.Json.data.accessToken

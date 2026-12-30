@@ -143,22 +143,6 @@
               <a-input-password v-model:value="form.password" placeholder="6-64 位密码" />
             </a-form-item>
           </a-col>
-          <!-- 所属租户：超级管理员可手动选择目标租户并加载该租户机构/角色/职位；普通管理员只能归属当前登录租户，只读展示 -->
-          <a-col v-if="userStore.isSuperAdmin" :span="12">
-            <a-form-item label="所属租户" name="tenantId">
-              <a-select
-                v-model:value="form.tenantId"
-                :options="tenantOptions"
-                placeholder="请选择所属租户"
-                @change="handleTenantChange"
-              />
-            </a-form-item>
-          </a-col>
-          <a-col v-else :span="12">
-            <a-form-item label="所属租户">
-              <a-input :value="currentTenantDisplay" disabled />
-            </a-form-item>
-          </a-col>
           <a-col :span="12">
             <a-form-item label="姓名" name="name">
               <a-input v-model:value="form.name" placeholder="请输入姓名" />
@@ -184,9 +168,15 @@
               <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>
           </a-col>
+          <!-- 所属机构：用户必须选择机构，所属租户由所选机构自动带出并只读展示，避免用户与租户关联不一致 -->
           <a-col :span="12">
             <a-form-item label="所属机构" name="orgId">
-              <a-tree-select v-model:value="form.orgId" :tree-data="orgTreeSelect" placeholder="请选择机构" allow-clear />
+              <a-tree-select v-model:value="form.orgId" :tree-data="orgTreeSelect" placeholder="请选择所属机构" tree-default-expand-all />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="所属租户">
+              <a-input :value="derivedTenantName || '选择所属机构后自动带出'" disabled />
             </a-form-item>
           </a-col>
           <a-col :span="24">
@@ -265,8 +255,6 @@ import {
   resetUserPassword,
   updateUser,
 } from '../../../api/system';
-import { getTenants } from '../../../api/operations';
-import { TENANT_ID_KEY } from '../../../api/http';
 import { useUserStore } from '../../../stores/user';
 import { useLocaleStore } from '../../../stores/locale';
 import { formatTime } from '../../../utils/format';
@@ -292,27 +280,6 @@ const orgTree = ref([]);
 const roles = ref([]);
 // 全部职位列表，用于用户表单中的职位多选
 const positions = ref([]);
-// 租户列表（仅超级管理员加载）：用于用户弹窗所属租户下拉与确定目标租户 ID
-const tenants = ref([]);
-// 租户下拉选项：仅展示启用租户，标签包含名称与编码便于区分
-const tenantOptions = computed(() =>
-  tenants.value
-    .filter((item) => item.status === 1)
-    .map((item) => ({ value: item.id, label: `${item.name}（${item.code}）` })),
-);
-// 普通管理员只读展示的当前账号租户名称：来自个人资料 tenantName，兜底显示当前租户编号
-const currentTenantDisplay = computed(() => {
-  if (userStore.userInfo?.tenantName) return userStore.userInfo.tenantName;
-  const tenantId = userStore.userInfo?.tenantId || localStorage.getItem(TENANT_ID_KEY) || 1;
-  return `租户 ${tenantId}`;
-});
-/**
- * 读取当前页面正在查看的租户 ID（超级管理员可通过顶栏切换租户写入本地存储）：
- * 优先使用本地 TENANT_ID_KEY，其次使用个人资料 tenantId，最后回退默认租户 1。
- */
-function currentViewTenantId() {
-  return Number(localStorage.getItem(TENANT_ID_KEY)) || userStore.userInfo?.tenantId || 1;
-}
 // 列表筛选条件：keyword 模糊匹配账号/姓名/手机号/邮箱，status 为启用状态，orgId 为所属机构筛选
 const query = reactive({ keyword: '', status: undefined, orgId: undefined });
 // 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数与快速跳页
@@ -366,16 +333,28 @@ function mapOrgNodes(nodes) {
 }
 // 查询条件与用户表单共用的机构树选择数据：由 orgTree 递归转换得到
 const orgTreeSelect = computed(() => mapOrgNodes(orgTree.value));
+// 递归在机构树中查找指定 Id 的节点，供用户弹窗根据所选机构回显所属租户名称与租户 id
+function findOrgNode(nodes, id) {
+  for (const node of nodes || []) {
+    if (node.id === id) return node;
+    const found = node.children?.length ? findOrgNode(node.children, id) : null;
+    if (found) return found;
+  }
+  return null;
+}
+// 当前表单所选机构对应的节点；用户所属租户只由该机构的 tenantId 决定，前端仅做只读展示
+const selectedOrgNode = computed(() => (form.orgId ? findOrgNode(orgTree.value, form.orgId) : null));
+// 所属机构自动带出的租户名称：选择机构后展示其 tenantName，未选择时为空由占位提示引导选择机构
+const derivedTenantName = computed(() => selectedOrgNode.value?.tenantName || '');
 
 // 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
 // 用户表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 生成默认用户表单：状态默认启用、性别未知、机构未选择，角色与职位为空数组；tenantId 仅超级管理员创建时可编辑
+// 生成默认用户表单：状态默认启用、性别未知、机构未选择，角色与职位为空数组
 const emptyForm = () => ({
   account: '',
   password: '',
-  tenantId: undefined,
   name: '',
   email: '',
   phone: '',
@@ -399,10 +378,12 @@ const createRules = {
     { min: 6, max: 64, message: '密码长度需为 6-64 位' },
   ],
   name: [{ required: true, message: '请输入姓名' }],
+  orgId: [{ required: true, message: '请选择所属机构' }],
 };
-// 编辑用户校验规则：账号不可修改，仅校验姓名必填
+// 编辑用户校验规则：账号不可修改，仅校验姓名与所属机构必填
 const updateRules = {
   name: [{ required: true, message: '请输入姓名' }],
+  orgId: [{ required: true, message: '请选择所属机构' }],
 };
 
 // 分配角色弹窗状态：open 显隐、saving 保存中标记、userId/userName 记录目标用户
@@ -434,14 +415,13 @@ async function loadData() {
   }
 }
 
-// 并行加载机构树、全部角色与全部职位，一次填充筛选与表单所需的下拉数据源；
-// tenantId 传入时作为 X-Tenant-Id 覆盖本地租户上下文，供超级管理员切换目标租户时加载该租户的下拉选项
-async function loadOptions(tenantId) {
+// 并行加载机构树、全部角色与全部职位，一次填充筛选与表单所需的下拉数据源
+async function loadOptions() {
   try {
     const [orgData, roleData, positionData] = await Promise.all([
-      getOrgTree(tenantId),
-      getAllRoles(tenantId),
-      getAllPositions(tenantId),
+      getOrgTree(),
+      getAllRoles(),
+      getAllPositions(),
     ]);
     orgTree.value = orgData || [];
     roles.value = roleData || [];
@@ -449,29 +429,6 @@ async function loadOptions(tenantId) {
   } catch {
     // 错误提示由 http 拦截器统一处理。
   }
-}
-
-// 加载租户下拉选项：仅超级管理员需要，分页取前 100 条未删除租户供用户弹窗选择所属租户
-async function loadTenants() {
-  if (!userStore.isSuperAdmin) {
-    tenants.value = [];
-    return;
-  }
-  try {
-    const data = await getTenants({ pageIndex: 1, pageSize: 100 });
-    tenants.value = data.items || [];
-  } catch {
-    tenants.value = [];
-  }
-}
-
-// 超级管理员在用户弹窗中切换所属租户时：清空原租户的机构/角色/职位选择并重新加载目标租户的可选项，
-// 避免把源租户的机构/角色 ID 提交到目标租户形成无效关联。
-async function handleTenantChange(tenantId) {
-  form.orgId = undefined;
-  form.roleIds = [];
-  form.positionIds = [];
-  await loadOptions(tenantId);
 }
 
 // 表格分页变化时同步页码与每页条数并重新加载
@@ -501,18 +458,15 @@ function resetFormObject(values = {}) {
   Object.assign(form, emptyForm(), values);
 }
 
-// 以默认空白表单打开新增用户弹窗并清空编辑目标 ID；超级管理员默认选中当前查看租户并加载该租户下拉选项，普通管理员不携带租户由后端自动取当前租户
-async function openCreate() {
+// 以默认空白表单打开新增用户弹窗并清空编辑目标 ID；所属租户不再直接选择，由用户必选的所属机构自动确定
+function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
-  resetFormObject({ tenantId: userStore.isSuperAdmin ? currentViewTenantId() : undefined });
-  if (userStore.isSuperAdmin) {
-    await loadOptions(form.tenantId);
-  }
+  resetFormObject();
   modal.open = true;
 }
 
-// 打开编辑用户弹窗：先按 ID 拉取用户详情，再拷贝字段到表单并切换编辑模式；超级管理员回填租户并加载该租户下拉选项
+// 打开编辑用户弹窗：先按 ID 拉取用户详情，再拷贝字段到表单并切换编辑模式；所属机构为必填字段用于回显与调整归属机构
 async function openEdit(record) {
   try {
     // 先获取用户详情，确保 roleIds/positionIds/orgId 等完整字段可用于回填
@@ -522,7 +476,6 @@ async function openEdit(record) {
     // 回填详情数据：数组做浅拷贝避免直接引用接口对象，空值归一为表单默认值
     resetFormObject({
       account: detail.account,
-      tenantId: detail.tenantId,
       name: detail.name || '',
       email: detail.email || '',
       phone: detail.phone || '',
@@ -533,17 +486,14 @@ async function openEdit(record) {
       positionIds: [...(detail.positionIds || [])],
       remark: detail.remark || '',
     });
-    if (userStore.isSuperAdmin && detail.tenantId) {
-      await loadOptions(detail.tenantId);
-    }
     modal.open = true;
   } catch {
     // 错误提示由拦截器处理。
   }
 }
 
-// 组装新增/更新共用载荷：可选文本 trim 后为空转 null，角色与职位以 ID 数组提交；
-// 仅超级管理员提交 tenantId，普通管理员不提交租户字段由后端强制当前登录租户。
+// 组装新增/更新共用载荷：可选文本 trim 后为空转 null，roleIds/positionIds 以 ID 数组提交；
+// 不提交 tenantId，用户所属租户完全由后端按必选的 orgId 对应机构的 TenantId 自动确定。
 function buildPayload() {
   return {
     name: form.name.trim(),
@@ -555,7 +505,6 @@ function buildPayload() {
     roleIds: form.roleIds || [],
     positionIds: form.positionIds || [],
     remark: form.remark?.trim() || null,
-    ...(userStore.isSuperAdmin && form.tenantId ? { tenantId: form.tenantId } : {}),
   };
 }
 
@@ -570,18 +519,15 @@ async function handleSave() {
   modal.saving = true;
   try {
     if (modal.mode === 'create') {
-      // 新增时额外提交账号与初始密码，再展开公共资料字段；超级管理员选择其他租户时通过 X-Tenant-Id 请求头把请求路由到目标租户
-      await createUser(
-        {
-          account: form.account.trim(),
-          password: form.password,
-          ...buildPayload(),
-        },
-        userStore.isSuperAdmin ? form.tenantId : undefined,
-      );
+      // 新增时额外提交账号与初始密码，再展开公共资料字段；所属租户由后端按所选机构自动确定
+      await createUser({
+        account: form.account.trim(),
+        password: form.password,
+        ...buildPayload(),
+      });
       message.success('新增成功');
     } else {
-      // 编辑仅提交可修改资料，账号与密码不随更新提交；租户调整由后端仅对超级管理员生效
+      // 编辑仅提交可修改资料，账号与密码不随更新提交；所属机构必填且租户随机构保持当前租户
       await updateUser(modal.editingId, buildPayload());
       message.success('修改成功');
     }
@@ -745,9 +691,9 @@ async function handleImport(options) {
   }
 }
 
-// 页面挂载后并行加载租户（仅超管）、机构/角色/职位数据源，再加载用户列表
+// 页面挂载后并行加载机构/角色/职位数据源，再加载用户列表
 onMounted(async () => {
-  await Promise.all([loadTenants(), loadOptions()]);
+  await loadOptions();
   await loadData();
 });
 </script>

@@ -105,8 +105,8 @@
 | --- | --- | --- | --- |
 | GET | `` | `system:user:list` | 分页列表，支持 keyword、status、orgId，按当前用户数据范围过滤 |
 | GET | `/{id}` | `system:user:list` | 详情（含角色 ID 与职位 ID），越权返回 403 |
-| POST | `` | `system:user:create` | 新增用户（支持 roleIds、positionIds，校验机构数据范围） |
-| PUT | `/{id}` | `system:user:update` | 修改用户（支持 roleIds、positionIds，越权返回 403） |
+| POST | `` | `system:user:create` | 新增用户（`orgId` 必填，用户所属租户由所选机构自动确定；支持 roleIds、positionIds，校验机构数据范围与账号+密码全租户唯一） |
+| PUT | `/{id}` | `system:user:update` | 修改用户（`orgId` 必填且租户随机构保持当前租户；支持 roleIds、positionIds，越权返回 403） |
 | DELETE | `/{id}` | `system:user:delete` | 删除用户（软删除） |
 | POST | `/{id}/reset-password` | `system:user:reset-password` | 重置密码 |
 | PUT | `/{id}/roles` | `system:user:assign-role` | 分配角色 |
@@ -155,12 +155,14 @@
 
 ## 6. 机构管理 `/api/system/orgs`
 
+机构租户绑定说明：根机构创建时必须选择所属租户（普通管理员仅当前租户，超级管理员通过 `X-Tenant-Id` 切换到目标租户后指定）；子机构默认继承上级机构 `tenantId` 且不可修改；机构编辑不能修改所属租户；用户创建/编辑必须选择当前租户下的机构，用户所属租户由所选机构 `tenantId` 自动确定。
+
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/tree` | `system:org:list` | 机构树 |
+| GET | `/tree` | `system:org:list` | 机构树（返回租户绑定字段 `tenantId`/`tenantName`） |
 | GET | `/{id}` | `system:org:list` | 详情 |
-| POST | `` | `system:org:create` | 新增 |
-| PUT | `/{id}` | `system:org:update` | 修改 |
+| POST | `` | `system:org:create` | 新增机构：根机构 `parentId=0` 必须提交 `tenantId`（超级管理员可指定目标租户，普通管理员只能当前租户）；子机构强制继承父机构租户且不可修改，不同租户可使用相同机构编码 |
+| PUT | `/{id}` | `system:org:update` | 修改机构：所属租户创建后不可修改；根机构需回传 `tenantId`，子机构新父机构必须属于同一租户 |
 | DELETE | `/{id}` | `system:org:delete` | 删除（有子机构或用户禁止） |
 
 ### 6.1 职位管理 `/api/system/positions`
@@ -448,7 +450,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET/POST/PUT/DELETE | `/tenants` | `system:tenant:list/manage` | 租户分页、新增、编辑、删除；新增租户默认使用共享库，创建账号时普通管理员自动归属当前租户，仅超级管理员可在用户弹窗选择目标租户 |
+| GET/POST/PUT/DELETE | `/tenants` | `system:tenant:list/manage` | 租户分页、新增、编辑、删除；新增租户默认使用共享库；机构是租户绑定载体（根机构必选租户、子机构继承上级租户），用户必须选择机构并由机构确定租户 |
 | GET/POST/PUT/DELETE | `/packages` | `system:tenant:list/manage` | 租户套餐列表、新增、编辑、删除（被租户使用不可删） |
 | GET | `/plugins` | `system:plugin:list` | 内置插件自动注册与列表查询 |
 | POST | `/plugins/{id}/toggle` | `system:plugin:update` | 启用/禁用插件 |
@@ -602,7 +604,7 @@
 | POST | `/api/system/extensions/tenants/{id}/database/init` | `system:tenant:manage` | 初始化租户独立 SQLite 数据库（迁移 + 完整种子），写入 `sys_tenant.db_path` 并切换为独立库模式 |
 | DELETE | `/api/system/extensions/tenants/{id}/database` | `system:tenant:manage` | 关闭独立库配置（数据文件保留） |
 
-账号密码登录 `/api/auth/login` 无需选择租户：后端按账号跨共享库与独立库检索候选并匹配密码，唯一确定所属租户后写入 `TenantContext` 并签发含 `tid` 的 JWT，登录响应返回 `tenantId`/`tenantName`；兼容显式 `X-Tenant-Id` 请求头。独立库刷新 Token、验证码等匿名请求仍可携带 `X-Tenant-Id`（前端使用登录返回的 `tenantId`）；登录后 JWT `tid` 声明为租户 ID，后续请求由 `SqlSugarSetup` 按租户路由到独立数据库。用户创建/编辑时 `tenantId` 仅超级管理员可手动指定（创建其他租户账号通过 `X-Tenant-Id` 请求头路由，编辑仅支持共享库租户间迁移），普通管理员账号强制归属当前租户；独立库初始化接口额外返回 `initialAdminAccount` 与 `initialAdminPassword`。默认 `TenantDatabase:RootPath` 为空时独立库文件位于内容根目录 `Data/tenants/`。
+账号密码登录 `/api/auth/login` 无需选择租户：后端按账号跨共享库与独立库检索候选并匹配密码，唯一确定所属租户后写入 `TenantContext` 并签发含 `tid` 的 JWT，登录响应返回 `tenantId`/`tenantName`；兼容显式 `X-Tenant-Id` 请求头。独立库刷新 Token、验证码等匿名请求仍可携带 `X-Tenant-Id`（前端使用登录返回的 `tenantId`）；登录后 JWT `tid` 声明为租户 ID，后续请求由 `SqlSugarSetup` 按租户路由到独立数据库。机构接口 `/api/system/orgs` 中根机构（`parentId=0`）创建必须提交 `tenantId`，子机构强制继承父机构租户且不能修改，编辑机构不能修改租户；用户接口 `/api/system/users` 中 `orgId` 必填，用户所属租户由所选机构自动确定，不能单独指定/修改租户；平台超级管理员可通过 `X-Tenant-Id` 切换到目标租户后创建该租户的根机构与用户；独立库初始化接口额外返回 `initialAdminAccount` 与 `initialAdminPassword`。默认 `TenantDatabase:RootPath` 为空时独立库文件位于内容根目录 `Data/tenants/`。
 
 ## 41. 领域事件分表状态
 

@@ -15,8 +15,8 @@ namespace LunarXanadu.Application.Services.Framework.Identity;
 /// <summary>
 /// 组织机构应用服务：面向系统管理模块提供机构（SysOrg）的树形列表、单条查询、创建、更新和软删除能力。
 /// 机构数据继承自 EntityBase，自动受 SqlSugar 全局租户过滤器约束，仅操作当前租户内未软删除的记录。
-/// 写入时会校验父机构存在且不能形成环、机构编码全局唯一；删除前会检查是否存在未删除的下级机构
-/// 及归属该机构的未删除用户，避免产生孤儿数据或破坏用户数据范围计算。
+/// 租户绑定规则：根机构（ParentId=0）创建时必须选择所属租户；子机构（ParentId!=0）强制继承上级机构 TenantId 且不能修改；
+/// 机构所属租户创建后不可变更。写入时还会校验父机构存在且不能形成环、机构编码在当前租户内唯一；删除前检查下级机构与归属用户。
 /// </summary>
 public class OrgService
 {
@@ -26,15 +26,18 @@ public class OrgService
     private readonly DataScopeService _dataScopeService;
     /// <summary>当前登录用户上下文，用于获取当前用户编号（无登录上下文的内部调用跳过数据范围过滤）。</summary>
     private readonly ICurrentUser _currentUser;
+    /// <summary>租户目录：校验机构所属租户存在、启用且未过期，并回填机构列表中的租户名称。</summary>
+    private readonly ITenantDirectory _tenantDirectory;
 
     /// <summary>
-    /// 注入数据库访问客户端、数据权限服务与当前用户上下文；构造时不查询机构数据。
+    /// 注入数据库访问客户端、数据权限服务、当前用户上下文与租户目录；构造时不查询机构数据。
     /// </summary>
-    public OrgService(ISqlSugarClient db, DataScopeService dataScopeService, ICurrentUser currentUser)
+    public OrgService(ISqlSugarClient db, DataScopeService dataScopeService, ICurrentUser currentUser, ITenantDirectory tenantDirectory)
     {
         _db = db;
         _dataScopeService = dataScopeService;
         _currentUser = currentUser;
+        _tenantDirectory = tenantDirectory;
     }
 
     /// <summary>
@@ -74,30 +77,39 @@ public class OrgService
             }
         }
 
-        return TreeBuilder.BuildOrgTree(orgs);
+        var tree = TreeBuilder.BuildOrgTree(orgs);
+        // 批量回填租户名称，供机构列表展示每个根/子机构实际绑定的租户。
+        await FillTenantNamesAsync(tree);
+        return tree;
     }
 
     /// <summary>
     /// 按主键查询单个未删除机构的详情；不存在或已软删除时抛出 404 业务异常。
-    /// 仅返回当前机构自身字段，不包含子节点集合。
+    /// 返回机构自身字段并回填所属租户名称，不包含子节点集合。
     /// </summary>
     public async Task<OrgDto> GetAsync(long id)
     {
         var org = await GetEntityAsync(id);
-        return TreeBuilder.ToOrgDto(org);
+        var dto = TreeBuilder.ToOrgDto(org);
+        var tenant = await _tenantDirectory.GetTenantAsync(org.TenantId);
+        dto.TenantName = tenant?.Name;
+        return dto;
     }
 
     /// <summary>
-    /// 创建机构：先执行父节点存在性与编码唯一性校验（不含环检测，因为尚无当前节点），
-    /// 再对名称、编码、负责人、电话、邮箱、备注做去首尾空白（可选项空白归一为 null），
-    /// 记录创建人与创建时间后插入并返回新机构 Id。
+    /// 创建机构：根机构（ParentId=0）必须提交 TenantId，超级管理员所选租户需与当前租户上下文一致（前端通过 X-Tenant-Id 切换），
+    /// 普通管理员只能为当前租户创建根机构；子机构（ParentId!=0）强制继承父机构 TenantId，若提交了不同 TenantId 则拒绝。
+    /// 随后校验租户存在且启用未过期、父节点存在与编码在当前租户内唯一，写入机构并返回新 Id。
     /// </summary>
     public async Task<long> CreateAsync(CreateOrgRequest request, string currentAccount)
     {
+        var tenantId = await ResolveCreateTenantIdAsync(request);
+        await EnsureTenantAvailableAsync(tenantId);
         await ValidateAsync(request, null);
 
         var org = new SysOrg
         {
+            TenantId = tenantId,
             ParentId = request.ParentId,
             Name = request.Name.Trim(),
             Code = request.Code.Trim(),
@@ -115,13 +127,28 @@ public class OrgService
     }
 
     /// <summary>
-    /// 更新机构：先加载未删除实体并校验（含“父机构不得为自己或自身后代”的成环检测与编码唯一性，
-    /// 编码唯一性校验排除当前机构自身），随后覆盖可编辑字段并记录更新人与更新时间。
-    /// 说明：上级机构调整不会级联修改下级机构的 ParentId；本方法不清理或重建任何数据范围缓存。
+    /// 更新机构：机构所属租户创建后不可修改，提交的 TenantId 必须与当前机构一致；根机构（ParentId=0）需回传租户选择值，
+    /// 子机构变更上级时新父机构必须属于同一租户；随后校验父机构不得为自身或后代、编码在当前租户内排除自身后唯一，
+    /// 覆盖可编辑字段并记录修改人/时间。上级机构调整不会级联修改下级 ParentId，TenantId 始终保持不变。
     /// </summary>
     public async Task UpdateAsync(long id, UpdateOrgRequest request, string currentAccount)
     {
         var org = await GetEntityAsync(id);
+        if (request.TenantId is > 0 && request.TenantId.Value != org.TenantId)
+        {
+            throw new BusinessException("机构所属租户创建后不可修改");
+        }
+        // 根机构必须保留租户选择值：新建根/提升为根时前端回传当前所属租户；未回传视为未选择租户。
+        if (request.ParentId == 0 && (!request.TenantId.HasValue || request.TenantId.Value <= 0))
+        {
+            throw new BusinessException("根机构必须选择所属租户");
+        }
+        if (request.ParentId != 0)
+        {
+            var parent = await _db.Queryable<SysOrg>().Where(x => x.Id == request.ParentId && !x.IsDeleted).FirstAsync();
+            if (parent is null) throw new BusinessException("父机构不存在");
+            if (parent.TenantId != org.TenantId) throw new BusinessException("上级机构必须属于同一租户");
+        }
         await ValidateAsync(request, id);
 
         org.ParentId = request.ParentId;
@@ -212,7 +239,7 @@ public class OrgService
         }
 
         var code = request.Code.Trim();
-        // 唯一性校验范围包含已软删除记录（与数据库唯一索引 ux_sys_org_code 口径一致），更新时排除自身
+        // 唯一性校验范围包含已软删除记录（与 (tenant_id, code) 唯一索引及全局租户过滤口径一致，仅当前租户内判重），更新时排除自身
         var exists = currentId.HasValue
             ? await _db.Queryable<SysOrg>().AnyAsync(x => x.Code == code && x.Id != currentId.Value)
             : await _db.Queryable<SysOrg>().AnyAsync(x => x.Code == code);
@@ -220,6 +247,71 @@ public class OrgService
         {
             throw new BusinessException("机构编码已存在", 409);
         }
+    }
+
+    /// <summary>
+    /// 解析新建机构的所属租户：根机构必须显式选择 TenantId，普通管理员只能选择当前登录租户，
+    /// 超级管理员选择其他租户时须已在请求中通过 X-Tenant-Id 切换到该租户上下文；子机构强制继承父机构 TenantId，
+    /// 若请求携带的 TenantId 与父机构不同则拒绝，确保子机构默认绑定上级机构租户且不能修改。
+    /// </summary>
+    private async Task<long> ResolveCreateTenantIdAsync(CreateOrgRequest request)
+    {
+        var currentTenantId = TenantContext.CurrentTenantId;
+        if (request.ParentId == 0)
+        {
+            if (!request.TenantId.HasValue || request.TenantId.Value <= 0)
+            {
+                throw new BusinessException("根机构必须选择所属租户");
+            }
+            var selectedTenantId = request.TenantId.Value;
+            if (!_currentUser.IsSuperAdmin && selectedTenantId != currentTenantId)
+            {
+                throw new BusinessException("无权为其他租户创建机构", 403);
+            }
+            if (_currentUser.IsSuperAdmin && selectedTenantId != currentTenantId)
+            {
+                throw new BusinessException("所选租户与当前租户上下文不一致，请先切换到目标租户后再创建根机构");
+            }
+            return selectedTenantId;
+        }
+
+        var parent = await _db.Queryable<SysOrg>().Where(x => x.Id == request.ParentId && !x.IsDeleted).FirstAsync()
+            ?? throw new BusinessException("父机构不存在");
+        if (request.TenantId is > 0 && request.TenantId.Value != parent.TenantId)
+        {
+            throw new BusinessException("子机构租户默认继承上级机构，不能修改");
+        }
+        return parent.TenantId;
+    }
+
+    /// <summary>
+    /// 校验目标租户存在、处于启用状态且未过期，防止把机构绑定到已删除、已停用或已过期的租户。
+    /// </summary>
+    private async Task EnsureTenantAvailableAsync(long tenantId)
+    {
+        var tenant = await _tenantDirectory.GetTenantAsync(tenantId);
+        if (tenant is null || tenant.Status != 1 || (tenant.ExpireTime.HasValue && tenant.ExpireTime.Value <= DateTime.Now))
+        {
+            throw new BusinessException("所属租户不存在、已停用或已过期");
+        }
+    }
+
+    /// <summary>
+    /// 递归为机构树节点回填所属租户名称：从租户目录读取所有租户 Id-名称映射，节点租户不存在时保留 null。
+    /// </summary>
+    private async Task FillTenantNamesAsync(List<OrgDto> nodes)
+    {
+        if (nodes.Count == 0) return;
+        var tenantNames = (await _tenantDirectory.GetAllTenantsAsync()).ToDictionary(x => x.Id, x => x.Name);
+        void Fill(IEnumerable<OrgDto> items)
+        {
+            foreach (var item in items)
+            {
+                if (tenantNames.TryGetValue(item.TenantId, out var name)) item.TenantName = name;
+                if (item.Children.Count > 0) Fill(item.Children);
+            }
+        }
+        Fill(nodes);
     }
 
     /// <summary>

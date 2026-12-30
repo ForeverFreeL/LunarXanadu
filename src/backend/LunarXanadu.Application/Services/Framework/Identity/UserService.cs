@@ -205,28 +205,28 @@ public class UserService
     }
 
     /// <summary>
-    /// 新增用户：对账号 Trim 后校验唯一性（校验包含已软删除账号，与唯一索引口径一致，重复返回 409）；
-    /// 调用密码策略校验明文密码；校验所属机构存在且未删除，并在当前操作者非全部数据权限时
-    /// 要求必须指定且属于其数据范围内的机构；规范化角色/职位 Id 并确认均存在且未删除。
-    /// 创建时密码经哈希写入并记录密码修改时间，邮箱/手机/备注空白归一为 null，IsSuperAdmin 强制为 false
-    /// 防止通过新增接口提权。最后在同一事务内插入用户并写入角色、职位关联，返回新用户 Id。
+    /// 新增用户：校验账号在当前租户内唯一（包含已软删除账号，与 (tenant_id, account) 唯一索引口径一致）；
+    /// 用户必须选择所属机构，用户所属租户由所选机构 SysOrg.TenantId 自动确定，并校验所选机构位于当前租户；
+    /// 调用密码策略校验明文密码并通过 AccountUniquenessService 校验“账号+密码”组合全租户唯一；
+    /// 校验机构数据范围与角色/职位有效性。创建时密码经哈希写入并记录密码修改时间，邮箱/手机/备注空白归一为 null，
+    /// IsSuperAdmin 强制为 false 防止通过新增接口提权。最后在同一事务内插入用户并写入角色、职位关联，返回新用户 Id。
     /// 本操作不会触发权限缓存清理（新用户尚无缓存）。
     /// </summary>
     public async Task<long> CreateAsync(CreateUserRequest request, string currentAccount)
     {
-        // 租户归属规则：普通管理员创建账号只能归属当前登录账号租户（忽略请求体中的 TenantId）；
-        // 超级管理员可手动选择租户，但请求已通过 X-Tenant-Id 切换到目标租户上下文，请求体 TenantId 只用于一致性校验。
-        var tenantId = TenantContext.CurrentTenantId;
-        if (_currentUser.IsSuperAdmin && request.TenantId is > 0 && request.TenantId.Value != tenantId)
+        // 用户必须选择所属机构，用户所属租户由所选机构 SysOrg.TenantId 自动确定，不再单独选择租户。
+        var org = await RequireOrgAsync(request.OrgId);
+        var tenantId = org.TenantId;
+        if (request.TenantId is > 0 && request.TenantId.Value != tenantId)
         {
-            throw new BusinessException("当前请求租户与目标租户不一致，请先切换到目标租户后再创建账号");
+            throw new BusinessException("用户所属租户由所属机构自动确定，请勿单独指定租户");
         }
 
         // 校验目标租户存在、启用且未过期，防止向已停用或已删除租户的数据库写入账号。
         var tenant = await _tenantDirectory.GetTenantAsync(tenantId);
         if (tenant is null || tenant.Status != 1 || (tenant.ExpireTime.HasValue && tenant.ExpireTime.Value <= DateTime.Now))
         {
-            throw new BusinessException("目标租户不存在、已停用或已过期");
+            throw new BusinessException("所属租户不存在、已停用或已过期");
         }
 
         var account = request.Account.Trim();
@@ -240,7 +240,6 @@ public class UserService
         _passwordPolicy.ValidateOrThrow(request.Password);
         // 账号可跨租户重名，但“账号+密码”组合必须在全租户范围内唯一，否则登录时无法通过账号密码唯一确定租户。
         await _accountUniqueness.EnsureUniqueAsync(account, request.Password);
-        await ValidateOrgAsync(request.OrgId);
         await EnsureOrgAccessAsync(request.OrgId);
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
         var positionIds = await NormalizePositionIdsAsync(request.PositionIds);
@@ -256,7 +255,7 @@ public class UserService
             Phone = TrimToNull(request.Phone),
             Gender = request.Gender,
             Status = request.Status,
-            OrgId = request.OrgId,
+            OrgId = org.Id,
             Remark = TrimToNull(request.Remark),
             IsSuperAdmin = false,
             CreateBy = currentAccount,
@@ -277,11 +276,11 @@ public class UserService
 
     /// <summary>
     /// 修改用户资料与授权：加载未删除用户并校验数据范围访问权；禁止将超级管理员或当前登录用户
-    /// 改为非启用状态（Status 不等于 1）；校验新机构存在且未删除，且仅在机构发生变化时
-    /// 校验当前操作者对新机构有管理权限（避免因原机构不在当前范围而无法编辑其他字段）；
+    /// 改为非启用状态（Status 不等于 1）；用户必须选择所属机构，校验机构存在、未删除且属于用户当前租户，
+    /// 用户租户始终由机构决定，仅机构发生变化时校验当前操作者对新机构有管理权限；
     /// 规范化角色/职位列表后更新姓名、邮箱、手机、性别、状态、机构、备注及更新审计字段。
     /// 在同一事务内更新用户、整体替换角色与职位关联，若最终状态为非启用则吊销该用户全部
-    /// 有效刷新令牌强制下线；事务提交后再清除该用户的权限缓存。本方法不修改账号、密码与超管标记。
+    /// 有效刷新令牌强制下线；事务提交后再清除该用户的权限缓存。本方法不修改账号、密码、租户与超管标记。
     /// </summary>
     public async Task UpdateAsync(long id, UpdateUserRequest request, long currentUserId, string currentAccount)
     {
@@ -300,74 +299,16 @@ public class UserService
             throw new BusinessException("不能禁用当前登录用户");
         }
 
-        // 仅超级管理员可通过请求体 TenantId 修改用户所属租户；普通管理员提交的 TenantId 一律忽略，保持原租户不变。
-        var targetTenantId = user.TenantId;
-        if (_currentUser.IsSuperAdmin && request.TenantId is > 0 && request.TenantId.Value != user.TenantId)
+        // 用户必须选择所属机构，并校验所选机构存在、未删除且与用户当前租户一致；用户租户始终跟随机构，不能通过请求体单独改租户。
+        var org = await RequireOrgAsync(request.OrgId);
+        if (request.TenantId is > 0 && request.TenantId.Value != org.TenantId)
         {
-            targetTenantId = request.TenantId.Value;
-            var targetTenant = await _tenantDirectory.GetTenantAsync(targetTenantId);
-            if (targetTenant is null || targetTenant.Status != 1 || (targetTenant.ExpireTime.HasValue && targetTenant.ExpireTime.Value <= DateTime.Now))
-            {
-                throw new BusinessException("目标租户不存在、已停用或已过期");
-            }
-            var sourceTenant = await _tenantDirectory.GetTenantAsync(user.TenantId);
-            // 跨独立库迁移用户会涉及用户主键、角色职位关联、第三方绑定与在线会话的跨库搬迁，当前明确拒绝并提示在目标租户新建账号；
-            // 仅在源租户与目标租户都使用共享主库时允许直接调整 sys_user.tenant_id。
-            if (targetTenant.IndependentDatabase || sourceTenant?.IndependentDatabase == true)
-            {
-                throw new BusinessException("独立库租户之间暂不支持直接迁移用户，请在目标租户下新建账号");
-            }
+            throw new BusinessException("用户所属租户由所属机构自动确定，请勿单独指定租户");
         }
-        var movingTenant = targetTenantId != user.TenantId;
-
-        if (movingTenant)
+        if (org.TenantId != user.TenantId)
         {
-            List<long> targetRoleIds;
-            List<long> targetPositionIds;
-            // 仅在目标租户作用域内完成机构/角色/职位校验，离开作用域后恢复源租户，保证主表更新仍按源租户上下文执行。
-            using (TenantContext.BeginScope(targetTenantId))
-            {
-                await ValidateOrgAsync(request.OrgId);
-                await EnsureOrgAccessAsync(request.OrgId);
-                // 目标租户内账号同样要求唯一（与 (tenant_id, account) 唯一索引口径一致），重复时提前拦截给出明确业务提示。
-                if (await _db.Queryable<SysUser>().AnyAsync(x => x.Account == user.Account && x.Id != user.Id))
-                {
-                    throw new BusinessException("目标租户已存在相同账号，无法迁移", 409);
-                }
-                targetRoleIds = await NormalizeRoleIdsAsync(request.RoleIds);
-                targetPositionIds = await NormalizePositionIdsAsync(request.PositionIds);
-            }
-            user.Name = request.Name.Trim();
-            user.Email = TrimToNull(request.Email);
-            user.Phone = TrimToNull(request.Phone);
-            user.Gender = request.Gender;
-            user.Status = request.Status;
-            user.OrgId = request.OrgId;
-            user.Remark = TrimToNull(request.Remark);
-            user.UpdateBy = currentAccount;
-            user.UpdateTime = DateTime.Now;
-
-            await _db.ExecuteInTransactionAsync(async () =>
-            {
-                // 先按源租户上下文更新普通字段，再显式改写 tenant_id 完成归属迁移（AOP 会把实体 TenantId 维持为源租户，故用参数化 SQL 单独更新）。
-                await _db.Updateable(user).ExecuteCommandAsync();
-                await _db.Ado.ExecuteCommandAsync(
-                    "UPDATE sys_user SET tenant_id = @tenantId WHERE id = @id",
-                    new { tenantId = targetTenantId, id = user.Id });
-                // 角色与职位关联按目标租户上下文重建，并吊销刷新令牌强制用户用原密码重新登录到新租户。
-                using (TenantContext.BeginScope(targetTenantId))
-                {
-                    await ReplaceUserRolesAsync(user.Id, targetRoleIds);
-                    await ReplaceUserPositionsAsync(user.Id, targetPositionIds);
-                }
-                await RevokeUserTokensAsync(user.Id);
-            });
-
-            await _permissionService.InvalidateUserAsync(id);
-            return;
+            throw new BusinessException("所选机构不属于用户当前租户");
         }
-
-        await ValidateOrgAsync(request.OrgId);
         // 仅机构变更时才校验新机构的管理权限；机构未变说明原本就在可管理范围内，不重复拦截
         if (request.OrgId != user.OrgId)
         {
@@ -381,7 +322,7 @@ public class UserService
         user.Phone = TrimToNull(request.Phone);
         user.Gender = request.Gender;
         user.Status = request.Status;
-        user.OrgId = request.OrgId;
+        user.OrgId = org.Id;
         user.Remark = TrimToNull(request.Remark);
         user.UpdateBy = currentAccount;
         user.UpdateTime = DateTime.Now;
@@ -577,8 +518,8 @@ public class UserService
     /// 业务异常原样抛出；要求至少 1 行且不超过 1000 行数据。
     /// 随后预加载未删除机构、角色、职位并按编码建立不区分大小写的查找表（重复编码取首条）。
     /// 逐行读取“账号”“密码”“姓名”“机构编码”“角色编码”“职位编码”“邮箱”“手机”“性别”“状态”“备注”，
-    /// 行号按 Excel 实际行号计算（首行表头，数据从第 2 行起）：账号/密码必填，姓名空白时回退为账号，
-    /// 机构编码可选但填写时必须能解析到未删除机构，角色/职位编码支持中英文逗号与分号分隔并逐项校验存在；
+    /// 行号按 Excel 实际行号计算（首行表头，数据从第 2 行起）：账号/密码/机构编码必填，姓名空白时回退为账号，
+    /// 机构编码必须能解析到当前租户未删除机构，角色/职位编码支持中英文逗号与分号分隔并逐项校验存在；
     /// 组装 CreateUserRequest 后复用 CreateAsync 完成密码策略、机构数据权限、账号唯一性、角色/职位有效性校验
     /// 及用户与关联数据事务写入。仅捕获 BusinessException 记入失败明细（行号、账号、原因），
     /// 单行失败不影响其他行，整体无跨行事务、成功行会持久化；返回包含总数、成功数、失败数与错误列表的结果。
@@ -676,17 +617,16 @@ public class UserService
                     throw new BusinessException("密码不能为空");
                 }
 
-                long? orgId = null;
                 var orgCode = GetCell(row, "机构编码");
-                if (!string.IsNullOrWhiteSpace(orgCode))
+                if (string.IsNullOrWhiteSpace(orgCode))
                 {
-                    if (!orgMap.TryGetValue(orgCode, out var resolvedOrgId))
-                    {
-                        throw new BusinessException($"机构编码不存在：{orgCode}");
-                    }
-
-                    orgId = resolvedOrgId;
+                    throw new BusinessException("机构编码不能为空");
                 }
+                if (!orgMap.TryGetValue(orgCode, out var resolvedOrgId))
+                {
+                    throw new BusinessException($"机构编码不存在：{orgCode}");
+                }
+                long? orgId = resolvedOrgId;
 
                 var roleIds = ResolveCodeIds(GetCell(row, "角色编码"), roleMap, "角色编码");
                 var positionIds = ResolveCodeIds(GetCell(row, "职位编码"), positionMap, "职位编码");
@@ -940,22 +880,28 @@ public class UserService
     }
 
     /// <summary>
-    /// 校验用户所属机构有效性：机构 Id 为 null（不归属任何机构）时直接通过；
-    /// 非空时要求 SysOrg 中存在对应记录且未被软删除（受全局租户过滤约束），
-    /// 否则抛出业务异常“所属机构不存在”。
+    /// 加载并校验用户所属机构：机构 Id 为空或非正数时抛出“请选择所属机构”（新建/编辑用户必须选择机构，
+    /// 用户所属租户由机构 TenantId 自动确定）；非空时要求当前租户（受全局租户过滤约束）下存在未软删除机构，
+    /// 否则抛出“所属机构不存在”。
     /// </summary>
-    private async Task ValidateOrgAsync(long? orgId)
+    /// <param name="orgId">用户表单提交的所属机构主键。</param>
+    /// <returns>当前租户下未软删除的机构实体，供调用方读取 TenantId 与主键。</returns>
+    private async Task<SysOrg> RequireOrgAsync(long? orgId)
     {
-        if (!orgId.HasValue)
+        if (!orgId.HasValue || orgId.Value <= 0)
         {
-            return;
+            throw new BusinessException("请选择所属机构");
         }
 
-        var exists = await _db.Queryable<SysOrg>().AnyAsync(x => x.Id == orgId.Value && !x.IsDeleted);
-        if (!exists)
+        var org = await _db.Queryable<SysOrg>()
+            .Where(x => x.Id == orgId.Value && !x.IsDeleted)
+            .FirstAsync();
+        if (org is null)
         {
             throw new BusinessException("所属机构不存在");
         }
+
+        return org;
     }
 
     /// <summary>
