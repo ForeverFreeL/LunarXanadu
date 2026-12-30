@@ -117,12 +117,13 @@
       </app-data-table>
     </a-card>
 
-    <!-- 用户新增/编辑弹窗：新增时展示密码字段并应用创建校验规则，编辑时账号不可修改 -->
+    <!-- 用户新增/编辑弹窗：弹窗加宽至 1160px 并使用响应式栅格（宽屏一行 4 个基础输入项，中等宽度一行 3 个），
+         新增时展示密码字段并应用创建校验规则，编辑时账号不可修改 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增用户' : '编辑用户'"
       :confirm-loading="modal.saving"
-      :width="640"
+      :width="1160"
       destroy-on-close
       @ok="handleSave"
     >
@@ -132,59 +133,59 @@
         :rules="modal.mode === 'create' ? createRules : updateRules"
         layout="vertical"
       >
-        <a-row :gutter="16">
-          <a-col :span="12">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="账号" name="account">
               <a-input v-model:value="form.account" :disabled="modal.mode === 'edit'" placeholder="3-32 位字母/数字/_.-" />
             </a-form-item>
           </a-col>
-          <a-col v-if="modal.mode === 'create'" :span="12">
+          <a-col v-if="modal.mode === 'create'" :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="密码" name="password">
               <a-input-password v-model:value="form.password" placeholder="6-64 位密码" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="姓名" name="name">
               <a-input v-model:value="form.name" placeholder="请输入姓名" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="邮箱" name="email">
               <a-input v-model:value="form.email" placeholder="选填" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="手机号" name="phone">
               <a-input v-model:value="form.phone" placeholder="选填" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="性别" name="gender">
               <a-select v-model:value="form.gender" :options="genderOptions" />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="状态" name="status">
               <a-select v-model:value="form.status" :options="statusOptions" />
             </a-form-item>
           </a-col>
           <!-- 所属机构：用户必须选择机构，所属租户由所选机构自动带出并只读展示，避免用户与租户关联不一致 -->
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="所属机构" name="orgId">
               <a-tree-select v-model:value="form.orgId" :tree-data="orgTreeSelect" placeholder="请选择所属机构" tree-default-expand-all />
             </a-form-item>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="所属租户">
               <a-input :value="derivedTenantName || '选择所属机构后自动带出'" disabled />
             </a-form-item>
           </a-col>
-          <a-col :span="24">
+          <a-col :xs="24" :sm="12" :md="12" :lg="9">
             <a-form-item label="角色" name="roleIds">
               <a-select v-model:value="form.roleIds" mode="multiple" placeholder="请选择角色" :options="roleOptions" allow-clear />
             </a-form-item>
           </a-col>
-          <a-col :span="24">
+          <a-col :xs="24" :sm="12" :md="12" :lg="9">
             <a-form-item label="职位" name="positionIds">
               <a-select v-model:value="form.positionIds" mode="multiple" placeholder="请选择职位" :options="positionOptions" allow-clear />
             </a-form-item>
