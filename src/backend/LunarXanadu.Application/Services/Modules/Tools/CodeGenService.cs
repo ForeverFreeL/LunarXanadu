@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
+using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -71,7 +72,8 @@ public class CodeGenService
             {
                 TableName = name,
                 ColumnCount = columns.Count,
-                EntityNameSuggestion = ToPascal(name)
+                EntityNameSuggestion = ToPascal(name),
+                Comment = SchemaCommentCatalog.GetTableComment(name)
             });
         }
 
@@ -314,7 +316,8 @@ public class CodeGenService
             ColumnName = x.Name,
             DataType = x.DataType ?? string.Empty,
             IsNullable = x.NotNullFlag == 0 && x.PrimaryKey == 0,
-            IsPrimaryKey = x.PrimaryKey > 0
+            IsPrimaryKey = x.PrimaryKey > 0,
+            Comment = SchemaCommentCatalog.GetColumnComment(tableName, x.Name)
         }).ToList();
     }
 

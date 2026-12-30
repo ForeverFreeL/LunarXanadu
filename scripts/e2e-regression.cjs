@@ -353,10 +353,18 @@ async function clickRowAction(page, anchorRow, action) {
   await page.waitForTimeout(700);
   const codeRuleTableRows = page.locator('[data-testid="menu-code-rule-tables"] tbody tr');
   check((await codeRuleTableRows.count()) > 0, 'menu code rule table list rendered');
+  check(
+    (await page.locator('[data-testid="menu-code-rule-tables"]').innerText()).includes('表注释'),
+    'menu code rule tables show comments',
+  );
   await codeRuleTableRows.first().click();
   await page.waitForTimeout(700);
   const codeRuleFieldRows = page.locator('[data-testid="menu-code-rule-fields"] tbody tr');
   check((await codeRuleFieldRows.count()) > 0, 'menu code rule field list rendered after selecting table');
+  check(
+    (await page.locator('[data-testid="menu-code-rule-fields"]').innerText()).includes('字段注释'),
+    'menu code rule fields show comments',
+  );
   await codeRuleFieldRows.first().click();
   await page.locator('[data-testid="menu-code-rule-generate"]').click();
   await page.waitForTimeout(300);
@@ -532,6 +540,19 @@ async function clickRowAction(page, anchorRow, action) {
   check(
     (await page.locator('[data-testid="codegen-table-list"] tbody tr').count()) > 0,
     'codegen tables loaded',
+  );
+  // 代码生成页面表清单与字段清单需展示中文业务注释，便于确认表与字段用途
+  const codegenTableListText = await page.locator('[data-testid="codegen-table-list"]').innerText();
+  check(codegenTableListText.includes('表注释'), 'codegen tables show comment column');
+  check(
+    (await page.locator('[data-testid="codegen-table-comment"]').count()) === 1 &&
+      (await page.locator('[data-testid="codegen-table-comment"]').innerText()).trim().length > 0,
+    'codegen selected table comment visible',
+  );
+  const codegenBodyText = await page.locator('body').innerText();
+  check(
+    codegenBodyText.includes('字段注释') && codegenBodyText.includes('自增主键'),
+    'codegen fields show comments',
   );
   const e2eEntity = `E2eGen${Date.now()}`;
   await page.locator('[data-testid="codegen-entity"]').fill(e2eEntity);

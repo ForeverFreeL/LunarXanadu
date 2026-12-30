@@ -47,6 +47,10 @@
               <a-col :xs="24" :md="12">
                 <a-form-item :label="t('codegen.tableName')">
                   <a-input v-model:value="form.tableName" readonly data-testid="codegen-table-name" />
+                  <!-- 选中数据表的中文注释，便于在生成配置区确认当前操作的业务表用途 -->
+                  <div v-if="selectedTableComment" class="selected-table-comment" data-testid="codegen-table-comment">
+                    {{ selectedTableComment }}
+                  </div>
                 </a-form-item>
               </a-col>
               <a-col :xs="24" :md="12">
@@ -200,6 +204,12 @@ const form = reactive({
   parentMenuId: undefined,
 });
 
+// 当前选中数据表的中文注释：从表清单中按表名匹配，显示在生成配置“表名”下方，帮助确认业务表用途
+const selectedTableComment = computed(() => {
+  if (!form.tableName) return '';
+  return tables.value.find((item) => item.tableName === form.tableName)?.comment || '';
+});
+
 // 根据 tableFilter 实时过滤后的表列表：空关键字返回全部表，否则按表名不区分大小写包含匹配
 const filteredTables = computed(() => {
   const keyword = tableFilter.value.trim().toLowerCase();
@@ -209,16 +219,18 @@ const filteredTables = computed(() => {
   return tables.value.filter((item) => item.tableName.toLowerCase().includes(keyword));
 });
 
-// 左侧表清单表格列（表名 + 字段数），列标题随语言切换
+// 左侧表清单表格列（表名、表注释、字段数），列标题随语言切换，表注释支持省略与悬停查看全文
 const tableColumns = computed(() => [
-  { title: t('codegen.tableName'), dataIndex: 'tableName', key: 'tableName' },
+  { title: t('codegen.tableName'), dataIndex: 'tableName', key: 'tableName', width: 150, ellipsis: true },
+  { title: t('codegen.tableComment'), dataIndex: 'comment', key: 'comment', ellipsis: true },
   { title: t('codegen.columnCount'), dataIndex: 'columnCount', key: 'columnCount', width: 64 },
 ]);
 
-// 右侧字段列表表格列：展示字段名、数据类型、是否可空、是否主键
+// 右侧字段列表表格列：展示字段名、字段注释、数据类型、是否可空、是否主键
 const columnColumns = computed(() => [
-  { title: t('codegen.columnName'), dataIndex: 'columnName', key: 'columnName' },
-  { title: t('codegen.dataType'), dataIndex: 'dataType', key: 'dataType', width: 110 },
+  { title: t('codegen.columnName'), dataIndex: 'columnName', key: 'columnName', width: 140, ellipsis: true },
+  { title: t('codegen.columnComment'), dataIndex: 'comment', key: 'comment', ellipsis: true },
+  { title: t('codegen.dataType'), dataIndex: 'dataType', key: 'dataType', width: 110, ellipsis: true },
   { title: t('codegen.nullable'), dataIndex: 'isNullable', key: 'isNullable', width: 70 },
   { title: t('codegen.primaryKey'), dataIndex: 'isPrimaryKey', key: 'isPrimaryKey', width: 70 },
 ]);
@@ -386,6 +398,13 @@ onMounted(reloadAll);
   margin-top: 16px;
 }
 .hint {
+  color: var(--lx-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* 选中表注释说明：显示在只读表名输入框下方，帮助确认当前表的业务用途 */
+.selected-table-comment {
+  margin-top: 6px;
   color: var(--lx-text-secondary);
   font-size: 12px;
   line-height: 1.5;

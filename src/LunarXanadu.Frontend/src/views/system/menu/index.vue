@@ -77,7 +77,7 @@
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增菜单' : '编辑菜单'"
       :confirm-loading="modal.saving"
-      :width="960"
+      :width="1040"
       destroy-on-close
       @ok="handleSave"
     >
@@ -431,18 +431,20 @@ const codeRuleState = reactive({
   preview: '',
 });
 
-// 编码规则数据表选择表格列：表名与字段数量
+// 编码规则数据表选择表格列：表名、表业务注释与字段数量，便于识别数据表用途
 const codeRuleTableColumns = [
-  { title: '表名', dataIndex: 'tableName', key: 'tableName', width: 180, ellipsis: true },
-  { title: '字段数', dataIndex: 'columnCount', key: 'columnCount', width: 70 },
+  { title: '表名', dataIndex: 'tableName', key: 'tableName', width: 160, ellipsis: true },
+  { title: '表注释', dataIndex: 'comment', key: 'comment', ellipsis: true },
+  { title: '字段数', dataIndex: 'columnCount', key: 'columnCount', width: 64 },
 ];
 
-// 编码规则字段表格列：勾选列、字段名、类型与主键标记
+// 编码规则字段表格列：勾选列、字段名、字段注释、类型与主键标记
 const codeRuleColumnColumns = [
   { title: '选', key: 'select', width: 42 },
-  { title: '字段名', dataIndex: 'columnName', key: 'columnName', width: 150, ellipsis: true },
-  { title: '类型', dataIndex: 'dataType', key: 'dataType', width: 110, ellipsis: true },
-  { title: '主键', dataIndex: 'isPrimaryKey', key: 'isPrimaryKey', width: 64 },
+  { title: '字段名', dataIndex: 'columnName', key: 'columnName', width: 120, ellipsis: true },
+  { title: '字段注释', dataIndex: 'comment', key: 'comment', ellipsis: true },
+  { title: '类型', dataIndex: 'dataType', key: 'dataType', width: 92, ellipsis: true },
+  { title: '主键', dataIndex: 'isPrimaryKey', key: 'isPrimaryKey', width: 56 },
 ];
 
 // 编码规则快捷插入占位符：日期格式与不同位数流水号

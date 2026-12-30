@@ -199,7 +199,8 @@ const vxeColumns = computed(() => {
       minWidth: column.minWidth,
       align: column.align,
       fixed: column.fixed === true ? 'left' : column.fixed,
-      showOverflow: column.ellipsis ? true : undefined,
+      // 省略列使用 vxe tooltip 模式，鼠标悬停可查看被截断字段/注释全文
+      showOverflow: column.ellipsis ? 'tooltip' : undefined,
       // 列默认插槽使用函数形式，vxe 渲染时调用 renderBodyCell 完成插槽桥接与默认值回退
       slots: {
         default: ({ row }) => renderBodyCell(antColumn, row),

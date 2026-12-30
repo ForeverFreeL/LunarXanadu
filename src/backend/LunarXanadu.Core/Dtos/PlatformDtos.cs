@@ -116,6 +116,8 @@ public class CodeGenTableDto
     public int ColumnCount { get; set; }
     /// <summary>按表名下划线转 PascalCase 推导出的建议实体类名（如 sys_user -> SysUser），供生成表单预填。</summary>
     public string EntityNameSuggestion { get; set; } = string.Empty;
+    /// <summary>数据表中文业务注释，来源为 Core 实体类 XML 文档注释；无实体注释时返回“数据表 表名”兜底说明。</summary>
+    public string Comment { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -132,6 +134,8 @@ public class CodeGenColumnDto
     public bool IsNullable { get; set; }
     /// <summary>是否为主键列（PRAGMA table_info 返回的 pk 序号大于 0）。</summary>
     public bool IsPrimaryKey { get; set; }
+    /// <summary>字段中文业务注释，来源为 Core 实体属性 XML 文档注释；缺失时按常见审计字段兜底或回退为字段名。</summary>
+    public string Comment { get; set; } = string.Empty;
 }
 
 /// <summary>
