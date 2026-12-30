@@ -734,8 +734,11 @@ async function handleChangePasswordOk() {
   background: rgba(128, 128, 128, 0.35);
   border-radius: 3px;
 }
-.sider-menu :deep(.ant-menu-sub.ant-menu-inline) {
-  background: rgba(0, 0, 0, 0.12) !important;
+/* 展开后的子菜单列表使用透明背景，与侧边栏整体背景保持一致，避免出现整块灰色底色 */
+.sider-menu :deep(.ant-menu-sub.ant-menu-inline),
+.sider-menu :deep(.ant-menu-sub.ant-menu-inline > .ant-menu-item),
+.sider-menu :deep(.ant-menu-sub.ant-menu-inline > .ant-menu-submenu > .ant-menu-submenu-title) {
+  background: transparent !important;
 }
 .sider-menu :deep(.ant-menu-item),
 .sider-menu :deep(.ant-menu-submenu-title) {
