@@ -118,11 +118,11 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `` | `system:role:list` | 分页列表 |
-| GET | `/all` | 登录 | 所有启用角色（下拉框使用） |
-| GET | `/{id}` | `system:role:list` | 详情（含菜单 ID 集合） |
-| POST | `` | `system:role:create` | 新增角色（dataScope=5 时传 dataScopeOrgIds） |
-| PUT | `/{id}` | `system:role:update` | 修改角色（dataScope=5 时传 dataScopeOrgIds） |
+| GET | `` | `system:role:list` | 分页列表（含所属机构 `orgId`/`orgName`） |
+| GET | `/all` | 登录 | 所有启用角色（下拉框使用，含所属机构名称） |
+| GET | `/{id}` | `system:role:list` | 详情（含所属机构、菜单 ID 集合与自定义数据范围机构 ID 集合） |
+| POST | `` | `system:role:create` | 新增角色（`orgId` 必填，校验当前租户内有效机构；dataScope=5 时传 dataScopeOrgIds） |
+| PUT | `/{id}` | `system:role:update` | 修改角色（`orgId` 必填可调整绑定机构；dataScope=5 时传 dataScopeOrgIds） |
 | DELETE | `/{id}` | `system:role:delete` | 删除角色 |
 | PUT | `/{id}/menus` | `system:role:assign-menu` | 分配菜单权限 |
 

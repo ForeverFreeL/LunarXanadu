@@ -2177,6 +2177,7 @@ public static class DbInitializer
         {
             Code = RoleCodes.SuperAdmin,
             Name = "超级管理员",
+            OrgId = rootOrgId,
             Sort = 1,
             Status = 1,
             DataScope = 1,

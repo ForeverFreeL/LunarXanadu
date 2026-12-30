@@ -1,8 +1,8 @@
 // ------------------------------------------------------------
 // 文件说明：src/backend/LunarXanadu.Application/Services/Framework/Identity/RoleService.cs
-// 主要职责：负责角色（SysRole）的分页/启用列表/详情、新增修改软删除、菜单权限绑定（SysRoleMenu）
-//           与自定义数据范围机构绑定（SysRoleDataScopeOrg），并保护超级管理员角色不被改名、禁用或删除；
-//           角色或菜单绑定变化后统一清理全部用户的权限缓存。
+// 主要职责：负责角色（SysRole）的分页/启用列表/详情、新增修改软删除、角色所属机构绑定（OrgId）、
+//           菜单权限绑定（SysRoleMenu）与自定义数据范围机构绑定（SysRoleDataScopeOrg），
+//           并保护超级管理员角色不被改名、禁用或删除；角色或菜单绑定变化后统一清理全部用户的权限缓存。
 // ------------------------------------------------------------
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -15,9 +15,10 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services.Framework.Identity;
 
 /// <summary>
-/// 角色应用服务：维护角色基础信息、角色-菜单授权关系与角色自定义数据范围机构。
-/// 角色编码全局唯一（含已软删除记录）；超级管理员角色（编码 super_admin）受保护：禁止修改其编码、
-/// 禁止禁用、禁止删除；已分配给用户的角色禁止删除（删除前校验 SysUserRole 关联）。
+/// 角色应用服务：维护角色基础信息、角色所属机构绑定、角色-菜单授权关系与角色自定义数据范围机构。
+/// 角色编码全局唯一（含已软删除记录）；角色必须绑定当前租户内未删除机构，列表与详情回填所属机构名称；
+/// 超级管理员角色（编码 super_admin）受保护：禁止修改其编码、禁止禁用、禁止删除；
+/// 已分配给用户的角色禁止删除（删除前校验 SysUserRole 关联）。
 /// 角色的菜单绑定、数据范围或启用状态变更会影响该角色下所有用户的权限判定，
 /// 因此写操作成功后会调用 PermissionService.InvalidateAllAsync 清除全部用户权限缓存。
 /// 角色实体继承 EntityBase，默认受全局租户过滤器约束；菜单为全局共享资源（GlobalEntityBase）。
@@ -63,9 +64,11 @@ public class RoleService
             .OrderBy(x => x.Id, OrderByType.Asc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
 
+        // 批量回填所属机构名称，避免逐行查询机构表造成 N+1
+        var orgNames = await LoadOrgNamesAsync(roles.Select(x => x.OrgId).Distinct().ToList());
         return new PageResult<RoleDto>
         {
-            Items = roles.Select(ToDto).ToList(),
+            Items = roles.Select(role => ToDto(role, orgNames.GetValueOrDefault(role.OrgId))).ToList(),
             Total = total,
             PageIndex = query.NormalizedPageIndex,
             PageSize = query.NormalizedPageSize
@@ -73,7 +76,7 @@ public class RoleService
     }
 
     /// <summary>
-    /// 查询全部未删除且处于启用状态（Status 等于 1）的角色，按 Sort、Id 升序返回，
+    /// 查询全部未删除且处于启用状态（Status 等于 1）的角色，按 Sort、Id 升序返回并批量回填所属机构名称，
     /// 主要用于用户表单的角色选择下拉等场景；禁用或已软删除的角色不会返回。
     /// </summary>
     public async Task<List<RoleDto>> GetAllAsync()
@@ -84,18 +87,20 @@ public class RoleService
             .OrderBy(x => x.Id, OrderByType.Asc)
             .ToListAsync();
 
-        return roles.Select(ToDto).ToList();
+        var orgNames = await LoadOrgNamesAsync(roles.Select(x => x.OrgId).Distinct().ToList());
+        return roles.Select(role => ToDto(role, orgNames.GetValueOrDefault(role.OrgId))).ToList();
     }
 
     /// <summary>
-    /// 查询单个未删除角色的完整详情：除角色基础字段外，额外加载该角色已绑定的菜单 Id 集合
+    /// 查询单个未删除角色的完整详情：除角色基础字段及所属机构名称外，额外加载该角色已绑定的菜单 Id 集合
     /// （MenuIds）与自定义数据范围机构 Id 集合（DataScopeOrgIds），供编辑表单回显使用；
     /// 角色不存在时抛出 404 业务异常。
     /// </summary>
     public async Task<RoleDto> GetAsync(long id)
     {
         var role = await GetEntityAsync(id);
-        var dto = ToDto(role);
+        var orgNames = await LoadOrgNamesAsync([role.OrgId]);
+        var dto = ToDto(role, orgNames.GetValueOrDefault(role.OrgId));
         dto.MenuIds = await _db.Queryable<SysRoleMenu>()
             .Where(x => x.RoleId == id)
             .Select(x => x.MenuId)
@@ -108,13 +113,14 @@ public class RoleService
     }
 
     /// <summary>
-    /// 新增角色：校验角色编码全局唯一（包含已软删除记录，重复返回 409）；
+    /// 新增角色：校验角色编码全局唯一（包含已软删除记录，重复返回 409）及所属机构为当前租户内有效机构；
     /// 规范化自定义数据范围机构（仅 DataScope 为 5 自定义范围时要求并校验机构列表，其余范围清空）；
     /// 在一个事务内插入角色并批量写入数据范围机构关联，返回新角色 Id。新建角色默认没有菜单权限，
     /// 需另行调用 AssignMenusAsync 绑定菜单。
     /// </summary>
     public async Task<long> CreateAsync(CreateRoleRequest request, string currentAccount)
     {
+        var org = await RequireOrgAsync(request.OrgId);
         // 角色管理菜单若配置了 sys_role.code 编码规则，则新增时按规则自动生成编码（即使请求携带编码也以规则结果为准）
         var code = request.Code?.Trim() ?? string.Empty;
         var generated = await _menuCodeRuleService.GenerateByTableAsync("sys_role", "code", new CodeRuleGenerateRequest
@@ -140,6 +146,7 @@ public class RoleService
         {
             Code = code,
             Name = request.Name.Trim(),
+            OrgId = org.Id,
             Sort = request.Sort,
             Status = request.Status,
             DataScope = request.DataScope,
@@ -159,15 +166,16 @@ public class RoleService
     }
 
     /// <summary>
-    /// 修改角色：加载未删除角色后，若其为超级管理员角色则强制要求新编码仍等于 super_admin
-    /// （忽略大小写比较）且状态必须保持启用（1），防止绕过内置管理员权限保护；
+    /// 修改角色：加载未删除角色后校验所属机构为当前租户内有效机构；若其为超级管理员角色则强制要求
+    /// 新编码仍等于 super_admin（忽略大小写比较）且状态必须保持启用（1），防止绕过内置管理员权限保护；
     /// 随后校验新编码在其它角色中唯一（排除自身、包含已软删除记录），规范化自定义数据范围机构；
-    /// 在一个事务内更新角色并整体替换其数据范围机构关联，事务提交后清空全部用户权限缓存。
+    /// 在一个事务内更新角色及所属机构并整体替换其数据范围机构关联，事务提交后清空全部用户权限缓存。
     /// 本方法不修改角色-菜单绑定，菜单授权需通过 AssignMenusAsync 单独维护。
     /// </summary>
     public async Task UpdateAsync(long id, UpdateRoleRequest request, string currentAccount)
     {
         var role = await GetEntityAsync(id);
+        var org = await RequireOrgAsync(request.OrgId);
         // 角色管理菜单配置了 sys_role.code 编码规则时，编辑角色不修改编码，直接沿用数据库中的原编码
         var ruleConfig = await _menuCodeRuleService.GetRuleConfigAsync("sys_role", "code");
         var code = ruleConfig.Configured ? role.Code : (request.Code?.Trim() ?? string.Empty);
@@ -197,6 +205,7 @@ public class RoleService
 
         role.Code = code;
         role.Name = request.Name.Trim();
+        role.OrgId = org.Id;
         role.Sort = request.Sort;
         role.Status = request.Status;
         role.DataScope = request.DataScope;
@@ -301,6 +310,7 @@ public class RoleService
         {
             ["code"] = request.Code?.Trim(),
             ["name"] = request.Name?.Trim(),
+            ["org_id"] = request.OrgId?.ToString(),
             ["sort"] = request.Sort.ToString(),
             ["status"] = request.Status.ToString(),
             ["data_scope"] = request.DataScope.ToString(),
@@ -492,13 +502,56 @@ public class RoleService
     }
 
     /// <summary>
-    /// 将角色实体映射为 RoleDto 基础字段（不含 MenuIds 与 DataScopeOrgIds 关联集合）。
+    /// 校验并加载角色绑定的所属机构：机构主键为空或非正数时抛出“请选择所属机构”，
+    /// 再按全局租户过滤器在当前租户下查询未软删除机构，不存在时抛出“所属机构不存在”，返回机构实体供写入 OrgId。
     /// </summary>
-    private static RoleDto ToDto(SysRole role) => new()
+    private async Task<SysOrg> RequireOrgAsync(long? orgId)
+    {
+        if (!orgId.HasValue || orgId.Value <= 0)
+        {
+            throw new BusinessException("请选择所属机构");
+        }
+
+        var org = await _db.Queryable<SysOrg>()
+            .Where(x => x.Id == orgId.Value && !x.IsDeleted)
+            .FirstAsync();
+        if (org is null)
+        {
+            throw new BusinessException("所属机构不存在");
+        }
+
+        return org;
+    }
+
+    /// <summary>
+    /// 批量解析角色所属机构名称：空集合直接返回空字典；过滤非正数后仅查询当前租户未软删除机构，
+    /// 返回机构主键到名称的映射，供角色分页、启用列表与详情回填 OrgName。
+    /// </summary>
+    private async Task<Dictionary<long, string>> LoadOrgNamesAsync(List<long> orgIds)
+    {
+        var ids = (orgIds ?? []).Where(x => x > 0).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var orgs = await _db.Queryable<SysOrg>()
+            .Where(x => ids.Contains(x.Id) && !x.IsDeleted)
+            .Select(x => new { x.Id, x.Name })
+            .ToListAsync();
+        return orgs.ToDictionary(x => x.Id, x => x.Name);
+    }
+
+    /// <summary>
+    /// 将角色实体映射为 RoleDto 基础字段（含所属机构主键与名称，不含 MenuIds 与 DataScopeOrgIds 关联集合）。
+    /// </summary>
+    private static RoleDto ToDto(SysRole role, string? orgName = null) => new()
     {
         Id = role.Id,
         Code = role.Code,
         Name = role.Name,
+        OrgId = role.OrgId,
+        OrgName = orgName,
         Sort = role.Sort,
         Status = role.Status,
         DataScope = role.DataScope,

@@ -370,6 +370,10 @@ async function clickRowAction(page, anchorRow, action) {
     'role code input disabled by code rule',
   );
   await page.locator('.ant-modal:visible input').nth(1).fill('E2E 自动编码角色');
+  // 所属机构为角色必填绑定字段：打开机构树下拉并选择第一个可选机构后再提交
+  await page.locator('[data-testid="role-org-select"]').click();
+  await page.locator('.ant-select-tree-node-content-wrapper').first().waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('.ant-select-tree-node-content-wrapper').first().click();
   await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
   await page.waitForTimeout(900);
   const roleRow = page.locator('tbody tr', { hasText: 'E2E 自动编码角色' }).first();
@@ -392,6 +396,7 @@ async function clickRowAction(page, anchorRow, action) {
       body: JSON.stringify({
         code: 'hacked_code',
         name: roleName,
+        orgId: role.orgId,
         sort: role.sort,
         status: 1,
         dataScope: 1,

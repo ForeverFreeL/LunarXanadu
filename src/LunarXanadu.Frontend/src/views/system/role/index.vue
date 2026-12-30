@@ -1,7 +1,7 @@
 <!--
   页面说明：系统管理 - 角色管理与菜单授权页（src/LunarXanadu.Frontend/src/views/system/role/index.vue）
   对应后端：system API 的 /system/roles 系列接口（分页列表、详情、创建、更新、删除）与 /system/roles/{id}/menus 菜单授权接口
-  核心流程：分页维护角色编码/名称/排序/状态/数据范围；数据范围为“自定义”时通过机构树多选可见机构；
+  核心流程：分页维护角色编码/名称/所属机构/排序/状态/数据范围，新增与编辑时角色必须绑定当前租户有效机构；数据范围为“自定义”时通过机构树多选可见机构；
            分配菜单权限时并行加载菜单树与角色详情，仅回填已授权叶子节点，提交时合并全选/半选并补齐祖先菜单；
            super_admin 超级管理员角色禁止删除且编辑时锁定角色编码。
 -->
@@ -36,14 +36,14 @@
         </div>
       </div>
 
-      <!-- 角色分页表格：数据范围翻译为中文展示，super_admin 禁用删除，操作列含编辑/分配菜单/删除 -->
+      <!-- 角色分页表格：展示角色绑定的所属机构名称，数据范围翻译为中文展示，super_admin 禁用删除，操作列含编辑/分配菜单/删除 -->
       <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
         :loading="loading"
         :pagination="pagination"
-        :scroll="{ x: 1100 }"
+        :scroll="{ x: 1250 }"
         @change="handleTableChange"
       >
         <template #toolbar-buttons>
@@ -83,7 +83,7 @@
       </app-data-table>
     </a-card>
 
-    <!-- 角色编辑弹窗：宽度加宽至 1160px 并使用响应式栅格（宽屏 4 列/中屏 3 列），维护角色编码/名称/排序/状态/数据范围；选择“自定义”时展示机构树多选，super_admin 编辑时禁用编码 -->
+    <!-- 角色编辑弹窗：宽度加宽至 1160px 并使用响应式栅格（宽屏 4 列/中屏 3 列），维护角色编码/名称/所属机构/排序/状态/数据范围；所属机构必选用于绑定角色归属，选择“自定义”数据范围时展示机构树多选，super_admin 编辑时禁用编码 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增角色' : '编辑角色'"
@@ -118,6 +118,19 @@
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="角色名称" name="name">
               <a-input v-model:value="form.name" placeholder="请输入角色名称" />
+            </a-form-item>
+          </a-col>
+          <!-- 所属机构：角色必须绑定当前租户内未删除机构，下拉树复用页面加载的当前租户机构树 -->
+          <a-col :xs="24" :sm="12" :md="8" :lg="6">
+            <a-form-item label="所属机构" name="orgId">
+              <a-tree-select
+                v-model:value="form.orgId"
+                :tree-data="orgTreeSelect"
+                placeholder="请选择所属机构"
+                tree-default-expand-all
+                allow-clear
+                data-testid="role-org-select"
+              />
             </a-form-item>
           </a-col>
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -304,10 +317,11 @@ function mapOrgNodes(nodes) {
 // 自定义数据范围使用的机构选择树：基于已加载的 orgTree 计算得到
 const orgTreeSelect = computed(() => mapOrgNodes(orgTree.value));
 
-// 表格列定义：角色编码、名称、排序、数据范围、状态、备注、创建时间与操作列
+// 表格列定义：角色编码、名称、所属机构、排序、数据范围、状态、备注、创建时间与操作列
 const columns = [
   { title: '角色编码', dataIndex: 'code', key: 'code', width: 160 },
   { title: '角色名称', dataIndex: 'name', key: 'name', width: 150 },
+  { title: '所属机构', dataIndex: 'orgName', key: 'orgName', width: 150 },
   { title: '排序', dataIndex: 'sort', key: 'sort', width: 80 },
   { title: '数据范围', dataIndex: 'dataScope', key: 'dataScope', width: 140 },
   { title: '状态', dataIndex: 'status', key: 'status', width: 90 },
@@ -320,8 +334,8 @@ const columns = [
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null, isSuperAdminRole: false });
 // 角色表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 生成默认角色表单：默认启用、数据范围为全部数据(1)，自定义机构 ID 数组为空
-const emptyForm = () => ({ code: '', name: '', sort: 0, status: 1, dataScope: 1, dataScopeOrgIds: [], remark: '' });
+// 生成默认角色表单：所属机构未选择，默认启用、数据范围为全部数据(1)，自定义机构 ID 数组为空
+const emptyForm = () => ({ code: '', name: '', orgId: undefined, sort: 0, status: 1, dataScope: 1, dataScopeOrgIds: [], remark: '' });
 // 角色新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
 // 角色编码自动生成配置：configured 为 true 表示 sys_role.code 已配置菜单编码规则，rule 保存规则模板用于界面提示
@@ -331,7 +345,8 @@ const codeRuleConfig = reactive({
   configured: false,
   rule: '',
 });
-// 表单校验规则：已配置编码规则时角色编码由后端生成无需前端校验；未配置时要求必填并匹配 2-64 位编码格式
+// 表单校验规则：已配置编码规则时角色编码由后端生成无需前端校验；未配置时要求必填并匹配 2-64 位编码格式；
+// 角色名称与所属机构均为必填，确保每个角色都绑定到具体机构
 const formRules = computed(() => ({
   code: codeRuleConfig.configured
     ? []
@@ -340,6 +355,7 @@ const formRules = computed(() => ({
         { pattern: /^[a-zA-Z0-9_:-]{2,64}$/, message: '2-64 位字母、数字、下划线、冒号或短横线' },
       ],
   name: [{ required: true, message: '请输入角色名称' }],
+  orgId: [{ required: true, message: '请选择所属机构', trigger: 'change' }],
 }));
 
 // 分配菜单弹窗状态：open 显隐、loading 菜单树加载遮罩、saving 保存中标记、roleId/roleName 记录目标角色
@@ -491,6 +507,7 @@ async function openEdit(record) {
   Object.assign(form, {
     code: detail.code,
     name: detail.name,
+    orgId: detail.orgId ?? undefined,
     sort: detail.sort,
     status: detail.status,
     dataScope: detail.dataScope,
@@ -513,6 +530,7 @@ async function handleSave() {
   const payload = {
     code: codeRuleConfig.configured ? (modal.mode === 'edit' ? form.code.trim() : '') : form.code.trim(),
     name: form.name.trim(),
+    orgId: form.orgId ?? null,
     sort: form.sort || 0,
     status: form.status,
     dataScope: form.dataScope,

@@ -171,7 +171,7 @@ public class SysUser : EntityBase
 }
 
 /// <summary>
-/// 系统角色（sys_role）。权限与数据范围载体：通过 SysRoleMenu 绑定可访问菜单和按钮权限码，通过 DataScope 控制数据可见范围，自定义范围使用 SysRoleDataScopeOrg；编码全表唯一，内置 super_admin 角色禁止改名、禁用和删除。
+/// 系统角色（sys_role）。权限与数据范围载体：必须绑定所属机构（OrgId）并受全局租户过滤器约束；通过 SysRoleMenu 绑定可访问菜单和按钮权限码，通过 DataScope 控制数据可见范围，自定义范围使用 SysRoleDataScopeOrg；编码全表唯一，内置 super_admin 角色禁止改名、禁用和删除。
 /// </summary>
 [SugarTable("sys_role")]
 [SugarIndex("ux_sys_role_code", nameof(Code), OrderByType.Asc, true)]
@@ -188,6 +188,13 @@ public class SysRole : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "name", Length = 64, IsNullable = false)]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 所属机构主键（SysOrg.Id）：角色必须绑定当前租户内未删除机构，新增/编辑角色时由服务端校验机构有效性，
+    /// 历史角色由迁移脚本回填至租户根机构；实体随全局租户过滤器隔离，不跨租户引用机构。
+    /// </summary>
+    [SugarColumn(ColumnName = "org_id", IsNullable = false)]
+    public long OrgId { get; set; }
 
     /// <summary>
     /// 角色列表排序值，数值越小越靠前，列表按 Sort 升序、Id 升序排列。

@@ -499,6 +499,7 @@ $roleCode = "smoke_role_$suffix"
 $roleCreate = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
     code = $roleCode
     name = "Smoke Role"
+    orgId = [long]$hqOrgId
     sort = 99
     status = 1
     dataScope = 1
@@ -737,6 +738,7 @@ $scopeRoleCode = "scope_role_$suffix"
 $scopeRoleCreate = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
     code = $scopeRoleCode
     name = "Scope Role"
+    orgId = [long]$hqOrgId
     sort = 98
     status = 1
     dataScope = 3
@@ -808,6 +810,7 @@ Assert-True ($scopeListOwnOrg.Status -eq 200 -and $scopeListOwnOrg.Json.data.tot
 $scopeRoleUpdate = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId" -Token $adminToken -Body @{
     code = $scopeRoleCode
     name = "Scope Role"
+    orgId = [long]$hqOrgId
     sort = 98
     status = 1
     dataScope = 1
@@ -821,6 +824,7 @@ Assert-True ($scopeListAll.Status -eq 200 -and $scopeListAll.Json.data.total -eq
 $scopeRoleUpdateCustom = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId" -Token $adminToken -Body @{
     code = $scopeRoleCode
     name = "Scope Role"
+    orgId = [long]$hqOrgId
     sort = 98
     status = 1
     dataScope = 5
@@ -834,6 +838,7 @@ Assert-True ($scopeListCustom.Status -eq 200 -and $scopeListCustom.Json.data.tot
 $scopeRoleUpdateTree = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId" -Token $adminToken -Body @{
     code = $scopeRoleCode
     name = "Scope Role"
+    orgId = [long]$hqOrgId
     sort = 98
     status = 1
     dataScope = 2
@@ -848,6 +853,7 @@ Assert-True ($scopeListTree.Status -eq 200 -and $scopeListTree.Json.data.total -
 $scopeRoleUpdateSelf = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId" -Token $adminToken -Body @{
     code = $scopeRoleCode
     name = "Scope Role"
+    orgId = [long]$hqOrgId
     sort = 98
     status = 1
     dataScope = 4
@@ -1494,7 +1500,7 @@ Assert-True ($workflowJobResp.Status -eq 200 -and $workflowRun.Status -eq 200 -a
 
 # Limited role with job permissions but without system:job:advanced cannot create high-risk handlers
 $jobLimitedRoleResp = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
-    code = "smoke_job_role_$suffix"; name = "Smoke Job Role"; sort = 97; status = 1; dataScope = 1; remark = "smoke limited job role"
+    code = "smoke_job_role_$suffix"; name = "Smoke Job Role"; orgId = [long]$hqOrgId; sort = 97; status = 1; dataScope = 1; remark = "smoke limited job role"
 }
 $jobLimitedRoleId = $jobLimitedRoleResp.Json.data
 $jobListMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:job:list" } | Select-Object -First 1
@@ -2369,12 +2375,12 @@ $pkgTenant = Invoke-Api -Method POST -Path "/api/system/extensions/tenants" -Tok
 Assert-True ($pkgTenant.Status -eq 200 -and $pkgTenant.Json.data -gt 0) "create tenant bound to package" ("status=$($pkgTenant.Status) content=$($pkgTenant.Content)")
 $pkgTenantId = [long]$pkgTenant.Json.data
 $tenantHeaders = @{ "X-Tenant-Id" = [string]$pkgTenantId }
-$pkgRole = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{ code = "pkg_role_$suffix"; name = "Package Role"; sort = 1; status = 1; dataScope = 1; dataScopeOrgIds = @(); remark = "smoke" } -ExtraHeaders $tenantHeaders
-Assert-True ($pkgRole.Status -eq 200 -and $pkgRole.Json.data -gt 0) "create role in package tenant" ("status=$($pkgRole.Status) content=$($pkgRole.Content)")
-$pkgRoleId = [long]$pkgRole.Json.data
 # 租户套餐租户下创建根机构：根机构必须选择/绑定所属租户，用户必须归属机构才能创建
 $pkgOrg = Invoke-Api -Method POST -Path "/api/system/orgs" -Token $adminToken -Body @{ parentId = 0; tenantId = $pkgTenantId; name = "Package Root Org"; code = "pkg_org_$suffix"; sort = 1; status = 1 } -ExtraHeaders $tenantHeaders
 $pkgOrgId = [long]$pkgOrg.Json.data
+$pkgRole = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{ code = "pkg_role_$suffix"; name = "Package Role"; orgId = [long]$pkgOrgId; sort = 1; status = 1; dataScope = 1; dataScopeOrgIds = @(); remark = "smoke" } -ExtraHeaders $tenantHeaders
+Assert-True ($pkgRole.Status -eq 200 -and $pkgRole.Json.data -gt 0) "create role in package tenant" ("status=$($pkgRole.Status) content=$($pkgRole.Content)")
+$pkgRoleId = [long]$pkgRole.Json.data
 $roleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$pkgRoleId/menus" -Token $adminToken -Body @{ menuIds = @([long]$dashMenu.id, [long]$noticeMenu.id, [long]$userMenu.id) } -ExtraHeaders $tenantHeaders
 Assert-True ($roleMenus.Status -eq 200) "assign menus to package tenant role" ("status=$($roleMenus.Status) content=$($roleMenus.Content)")
 $pkgAccount = "pkguser_$suffix"
@@ -2572,7 +2578,7 @@ for ($i = 0; $i -lt 30; $i++) {
 Assert-True ($sleepTaskCreate.Status -eq 200 -and $sleepTaskRunning -and $sleepCancelResp.Status -eq 200 -and $sleepCancelled) "cancel running background task interrupts execution" ("create=$($sleepTaskCreate.Status) running=$sleepTaskRunning cancel=$($sleepCancelResp.Status) cancelled=$sleepCancelled error=$($sleepCancelResp.Content)")
 
 $apiScopeRoleResp = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
-    code = "smoke_api_scope_$suffix"; name = "Smoke Api Scope Role"; sort = 96; status = 1; dataScope = 1; remark = "smoke api scope"
+    code = "smoke_api_scope_$suffix"; name = "Smoke Api Scope Role"; orgId = [long]$hqOrgId; sort = 96; status = 1; dataScope = 1; remark = "smoke api scope"
 }
 $apiScopeRoleId = $apiScopeRoleResp.Json.data
 $userListMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:user:list" } | Select-Object -First 1

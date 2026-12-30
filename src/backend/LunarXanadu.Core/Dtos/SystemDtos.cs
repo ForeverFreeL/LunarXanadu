@@ -345,6 +345,14 @@ public class RoleDto
     /// </summary>
     public string Name { get; set; } = string.Empty;
     /// <summary>
+    /// 角色绑定的所属机构主键（SysOrg.Id），用于角色列表与编辑表单回显。
+    /// </summary>
+    public long OrgId { get; set; }
+    /// <summary>
+    /// 所属机构显示名称，由服务层按 OrgId 关联未删除机构回填，仅用于列表与详情展示。
+    /// </summary>
+    public string? OrgName { get; set; }
+    /// <summary>
     /// 显示排序值，数值越小越靠前；列表按 Sort 升序再按 Id 升序排列。
     /// </summary>
     public int Sort { get; set; }
@@ -416,7 +424,7 @@ public class SaveRoleApiScopeItem
 }
 
 /// <summary>
-/// 新增角色请求体（POST api/system/roles）。服务端校验角色编码唯一（含已软删除记录），当数据范围为自定义（5）时必须至少选择一个有效机构，并在事务内写入角色及数据范围机构关联。
+/// 新增角色请求体（POST api/system/roles）。服务端校验所属机构有效、角色编码唯一（含已软删除记录），当数据范围为自定义（5）时必须至少选择一个有效机构，并在事务内写入角色及数据范围机构关联。
 /// </summary>
 public class CreateRoleRequest
 {
@@ -432,6 +440,12 @@ public class CreateRoleRequest
     [Required(ErrorMessage = "角色名称不能为空")]
     [StringLength(64, ErrorMessage = "角色名称长度不能超过 64")]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 所属机构主键（SysOrg.Id），必填；创建/编辑角色时必须选择当前租户内存在且未删除的机构完成角色与机构绑定。
+    /// </summary>
+    [Required(ErrorMessage = "请选择所属机构")]
+    public long? OrgId { get; set; }
 
     /// <summary>
     /// 显示排序值，数值越小越靠前，默认 0。
