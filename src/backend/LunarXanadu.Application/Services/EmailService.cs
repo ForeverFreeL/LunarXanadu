@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/EmailService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Net;
 using System.Net.Mail;
 using Microsoft.Extensions.Logging;
@@ -9,6 +13,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// EmailService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/EmailService.cs）
+/// </summary>
 public class EmailService
 {
     private readonly ISqlSugarClient _db;
@@ -16,6 +23,9 @@ public class EmailService
     private readonly IEventBus _eventBus;
     private readonly ILogger<EmailService> _logger;
 
+    /// <summary>
+    /// 构造函数：初始化 EmailService 实例及其依赖
+    /// </summary>
     public EmailService(
         ISqlSugarClient db,
         EmailSettings settings,
@@ -28,6 +38,9 @@ public class EmailService
         _logger = logger;
     }
 
+    /// <summary>
+    /// 获取配置（EmailService.GetConfig）
+    /// </summary>
     public EmailConfigDto GetConfig() => new()
     {
         Mode = _settings.Mode,
@@ -39,6 +52,9 @@ public class EmailService
         TimeoutSeconds = _settings.TimeoutSeconds
     };
 
+    /// <summary>
+    /// 分页查询（EmailService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<EmailLogDto>> GetPageAsync(EmailLogQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -62,8 +78,14 @@ public class EmailService
         };
     }
 
+    /// <summary>
+    /// 获取（EmailService.GetAsync）
+    /// </summary>
     public async Task<EmailLogDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 发送（EmailService.SendAsync）
+    /// </summary>
     public async Task<EmailLogDto> SendAsync(SendEmailRequest request, string account)
     {
         var to = request.To.Trim();
@@ -136,6 +158,9 @@ public class EmailService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// 发送 Via Smtp（EmailService.SendViaSmtpAsync）
+    /// </summary>
     private async Task SendViaSmtpAsync(string to, string subject, string body, bool isHtml)
     {
         if (string.IsNullOrWhiteSpace(_settings.Host))
@@ -164,6 +189,9 @@ public class EmailService
         await client.SendMailAsync(message);
     }
 
+    /// <summary>
+    /// 查找（EmailService.FindAsync）
+    /// </summary>
     private async Task<SysEmailLog> FindAsync(long id)
     {
         var entity = await _db.Queryable<SysEmailLog>()
@@ -177,6 +205,9 @@ public class EmailService
         return entity;
     }
 
+    /// <summary>
+    /// 处理 Truncate 相关业务逻辑（EmailService.Truncate）
+    /// </summary>
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))
@@ -187,6 +218,9 @@ public class EmailService
         return value.Length <= maxLength ? value : value[..maxLength];
     }
 
+    /// <summary>
+    /// 转换为 DTO（EmailService.ToDto）
+    /// </summary>
     private static EmailLogDto ToDto(SysEmailLog x) => new()
     {
         Id = x.Id,

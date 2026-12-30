@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/IntegrationAdapters.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -8,6 +12,9 @@ using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// RabbitMqEventPublisher：应用服务/处理器（src/backend/LunarXanadu.Application/Services/IntegrationAdapters.cs）
+/// </summary>
 public class RabbitMqEventPublisher
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -20,6 +27,9 @@ public class RabbitMqEventPublisher
     private RabbitMqSettings _settings = new();
     private string _settingsKey = string.Empty;
 
+    /// <summary>
+    /// 构造函数：初始化 RabbitMqEventPublisher 实例及其依赖
+    /// </summary>
     public RabbitMqEventPublisher(RabbitMqSettings settings, IServiceScopeFactory scopeFactory, ILogger<RabbitMqEventPublisher> logger)
     {
         _fallback = settings;
@@ -28,6 +38,9 @@ public class RabbitMqEventPublisher
         _settings = settings;
     }
 
+    /// <summary>
+    /// 发布（RabbitMqEventPublisher.PublishAsync）
+    /// </summary>
     public async Task PublishAsync(string eventName, string? payload)
     {
         await LoadSettingsAsync();
@@ -64,6 +77,9 @@ public class RabbitMqEventPublisher
         }
     }
 
+    /// <summary>
+    /// 加载配置（RabbitMqEventPublisher.LoadSettingsAsync）
+    /// </summary>
     private async Task LoadSettingsAsync()
     {
         using var scope = _scopeFactory.CreateScope();
@@ -96,6 +112,9 @@ public class RabbitMqEventPublisher
         };
     }
 
+    /// <summary>
+    /// 确保渠道（RabbitMqEventPublisher.EnsureChannel）
+    /// </summary>
     private void EnsureChannel()
     {
         if (_connection?.IsOpen == true && _channel?.IsOpen == true)
@@ -118,6 +137,9 @@ public class RabbitMqEventPublisher
         _channel.QueueBind(_settings.Queue, _settings.Exchange, _settings.Queue);
     }
 
+    /// <summary>
+    /// 重置（RabbitMqEventPublisher.Reset）
+    /// </summary>
     private void Reset()
     {
         lock (_lock)
@@ -130,6 +152,9 @@ public class RabbitMqEventPublisher
     }
 }
 
+/// <summary>
+/// ElasticsearchService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/IntegrationAdapters.cs）
+/// </summary>
 public class ElasticsearchService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -138,6 +163,9 @@ public class ElasticsearchService
     private readonly HttpClient _httpClient;
     private readonly ILogger<ElasticsearchService> _logger;
 
+    /// <summary>
+    /// 构造函数：初始化 ElasticsearchService 实例及其依赖
+    /// </summary>
     public ElasticsearchService(ElasticsearchSettings settings, IntegrationConfigService configService, ILogger<ElasticsearchService> logger)
     {
         _fallback = settings;
@@ -146,6 +174,9 @@ public class ElasticsearchService
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
     }
 
+    /// <summary>
+    /// Enabled 属性：已启用
+    /// </summary>
     public bool Enabled => _fallback.Enabled || _configService.GetActiveAsync("elasticsearch").GetAwaiter().GetResult() is not null;
 
     private async Task<(bool Enabled, ElasticsearchSettings Settings)> ResolveAsync()
@@ -169,6 +200,9 @@ public class ElasticsearchService
         return (settings.Enabled, settings);
     }
 
+    /// <summary>
+    /// 应用认证（ElasticsearchService.ApplyAuth）
+    /// </summary>
     private void ApplyAuth(ElasticsearchSettings settings)
     {
         _httpClient.DefaultRequestHeaders.Authorization = null;
@@ -183,6 +217,9 @@ public class ElasticsearchService
         }
     }
 
+    /// <summary>
+    /// 处理 IndexAsync 相关业务逻辑（ElasticsearchService.IndexAsync）
+    /// </summary>
     public async Task IndexAsync(string type, object document)
     {
         var (enabled, settings) = await ResolveAsync();
@@ -208,6 +245,9 @@ public class ElasticsearchService
         }
     }
 
+    /// <summary>
+    /// 搜索（ElasticsearchService.SearchAsync）
+    /// </summary>
     public async Task<string> SearchAsync(string? query, int size = 20)
     {
         var (enabled, settings) = await ResolveAsync();

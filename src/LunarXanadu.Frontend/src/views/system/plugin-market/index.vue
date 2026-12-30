@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/plugin-market/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="plugin-market-page">
     <a-card class="page-card" :bordered="false">
@@ -140,6 +144,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -155,11 +160,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', category: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -184,9 +194,13 @@ const columns = [
   { title: '状态', key: 'status', width: 90 },
   { title: '操作', key: 'actions', width: 230, fixed: 'right' },
 ];
+// 响应式状态/监听：packageBase64（套餐 Base64）
 const packageBase64 = ref('');
+// 响应式状态/监听：packageInstalling（套餐 Installing）
 const packageInstalling = ref(false);
+// 响应式状态/监听：packageMessage（套餐消息）
 const packageMessage = ref('');
+// 方法说明：onPackageFile —— 事件套餐文件
 function onPackageFile(event) {
   const file = event?.target?.files?.[0];
   packageBase64.value = '';
@@ -199,6 +213,7 @@ function onPackageFile(event) {
   };
   reader.readAsDataURL(file);
 }
+// 方法说明：installPackage —— 安装套餐
 async function installPackage() {
   if (!packageBase64.value) {
     message.warning('请先选择插件包 ZIP 文件');
@@ -225,6 +240,7 @@ const versionColumns = [
   { title: '创建时间', key: 'createTime', width: 160 },
 ];
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -242,15 +258,18 @@ async function loadData() {
     loading.value = false;
   }
 }
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
+// 方法说明：handleInstall —— 处理安装
 async function handleInstall(record) {
   try {
     await installPlugin(record.code);
@@ -260,6 +279,7 @@ async function handleInstall(record) {
     // 错误提示由拦截器处理。
   }
 }
+// 方法说明：handleUpgrade —— 处理 Upgrade
 async function handleUpgrade(record) {
   try {
     await upgradePlugin(record.code);
@@ -269,6 +289,7 @@ async function handleUpgrade(record) {
     // 错误提示由拦截器处理。
   }
 }
+// 方法说明：handleUninstall —— 处理卸载
 function handleUninstall(record) {
   Modal.confirm({
     title: `确认卸载插件「${record.name}」？`,
@@ -286,7 +307,9 @@ function handleUninstall(record) {
     },
   });
 }
+// 响应式状态/监听：versions
 const versions = reactive({ open: false, loading: false, plugin: null, rows: [] });
+// 方法说明：openVersions —— 打开 Versions
 async function openVersions(record) {
   versions.plugin = record;
   versions.rows = [];

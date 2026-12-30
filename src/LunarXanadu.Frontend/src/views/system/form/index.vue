@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/form/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -297,6 +301,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -315,11 +320,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -349,21 +359,30 @@ const columns = [
   { title: '操作', key: 'actions', width: 230, fixed: 'right' },
 ];
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：formRef（表单数据 Ref）
 const formRef = ref();
 let fieldSeed = 1;
+// 方法说明：emptyField —— empty 字段
 const emptyField = (type = 'text') => ({ uid: fieldSeed++, key: '', label: '', type, required: false, optionsText: '' });
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ name: '', code: '', description: '', status: 1, fields: [emptyField()] });
+// 响应式状态/监听：selectedIndex
 const selectedIndex = ref(0);
+// 响应式状态/监听：selectedField（selected 字段）
 const selectedField = computed(() => form.fields[selectedIndex.value] || null);
+// 响应式状态/监听：dragFieldIndex（drag 字段 Index）
 const dragFieldIndex = ref(-1);
 let paletteDragType = '';
+// 方法说明：typeLabel —— 类型标签
 const typeLabel = (type) => fieldTypes.find((item) => item.value === type)?.label || type;
 const rules = {
   name: [{ required: true, message: '请输入表单名称', trigger: 'blur' }],
   code: [{ required: true, message: '请输入表单编码', trigger: 'blur' }],
 };
 
+// 方法说明：parseSchema —— 解析结构
 function parseSchema(json) {
   try {
     const fields = JSON.parse(json || '[]');
@@ -381,9 +400,11 @@ function parseSchema(json) {
     return [];
   }
 }
+// 方法说明：fieldCount —— 字段数量
 function fieldCount(json) {
   return parseSchema(json).length;
 }
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -401,21 +422,25 @@ async function loadData() {
     loading.value = false;
   }
 }
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
   pagination.current = 1;
   loadData();
 }
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -423,6 +448,7 @@ function openCreate() {
   selectedIndex.value = 0;
   modal.open = true;
 }
+// 方法说明：openEdit —— 打开编辑
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -437,14 +463,17 @@ function openEdit(record) {
   selectedIndex.value = 0;
   modal.open = true;
 }
+// 方法说明：addField —— 新增字段
 function addField() {
   form.fields.push(emptyField());
   selectedIndex.value = form.fields.length - 1;
 }
+// 方法说明：addFieldOfType —— 新增字段的类型
 function addFieldOfType(type) {
   form.fields.push(emptyField(type));
   selectedIndex.value = form.fields.length - 1;
 }
+// 方法说明：removeField —— 移除字段
 function removeField(index) {
   if (form.fields.length <= 1) {
     message.warning('至少保留一个表单字段');
@@ -453,24 +482,28 @@ function removeField(index) {
   form.fields.splice(index, 1);
   selectedIndex.value = Math.min(selectedIndex.value, form.fields.length - 1);
 }
+// 方法说明：onPaletteDragStart —— 事件 Palette Drag 启动
 function onPaletteDragStart(event, type) {
   paletteDragType = type;
   dragFieldIndex.value = -1;
   event.dataTransfer.effectAllowed = 'copy';
   event.dataTransfer.setData('text/plain', type);
 }
+// 方法说明：onFieldDragStart —— 事件字段 Drag 启动
 function onFieldDragStart(event, index) {
   paletteDragType = '';
   dragFieldIndex.value = index;
   event.dataTransfer.effectAllowed = 'move';
   event.dataTransfer.setData('text/plain', String(index));
 }
+// 方法说明：onCanvasDrop —— 事件 Canvas Drop
 function onCanvasDrop() {
   if (paletteDragType) {
     addFieldOfType(paletteDragType);
     paletteDragType = '';
   }
 }
+// 方法说明：onFieldDrop —— 事件字段 Drop
 function onFieldDrop(targetIndex) {
   if (paletteDragType) {
     paletteDragType = '';
@@ -482,6 +515,7 @@ function onFieldDrop(targetIndex) {
   selectedIndex.value = targetIndex;
   dragFieldIndex.value = -1;
 }
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -540,6 +574,7 @@ async function handleSave() {
     modal.saving = false;
   }
 }
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除在线表单「${record.name}」？`,
@@ -558,7 +593,9 @@ function handleDelete(record) {
   });
 }
 
+// 响应式状态/监听：fill
 const fill = reactive({ open: false, saving: false, editingId: null, form: null, fields: [], values: {} });
+// 方法说明：openFill —— 打开 Fill
 function openFill(record) {
   fill.editingId = null;
   fill.form = record;
@@ -572,6 +609,7 @@ function openFill(record) {
   fill.values = values;
   fill.open = true;
 }
+// 方法说明：handleFillSubmit —— 处理 Fill Submit
 async function handleFillSubmit() {
   const data = {};
   for (const field of fill.fields) {
@@ -609,7 +647,9 @@ async function handleFillSubmit() {
   }
 }
 
+// 响应式状态/监听：dataModal（数据弹窗状态）
 const dataModal = reactive({ open: false, loading: false, form: null, fields: [], rows: [], columns: [] });
+// 方法说明：fieldValue —— 字段值
 function fieldValue(record, key) {
   try {
     return (JSON.parse(record.dataJson || '{}') || {})[key];
@@ -617,11 +657,13 @@ function fieldValue(record, key) {
     return undefined;
   }
 }
+// 方法说明：formatFieldValue —— 格式化字段值
 function formatFieldValue(value, field) {
   if (value === null || value === undefined || value === '') return '-';
   if (field?.type === 'switch') return value ? '是' : '否';
   return String(value);
 }
+// 方法说明：refreshDataRows —— 刷新数据表格数据
 async function refreshDataRows() {
   if (!dataModal.form) return;
   dataModal.loading = true;
@@ -634,6 +676,7 @@ async function refreshDataRows() {
     dataModal.loading = false;
   }
 }
+// 方法说明：openData —— 打开数据
 async function openData(record) {
   dataModal.open = true;
   dataModal.form = record;
@@ -653,6 +696,7 @@ async function openData(record) {
   ];
   await refreshDataRows();
 }
+// 方法说明：openEditData —— 打开编辑数据
 function openEditData(record) {
   const formDef = dataModal.form;
   if (!formDef) return;
@@ -675,6 +719,7 @@ function openEditData(record) {
   fill.values = values;
   fill.open = true;
 }
+// 方法说明：handleDeleteData —— 处理删除数据
 function handleDeleteData(record) {
   Modal.confirm({
     title: '确认删除该条表单数据？',
@@ -693,6 +738,7 @@ function handleDeleteData(record) {
     },
   });
 }
+// 方法说明：handleExportData —— 处理导出数据
 async function handleExportData() {
   if (!dataModal.form) return;
   try {

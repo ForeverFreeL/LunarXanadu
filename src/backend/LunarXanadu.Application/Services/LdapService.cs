@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/LdapService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.DirectoryServices.Protocols;
 using System.Net;
 using System.Security.Cryptography;
@@ -9,6 +13,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// LdapService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/LdapService.cs）
+/// </summary>
 public class LdapService
 {
     private readonly LdapSettings _settings;
@@ -16,6 +23,9 @@ public class LdapService
     private readonly AuthService _authService;
     private readonly IPasswordHasher _passwordHasher;
 
+    /// <summary>
+    /// 构造函数：初始化 LdapService 实例及其依赖
+    /// </summary>
     public LdapService(LdapSettings settings, ISqlSugarClient db, AuthService authService, IPasswordHasher passwordHasher)
     {
         _settings = settings;
@@ -24,8 +34,14 @@ public class LdapService
         _passwordHasher = passwordHasher;
     }
 
+    /// <summary>
+    /// Enabled 属性：已启用
+    /// </summary>
     public bool Enabled => _settings.Enabled;
 
+    /// <summary>
+    /// 登录（LdapService.LoginAsync）
+    /// </summary>
     public async Task<LoginResult> LoginAsync(string username, string password, string? ip, string? userAgent, string? traceId)
     {
         if (!_settings.Enabled) throw new BusinessException("LDAP 登录未启用");
@@ -114,6 +130,9 @@ public class LdapService
         }
     }
 
+    /// <summary>
+    /// 创建 Connection（LdapService.CreateConnection）
+    /// </summary>
     private LdapConnection CreateConnection()
     {
         LdapDirectoryIdentifier identifier = _settings.UseSsl
@@ -146,9 +165,15 @@ public class LdapService
         return (entry.DistinguishedName, attributes);
     }
 
+    /// <summary>
+    /// 转义过滤器值（LdapService.EscapeFilterValue）
+    /// </summary>
     private static string EscapeFilterValue(string value)
         => value.Replace("\\", "\\5c").Replace("(", "\\28").Replace(")", "\\29").Replace("*", "\\2a").Replace("\0", "\\00");
 
+    /// <summary>
+    /// 转义 DN 值（LdapService.EscapeDnValue）
+    /// </summary>
     private static string EscapeDnValue(string value)
         => value.Replace("\\", "\\\\").Replace(",", "\\,").Replace("+", "\\+").Replace("\"", "\\\"").Replace("<", "\\<").Replace(">", "\\>").Replace(";", "\\;");
 }

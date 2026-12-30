@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Data/SqlSugarSetup.cs（基础设施：数据库、缓存、迁移、安全实现）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Data.Common;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -10,8 +14,14 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Infrastructure.Data;
 
+/// <summary>
+/// SqlSugarSetup：类型定义（src/backend/LunarXanadu.Infrastructure/Data/SqlSugarSetup.cs）
+/// </summary>
 public static class SqlSugarSetup
 {
+    /// <summary>
+    /// 创建（SqlSugarSetup.Create）
+    /// </summary>
     public static ISqlSugarClient Create(IServiceProvider serviceProvider)
     {
         var configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -39,6 +49,9 @@ public static class SqlSugarSetup
         return CreateClient(connectionString, dbType, environment.IsDevelopment(), logger);
     }
 
+    /// <summary>
+    /// 创建客户端（SqlSugarSetup.CreateClient）
+    /// </summary>
     public static SqlSugarClient CreateClient(string connectionString, DbType dbType, bool isDevelopment, ILogger logger)
     {
         var db = new SqlSugarClient(new ConnectionConfig
@@ -82,6 +95,9 @@ public static class SqlSugarSetup
         return db;
     }
 
+    /// <summary>
+    /// 解析租户 Connection String（SqlSugarSetup.ResolveTenantConnectionString）
+    /// </summary>
     private static string ResolveTenantConnectionString(string baseConnectionString, DbType dbType, IWebHostEnvironment environment, string? tenantRootPath)
     {
         var tenantId = TenantContext.CurrentTenantId;
@@ -133,6 +149,9 @@ public static class SqlSugarSetup
         return builder.ConnectionString;
     }
 
+    /// <summary>
+    /// 解析 Sqlite 路径（SqlSugarSetup.ResolveSqlitePath）
+    /// </summary>
     private static string ResolveSqlitePath(string connectionString, string contentRootPath)
     {
         var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };

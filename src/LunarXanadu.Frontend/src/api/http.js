@@ -1,3 +1,7 @@
+/**
+ * 文件说明：src/LunarXanadu.Frontend/src/api/http.js
+ * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ */
 import axios from 'axios';
 import { message } from 'ant-design-vue';
 
@@ -6,16 +10,20 @@ export const ACCESS_TOKEN_KEY = 'lunarxanadu_access_token';
 export const REFRESH_TOKEN_KEY = 'lunarxanadu_refresh_token';
 export const TENANT_ID_KEY = 'lunarxanadu_tenant_id';
 
+// 初始化组件/模块：http —— http 的业务/交互处理
 const http = axios.create({ baseURL, timeout: 20000 });
+// 初始化组件/模块：refreshClient —— 刷新客户端
 const refreshClient = axios.create({ baseURL, timeout: 20000 });
 
 let refreshPromise = null;
 
+// 方法说明：clearAuthStorage —— 清空认证存储
 export function clearAuthStorage() {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
+// 方法说明：saveTokens —— 保存 Tokens
 function saveTokens(accessToken, refreshToken) {
   localStorage.setItem(ACCESS_TOKEN_KEY, accessToken || '');
   if (refreshToken) {
@@ -23,6 +31,7 @@ function saveTokens(accessToken, refreshToken) {
   }
 }
 
+// 方法说明：redirectToLogin —— redirect 转登录
 function redirectToLogin() {
   if (window.location.pathname === '/login') {
     return;
@@ -31,6 +40,7 @@ function redirectToLogin() {
   window.location.href = `/login?redirect=${redirect}`;
 }
 
+// 方法说明：refreshAccessToken —— 刷新 Access 令牌
 async function refreshAccessToken() {
   const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
   if (!refreshToken) {
@@ -58,6 +68,7 @@ async function refreshAccessToken() {
   return refreshPromise;
 }
 
+// 请求拦截器：统一附加认证令牌、租户标识与请求处理逻辑
 http.interceptors.request.use((config) => {
   const token = localStorage.getItem(ACCESS_TOKEN_KEY);
   if (token) {
@@ -70,6 +81,7 @@ http.interceptors.request.use((config) => {
   return config;
 });
 
+// 响应拦截器：统一解析业务响应、处理登录过期与错误提示
 http.interceptors.response.use(
   (response) => {
     const body = response.data;
@@ -119,4 +131,5 @@ http.interceptors.response.use(
   },
 );
 
+// 默认导出：模块入口配置
 export default http;

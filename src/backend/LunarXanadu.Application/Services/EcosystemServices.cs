@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/EcosystemServices.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -9,17 +13,26 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// K3CloudService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/EcosystemServices.cs）
+/// </summary>
 public class K3CloudService
 {
     private readonly K3CloudSettings _settings;
     private readonly ILogger<K3CloudService> _logger;
 
+    /// <summary>
+    /// 构造函数：初始化 K3CloudService 实例及其依赖
+    /// </summary>
     public K3CloudService(K3CloudSettings settings, ILogger<K3CloudService> logger)
     {
         _settings = settings;
         _logger = logger;
     }
 
+    /// <summary>
+    /// 获取状态（K3CloudService.GetStatus）
+    /// </summary>
     public K3CloudStatusDto GetStatus() => new()
     {
         Enabled = _settings.Enabled,
@@ -28,6 +41,9 @@ public class K3CloudService
         BaseUrl = _settings.BaseUrl
     };
 
+    /// <summary>
+    /// 测试 Connection（K3CloudService.TestConnectionAsync）
+    /// </summary>
     public async Task<K3ExecuteResultDto> TestConnectionAsync()
     {
         if (!_settings.Enabled) throw new BusinessException("金蝶 K3Cloud 插件未启用");
@@ -53,6 +69,9 @@ public class K3CloudService
         };
     }
 
+    /// <summary>
+    /// 执行（K3CloudService.ExecuteAsync）
+    /// </summary>
     public async Task<K3ExecuteResultDto> ExecuteAsync(K3ExecuteRequest request)
     {
         if (!_settings.Enabled) throw new BusinessException("金蝶 K3Cloud 插件未启用");
@@ -162,21 +181,33 @@ public class K3CloudService
         return (cookie, body, success);
     }
 
+    /// <summary>
+    /// 规范化模式（K3CloudService.NormalizeMode）
+    /// </summary>
     private static string NormalizeMode(string? mode)
         => string.Equals(mode, "Real", StringComparison.OrdinalIgnoreCase) ? "Real" : "Mock";
 }
 
+/// <summary>
+/// ReZeroService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/EcosystemServices.cs）
+/// </summary>
 public class ReZeroService
 {
     private readonly ISqlSugarClient _db;
     private readonly ReZeroSettings _settings;
 
+    /// <summary>
+    /// 构造函数：初始化 ReZeroService 实例及其依赖
+    /// </summary>
     public ReZeroService(ISqlSugarClient db, ReZeroSettings settings)
     {
         _db = db;
         _settings = settings;
     }
 
+    /// <summary>
+    /// 获取状态（ReZeroService.GetStatus）
+    /// </summary>
     public ReZeroStatusDto GetStatus() => new()
     {
         Enabled = _settings.Enabled,
@@ -185,6 +216,9 @@ public class ReZeroService
         BaseUrl = _settings.BaseUrl
     };
 
+    /// <summary>
+    /// 获取 Reports（ReZeroService.GetReportsAsync）
+    /// </summary>
     public async Task<ReportListDto> GetReportsAsync()
     {
         if (!_settings.Enabled) throw new BusinessException("ReZero 报表插件未启用");
@@ -234,6 +268,9 @@ public class ReZeroService
         return new ReportListDto { Mode = "Real", Reports = reports };
     }
 
+    /// <summary>
+    /// 渲染（ReZeroService.RenderAsync）
+    /// </summary>
     public async Task<ReportRenderResultDto> RenderAsync(ReportRenderRequest request)
     {
         if (!_settings.Enabled) throw new BusinessException("ReZero 报表插件未启用");
@@ -250,6 +287,9 @@ public class ReZeroService
         return new ReportRenderResultDto { Mode = "Real", Code = code, Title = code, Raw = body };
     }
 
+    /// <summary>
+    /// 渲染模拟（ReZeroService.RenderMockAsync）
+    /// </summary>
     private async Task<ReportRenderResultDto> RenderMockAsync(string code)
     {
         if (code == "user_stats")
@@ -322,11 +362,17 @@ public class ReZeroService
         throw new BusinessException($"报表 {code} 不存在（Mock 模式内置报表：user_stats、login_trend、approval_overview）", 404);
     }
 
+    /// <summary>
+    /// 确保 Configured（ReZeroService.EnsureConfigured）
+    /// </summary>
     private void EnsureConfigured()
     {
         if (string.IsNullOrWhiteSpace(_settings.BaseUrl)) throw new BusinessException("ReZero 未配置 BaseUrl");
     }
 
+    /// <summary>
+    /// 创建客户端（ReZeroService.CreateClient）
+    /// </summary>
     private HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
@@ -335,6 +381,9 @@ public class ReZeroService
         return client;
     }
 
+    /// <summary>
+    /// 新增 Reports（ReZeroService.AddReports）
+    /// </summary>
     private static void AddReports(JsonElement array, List<ReportItemDto> reports)
     {
         foreach (var item in array.EnumerateArray())
@@ -351,6 +400,9 @@ public class ReZeroService
         }
     }
 
+    /// <summary>
+    /// 获取 String（ReZeroService.GetString）
+    /// </summary>
     private static string? GetString(JsonElement element, string name)
     {
         foreach (var property in element.EnumerateObject())
@@ -362,6 +414,9 @@ public class ReZeroService
         return null;
     }
 
+    /// <summary>
+    /// 查找 Property（ReZeroService.FindProperty）
+    /// </summary>
     private static JsonElement? FindProperty(JsonElement element, string name)
     {
         foreach (var property in element.EnumerateObject())
@@ -372,6 +427,9 @@ public class ReZeroService
         return null;
     }
 
+    /// <summary>
+    /// 规范化模式（ReZeroService.NormalizeMode）
+    /// </summary>
     private static string NormalizeMode(string? mode)
         => string.Equals(mode, "Real", StringComparison.OrdinalIgnoreCase) ? "Real" : "Mock";
 }

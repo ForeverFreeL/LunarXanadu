@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/dashboard/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-row :gutter="[16, 16]">
@@ -84,6 +88,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import {
@@ -100,9 +105,12 @@ import { useThemeStore } from '../../stores/theme';
 import { formatTime } from '../../utils/format';
 
 const themeStore = useThemeStore();
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：chartRef（图表 Ref）
 const chartRef = ref(null);
 let chart = null;
+// 响应式状态/监听：summary（汇总）
 const summary = reactive({
   userCount: 0,
   roleCount: 0,
@@ -114,6 +122,7 @@ const summary = reactive({
   recentLogins: [],
 });
 
+// 方法说明：renderChart —— 渲染图表
 function renderChart() {
   if (!chartRef.value) {
     return;
@@ -166,10 +175,12 @@ function renderChart() {
   );
 }
 
+// 方法说明：handleResize —— 处理 Resize
 function handleResize() {
   chart?.resize();
 }
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {

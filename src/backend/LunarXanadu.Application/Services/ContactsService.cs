@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ContactsService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text;
 using System.Text.Json;
 using SqlSugar;
@@ -16,6 +20,9 @@ public class ContactsService
     private readonly ISqlSugarClient _db;
     private readonly IPasswordHasher _passwordHasher;
 
+    /// <summary>
+    /// 构造函数：初始化 ContactsService 实例及其依赖
+    /// </summary>
     public ContactsService(DingTalkSettings dingTalk, WeComSettings weCom, ISqlSugarClient db, IPasswordHasher passwordHasher)
     {
         _dingTalk = dingTalk;
@@ -24,6 +31,9 @@ public class ContactsService
         _passwordHasher = passwordHasher;
     }
 
+    /// <summary>
+    /// 获取状态（ContactsService.GetStatus）
+    /// </summary>
     public ContactsStatusDto GetStatus() => new()
     {
         DingTalkEnabled = _dingTalk.Enabled,
@@ -32,6 +42,9 @@ public class ContactsService
         WeComConfigured = _weCom.Enabled && !string.IsNullOrWhiteSpace(_weCom.CorpId) && !string.IsNullOrWhiteSpace(_weCom.Secret)
     };
 
+    /// <summary>
+    /// 获取通讯录（ContactsService.GetContactsAsync）
+    /// </summary>
     public async Task<ExternalContactsDto> GetContactsAsync(string provider)
     {
         var normalized = provider.Trim().ToLowerInvariant();
@@ -43,6 +56,9 @@ public class ContactsService
         };
     }
 
+    /// <summary>
+    /// 同步（ContactsService.SyncAsync）
+    /// </summary>
     public async Task<ContactsSyncResultDto> SyncAsync(string provider, string account)
     {
         var normalized = provider.Trim().ToLowerInvariant();
@@ -140,6 +156,9 @@ public class ContactsService
         };
     }
 
+    /// <summary>
+    /// 拉取 Ding Talk（ContactsService.FetchDingTalkAsync）
+    /// </summary>
     private async Task<ExternalContactsDto> FetchDingTalkAsync()
     {
         if (!_dingTalk.Enabled) throw new BusinessException("钉钉通讯录未启用");
@@ -211,6 +230,9 @@ public class ContactsService
         return new ExternalContactsDto { Provider = "dingtalk", Departments = departments, Users = users };
     }
 
+    /// <summary>
+    /// 拉取 We Com（ContactsService.FetchWeComAsync）
+    /// </summary>
     private async Task<ExternalContactsDto> FetchWeComAsync()
     {
         if (!_weCom.Enabled) throw new BusinessException("企业微信通讯录未启用");
@@ -264,6 +286,9 @@ public class ContactsService
         return new ExternalContactsDto { Provider = "wecom", Departments = departments, Users = users };
     }
 
+    /// <summary>
+    /// 获取 json（ContactsService.GetJsonAsync）
+    /// </summary>
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string url)
     {
         using var response = await client.GetAsync(url);
@@ -272,6 +297,9 @@ public class ContactsService
         return JsonDocument.Parse(text);
     }
 
+    /// <summary>
+    /// 处理 PostJsonAsync 相关业务逻辑（ContactsService.PostJsonAsync）
+    /// </summary>
     private static async Task<JsonDocument> PostJsonAsync(HttpClient client, string url, object body)
     {
         var content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
@@ -281,6 +309,9 @@ public class ContactsService
         return JsonDocument.Parse(text);
     }
 
+    /// <summary>
+    /// 处理 JsonText 相关业务逻辑（ContactsService.JsonText）
+    /// </summary>
     private static string? JsonText(JsonElement element, string name)
     {
         if (element.ValueKind != JsonValueKind.Object) return null;

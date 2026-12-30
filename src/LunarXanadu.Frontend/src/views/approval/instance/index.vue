@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/approval/instance/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -255,6 +259,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -274,8 +279,10 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：activeTab（激活状态 Tab）
 const activeTab = ref('mine');
 const statusOptions = [
   { value: 0, label: '进行中' },
@@ -305,13 +312,18 @@ const actionLabels = {
   add_sign: '加签',
   skip: '条件跳过',
 };
+// 方法说明：actionLabel —— 动作标签
 function actionLabel(action) {
   return actionLabels[action] || action;
 }
 
+// 响应式状态/监听：mineLoading（mine 加载状态）
 const mineLoading = ref(false);
+// 响应式状态/监听：mineRows（mine 表格数据）
 const mineRows = ref([]);
+// 响应式状态/监听：mineQuery（mine 查询）
 const mineQuery = reactive({ status: undefined });
+// 响应式状态/监听：minePagination（mine 分页参数）
 const minePagination = reactive({
   current: 1,
   pageSize: 10,
@@ -328,9 +340,13 @@ const mineColumns = [
   { title: '操作', key: 'actions', width: 150, fixed: 'right' },
 ];
 
+// 响应式状态/监听：taskLoading（任务加载状态）
 const taskLoading = ref(false);
+// 响应式状态/监听：taskRows（任务表格数据）
 const taskRows = ref([]);
+// 响应式状态/监听：taskQuery（任务查询）
 const taskQuery = reactive({ keyword: '' });
+// 响应式状态/监听：taskPagination（任务分页参数）
 const taskPagination = reactive({
   current: 1,
   pageSize: 10,
@@ -354,6 +370,7 @@ const detailTaskColumns = [
   { title: '处理时间', key: 'handleTime', width: 150 },
 ];
 
+// 方法说明：loadMine —— 加载 Mine
 async function loadMine() {
   mineLoading.value = true;
   try {
@@ -370,16 +387,19 @@ async function loadMine() {
     mineLoading.value = false;
   }
 }
+// 方法说明：handleMineSearch —— 处理 Mine 搜索
 function handleMineSearch() {
   minePagination.current = 1;
   loadMine();
 }
+// 方法说明：handleMineTableChange —— 处理 Mine 表修改
 function handleMineTableChange(pager) {
   minePagination.current = pager.current;
   minePagination.pageSize = pager.pageSize;
   loadMine();
 }
 
+// 方法说明：loadTasks —— 加载任务
 async function loadTasks() {
   if (!can('approval:approve')) {
     taskRows.value = [];
@@ -400,19 +420,25 @@ async function loadTasks() {
     taskLoading.value = false;
   }
 }
+// 方法说明：handleTaskSearch —— 处理任务搜索
 function handleTaskSearch() {
   taskPagination.current = 1;
   loadTasks();
 }
+// 方法说明：handleTaskTableChange —— 处理任务表修改
 function handleTaskTableChange(pager) {
   taskPagination.current = pager.current;
   taskPagination.pageSize = pager.pageSize;
   loadTasks();
 }
 
+// 响应式状态/监听：startModal（启动弹窗状态）
 const startModal = reactive({ open: false, saving: false });
+// 响应式状态/监听：flowOptions（流程选项列表）
 const flowOptions = ref([]);
+// 响应式状态/监听：startForm（启动表单数据）
 const startForm = reactive({ flowId: undefined, title: '', content: '', variablesJson: '' });
+// 方法说明：openStart —— 打开启动
 async function openStart() {
   try {
     const flows = (await getEnabledApprovalFlows()) || [];
@@ -423,6 +449,7 @@ async function openStart() {
   Object.assign(startForm, { flowId: flowOptions.value[0]?.value, title: '', content: '', variablesJson: '' });
   startModal.open = true;
 }
+// 方法说明：handleStart —— 处理启动
 async function handleStart() {
   if (!startForm.flowId) {
     message.warning('请选择审批流程');
@@ -466,13 +493,16 @@ async function handleStart() {
   }
 }
 
+// 响应式状态/监听：handleModal（处理弹窗状态）
 const handleModal = reactive({ open: false, saving: false, approved: true, task: null, comment: '' });
+// 方法说明：openHandle —— 打开处理
 function openHandle(task, approved) {
   handleModal.task = task;
   handleModal.approved = approved;
   handleModal.comment = '';
   handleModal.open = true;
 }
+// 方法说明：handleSubmit —— 处理 Submit
 async function handleSubmit() {
   handleModal.saving = true;
   try {
@@ -491,8 +521,11 @@ async function handleSubmit() {
   }
 }
 
+// 响应式状态/监听：taskAction（任务动作）
 const taskAction = reactive({ open: false, saving: false, type: 'transfer', task: null, userId: undefined, comment: '' });
+// 响应式状态/监听：taskUserOptions（任务用户选项列表）
 const taskUserOptions = ref([]);
+// 方法说明：loadTaskUsers —— 加载任务用户
 async function loadTaskUsers() {
   if (taskUserOptions.value.length) return;
   try {
@@ -505,6 +538,7 @@ async function loadTaskUsers() {
     taskUserOptions.value = [];
   }
 }
+// 方法说明：openTaskAction —— 打开任务动作
 async function openTaskAction(task, type) {
   await loadTaskUsers();
   taskAction.task = task;
@@ -513,6 +547,7 @@ async function openTaskAction(task, type) {
   taskAction.comment = '';
   taskAction.open = true;
 }
+// 方法说明：submitTaskAction —— submit 任务动作
 async function submitTaskAction() {
   if (!taskAction.userId) {
     message.warning('请选择目标用户');
@@ -537,7 +572,9 @@ async function submitTaskAction() {
   }
 }
 
+// 响应式状态/监听：detail（详情数据）
 const detail = reactive({ open: false, loading: false, data: null });
+// 方法说明：openDetail —— 打开详情数据
 async function openDetail(id) {
   detail.open = true;
   detail.data = null;
@@ -551,6 +588,7 @@ async function openDetail(id) {
   }
 }
 
+// 方法说明：handleWithdraw —— 处理 Withdraw
 function handleWithdraw(record) {
   Modal.confirm({
     title: `确认撤回申请「${record.title}」？`,

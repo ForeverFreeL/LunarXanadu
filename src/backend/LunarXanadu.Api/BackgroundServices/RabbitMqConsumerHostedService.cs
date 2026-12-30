@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Api/BackgroundServices/RabbitMqConsumerHostedService.cs（Web API 控制器、中间件、过滤器与后台服务）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +22,9 @@ public class RabbitMqConsumerHostedService : BackgroundService
     private readonly ILogger<RabbitMqConsumerHostedService> _logger;
     private readonly ShardingSettings _shardingSettings;
 
+    /// <summary>
+    /// 构造函数：初始化 RabbitMqConsumerHostedService 实例及其依赖
+    /// </summary>
     public RabbitMqConsumerHostedService(IServiceScopeFactory scopeFactory, ILogger<RabbitMqConsumerHostedService> logger, ShardingSettings shardingSettings)
     {
         _scopeFactory = scopeFactory;
@@ -25,6 +32,9 @@ public class RabbitMqConsumerHostedService : BackgroundService
         _shardingSettings = shardingSettings;
     }
 
+    /// <summary>
+    /// 执行（RabbitMqConsumerHostedService.ExecuteAsync）
+    /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Yield();

@@ -1,16 +1,29 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/PasswordPolicyService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// PasswordPolicyService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/PasswordPolicyService.cs）
+/// </summary>
 public class PasswordPolicyService
 {
     private readonly PasswordSecurityOptions _options;
 
+    /// <summary>
+    /// 构造函数：初始化 PasswordPolicyService 实例及其依赖
+    /// </summary>
     public PasswordPolicyService(SecuritySettings settings)
     {
         _options = settings.Password;
     }
 
+    /// <summary>
+    /// 校验 Or Throw（PasswordPolicyService.ValidateOrThrow）
+    /// </summary>
     public void ValidateOrThrow(string password)
     {
         if (string.IsNullOrEmpty(password))

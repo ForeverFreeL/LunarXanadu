@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/monitor/backup/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="backup-page">
     <a-card class="page-card" :bordered="false">
@@ -53,6 +57,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -67,12 +72,18 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：creating
 const creating = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '' });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -90,6 +101,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 190, fixed: 'right' },
 ];
 
+// 方法说明：formatSize —— 格式化尺寸
 function formatSize(bytes) {
   const value = Number(bytes) || 0;
   if (value >= 1024 * 1024) {
@@ -101,6 +113,7 @@ function formatSize(bytes) {
   return `${value} B`;
 }
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -118,23 +131,27 @@ async function loadData() {
   }
 }
 
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleCreate —— 处理创建
 async function handleCreate() {
   creating.value = true;
   try {
@@ -149,6 +166,7 @@ async function handleCreate() {
   }
 }
 
+// 方法说明：handleDownload —— 处理下载
 async function handleDownload(record) {
   try {
     const blob = await downloadDbBackup(record.id);
@@ -165,6 +183,7 @@ async function handleDownload(record) {
   }
 }
 
+// 方法说明：handleRestore —— 处理 Restore
 function handleRestore(record) {
   Modal.confirm({
     title: `确认恢复到备份「${record.fileName}」？`,
@@ -184,6 +203,7 @@ function handleRestore(record) {
   });
 }
 
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除备份「${record.fileName}」？`,

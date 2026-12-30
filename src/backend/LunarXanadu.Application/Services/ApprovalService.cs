@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ApprovalService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text.Json;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
@@ -7,6 +11,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// ApprovalService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ApprovalService.cs）
+/// </summary>
 public class ApprovalService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -19,29 +26,68 @@ public class ApprovalService
     private readonly ISqlSugarClient _db;
     private readonly IRealtimeNotifier _notifier;
 
+    /// <summary>
+    /// 构造函数：初始化 ApprovalService 实例及其依赖
+    /// </summary>
     public ApprovalService(ISqlSugarClient db, IRealtimeNotifier notifier)
     {
         _db = db;
         _notifier = notifier;
     }
 
+    /// <summary>
+    /// ApprovalNode：类型定义（src/backend/LunarXanadu.Application/Services/ApprovalService.cs）
+    /// </summary>
     private sealed class ApprovalNode
     {
+        /// <summary>
+        /// Name 属性：名称
+        /// </summary>
         public string Name { get; set; } = string.Empty;
+        /// <summary>
+        /// Mode 属性：模式
+        /// </summary>
         public string Mode { get; set; } = "any";
+        /// <summary>
+        /// ApproveRatio 属性：ApproveRatio
+        /// </summary>
         public double? ApproveRatio { get; set; }
+        /// <summary>
+        /// Approvers 属性：Approvers
+        /// </summary>
         public List<long> Approvers { get; set; } = [];
+        /// <summary>
+        /// Cc 属性：Cc
+        /// </summary>
         public List<long> Cc { get; set; } = [];
+        /// <summary>
+        /// Condition 属性：Condition
+        /// </summary>
         public ApprovalCondition? Condition { get; set; }
     }
 
+    /// <summary>
+    /// ApprovalCondition：类型定义（src/backend/LunarXanadu.Application/Services/ApprovalService.cs）
+    /// </summary>
     private sealed class ApprovalCondition
     {
+        /// <summary>
+        /// Field 属性：字段
+        /// </summary>
         public string Field { get; set; } = string.Empty;
+        /// <summary>
+        /// Operator 属性：Operator
+        /// </summary>
         public string Operator { get; set; } = "eq";
+        /// <summary>
+        /// Value 属性：值
+        /// </summary>
         public JsonElement? Value { get; set; }
     }
 
+    /// <summary>
+    /// 获取 Flows 分页（ApprovalCondition.GetFlowsPageAsync）
+    /// </summary>
     public async Task<PageResult<ApprovalFlowDto>> GetFlowsPageAsync(ApprovalFlowQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -63,6 +109,9 @@ public class ApprovalService
         };
     }
 
+    /// <summary>
+    /// 获取已启用 Flows（ApprovalCondition.GetEnabledFlowsAsync）
+    /// </summary>
     public async Task<List<ApprovalFlowDto>> GetEnabledFlowsAsync()
     {
         var list = await _db.Queryable<SysApprovalFlow>()
@@ -72,8 +121,14 @@ public class ApprovalService
         return list.Select(ToFlowDto).ToList();
     }
 
+    /// <summary>
+    /// 获取流程（ApprovalCondition.GetFlowAsync）
+    /// </summary>
     public async Task<ApprovalFlowDto> GetFlowAsync(long id) => ToFlowDto(await FindFlowAsync(id));
 
+    /// <summary>
+    /// 创建流程（ApprovalCondition.CreateFlowAsync）
+    /// </summary>
     public async Task<long> CreateFlowAsync(SaveApprovalFlowRequest request, string account)
     {
         var code = request.Code.Trim();
@@ -94,6 +149,9 @@ public class ApprovalService
         return entity.Id;
     }
 
+    /// <summary>
+    /// 更新流程（ApprovalCondition.UpdateFlowAsync）
+    /// </summary>
     public async Task UpdateFlowAsync(long id, SaveApprovalFlowRequest request, string account)
     {
         var entity = await FindFlowAsync(id);
@@ -111,6 +169,9 @@ public class ApprovalService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除流程（ApprovalCondition.DeleteFlowAsync）
+    /// </summary>
     public async Task DeleteFlowAsync(long id, string account)
     {
         _ = await FindFlowAsync(id);
@@ -120,6 +181,9 @@ public class ApprovalService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 启动（ApprovalCondition.StartAsync）
+    /// </summary>
     public async Task<ApprovalInstanceDto> StartAsync(StartApprovalRequest request, long userId, string account, string userName)
     {
         var flow = await FindFlowAsync(request.FlowId);
@@ -196,6 +260,9 @@ public class ApprovalService
         return ToInstanceDto(instance);
     }
 
+    /// <summary>
+    /// 获取 My Instances（ApprovalCondition.GetMyInstancesAsync）
+    /// </summary>
     public async Task<PageResult<ApprovalInstanceDto>> GetMyInstancesAsync(long userId, ApprovalInstanceQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -216,6 +283,9 @@ public class ApprovalService
         };
     }
 
+    /// <summary>
+    /// 获取 My 待处理任务（ApprovalCondition.GetMyPendingTasksAsync）
+    /// </summary>
     public async Task<PageResult<ApprovalTaskDto>> GetMyPendingTasksAsync(long userId, ApprovalInstanceQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -250,6 +320,9 @@ public class ApprovalService
         };
     }
 
+    /// <summary>
+    /// 获取详情数据（ApprovalCondition.GetDetailAsync）
+    /// </summary>
     public async Task<ApprovalDetailDto> GetDetailAsync(long id, long userId, bool isSuperAdmin)
     {
         var instance = await _db.Queryable<SysApprovalInstance>()
@@ -280,6 +353,9 @@ public class ApprovalService
         };
     }
 
+    /// <summary>
+    /// 处理（ApprovalCondition.HandleAsync）
+    /// </summary>
     public async Task<ApprovalDetailDto> HandleAsync(long taskId, long userId, string account, string userName, HandleApprovalRequest request)
     {
         var task = await _db.Queryable<SysApprovalTask>()
@@ -402,6 +478,9 @@ public class ApprovalService
         return await GetDetailAsync(instance.Id, userId, true);
     }
 
+    /// <summary>
+    /// 处理 TransferAsync 相关业务逻辑（ApprovalCondition.TransferAsync）
+    /// </summary>
     public async Task TransferAsync(long taskId, long userId, string account, string userName, TransferTaskRequest request)
     {
         var task = await FindPendingOwnTaskAsync(taskId, userId);
@@ -434,6 +513,9 @@ public class ApprovalService
         await NotifyUserAsync(task.AssigneeId, $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，节点：{task.NodeName}（由 {operatorName} 转交）", instance.Id, account, now, "approval-todo");
     }
 
+    /// <summary>
+    /// 新增签名（ApprovalCondition.AddSignAsync）
+    /// </summary>
     public async Task AddSignAsync(long taskId, long userId, string account, string userName, TransferTaskRequest request)
     {
         var task = await FindPendingOwnTaskAsync(taskId, userId);
@@ -475,6 +557,9 @@ public class ApprovalService
         await NotifyUserAsync(target.Id, $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，节点：{task.NodeName}（{operatorName} 加签）", instance.Id, account, now, "approval-todo");
     }
 
+    /// <summary>
+    /// 处理 WithdrawAsync 相关业务逻辑（ApprovalCondition.WithdrawAsync）
+    /// </summary>
     public async Task WithdrawAsync(long id, long userId, string account)
     {
         var instance = await _db.Queryable<SysApprovalInstance>()
@@ -512,6 +597,9 @@ public class ApprovalService
         }
     }
 
+    /// <summary>
+    /// 查找待处理 Own 任务（ApprovalCondition.FindPendingOwnTaskAsync）
+    /// </summary>
     private async Task<SysApprovalTask> FindPendingOwnTaskAsync(long taskId, long userId)
     {
         var task = await _db.Queryable<SysApprovalTask>()
@@ -522,6 +610,9 @@ public class ApprovalService
         return task;
     }
 
+    /// <summary>
+    /// 查找激活状态实例（ApprovalCondition.FindActiveInstanceAsync）
+    /// </summary>
     private async Task<SysApprovalInstance> FindActiveInstanceAsync(long instanceId)
     {
         var instance = await _db.Queryable<SysApprovalInstance>()
@@ -531,6 +622,9 @@ public class ApprovalService
         return instance;
     }
 
+    /// <summary>
+    /// 查找 Valid 用户（ApprovalCondition.FindValidUserAsync）
+    /// </summary>
     private async Task<SysUser> FindValidUserAsync(long userId)
     {
         var user = await _db.Queryable<SysUser>()
@@ -554,6 +648,9 @@ public class ApprovalService
         return (total, approved, pending, required);
     }
 
+    /// <summary>
+    /// 查找 Next Executable 节点（ApprovalCondition.FindNextExecutableNodeAsync）
+    /// </summary>
     private async Task<int> FindNextExecutableNodeAsync(
         SysApprovalInstance instance,
         int startIndex,
@@ -589,6 +686,9 @@ public class ApprovalService
         return -1;
     }
 
+    /// <summary>
+    /// 创建节点 Work（ApprovalCondition.CreateNodeWorkAsync）
+    /// </summary>
     private async Task CreateNodeWorkAsync(SysApprovalInstance instance, int nodeIndex, ApprovalNode node, string account, DateTime now)
     {
         var userIds = node.Approvers.Concat(node.Cc).Distinct().ToList();
@@ -619,6 +719,9 @@ public class ApprovalService
         await _db.Insertable(tasks).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 通知 Cc（ApprovalCondition.NotifyCcAsync）
+    /// </summary>
     private async Task NotifyCcAsync(SysApprovalInstance instance, ApprovalNode node, string account, DateTime now)
     {
         foreach (var ccId in node.Cc.Distinct())
@@ -628,6 +731,9 @@ public class ApprovalService
         }
     }
 
+    /// <summary>
+    /// 关闭待处理任务（ApprovalCondition.ClosePendingTasksAsync）
+    /// </summary>
     private async Task ClosePendingTasksAsync(long instanceId, int? nodeIndex, string account, DateTime now, long? exceptTaskId = null)
     {
         await _db.Updateable<SysApprovalTask>()
@@ -645,6 +751,9 @@ public class ApprovalService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 通知待处理（ApprovalCondition.NotifyPendingAsync）
+    /// </summary>
     private async Task NotifyPendingAsync(long instanceId, string sourceType, string title, string content)
     {
         var tasks = await _db.Queryable<SysApprovalTask>()
@@ -656,6 +765,9 @@ public class ApprovalService
         }
     }
 
+    /// <summary>
+    /// 通知用户（ApprovalCondition.NotifyUserAsync）
+    /// </summary>
     private async Task NotifyUserAsync(long receiverId, string title, string content, long sourceId, string account, DateTime now, string sourceType = "approval")
     {
         if (receiverId <= 0) return;
@@ -684,6 +796,9 @@ public class ApprovalService
         });
     }
 
+    /// <summary>
+    /// 解析 And 校验 Nodes（ApprovalCondition.ParseAndValidateNodesAsync）
+    /// </summary>
     private async Task<List<ApprovalNode>> ParseAndValidateNodesAsync(string nodesJson, bool validateUsers = true)
     {
         if (string.IsNullOrWhiteSpace(nodesJson)) throw new BusinessException("流程节点不能为空");
@@ -749,6 +864,9 @@ public class ApprovalService
         return nodes;
     }
 
+    /// <summary>
+    /// 规范化 Variables json（ApprovalCondition.NormalizeVariablesJson）
+    /// </summary>
     private static string? NormalizeVariablesJson(string? variablesJson)
     {
         if (string.IsNullOrWhiteSpace(variablesJson)) return null;
@@ -764,6 +882,9 @@ public class ApprovalService
         }
     }
 
+    /// <summary>
+    /// 解析 Variables（ApprovalCondition.ParseVariables）
+    /// </summary>
     private static Dictionary<string, JsonElement> ParseVariables(string? variablesJson)
     {
         var map = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
@@ -782,6 +903,9 @@ public class ApprovalService
         return map;
     }
 
+    /// <summary>
+    /// 处理 IsConditionSatisfied 相关业务逻辑（ApprovalCondition.IsConditionSatisfied）
+    /// </summary>
     private static bool IsConditionSatisfied(ApprovalCondition? condition, Dictionary<string, JsonElement> variables)
     {
         if (condition is null || string.IsNullOrWhiteSpace(condition.Field)) return true;
@@ -802,6 +926,9 @@ public class ApprovalService
         };
     }
 
+    /// <summary>
+    /// 比较 Equal（ApprovalCondition.CompareEqual）
+    /// </summary>
     private static bool CompareEqual(JsonElement left, JsonElement right)
     {
         if (left.ValueKind == JsonValueKind.Number && right.ValueKind == JsonValueKind.Number)
@@ -811,12 +938,18 @@ public class ApprovalService
         return ScalarText(left) == ScalarText(right);
     }
 
+    /// <summary>
+    /// 比较 Decimal（ApprovalCondition.CompareDecimal）
+    /// </summary>
     private static bool CompareDecimal(JsonElement left, JsonElement right, out decimal a, out decimal b)
     {
         a = 0; b = 0;
         return TryDecimal(left, out a) && TryDecimal(right, out b);
     }
 
+    /// <summary>
+    /// 尝试 Decimal（ApprovalCondition.TryDecimal）
+    /// </summary>
     private static bool TryDecimal(JsonElement element, out decimal value)
     {
         value = 0;
@@ -824,6 +957,9 @@ public class ApprovalService
         return element.ValueKind == JsonValueKind.String && decimal.TryParse(element.GetString(), out value);
     }
 
+    /// <summary>
+    /// 处理 ScalarText 相关业务逻辑（ApprovalCondition.ScalarText）
+    /// </summary>
     private static string ScalarText(JsonElement element) => element.ValueKind switch
     {
         JsonValueKind.String => element.GetString() ?? string.Empty,
@@ -833,6 +969,9 @@ public class ApprovalService
         _ => element.GetRawText()
     };
 
+    /// <summary>
+    /// 处理 Contains 相关业务逻辑（ApprovalCondition.Contains）
+    /// </summary>
     private static bool Contains(JsonElement actual, JsonElement expected)
     {
         if (actual.ValueKind == JsonValueKind.String)
@@ -842,10 +981,16 @@ public class ApprovalService
         return false;
     }
 
+    /// <summary>
+    /// 查找流程（ApprovalCondition.FindFlowAsync）
+    /// </summary>
     private async Task<SysApprovalFlow> FindFlowAsync(long id)
         => await _db.Queryable<SysApprovalFlow>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync()
             ?? throw new BusinessException("审批流程不存在", 404);
 
+    /// <summary>
+    /// 转任务 Dtos（ApprovalCondition.ToTaskDtosAsync）
+    /// </summary>
     private async Task<List<ApprovalTaskDto>> ToTaskDtosAsync(List<SysApprovalTask> tasks)
     {
         if (tasks.Count == 0) return [];
@@ -878,6 +1023,9 @@ public class ApprovalService
         }).ToList();
     }
 
+    /// <summary>
+    /// 转流程 DTO（ApprovalCondition.ToFlowDto）
+    /// </summary>
     private static ApprovalFlowDto ToFlowDto(SysApprovalFlow x) => new()
     {
         Id = x.Id,
@@ -891,6 +1039,9 @@ public class ApprovalService
         UpdateTime = x.UpdateTime
     };
 
+    /// <summary>
+    /// 转实例 DTO（ApprovalCondition.ToInstanceDto）
+    /// </summary>
     private static ApprovalInstanceDto ToInstanceDto(SysApprovalInstance x) => new()
     {
         Id = x.Id,
@@ -907,6 +1058,9 @@ public class ApprovalService
         UpdateTime = x.UpdateTime
     };
 
+    /// <summary>
+    /// 转记录 DTO（ApprovalCondition.ToRecordDto）
+    /// </summary>
     private static ApprovalRecordDto ToRecordDto(SysApprovalRecord x) => new()
     {
         Id = x.Id,

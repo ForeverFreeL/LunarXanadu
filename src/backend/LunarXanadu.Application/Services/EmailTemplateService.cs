@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/EmailTemplateService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text.RegularExpressions;
 using SqlSugar;
 using LunarXanadu.Core.Common;
@@ -6,16 +10,25 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// EmailTemplateService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/EmailTemplateService.cs）
+/// </summary>
 public class EmailTemplateService
 {
     private static readonly Regex PlaceholderRegex = new(@"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}", RegexOptions.Compiled);
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 EmailTemplateService 实例及其依赖
+    /// </summary>
     public EmailTemplateService(ISqlSugarClient db)
     {
         _db = db;
     }
 
+    /// <summary>
+    /// 分页查询（EmailTemplateService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<EmailTemplateDto>> GetPageAsync(EmailTemplateQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -39,8 +52,14 @@ public class EmailTemplateService
         };
     }
 
+    /// <summary>
+    /// 获取（EmailTemplateService.GetAsync）
+    /// </summary>
     public async Task<EmailTemplateDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 获取按编码（EmailTemplateService.GetByCodeAsync）
+    /// </summary>
     public async Task<EmailTemplateDto> GetByCodeAsync(string code)
     {
         var entity = await _db.Queryable<SysEmailTemplate>()
@@ -54,6 +73,9 @@ public class EmailTemplateService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// 创建（EmailTemplateService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(SaveEmailTemplateRequest request, string account)
     {
         var code = request.Code.Trim();
@@ -73,6 +95,9 @@ public class EmailTemplateService
         return await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新（EmailTemplateService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, SaveEmailTemplateRequest request, string account)
     {
         var entity = await FindAsync(id);
@@ -90,6 +115,9 @@ public class EmailTemplateService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（EmailTemplateService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
@@ -104,6 +132,9 @@ public class EmailTemplateService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 渲染（EmailTemplateService.Render）
+    /// </summary>
     public EmailTemplateRenderDto Render(EmailTemplatePreviewRequest request)
         => new()
         {
@@ -111,6 +142,9 @@ public class EmailTemplateService
             Body = RenderText(request.Body, request.Variables)
         };
 
+    /// <summary>
+    /// 渲染模板（EmailTemplateService.RenderTemplate）
+    /// </summary>
     public EmailTemplateRenderDto RenderTemplate(EmailTemplateDto template, Dictionary<string, string>? variables)
         => new()
         {
@@ -118,6 +152,9 @@ public class EmailTemplateService
             Body = RenderText(template.Body, variables)
         };
 
+    /// <summary>
+    /// 渲染 Text（EmailTemplateService.RenderText）
+    /// </summary>
     private static string RenderText(string text, Dictionary<string, string>? variables)
     {
         var vars = variables ?? [];
@@ -128,6 +165,9 @@ public class EmailTemplateService
         });
     }
 
+    /// <summary>
+    /// 确保编码 Unique（EmailTemplateService.EnsureCodeUniqueAsync）
+    /// </summary>
     private async Task EnsureCodeUniqueAsync(string code, long? excludeId)
     {
         var exists = await _db.Queryable<SysEmailTemplate>()
@@ -140,6 +180,9 @@ public class EmailTemplateService
         }
     }
 
+    /// <summary>
+    /// 查找（EmailTemplateService.FindAsync）
+    /// </summary>
     private async Task<SysEmailTemplate> FindAsync(long id)
     {
         var entity = await _db.Queryable<SysEmailTemplate>()
@@ -153,12 +196,18 @@ public class EmailTemplateService
         return entity;
     }
 
+    /// <summary>
+    /// 规范化 Text（EmailTemplateService.NormalizeText）
+    /// </summary>
     private static string? NormalizeText(string? value)
     {
         var trimmed = value?.Trim();
         return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
+    /// <summary>
+    /// 转换为 DTO（EmailTemplateService.ToDto）
+    /// </summary>
     private static EmailTemplateDto ToDto(SysEmailTemplate x) => new()
     {
         Id = x.Id,

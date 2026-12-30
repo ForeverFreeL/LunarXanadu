@@ -1,3 +1,7 @@
+/**
+ * 文件说明：mobile/common/request.js
+ * 功能概述：uni-app 移动端页面与公共请求封装。
+ */
 import { API_BASE_URL } from '../config';
 import { clearAuth, getAccessToken, getTenantId } from './auth';
 
@@ -69,5 +73,7 @@ export function request(options) {
   });
 }
 
+// 方法说明：httpGet —— http 获取
 export const httpGet = (url, data, options = {}) => request({ url, method: 'GET', data, ...options });
+// 方法说明：httpPost —— httpPost 的业务/交互处理
 export const httpPost = (url, data, options = {}) => request({ url, method: 'POST', data, ...options });

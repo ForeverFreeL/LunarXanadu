@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/IpLocationService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Net;
 using System.Net.Sockets;
 using SqlSugar;
@@ -7,15 +11,24 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// IpLocationService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/IpLocationService.cs）
+/// </summary>
 public class IpLocationService
 {
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 IpLocationService 实例及其依赖
+    /// </summary>
     public IpLocationService(ISqlSugarClient db)
     {
         _db = db;
     }
 
+    /// <summary>
+    /// 分页查询（IpLocationService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<IpLocationDto>> GetPageAsync(IpLocationQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -40,8 +53,14 @@ public class IpLocationService
         };
     }
 
+    /// <summary>
+    /// 获取（IpLocationService.GetAsync）
+    /// </summary>
     public async Task<IpLocationDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 创建（IpLocationService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(SaveIpLocationRequest request, string account)
     {
         var (cidr, startIp, endIp) = ParseCidr(request.Cidr);
@@ -61,6 +80,9 @@ public class IpLocationService
         return await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新（IpLocationService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, SaveIpLocationRequest request, string account)
     {
         var entity = await FindAsync(id);
@@ -78,6 +100,9 @@ public class IpLocationService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（IpLocationService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
@@ -92,6 +117,9 @@ public class IpLocationService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 处理 LookupAsync 相关业务逻辑（IpLocationService.LookupAsync）
+    /// </summary>
     public async Task<IpLookupResultDto> LookupAsync(string? ip)
     {
         if (!TryParseIp(ip, out var value))
@@ -103,6 +131,9 @@ public class IpLocationService
         return Match(value, ip!.Trim(), locations);
     }
 
+    /// <summary>
+    /// 解析 Many（IpLocationService.ResolveManyAsync）
+    /// </summary>
     public async Task<Dictionary<string, IpLocationDto>> ResolveManyAsync(IEnumerable<string?> ips)
     {
         var result = new Dictionary<string, IpLocationDto>(StringComparer.OrdinalIgnoreCase);
@@ -144,11 +175,17 @@ public class IpLocationService
         return result;
     }
 
+    /// <summary>
+    /// 加载已启用（IpLocationService.LoadEnabledAsync）
+    /// </summary>
     private async Task<List<SysIpLocation>> LoadEnabledAsync()
         => await _db.Queryable<SysIpLocation>()
             .Where(x => !x.IsDeleted && x.Status == 1)
             .ToListAsync();
 
+    /// <summary>
+    /// 处理 Match 相关业务逻辑（IpLocationService.Match）
+    /// </summary>
     private static IpLookupResultDto Match(long value, string ip, List<SysIpLocation> locations)
     {
         var match = locations
@@ -167,6 +204,9 @@ public class IpLocationService
             };
     }
 
+    /// <summary>
+    /// 尝试解析 ip（IpLocationService.TryParseIp）
+    /// </summary>
     private static bool TryParseIp(string? ip, out long value)
     {
         value = 0;
@@ -190,6 +230,9 @@ public class IpLocationService
         return true;
     }
 
+    /// <summary>
+    /// 处理 static 相关业务逻辑（IpLocationService.static）
+    /// </summary>
     private static (string Cidr, long StartIp, long EndIp) ParseCidr(string? cidrText)
     {
         var text = cidrText?.Trim() ?? string.Empty;
@@ -209,6 +252,9 @@ public class IpLocationService
         return ($"{new IPAddress(BitConverter.GetBytes(start).Reverse().ToArray())}/{prefix}", start, end);
     }
 
+    /// <summary>
+    /// 转 U Int（IpLocationService.ToUInt）
+    /// </summary>
     private static uint ToUInt(IPAddress address)
     {
         var bytes = address.GetAddressBytes();
@@ -221,6 +267,9 @@ public class IpLocationService
         return value;
     }
 
+    /// <summary>
+    /// 确保 Cidr Unique（IpLocationService.EnsureCidrUniqueAsync）
+    /// </summary>
     private async Task EnsureCidrUniqueAsync(string cidr, long? excludeId)
     {
         var exists = await _db.Queryable<SysIpLocation>()
@@ -233,6 +282,9 @@ public class IpLocationService
         }
     }
 
+    /// <summary>
+    /// 查找（IpLocationService.FindAsync）
+    /// </summary>
     private async Task<SysIpLocation> FindAsync(long id)
     {
         var entity = await _db.Queryable<SysIpLocation>()
@@ -246,12 +298,18 @@ public class IpLocationService
         return entity;
     }
 
+    /// <summary>
+    /// 规范化 Text（IpLocationService.NormalizeText）
+    /// </summary>
     private static string? NormalizeText(string? value)
     {
         var trimmed = value?.Trim();
         return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
+    /// <summary>
+    /// 转换为 DTO（IpLocationService.ToDto）
+    /// </summary>
     private static IpLocationDto ToDto(SysIpLocation x) => new()
     {
         Id = x.Id,

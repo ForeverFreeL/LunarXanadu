@@ -1,14 +1,24 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Security/Pbkdf2PasswordHasher.cs（基础设施：数据库、缓存、迁移、安全实现）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Security.Cryptography;
 using LunarXanadu.Core.Abstractions;
 
 namespace LunarXanadu.Infrastructure.Security;
 
+/// <summary>
+/// Pbkdf2PasswordHasher：类型定义（src/backend/LunarXanadu.Infrastructure/Security/Pbkdf2PasswordHasher.cs）
+/// </summary>
 public class Pbkdf2PasswordHasher : IPasswordHasher
 {
     private const int Iterations = 210_000;
     private const int SaltSize = 16;
     private const int KeySize = 32;
 
+    /// <summary>
+    /// 哈希（Pbkdf2PasswordHasher.Hash）
+    /// </summary>
     public string Hash(string password)
     {
         if (string.IsNullOrEmpty(password))
@@ -21,6 +31,9 @@ public class Pbkdf2PasswordHasher : IPasswordHasher
         return $"{Iterations}.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(key)}";
     }
 
+    /// <summary>
+    /// 验证（Pbkdf2PasswordHasher.Verify）
+    /// </summary>
     public bool Verify(string password, string hashedPassword)
     {
         if (string.IsNullOrEmpty(password) || string.IsNullOrEmpty(hashedPassword))

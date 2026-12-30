@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Api/Program.cs（Web API 控制器、中间件、过滤器与后台服务）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
@@ -163,7 +167,18 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
 });
 
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    // 加载各程序集生成的 XML 注释文件，使 Swagger 页面展示控制器与数据模型的注释说明
+    foreach (var xmlName in new[] { "LunarXanadu.Api.xml", "LunarXanadu.Core.xml", "LunarXanadu.Application.xml" })
+    {
+        var xmlPath = System.IO.Path.Combine(AppContext.BaseDirectory, xmlName);
+        if (System.IO.File.Exists(xmlPath))
+        {
+            options.IncludeXmlComments(xmlPath, includeControllerXmlComments: true);
+        }
+    }
+});
 builder.Services.AddSignalR();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddCors(options =>

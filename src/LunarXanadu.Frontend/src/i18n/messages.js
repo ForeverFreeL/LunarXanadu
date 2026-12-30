@@ -1,3 +1,7 @@
+/**
+ * 文件说明：src/LunarXanadu.Frontend/src/i18n/messages.js
+ * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ */
 export const LOCALE_STORAGE_KEY = 'lunarxanadu_locale';
 export const DEFAULT_LOCALE = 'zh-CN';
 

@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/AuthService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Abstractions;
@@ -7,6 +11,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// AuthService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/AuthService.cs）
+/// </summary>
 public class AuthService
 {
     private readonly ISqlSugarClient _db;
@@ -23,6 +30,9 @@ public class AuthService
     private readonly TotpService _totpService;
     private readonly TenantMenuScopeService _tenantMenuScope;
 
+    /// <summary>
+    /// 构造函数：初始化 AuthService 实例及其依赖
+    /// </summary>
     public AuthService(
         ISqlSugarClient db,
         IPasswordHasher passwordHasher,
@@ -53,9 +63,15 @@ public class AuthService
         _onlineSessionService = onlineSessionService;
     }
 
+    /// <summary>
+    /// 获取验证码（AuthService.GetCaptchaAsync）
+    /// </summary>
     public async Task<CaptchaResultDto> GetCaptchaAsync()
         => await _captchaService.CreateResultAsync();
 
+    /// <summary>
+    /// 登录（AuthService.LoginAsync）
+    /// </summary>
     public async Task<LoginResult> LoginAsync(LoginRequest request, string? ip, string? userAgent, string? traceId)
     {
         var account = request.Account.Trim();
@@ -138,6 +154,9 @@ public class AuthService
         return result;
     }
 
+    /// <summary>
+    /// 刷新（AuthService.RefreshAsync）
+    /// </summary>
     public async Task<LoginResult> RefreshAsync(RefreshTokenRequest request)
     {
         var rawToken = request.RefreshToken.Trim();
@@ -189,6 +208,9 @@ public class AuthService
         return await IssueTokensAsync(user, null, null, session.SessionId);
     }
 
+    /// <summary>
+    /// 登录按 OAuth（AuthService.LoginByOAuthAsync）
+    /// </summary>
     public async Task<LoginResult> LoginByOAuthAsync(long userId, string? ip, string? userAgent, string? traceId)
     {
         var user = await _db.Queryable<SysUser>().Where(x => x.Id == userId && !x.IsDeleted).FirstAsync();
@@ -200,6 +222,9 @@ public class AuthService
         return result;
     }
 
+    /// <summary>
+    /// 登录按 Scan（AuthService.LoginByScanAsync）
+    /// </summary>
     public async Task<LoginResult> LoginByScanAsync(long userId, string? ip, string? userAgent, string? traceId)
     {
         var user = await _db.Queryable<SysUser>().Where(x => x.Id == userId && !x.IsDeleted).FirstAsync();
@@ -211,6 +236,9 @@ public class AuthService
         return result;
     }
 
+    /// <summary>
+    /// 登录按 External（AuthService.LoginByExternalAsync）
+    /// </summary>
     public async Task<LoginResult> LoginByExternalAsync(long userId, string? ip, string? userAgent, string? traceId, string successMessage)
     {
         var user = await _db.Queryable<SysUser>().Where(x => x.Id == userId && !x.IsDeleted).FirstAsync();
@@ -222,6 +250,9 @@ public class AuthService
         return result;
     }
 
+    /// <summary>
+    /// Is 密码 Expired（AuthService.IsPasswordExpired）
+    /// </summary>
     private bool IsPasswordExpired(SysUser user)
     {
         var expireDays = _securitySettings.Password.ExpireDays;
@@ -230,12 +261,18 @@ public class AuthService
         return changedAt.AddDays(expireDays) < DateTime.Now;
     }
 
+    /// <summary>
+    /// 退出登录（AuthService.LogoutAsync）
+    /// </summary>
     public async Task LogoutAsync(long userId, string? sessionId)
     {
         await RevokeAllRefreshTokensAsync(userId);
         await _onlineSessionService.RevokeUserSessionsAsync(userId, "您已退出登录", notify: false);
     }
 
+    /// <summary>
+    /// 修改密码（AuthService.ChangePasswordAsync）
+    /// </summary>
     public async Task ChangePasswordAsync(long userId, ChangePasswordRequest request)
     {
         var user = await _db.Queryable<SysUser>()
@@ -277,6 +314,9 @@ public class AuthService
         await _onlineSessionService.RevokeUserSessionsAsync(userId, "密码已修改，请重新登录", notify: false);
     }
 
+    /// <summary>
+    /// 获取个人资料（AuthService.GetProfileAsync）
+    /// </summary>
     public async Task<UserProfileDto> GetProfileAsync(long userId)
     {
         var user = await _db.Queryable<SysUser>()
@@ -355,6 +395,9 @@ public class AuthService
         };
     }
 
+    /// <summary>
+    /// 获取菜单（AuthService.GetMenusAsync）
+    /// </summary>
     public async Task<List<MenuDto>> GetMenusAsync(long userId)
     {
         var user = await _db.Queryable<SysUser>()
@@ -417,6 +460,9 @@ public class AuthService
         return TreeBuilder.BuildMenuTree(menus);
     }
 
+    /// <summary>
+    /// 处理 IssueTokensAsync 相关业务逻辑（AuthService.IssueTokensAsync）
+    /// </summary>
     private async Task<LoginResult> IssueTokensAsync(SysUser user, string? ip, string? userAgent, string? existingSessionId)
     {
         var now = DateTime.Now;
@@ -455,6 +501,9 @@ public class AuthService
         };
     }
 
+    /// <summary>
+    /// 撤销令牌（AuthService.RevokeTokenAsync）
+    /// </summary>
     private async Task RevokeTokenAsync(SysRefreshToken token)
     {
         await _db.Updateable<SysRefreshToken>()
@@ -463,6 +512,9 @@ public class AuthService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 撤销全部刷新 Tokens（AuthService.RevokeAllRefreshTokensAsync）
+    /// </summary>
     private async Task RevokeAllRefreshTokensAsync(long userId)
     {
         await _db.Updateable<SysRefreshToken>()

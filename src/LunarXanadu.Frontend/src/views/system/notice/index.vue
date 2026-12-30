@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/notice/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -159,6 +163,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -174,11 +179,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', type: undefined, status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -198,9 +208,11 @@ const statusOptions = [
   { value: 2, label: '已关闭' },
 ];
 
+// 方法说明：statusLabel —— 状态标签
 function statusLabel(status) {
   return { 0: '草稿', 1: '已发布', 2: '已关闭' }[status] || '未知';
 }
+// 方法说明：statusColor —— 状态颜色
 function statusColor(status) {
   return { 0: 'default', 1: 'green', 2: 'red' }[status] || 'default';
 }
@@ -216,15 +228,20 @@ const columns = [
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：formRef（表单数据 Ref）
 const formRef = ref();
+// 方法说明：emptyForm —— empty 表单数据
 const emptyForm = () => ({ title: '', type: 1, content: '', isPinned: false });
+// 响应式状态/监听：form（表单数据）
 const form = reactive(emptyForm());
 const rules = {
   title: [{ required: true, message: '请输入公告标题', trigger: 'blur' }],
   content: [{ required: true, message: '请输入公告内容', trigger: 'blur' }],
 };
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -244,17 +261,20 @@ async function loadData() {
   }
 }
 
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.type = undefined;
@@ -263,6 +283,7 @@ function handleReset() {
   loadData();
 }
 
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -270,6 +291,7 @@ function openCreate() {
   modal.open = true;
 }
 
+// 方法说明：openEdit —— 打开编辑
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -282,6 +304,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -312,6 +335,7 @@ async function handleSave() {
   }
 }
 
+// 方法说明：handlePublish —— 处理发布
 async function handlePublish(record) {
   try {
     await publishNotice(record.id);
@@ -322,6 +346,7 @@ async function handlePublish(record) {
   }
 }
 
+// 方法说明：handleClose —— 处理关闭
 async function handleClose(record) {
   try {
     await closeNotice(record.id);
@@ -332,6 +357,7 @@ async function handleClose(record) {
   }
 }
 
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除公告「${record.title}」？`,

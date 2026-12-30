@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/sms/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false" title="发送短信">
@@ -29,17 +33,25 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { getSmsConfig, getSmsLogs, sendSms } from '../../../api/operations';
 import { formatTime } from '../../../utils/format';
 
+// 响应式状态/监听：config（配置）
 const config = reactive({ mode: 'Log', signature: 'LunarXanadu' });
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ phone: '', templateCode: 'register', content: '' });
+// 响应式状态/监听：sending
 const sending = ref(false);
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '' });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({ current: 1, pageSize: 10, total: 0, showTotal: (t) => `共 ${t} 条` });
 const columns = [
   { title: '手机号', dataIndex: 'phone', key: 'phone', width: 150 },
@@ -50,7 +62,9 @@ const columns = [
   { title: '发送时间', dataIndex: 'sentTime', key: 'sentTime', width: 165 },
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
 ];
+// 方法说明：loadConfig —— 加载配置
 async function loadConfig() { try { Object.assign(config, (await getSmsConfig()) || {}); } catch {} }
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -58,7 +72,9 @@ async function loadData() {
     rows.value = data.items || []; pagination.total = data.total || 0;
   } catch {} finally { loading.value = false; }
 }
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(p) { pagination.current = p.current; pagination.pageSize = p.pageSize; loadData(); }
+// 方法说明：handleSend —— 处理发送
 async function handleSend() {
   if (!form.phone.trim() || !form.content.trim()) { message.warning('请填写手机号和短信内容'); return; }
   sending.value = true;

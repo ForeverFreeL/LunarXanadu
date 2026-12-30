@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/GuomiSm2.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,8 +22,14 @@ public static class Sm2
     private static readonly BigInteger Gy = FromHex("BC3736A2F4F6779C59BDCEE36B692153D0A9877CC62A474002DF32E52139F0A0");
     private static readonly Point BasePoint = new(Gx, Gy);
 
+    /// <summary>
+    /// Point：记录类型（src/backend/LunarXanadu.Application/Services/GuomiSm2.cs）
+    /// </summary>
     private sealed record Point(BigInteger X, BigInteger Y);
 
+    /// <summary>
+    /// 处理 static 相关业务逻辑（Point.static）
+    /// </summary>
     public static (string PrivateKey, string PublicKey) GenerateKeyPair()
     {
         BigInteger d;
@@ -32,6 +42,9 @@ public static class Sm2
         return (ToHex(d, 32), ToHex(pub.X, 32) + ToHex(pub.Y, 32));
     }
 
+    /// <summary>
+    /// 签名（Point.Sign）
+    /// </summary>
     public static string Sign(byte[] message, string privateKeyHex, string? userId = null)
     {
         var d = ParsePrivateKey(privateKeyHex);
@@ -52,6 +65,9 @@ public static class Sm2
         }
     }
 
+    /// <summary>
+    /// 验证（Point.Verify）
+    /// </summary>
     public static bool Verify(byte[] message, string publicKeyHex, string signatureHex, string? userId = null)
     {
         try
@@ -76,6 +92,9 @@ public static class Sm2
         }
     }
 
+    /// <summary>
+    /// 加密（Point.Encrypt）
+    /// </summary>
     public static string Encrypt(byte[] message, string publicKeyHex)
     {
         var pub = ParsePublicKey(publicKeyHex);
@@ -97,6 +116,9 @@ public static class Sm2
         }
     }
 
+    /// <summary>
+    /// 解密（Point.Decrypt）
+    /// </summary>
     public static byte[] Decrypt(string cipherHex, string privateKeyHex)
     {
         var d = ParsePrivateKey(privateKeyHex);
@@ -128,12 +150,18 @@ public static class Sm2
         return plain;
     }
 
+    /// <summary>
+    /// 处理 ComputeE 相关业务逻辑（Point.ComputeE）
+    /// </summary>
     private static BigInteger ComputeE(byte[] message, Point pub, string? userId)
     {
         var za = ComputeZa(pub, userId);
         return FromBytes(Sm3.Hash(za.Concat(message).ToArray()));
     }
 
+    /// <summary>
+    /// 处理 ComputeZa 相关业务逻辑（Point.ComputeZa）
+    /// </summary>
     private static byte[] ComputeZa(Point pub, string? userId)
     {
         var id = string.IsNullOrEmpty(userId) ? DefaultUserId : userId;
@@ -154,6 +182,9 @@ public static class Sm2
         return Sm3.Hash(data.ToArray());
     }
 
+    /// <summary>
+    /// 处理 Kdf 相关业务逻辑（Point.Kdf）
+    /// </summary>
     private static byte[] Kdf(byte[] input, int length)
     {
         if (length <= 0) return [];
@@ -169,6 +200,9 @@ public static class Sm2
         return output.Take(length).ToArray();
     }
 
+    /// <summary>
+    /// 解析 Private 密钥（Point.ParsePrivateKey）
+    /// </summary>
     private static BigInteger ParsePrivateKey(string privateKeyHex)
     {
         try
@@ -185,6 +219,9 @@ public static class Sm2
         }
     }
 
+    /// <summary>
+    /// 解析 Public 密钥（Point.ParsePublicKey）
+    /// </summary>
     private static Point ParsePublicKey(string publicKeyHex)
     {
         var text = publicKeyHex.Trim();
@@ -203,6 +240,9 @@ public static class Sm2
         }
     }
 
+    /// <summary>
+    /// 处理 static 相关业务逻辑（Point.static）
+    /// </summary>
     private static (BigInteger R, BigInteger S) ParseSignature(string signatureHex)
     {
         var text = signatureHex.Trim();
@@ -211,6 +251,9 @@ public static class Sm2
         return (FromBytes(bytes[..32]), FromBytes(bytes[32..]));
     }
 
+    /// <summary>
+    /// 随机 Scalar（Point.RandomScalar）
+    /// </summary>
     private static BigInteger RandomScalar()
     {
         while (true)
@@ -220,21 +263,33 @@ public static class Sm2
         }
     }
 
+    /// <summary>
+    /// Is 事件 Curve（Point.IsOnCurve）
+    /// </summary>
     private static bool IsOnCurve(Point point)
     {
         if (point.X < 0 || point.X >= P || point.Y < 0 || point.Y >= P) return false;
         return Mod(point.Y * point.Y, P) == Mod(point.X * point.X * point.X + A * point.X + B, P);
     }
 
+    /// <summary>
+    /// 处理 Mod 相关业务逻辑（Point.Mod）
+    /// </summary>
     private static BigInteger Mod(BigInteger value, BigInteger modulus)
     {
         var result = value % modulus;
         return result.Sign < 0 ? result + modulus : result;
     }
 
+    /// <summary>
+    /// 处理 Inverse 相关业务逻辑（Point.Inverse）
+    /// </summary>
     private static BigInteger Inverse(BigInteger value, BigInteger modulus)
         => BigInteger.ModPow(Mod(value, modulus), modulus - 2, modulus);
 
+    /// <summary>
+    /// Point 新增（Point.PointAdd）
+    /// </summary>
     private static Point? PointAdd(Point? left, Point? right)
     {
         if (left is null) return right;
@@ -251,6 +306,9 @@ public static class Sm2
         return new Point(x3, y3);
     }
 
+    /// <summary>
+    /// 处理 Double 相关业务逻辑（Point.Double）
+    /// </summary>
     private static Point? Double(Point point)
     {
         if (point.Y.IsZero) return null;
@@ -260,6 +318,9 @@ public static class Sm2
         return new Point(x3, y3);
     }
 
+    /// <summary>
+    /// 处理 ScalarMult 相关业务逻辑（Point.ScalarMult）
+    /// </summary>
     private static Point? ScalarMult(BigInteger scalar, Point point)
     {
         var k = Mod(scalar, N);
@@ -275,12 +336,21 @@ public static class Sm2
         return result;
     }
 
+    /// <summary>
+    /// 从 Hex（Point.FromHex）
+    /// </summary>
     private static BigInteger FromHex(string hex)
         => new(Convert.FromHexString(hex), isUnsigned: true, isBigEndian: true);
 
+    /// <summary>
+    /// 从 Bytes（Point.FromBytes）
+    /// </summary>
     private static BigInteger FromBytes(byte[] bytes)
         => new(bytes, isUnsigned: true, isBigEndian: true);
 
+    /// <summary>
+    /// 转 Bytes（Point.ToBytes）
+    /// </summary>
     private static byte[] ToBytes(BigInteger value, int length)
     {
         var raw = value.ToByteArray(isUnsigned: true, isBigEndian: true);
@@ -291,6 +361,9 @@ public static class Sm2
         return result;
     }
 
+    /// <summary>
+    /// 转 Hex（Point.ToHex）
+    /// </summary>
     private static string ToHex(BigInteger value, int length)
         => Convert.ToHexString(ToBytes(value, length)).ToLowerInvariant();
 }

@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/FormService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SqlSugar;
@@ -7,6 +11,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// FormService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/FormService.cs）
+/// </summary>
 public class FormService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -19,8 +26,14 @@ public class FormService
 
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 FormService 实例及其依赖
+    /// </summary>
     public FormService(ISqlSugarClient db) => _db = db;
 
+    /// <summary>
+    /// 获取表单分页（FormService.GetFormsPageAsync）
+    /// </summary>
     public async Task<PageResult<FormDefDto>> GetFormsPageAsync(FormDefQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -42,6 +55,9 @@ public class FormService
         };
     }
 
+    /// <summary>
+    /// 获取已启用表单（FormService.GetEnabledFormsAsync）
+    /// </summary>
     public async Task<List<FormDefDto>> GetEnabledFormsAsync()
     {
         var list = await _db.Queryable<SysFormDef>()
@@ -51,8 +67,14 @@ public class FormService
         return list.Select(ToFormDto).ToList();
     }
 
+    /// <summary>
+    /// 获取表单数据（FormService.GetFormAsync）
+    /// </summary>
     public async Task<FormDefDto> GetFormAsync(long id) => ToFormDto(await FindFormAsync(id));
 
+    /// <summary>
+    /// 创建表单数据（FormService.CreateFormAsync）
+    /// </summary>
     public async Task<long> CreateFormAsync(SaveFormDefRequest request, string account)
     {
         var code = request.Code.Trim();
@@ -72,6 +94,9 @@ public class FormService
         return await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新表单数据（FormService.UpdateFormAsync）
+    /// </summary>
     public async Task UpdateFormAsync(long id, SaveFormDefRequest request, string account)
     {
         var entity = await FindFormAsync(id);
@@ -89,6 +114,9 @@ public class FormService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除表单数据（FormService.DeleteFormAsync）
+    /// </summary>
     public async Task DeleteFormAsync(long id, string account)
     {
         _ = await FindFormAsync(id);
@@ -100,6 +128,9 @@ public class FormService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 处理 SubmitAsync 相关业务逻辑（FormService.SubmitAsync）
+    /// </summary>
     public async Task<FormDataDto> SubmitAsync(long formId, JsonElement data, string account, string userName)
     {
         var form = await FindFormAsync(formId);
@@ -121,6 +152,9 @@ public class FormService
         return ToDataDto(entity, form.Name);
     }
 
+    /// <summary>
+    /// 更新数据（FormService.UpdateDataAsync）
+    /// </summary>
     public async Task<FormDataDto> UpdateDataAsync(long id, JsonElement data, string account)
     {
         var entity = await _db.Queryable<SysFormData>()
@@ -136,6 +170,9 @@ public class FormService
         return ToDataDto(entity, form.Name);
     }
 
+    /// <summary>
+    /// 删除数据（FormService.DeleteDataAsync）
+    /// </summary>
     public async Task DeleteDataAsync(long id, string account)
     {
         var entity = await _db.Queryable<SysFormData>()
@@ -195,6 +232,9 @@ public class FormService
         return ($"{form.Code}_data_{DateTime.Now:yyyyMMddHHmmss}.csv", content);
     }
 
+    /// <summary>
+    /// Serialize Validated 数据（FormService.SerializeValidatedData）
+    /// </summary>
     private static string SerializeValidatedData(List<FormFieldDto> fields, JsonElement data)
     {
         if (data.ValueKind != JsonValueKind.Object) throw new BusinessException("提交数据必须是 JSON 对象");
@@ -243,6 +283,9 @@ public class FormService
         return JsonSerializer.Serialize(normalized, JsonOptions);
     }
 
+    /// <summary>
+    /// csv 转义（FormService.CsvEscape）
+    /// </summary>
     private static string CsvEscape(string? value)
     {
         var text = value ?? string.Empty;
@@ -252,6 +295,9 @@ public class FormService
             : text;
     }
 
+    /// <summary>
+    /// 转数据 DTO（FormService.ToDataDto）
+    /// </summary>
     private static FormDataDto ToDataDto(SysFormData entity, string? formName) => new()
     {
         Id = entity.Id,
@@ -264,6 +310,9 @@ public class FormService
         CreateTime = entity.CreateTime
     };
 
+    /// <summary>
+    /// 获取数据分页（FormService.GetDataPageAsync）
+    /// </summary>
     public async Task<PageResult<FormDataDto>> GetDataPageAsync(FormDataQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -299,10 +348,16 @@ public class FormService
         };
     }
 
+    /// <summary>
+    /// 查找表单数据（FormService.FindFormAsync）
+    /// </summary>
     private async Task<SysFormDef> FindFormAsync(long id)
         => await _db.Queryable<SysFormDef>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync()
             ?? throw new BusinessException("表单不存在", 404);
 
+    /// <summary>
+    /// 校验 And 规范化结构（FormService.ValidateAndNormalizeSchema）
+    /// </summary>
     private static List<FormFieldDto> ValidateAndNormalizeSchema(string schemaJson)
     {
         if (string.IsNullOrWhiteSpace(schemaJson)) throw new BusinessException("表单字段定义不能为空");
@@ -337,6 +392,9 @@ public class FormService
         return fields;
     }
 
+    /// <summary>
+    /// 转表单数据 DTO（FormService.ToFormDto）
+    /// </summary>
     private static FormDefDto ToFormDto(SysFormDef x) => new()
     {
         Id = x.Id,

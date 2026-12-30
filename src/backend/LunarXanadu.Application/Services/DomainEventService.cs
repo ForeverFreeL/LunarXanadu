@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/DomainEventService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -5,17 +9,26 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// DomainEventService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/DomainEventService.cs）
+/// </summary>
 public class DomainEventService
 {
     private readonly ISqlSugarClient _db;
     private readonly ShardingSettings _shardingSettings;
 
+    /// <summary>
+    /// 构造函数：初始化 DomainEventService 实例及其依赖
+    /// </summary>
     public DomainEventService(ISqlSugarClient db, ShardingSettings shardingSettings)
     {
         _db = db;
         _shardingSettings = shardingSettings;
     }
 
+    /// <summary>
+    /// 获取 Sharding 状态（DomainEventService.GetShardingStatusAsync）
+    /// </summary>
     public async Task<DomainEventShardingStatusDto> GetShardingStatusAsync()
     {
         var tables = await DomainEventSharding.GetExistingTablesAsync(_db);
@@ -28,6 +41,9 @@ public class DomainEventService
         };
     }
 
+    /// <summary>
+    /// 分页查询（DomainEventService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<DomainEventDto>> GetPageAsync(DomainEventQuery query)
     {
         var keyword = query.Keyword?.Trim();

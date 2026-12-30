@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/db-view/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="dbview-page">
     <a-card class="page-card" :bordered="false">
@@ -106,6 +110,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -120,11 +125,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -145,9 +155,12 @@ const columns = [
   { title: '创建时间', key: 'createTime', width: 160 },
   { title: '操作', key: 'actions', width: 180, fixed: 'right' },
 ];
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ name: '', code: '', sqlDefinition: '', description: '', status: 1 });
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -165,27 +178,32 @@ async function loadData() {
     loading.value = false;
   }
 }
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
   pagination.current = 1;
   loadData();
 }
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, { name: '', code: '', sqlDefinition: '', description: '', status: 1 });
   modal.open = true;
 }
+// 方法说明：openEdit —— 打开编辑
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -198,6 +216,7 @@ function openEdit(record) {
   });
   modal.open = true;
 }
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   if (!form.name.trim() || !form.code.trim() || !form.sqlDefinition.trim()) {
     message.warning('请填写视图名称、编码和查询 SQL');
@@ -227,6 +246,7 @@ async function handleSave() {
     modal.saving = false;
   }
 }
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除数据库视图「${record.name}」？删除后将同时移除数据库中的视图。`,
@@ -244,7 +264,9 @@ function handleDelete(record) {
     },
   });
 }
+// 响应式状态/监听：preview（预览）
 const preview = reactive({ open: false, loading: false, viewName: '', data: null, columns: [], rows: [] });
+// 方法说明：handlePreview —— 处理预览
 async function handlePreview(record) {
   preview.open = true;
   preview.loading = true;

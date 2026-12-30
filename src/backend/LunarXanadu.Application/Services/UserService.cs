@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/UserService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
@@ -9,6 +13,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// UserService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/UserService.cs）
+/// </summary>
 public class UserService
 {
     private readonly ISqlSugarClient _db;
@@ -21,6 +28,9 @@ public class UserService
     private readonly ILogger<UserService> _logger;
     private readonly SecuritySettings _securitySettings;
 
+    /// <summary>
+    /// 构造函数：初始化 UserService 实例及其依赖
+    /// </summary>
     public UserService(
         ISqlSugarClient db,
         IPasswordHasher passwordHasher,
@@ -43,6 +53,9 @@ public class UserService
         _securitySettings = securitySettings;
     }
 
+    /// <summary>
+    /// 分页查询（UserService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<UserDto>> GetPageAsync(UserQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -123,6 +136,9 @@ public class UserService
         };
     }
 
+    /// <summary>
+    /// 获取（UserService.GetAsync）
+    /// </summary>
     public async Task<UserDto> GetAsync(long id)
     {
         var user = await GetEntityAsync(id);
@@ -139,6 +155,9 @@ public class UserService
         return ToDto(user, orgName, roles, positions);
     }
 
+    /// <summary>
+    /// 创建（UserService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(CreateUserRequest request, string currentAccount)
     {
         var account = request.Account.Trim();
@@ -182,6 +201,9 @@ public class UserService
         return userId;
     }
 
+    /// <summary>
+    /// 更新（UserService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, UpdateUserRequest request, long currentUserId, string currentAccount)
     {
         var user = await GetEntityAsync(id);
@@ -229,6 +251,9 @@ public class UserService
         await _permissionService.InvalidateUserAsync(id);
     }
 
+    /// <summary>
+    /// 删除（UserService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, long currentUserId, string currentAccount)
     {
         var user = await GetEntityAsync(id);
@@ -258,6 +283,9 @@ public class UserService
         await _permissionService.InvalidateUserAsync(id);
     }
 
+    /// <summary>
+    /// 重置密码（UserService.ResetPasswordAsync）
+    /// </summary>
     public async Task ResetPasswordAsync(long id, ResetPasswordRequest request, string currentAccount)
     {
         var user = await GetEntityAsync(id);
@@ -278,6 +306,9 @@ public class UserService
         });
     }
 
+    /// <summary>
+    /// Assign 角色（UserService.AssignRolesAsync）
+    /// </summary>
     public async Task AssignRolesAsync(long id, AssignRolesRequest request)
     {
         var user = await GetEntityAsync(id);
@@ -287,6 +318,9 @@ public class UserService
         await _permissionService.InvalidateUserAsync(id);
     }
 
+    /// <summary>
+    /// 更新状态（UserService.UpdateStatusAsync）
+    /// </summary>
     public async Task UpdateStatusAsync(long id, UpdateUserStatusRequest request, long currentUserId, string currentAccount)
     {
         var user = await GetEntityAsync(id);
@@ -317,6 +351,9 @@ public class UserService
         await _permissionService.InvalidateUserAsync(id);
     }
 
+    /// <summary>
+    /// 导出（UserService.ExportAsync）
+    /// </summary>
     public async Task<byte[]> ExportAsync(UserQuery query)
     {
         var queryable = await BuildExportQueryableAsync(query);
@@ -360,6 +397,9 @@ public class UserService
         return _excelService.ExportRows(rows);
     }
 
+    /// <summary>
+    /// 导入（UserService.ImportAsync）
+    /// </summary>
     public async Task<UserImportResultDto> ImportAsync(Stream stream, string fileName, long length, string currentAccount)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -496,6 +536,9 @@ public class UserService
         return result;
     }
 
+    /// <summary>
+    /// 构建导出 Queryable（UserService.BuildExportQueryableAsync）
+    /// </summary>
     private async Task<ISugarQueryable<SysUser>> BuildExportQueryableAsync(UserQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -531,14 +574,23 @@ public class UserService
         return queryable.Where(x => x.Id == currentUserId);
     }
 
+    /// <summary>
+    /// 获取 Cell（UserService.GetCell）
+    /// </summary>
     private static string GetCell(IReadOnlyDictionary<string, object?> row, string key)
         => row.TryGetValue(key, out var value)
             ? Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty
             : string.Empty;
 
+    /// <summary>
+    /// 处理 NullIfWhiteSpace 相关业务逻辑（UserService.NullIfWhiteSpace）
+    /// </summary>
     private static string? NullIfWhiteSpace(string value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    /// <summary>
+    /// 性别 Text（UserService.GenderText）
+    /// </summary>
     private static string GenderText(int gender) => gender switch
     {
         1 => "男",
@@ -546,6 +598,9 @@ public class UserService
         _ => "未知"
     };
 
+    /// <summary>
+    /// 解析性别（UserService.ParseGender）
+    /// </summary>
     private static int ParseGender(string value)
     {
         var text = value.Trim();
@@ -572,6 +627,9 @@ public class UserService
         throw new BusinessException($"性别取值不正确：{text}（可选：未知/男/女 或 0/1/2）");
     }
 
+    /// <summary>
+    /// 解析状态（UserService.ParseStatus）
+    /// </summary>
     private static int ParseStatus(string value)
     {
         var text = value.Trim();
@@ -588,6 +646,9 @@ public class UserService
         throw new BusinessException($"状态取值不正确：{text}（可选：启用/禁用 或 1/0）");
     }
 
+    /// <summary>
+    /// 解析编码编号列表（UserService.ResolveCodeIds）
+    /// </summary>
     private static List<long> ResolveCodeIds(string value, IReadOnlyDictionary<string, long> map, string fieldName)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -612,6 +673,9 @@ public class UserService
         return ids;
     }
 
+    /// <summary>
+    /// 获取实体（UserService.GetEntityAsync）
+    /// </summary>
     private async Task<SysUser> GetEntityAsync(long id)
     {
         var user = await _db.Queryable<SysUser>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync();
@@ -623,6 +687,9 @@ public class UserService
         return user;
     }
 
+    /// <summary>
+    /// 确保用户 Access（UserService.EnsureUserAccessAsync）
+    /// </summary>
     private async Task EnsureUserAccessAsync(SysUser target)
     {
         var currentUserId = _currentUser.RequireUserId();
@@ -645,6 +712,9 @@ public class UserService
         throw new BusinessException("无权操作该用户数据", 403);
     }
 
+    /// <summary>
+    /// 确保机构 Access（UserService.EnsureOrgAccessAsync）
+    /// </summary>
     private async Task EnsureOrgAccessAsync(long? orgId)
     {
         var currentUserId = _currentUser.RequireUserId();
@@ -660,6 +730,9 @@ public class UserService
         }
     }
 
+    /// <summary>
+    /// 校验机构（UserService.ValidateOrgAsync）
+    /// </summary>
     private async Task ValidateOrgAsync(long? orgId)
     {
         if (!orgId.HasValue)
@@ -674,6 +747,9 @@ public class UserService
         }
     }
 
+    /// <summary>
+    /// 规范化角色编号列表（UserService.NormalizeRoleIdsAsync）
+    /// </summary>
     private async Task<List<long>> NormalizeRoleIdsAsync(List<long>? roleIds)
     {
         var ids = (roleIds ?? []).Where(x => x > 0).Distinct().ToList();
@@ -695,6 +771,9 @@ public class UserService
         return ids;
     }
 
+    /// <summary>
+    /// 规范化 Position 编号列表（UserService.NormalizePositionIdsAsync）
+    /// </summary>
     private async Task<List<long>> NormalizePositionIdsAsync(List<long>? positionIds)
     {
         var ids = (positionIds ?? []).Where(x => x > 0).Distinct().ToList();
@@ -716,6 +795,9 @@ public class UserService
         return ids;
     }
 
+    /// <summary>
+    /// Replace 用户角色（UserService.ReplaceUserRolesAsync）
+    /// </summary>
     private async Task ReplaceUserRolesAsync(long userId, List<long> roleIds)
     {
         await _db.Deleteable<SysUserRole>().Where(x => x.UserId == userId).ExecuteCommandAsync();
@@ -735,6 +817,9 @@ public class UserService
         await _db.Insertable(links).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// Replace 用户 Positions（UserService.ReplaceUserPositionsAsync）
+    /// </summary>
     private async Task ReplaceUserPositionsAsync(long userId, List<long> positionIds)
     {
         await _db.Deleteable<SysUserPosition>().Where(x => x.UserId == userId).ExecuteCommandAsync();
@@ -754,6 +839,9 @@ public class UserService
         await _db.Insertable(links).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 撤销用户 Tokens（UserService.RevokeUserTokensAsync）
+    /// </summary>
     private async Task RevokeUserTokensAsync(long userId)
     {
         await _db.Updateable<SysRefreshToken>()
@@ -762,6 +850,9 @@ public class UserService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 加载用户角色（UserService.LoadUserRolesAsync）
+    /// </summary>
     private async Task<Dictionary<long, List<RoleSimpleDto>>> LoadUserRolesAsync(List<long> userIds)
     {
         if (userIds.Count == 0)
@@ -799,12 +890,18 @@ public class UserService
                     .ToList());
     }
 
+    /// <summary>
+    /// 加载角色的用户（UserService.LoadRolesOfUserAsync）
+    /// </summary>
     private async Task<List<RoleSimpleDto>> LoadRolesOfUserAsync(long userId)
     {
         var map = await LoadUserRolesAsync([userId]);
         return map.TryGetValue(userId, out var roles) ? roles : [];
     }
 
+    /// <summary>
+    /// 加载用户 Positions（UserService.LoadUserPositionsAsync）
+    /// </summary>
     private async Task<Dictionary<long, List<PositionSimpleDto>>> LoadUserPositionsAsync(List<long> userIds)
     {
         if (userIds.Count == 0)
@@ -842,12 +939,18 @@ public class UserService
                     .ToList());
     }
 
+    /// <summary>
+    /// 加载 Positions 的用户（UserService.LoadPositionsOfUserAsync）
+    /// </summary>
     private async Task<List<PositionSimpleDto>> LoadPositionsOfUserAsync(long userId)
     {
         var map = await LoadUserPositionsAsync([userId]);
         return map.TryGetValue(userId, out var positions) ? positions : [];
     }
 
+    /// <summary>
+    /// 加载机构 Names（UserService.LoadOrgNamesAsync）
+    /// </summary>
     private async Task<Dictionary<long, string>> LoadOrgNamesAsync(List<long> orgIds)
     {
         if (orgIds.Count == 0)
@@ -862,6 +965,9 @@ public class UserService
         return orgs.ToDictionary(x => x.Id, x => x.Name);
     }
 
+    /// <summary>
+    /// 转换为 DTO（UserService.ToDto）
+    /// </summary>
     private static UserDto ToDto(
         SysUser user,
         string? orgName,
@@ -889,6 +995,9 @@ public class UserService
         PositionIds = positions.Select(x => x.Id).ToList()
     };
 
+    /// <summary>
+    /// Trim 转 Null（UserService.TrimToNull）
+    /// </summary>
     private static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

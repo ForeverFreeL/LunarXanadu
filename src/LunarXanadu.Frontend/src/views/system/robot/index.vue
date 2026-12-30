@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/robot/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false" title="机器人通知">
@@ -26,18 +30,25 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { getRobotConfig, testRobotNotify } from '../../../api/operations';
 
+// 响应式状态/监听：config（配置）
 const config = reactive({ mode: 'Log', dingTalkConfigured: false, weComConfigured: false });
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ channel: 'dingtalk', content: 'LunarXanadu 测试消息' });
+// 响应式状态/监听：sending
 const sending = ref(false);
+// 响应式状态/监听：resultMessage（结果消息）
 const resultMessage = ref('');
 
+// 方法说明：loadConfig —— 加载配置
 async function loadConfig() {
   try { Object.assign(config, (await getRobotConfig()) || {}); } catch {}
 }
+// 方法说明：handleSend —— 处理发送
 async function handleSend() {
   if (!form.content.trim()) { message.warning('请输入消息内容'); return; }
   sending.value = true;

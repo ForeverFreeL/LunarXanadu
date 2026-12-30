@@ -1,11 +1,21 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ServerMonitorService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using LunarXanadu.Core.Dtos;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// ServerMonitorService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ServerMonitorService.cs）
+/// </summary>
 public class ServerMonitorService
 {
+    /// <summary>
+    /// 获取（ServerMonitorService.GetAsync）
+    /// </summary>
     public async Task<ServerMonitorDto> GetAsync(CancellationToken cancellationToken = default)
     {
         var process = Process.GetCurrentProcess();

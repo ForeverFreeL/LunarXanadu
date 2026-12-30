@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ApiJsonService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Data;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -23,12 +27,18 @@ public class ApiJsonService
     private readonly ISqlSugarClient _db;
     private readonly SecuritySettings _securitySettings;
 
+    /// <summary>
+    /// 构造函数：初始化 ApiJsonService 实例及其依赖
+    /// </summary>
     public ApiJsonService(ISqlSugarClient db, SecuritySettings securitySettings)
     {
         _db = db;
         _securitySettings = securitySettings;
     }
 
+    /// <summary>
+    /// 执行（ApiJsonService.ExecuteAsync）
+    /// </summary>
     public async Task<object?> ExecuteAsync(JsonElement request)
     {
         if (request.ValueKind != JsonValueKind.Object) throw new BusinessException("APIJSON 请求体必须是 JSON 对象");
@@ -169,6 +179,9 @@ public class ApiJsonService
         return (where, parameters, $"{orderColumn} {orderDir}", string.Join(", ", selectedColumns.Select(c => allowedColumns.First(x => string.Equals(x, c, StringComparison.OrdinalIgnoreCase)))));
     }
 
+    /// <summary>
+    /// 查询表格数据（ApiJsonService.QueryRows）
+    /// </summary>
     private List<Dictionary<string, object?>> QueryRows(string sql, List<SugarParameter> parameters, int limit, int offset)
     {
         var queryParameters = new List<SugarParameter>(parameters)
@@ -199,6 +212,9 @@ public class ApiJsonService
         return rows;
     }
 
+    /// <summary>
+    /// 获取 Int（ApiJsonService.GetInt）
+    /// </summary>
     private static int GetInt(JsonElement element, string name, int fallback)
         => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var number) ? number : fallback;
 }

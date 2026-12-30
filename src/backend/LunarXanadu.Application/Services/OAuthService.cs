@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/OAuthService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text;
 using System.Text.Json;
 using SqlSugar;
@@ -9,6 +13,9 @@ using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// OAuthService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/OAuthService.cs）
+/// </summary>
 public class OAuthService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -18,6 +25,9 @@ public class OAuthService
     private readonly IPasswordHasher _passwordHasher;
     private readonly AuthService _authService;
 
+    /// <summary>
+    /// 构造函数：初始化 OAuthService 实例及其依赖
+    /// </summary>
     public OAuthService(ISqlSugarClient db, CacheService cache, OAuthSettings settings, IPasswordHasher passwordHasher, AuthService authService)
     {
         _db = db;
@@ -27,9 +37,15 @@ public class OAuthService
         _authService = authService;
     }
 
+    /// <summary>
+    /// 获取提供方（OAuthService.GetProviders）
+    /// </summary>
     public List<OAuthProviderDto> GetProviders()
         => _settings.Providers.Select(x => new OAuthProviderDto { Name = x.Key.ToLowerInvariant(), Enabled = x.Value.Enabled && !string.IsNullOrWhiteSpace(x.Value.ClientId) }).ToList();
 
+    /// <summary>
+    /// 构建授权链接（OAuthService.BuildAuthorizeUrlAsync）
+    /// </summary>
     public async Task<OAuthUrlDto> BuildAuthorizeUrlAsync(string provider)
     {
         var (name, cfg) = GetConfig(provider);
@@ -41,6 +57,9 @@ public class OAuthService
         return new OAuthUrlDto { Url = url };
     }
 
+    /// <summary>
+    /// 回调（OAuthService.CallbackAsync）
+    /// </summary>
     public async Task<LoginResult> CallbackAsync(string provider, string code, string state, string? ip, string? userAgent, string? traceId)
     {
         var (name, cfg) = GetConfig(provider);
@@ -81,6 +100,9 @@ public class OAuthService
         return await LoginByThirdPartyAsync(name, openId, nickname, avatar, ip, userAgent, traceId);
     }
 
+    /// <summary>
+    /// 登录按 Third Party（OAuthService.LoginByThirdPartyAsync）
+    /// </summary>
     public async Task<LoginResult> LoginByThirdPartyAsync(
         string provider,
         string openId,

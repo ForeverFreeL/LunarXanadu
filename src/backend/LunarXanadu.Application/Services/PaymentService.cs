@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/PaymentService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,6 +14,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// PaymentService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/PaymentService.cs）
+/// </summary>
 public class PaymentService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -17,6 +24,9 @@ public class PaymentService
     private readonly PaymentSettings _settings;
     private readonly ILogger<PaymentService> _logger;
 
+    /// <summary>
+    /// 构造函数：初始化 PaymentService 实例及其依赖
+    /// </summary>
     public PaymentService(ISqlSugarClient db, PaymentSettings settings, ILogger<PaymentService> logger)
     {
         _db = db;
@@ -24,6 +34,9 @@ public class PaymentService
         _logger = logger;
     }
 
+    /// <summary>
+    /// 获取配置（PaymentService.GetConfig）
+    /// </summary>
     public PayConfigDto GetConfig() => new()
     {
         Channels =
@@ -45,6 +58,9 @@ public class PaymentService
         ]
     };
 
+    /// <summary>
+    /// 获取订单（PaymentService.GetOrdersAsync）
+    /// </summary>
     public async Task<PageResult<PayOrderDto>> GetOrdersAsync(PayOrderQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -68,8 +84,14 @@ public class PaymentService
         };
     }
 
+    /// <summary>
+    /// 获取订单（PaymentService.GetOrderAsync）
+    /// </summary>
     public async Task<PayOrderDto> GetOrderAsync(long id) => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 创建订单（PaymentService.CreateOrderAsync）
+    /// </summary>
     public async Task<PayOrderDto> CreateOrderAsync(CreatePayOrderRequest request, string account)
     {
         var channel = request.Channel.Trim().ToLowerInvariant();
@@ -115,6 +137,9 @@ public class PaymentService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// 模拟支付（PaymentService.MockPayAsync）
+    /// </summary>
     public async Task<PayOrderDto> MockPayAsync(long id, string account)
     {
         var entity = await FindAsync(id);
@@ -131,6 +156,9 @@ public class PaymentService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// 退款（PaymentService.RefundAsync）
+    /// </summary>
     public async Task<PayOrderDto> RefundAsync(long id, string account)
     {
         var entity = await FindAsync(id);
@@ -186,6 +214,9 @@ public class PaymentService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// 处理微信通知（PaymentService.HandleWechatNotifyAsync）
+    /// </summary>
     public async Task<bool> HandleWechatNotifyAsync(IReadOnlyDictionary<string, string> headers, string body)
     {
         var cfg = _settings.Wechat;
@@ -231,6 +262,9 @@ public class PaymentService
         return true;
     }
 
+    /// <summary>
+    /// 处理支付宝通知（PaymentService.HandleAlipayNotifyAsync）
+    /// </summary>
     public async Task<bool> HandleAlipayNotifyAsync(IReadOnlyDictionary<string, string> form)
     {
         var cfg = _settings.Alipay;
@@ -264,6 +298,9 @@ public class PaymentService
         return true;
     }
 
+    /// <summary>
+    /// 验证支付宝 Signature（PaymentService.VerifyAlipaySignature）
+    /// </summary>
     public bool VerifyAlipaySignature(IDictionary<string, string> parameters)
     {
         var cfg = _settings.Alipay;
@@ -282,6 +319,9 @@ public class PaymentService
         }
     }
 
+    /// <summary>
+    /// 创建微信 Native 订单（PaymentService.CreateWechatNativeOrderAsync）
+    /// </summary>
     private async Task<string> CreateWechatNativeOrderAsync(WechatPaySettings cfg, string outTradeNo, string subject, decimal amount, string account)
     {
         if (string.IsNullOrWhiteSpace(cfg.AppId) || string.IsNullOrWhiteSpace(cfg.MchId)
@@ -302,6 +342,9 @@ public class PaymentService
         return JsonSerializer.Serialize(new { mode = "Real", channel = "wechat", outTradeNo, payUrl = codeUrl }, JsonOptions);
     }
 
+    /// <summary>
+    /// 创建支付宝 Precreate 参数（PaymentService.CreateAlipayPrecreateParams）
+    /// </summary>
     private static string CreateAlipayPrecreateParams(AlipaySettings cfg, string outTradeNo, string subject, decimal amount, string account)
     {
         if (string.IsNullOrWhiteSpace(cfg.AppId) || string.IsNullOrWhiteSpace(cfg.PrivateKeyPem))
@@ -317,6 +360,9 @@ public class PaymentService
         return JsonSerializer.Serialize(new { mode = "Real", channel = "alipay", outTradeNo, payUrl }, JsonOptions);
     }
 
+    /// <summary>
+    /// 构建支付宝查询（PaymentService.BuildAlipayQuery）
+    /// </summary>
     private static string BuildAlipayQuery(AlipaySettings cfg, string method, Dictionary<string, object?> bizContent)
     {
         var parameters = new Dictionary<string, string>
@@ -336,6 +382,9 @@ public class PaymentService
         return content + "&sign=" + Uri.EscapeDataString(sign);
     }
 
+    /// <summary>
+    /// 微信 V3 请求（PaymentService.WechatV3RequestAsync）
+    /// </summary>
     private async Task<string> WechatV3RequestAsync(WechatPaySettings cfg, string method, string path, string jsonBody)
     {
         var nonce = Guid.NewGuid().ToString("N");
@@ -361,6 +410,9 @@ public class PaymentService
         return text;
     }
 
+    /// <summary>
+    /// Mark Paid 从 json（PaymentService.MarkPaidFromJson）
+    /// </summary>
     private async Task MarkPaidFromJson(string json, params string[] transactionIdKeys)
     {
         using var doc = JsonDocument.Parse(json);
@@ -386,6 +438,9 @@ public class PaymentService
         await _db.Updateable(order).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 获取 json String（PaymentService.GetJsonString）
+    /// </summary>
     private static string? GetJsonString(JsonElement element, string name)
     {
         if (element.ValueKind != JsonValueKind.Object) return null;
@@ -398,6 +453,9 @@ public class PaymentService
         return null;
     }
 
+    /// <summary>
+    /// 查找 json Property（PaymentService.FindJsonProperty）
+    /// </summary>
     private static JsonElement? FindJsonProperty(JsonElement element, string name)
     {
         if (element.ValueKind != JsonValueKind.Object) return null;
@@ -409,9 +467,15 @@ public class PaymentService
         return null;
     }
 
+    /// <summary>
+    /// 规范化模式（PaymentService.NormalizeMode）
+    /// </summary>
     private static string NormalizeMode(string? mode)
         => string.Equals(mode, "Real", StringComparison.OrdinalIgnoreCase) ? "Real" : "Mock";
 
+    /// <summary>
+    /// 规范化 Pem（PaymentService.NormalizePem）
+    /// </summary>
     private static string NormalizePem(string input, string label)
     {
         var text = input.Trim().Replace("\\n", "\n");
@@ -419,6 +483,9 @@ public class PaymentService
         return $"-----BEGIN {label}-----\n{text}\n-----END {label}-----";
     }
 
+    /// <summary>
+    /// Rsa 签名（PaymentService.RsaSign）
+    /// </summary>
     private static string RsaSign(string content, string privateKeyPem)
     {
         using var rsa = RSA.Create();
@@ -426,6 +493,9 @@ public class PaymentService
         return Convert.ToBase64String(rsa.SignData(Encoding.UTF8.GetBytes(content), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
     }
 
+    /// <summary>
+    /// Rsa 验证（PaymentService.RsaVerify）
+    /// </summary>
     private static bool RsaVerify(string content, string signatureBase64, string publicKeyPem)
     {
         try
@@ -440,10 +510,16 @@ public class PaymentService
         }
     }
 
+    /// <summary>
+    /// 查找（PaymentService.FindAsync）
+    /// </summary>
     private async Task<SysPayOrder> FindAsync(long id)
         => await _db.Queryable<SysPayOrder>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync()
             ?? throw new BusinessException("支付订单不存在", 404);
 
+    /// <summary>
+    /// 转换为 DTO（PaymentService.ToDto）
+    /// </summary>
     private static PayOrderDto ToDto(SysPayOrder x) => new()
     {
         Id = x.Id,

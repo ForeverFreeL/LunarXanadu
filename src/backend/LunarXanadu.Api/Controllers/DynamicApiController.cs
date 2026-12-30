@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Api/Controllers/DynamicApiController.cs（Web API 控制器、中间件、过滤器与后台服务）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -7,6 +11,9 @@ using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Api.Controllers;
 
+/// <summary>
+/// DynamicApiController：Web API 控制器（src/backend/LunarXanadu.Api/Controllers/DynamicApiController.cs）
+/// </summary>
 [ApiController]
 [Route("api/dynamic")]
 [Authorize]
@@ -14,11 +21,17 @@ public class DynamicApiController : ControllerBase
 {
     private readonly IServiceProvider _serviceProvider;
 
+    /// <summary>
+    /// 构造函数：初始化 DynamicApiController 实例及其依赖
+    /// </summary>
     public DynamicApiController(IServiceProvider serviceProvider)
     {
         _serviceProvider = serviceProvider;
     }
 
+    /// <summary>
+    /// 处理 Catalog 相关业务逻辑（DynamicApiController.Catalog）
+    /// </summary>
     [HttpGet("catalog")]
     public ApiResult<object?> Catalog()
     {
@@ -31,6 +44,9 @@ public class DynamicApiController : ControllerBase
         return ApiResult<object?>.Ok(items);
     }
 
+    /// <summary>
+    /// 调用（DynamicApiController.Invoke）
+    /// </summary>
     [HttpPost("{service}/{methodName}")]
     public async Task<ApiResult<object?>> Invoke(string service, string methodName)
     {
@@ -114,6 +130,9 @@ public class DynamicApiController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// 处理 Discover 相关业务逻辑（DynamicApiController.Discover）
+    /// </summary>
     private static List<Descriptor> Discover()
     {
         var types = typeof(DemoDynamicApiService).Assembly.GetTypes()
@@ -128,5 +147,8 @@ public class DynamicApiController : ControllerBase
                 .ToList())).ToList();
     }
 
+    /// <summary>
+    /// Descriptor：记录类型（src/backend/LunarXanadu.Api/Controllers/DynamicApiController.cs）
+    /// </summary>
     private sealed record Descriptor(Type Type, string Name, List<MethodInfo> Methods);
 }

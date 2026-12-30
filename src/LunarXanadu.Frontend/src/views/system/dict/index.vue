@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/dict/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <a-row :gutter="16">
     <a-col :xs="24" :xl="10">
@@ -192,6 +196,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined } from '@ant-design/icons-vue';
@@ -208,6 +213,7 @@ import {
 import { useUserStore } from '../../../stores/user';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
 const statusOptions = [
@@ -217,9 +223,13 @@ const statusOptions = [
 
 // Types
 const typeLoading = ref(false);
+// 响应式状态/监听：types（类型）
 const types = ref([]);
+// 响应式状态/监听：selectedType（selected 类型）
 const selectedType = ref(null);
+// 响应式状态/监听：typeQuery（类型查询）
 const typeQuery = reactive({ keyword: '', status: undefined });
+// 响应式状态/监听：typePagination（类型分页参数）
 const typePagination = reactive({
   current: 1,
   pageSize: 10,
@@ -236,7 +246,9 @@ const typeColumns = [
 
 // Data
 const dataLoading = ref(false);
+// 响应式状态/监听：dataList（数据列表）
 const dataList = ref([]);
+// 响应式状态/监听：dataKeyword（数据关键字）
 const dataKeyword = ref('');
 const dataColumns = [
   { title: '标签', dataIndex: 'label', key: 'label', width: 120 },
@@ -250,8 +262,11 @@ const dataColumns = [
 
 // Type modal
 const typeModal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：typeFormRef（类型表单数据 Ref）
 const typeFormRef = ref();
+// 方法说明：emptyTypeForm —— empty 类型表单数据
 const emptyTypeForm = () => ({ name: '', code: '', status: 1, remark: '' });
+// 响应式状态/监听：typeForm（类型表单数据）
 const typeForm = reactive(emptyTypeForm());
 const typeRules = {
   name: [{ required: true, message: '请输入字典名称' }],
@@ -263,7 +278,9 @@ const typeRules = {
 
 // Data modal
 const dataModal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：dataFormRef（数据表单数据 Ref）
 const dataFormRef = ref();
+// 方法说明：emptyDataForm —— empty 数据表单数据
 const emptyDataForm = () => ({
   label: '',
   value: '',
@@ -273,12 +290,14 @@ const emptyDataForm = () => ({
   cssClass: '',
   remark: '',
 });
+// 响应式状态/监听：dataForm（数据表单数据）
 const dataForm = reactive(emptyDataForm());
 const dataRules = {
   label: [{ required: true, message: '请输入标签' }],
   value: [{ required: true, message: '请输入值' }],
 };
 
+// 方法说明：loadTypes —— 加载类型
 async function loadTypes() {
   typeLoading.value = true;
   try {
@@ -303,6 +322,7 @@ async function loadTypes() {
   }
 }
 
+// 方法说明：loadDataList —— 加载数据列表
 async function loadDataList() {
   if (!selectedType.value) {
     dataList.value = [];
@@ -322,22 +342,26 @@ async function loadDataList() {
   }
 }
 
+// 方法说明：selectType —— select 类型
 function selectType(record) {
   selectedType.value = record;
   loadDataList();
 }
 
+// 方法说明：handleTypeTableChange —— 处理类型表修改
 function handleTypeTableChange(pager) {
   typePagination.current = pager.current;
   typePagination.pageSize = pager.pageSize;
   loadTypes();
 }
 
+// 方法说明：handleTypeSearch —— 处理类型搜索
 function handleTypeSearch() {
   typePagination.current = 1;
   loadTypes();
 }
 
+// 方法说明：handleTypeReset —— 处理类型重置
 function handleTypeReset() {
   typeQuery.keyword = '';
   typeQuery.status = undefined;
@@ -345,6 +369,7 @@ function handleTypeReset() {
   loadTypes();
 }
 
+// 方法说明：openCreateType —— 打开创建类型
 function openCreateType() {
   typeModal.mode = 'create';
   typeModal.editingId = null;
@@ -352,6 +377,7 @@ function openCreateType() {
   typeModal.open = true;
 }
 
+// 方法说明：openEditType —— 打开编辑类型
 function openEditType(record) {
   typeModal.mode = 'edit';
   typeModal.editingId = record.id;
@@ -364,6 +390,7 @@ function openEditType(record) {
   typeModal.open = true;
 }
 
+// 方法说明：handleSaveType —— 处理保存类型
 async function handleSaveType() {
   try {
     await typeFormRef.value.validate();
@@ -394,6 +421,7 @@ async function handleSaveType() {
   }
 }
 
+// 方法说明：handleDeleteType —— 处理删除类型
 function handleDeleteType(record) {
   Modal.confirm({
     title: `确认删除字典类型「${record.name}」？`,
@@ -416,6 +444,7 @@ function handleDeleteType(record) {
   });
 }
 
+// 方法说明：openCreateData —— 打开创建数据
 function openCreateData() {
   if (!selectedType.value) {
     return;
@@ -426,6 +455,7 @@ function openCreateData() {
   dataModal.open = true;
 }
 
+// 方法说明：openEditData —— 打开编辑数据
 function openEditData(record) {
   dataModal.mode = 'edit';
   dataModal.editingId = record.id;
@@ -441,6 +471,7 @@ function openEditData(record) {
   dataModal.open = true;
 }
 
+// 方法说明：handleSaveData —— 处理保存数据
 async function handleSaveData() {
   if (!selectedType.value) {
     return;
@@ -478,6 +509,7 @@ async function handleSaveData() {
   }
 }
 
+// 方法说明：handleDeleteData —— 处理删除数据
 function handleDeleteData(record) {
   Modal.confirm({
     title: `确认删除字典数据「${record.label}」？`,

@@ -1,3 +1,7 @@
+/**
+ * 文件说明：src/LunarXanadu.Frontend/src/utils/realtime.js
+ * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ */
 import * as signalR from '@microsoft/signalr';
 import { ACCESS_TOKEN_KEY } from '../api/http';
 
@@ -6,6 +10,7 @@ const HUB_URL = import.meta.env.VITE_HUB_URL || '/hubs/notifications';
 let connection = null;
 let startPromise = null;
 
+// 方法说明：isRealtimeActive —— is Realtime 激活状态
 export function isRealtimeActive() {
   if (!connection) {
     return false;
@@ -17,6 +22,7 @@ export function isRealtimeActive() {
   );
 }
 
+// 方法说明：createRealtimeConnection —— 创建 Realtime Connection
 export function createRealtimeConnection(handlers = {}) {
   const conn = new signalR.HubConnectionBuilder()
     .withUrl(HUB_URL, {
@@ -41,6 +47,7 @@ export function createRealtimeConnection(handlers = {}) {
   return conn;
 }
 
+// 方法说明：startRealtimeConnection —— 启动 Realtime Connection
 export function startRealtimeConnection(handlers = {}) {
   if (isRealtimeActive()) {
     return startPromise || Promise.resolve(connection);
@@ -64,6 +71,7 @@ export function startRealtimeConnection(handlers = {}) {
   return startPromise;
 }
 
+// 方法说明：stopRealtimeConnection —— 停止 Realtime Connection
 export async function stopRealtimeConnection() {
   const current = connection;
   connection = null;

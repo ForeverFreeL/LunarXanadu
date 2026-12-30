@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ExcelService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using MiniExcelLibs;
 using LunarXanadu.Core.Common;
 
@@ -6,6 +10,9 @@ namespace LunarXanadu.Application.Services;
 /// <summary>Excel（xlsx）导入导出封装，基于 MiniExcel 流式读写。</summary>
 public sealed class ExcelService
 {
+    /// <summary>
+    /// 导出表格数据（ExcelService.ExportRows）
+    /// </summary>
     public byte[] ExportRows(IEnumerable<IDictionary<string, object?>> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
@@ -15,6 +22,9 @@ public sealed class ExcelService
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// 读取表格数据（ExcelService.ReadRows）
+    /// </summary>
     public List<Dictionary<string, object?>> ReadRows(Stream stream, long maxBytes)
     {
         ArgumentNullException.ThrowIfNull(stream);

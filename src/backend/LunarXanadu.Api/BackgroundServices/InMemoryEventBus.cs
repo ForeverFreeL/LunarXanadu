@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Api/BackgroundServices/InMemoryEventBus.cs（Web API 控制器、中间件、过滤器与后台服务）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text.Json;
 using SqlSugar;
 using LunarXanadu.Application.Services;
@@ -16,6 +20,9 @@ public class InMemoryEventBus : IEventBus
     private readonly LunarXanadu.Application.Services.RabbitMqEventPublisher _rabbitMq;
     private readonly ShardingSettings _shardingSettings;
 
+    /// <summary>
+    /// 构造函数：初始化 InMemoryEventBus 实例及其依赖
+    /// </summary>
     public InMemoryEventBus(
         IServiceScopeFactory scopeFactory,
         ILogger<InMemoryEventBus> logger,
@@ -28,6 +35,9 @@ public class InMemoryEventBus : IEventBus
         _shardingSettings = shardingSettings;
     }
 
+    /// <summary>
+    /// 发布（InMemoryEventBus.PublishAsync）
+    /// </summary>
     public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
     {
         if (@event is null)
@@ -83,6 +93,9 @@ public class InMemoryEventBus : IEventBus
         await _rabbitMq.PublishAsync(eventName, payload);
     }
 
+    /// <summary>
+    /// 处理 Truncate 相关业务逻辑（InMemoryEventBus.Truncate）
+    /// </summary>
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))

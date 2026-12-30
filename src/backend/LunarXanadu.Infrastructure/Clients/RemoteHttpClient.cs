@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Clients/RemoteHttpClient.cs（基础设施：数据库、缓存、迁移、安全实现）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -20,6 +24,9 @@ public sealed class RemoteHttpClient : IHttpClientService
     private readonly ILogger<RemoteHttpClient> _logger;
     private readonly IHttpContextAccessor _httpContextAccessor;
 
+    /// <summary>
+    /// 构造函数：初始化 RemoteHttpClient 实例及其依赖
+    /// </summary>
     public RemoteHttpClient(
         HttpClient client,
         RemoteHttpSettings settings,
@@ -32,18 +39,33 @@ public sealed class RemoteHttpClient : IHttpClientService
         _httpContextAccessor = httpContextAccessor;
     }
 
+    /// <summary>
+    /// 获取（RemoteHttpClient.GetAsync）
+    /// </summary>
     public Task<RemoteRequestResult<T>> GetAsync<T>(string relativePath, CancellationToken cancellationToken = default)
         => SendAsync<T>(HttpMethod.Get, relativePath, null, cancellationToken);
 
+    /// <summary>
+    /// 处理 PostJsonAsync 相关业务逻辑（RemoteHttpClient.PostJsonAsync）
+    /// </summary>
     public Task<RemoteRequestResult<T>> PostJsonAsync<T>(string relativePath, object? body = null, CancellationToken cancellationToken = default)
         => SendAsync<T>(HttpMethod.Post, relativePath, body, cancellationToken);
 
+    /// <summary>
+    /// 处理 PutJsonAsync 相关业务逻辑（RemoteHttpClient.PutJsonAsync）
+    /// </summary>
     public Task<RemoteRequestResult<T>> PutJsonAsync<T>(string relativePath, object? body = null, CancellationToken cancellationToken = default)
         => SendAsync<T>(HttpMethod.Put, relativePath, body, cancellationToken);
 
+    /// <summary>
+    /// 删除（RemoteHttpClient.DeleteAsync）
+    /// </summary>
     public Task<RemoteRequestResult<T>> DeleteAsync<T>(string relativePath, CancellationToken cancellationToken = default)
         => SendAsync<T>(HttpMethod.Delete, relativePath, null, cancellationToken);
 
+    /// <summary>
+    /// 发送（RemoteHttpClient.SendAsync）
+    /// </summary>
     private async Task<RemoteRequestResult<T>> SendAsync<T>(
         HttpMethod method,
         string relativePath,
@@ -151,6 +173,9 @@ public sealed class RemoteHttpClient : IHttpClientService
         }
     }
 
+    /// <summary>
+    /// 确保主机 Allowed（RemoteHttpClient.EnsureHostAllowed）
+    /// </summary>
     private void EnsureHostAllowed(Uri target)
     {
         if (_settings.AllowedHosts.Length == 0)
@@ -166,6 +191,9 @@ public sealed class RemoteHttpClient : IHttpClientService
         }
     }
 
+    /// <summary>
+    /// 处理 Truncate 相关业务逻辑（RemoteHttpClient.Truncate）
+    /// </summary>
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))

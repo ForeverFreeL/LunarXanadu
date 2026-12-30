@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/DbViewService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Data;
 using System.Text.RegularExpressions;
 using SqlSugar;
@@ -7,13 +11,22 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// DbViewService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/DbViewService.cs）
+/// </summary>
 public class DbViewService
 {
     private static readonly Regex ForbiddenKeywordRegex = new(@"\b(insert|update|delete|drop|alter|create|attach|detach|pragma|vacuum|reindex|replace|trigger)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 DbViewService 实例及其依赖
+    /// </summary>
     public DbViewService(ISqlSugarClient db) => _db = db;
 
+    /// <summary>
+    /// 分页查询（DbViewService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<DbViewDto>> GetPageAsync(DbViewQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -35,8 +48,14 @@ public class DbViewService
         };
     }
 
+    /// <summary>
+    /// 获取（DbViewService.GetAsync）
+    /// </summary>
     public async Task<DbViewDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 创建（DbViewService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(SaveDbViewRequest request, string account)
     {
         var code = request.Code.Trim().ToLowerInvariant();
@@ -68,6 +87,9 @@ public class DbViewService
         }
     }
 
+    /// <summary>
+    /// 更新（DbViewService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, SaveDbViewRequest request, string account)
     {
         var entity = await FindAsync(id);
@@ -90,6 +112,9 @@ public class DbViewService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（DbViewService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
         var entity = await FindAsync(id);
@@ -100,6 +125,9 @@ public class DbViewService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 预览（DbViewService.PreviewAsync）
+    /// </summary>
     public async Task<DbViewPreviewDto> PreviewAsync(long id)
     {
         var entity = await FindAsync(id);
@@ -117,12 +145,21 @@ public class DbViewService
         return new DbViewPreviewDto { Id = entity.Id, ViewName = viewName, Columns = columns, Rows = rows, ReturnedCount = rows.Count };
     }
 
+    /// <summary>
+    /// 查找（DbViewService.FindAsync）
+    /// </summary>
     private async Task<SysDbView> FindAsync(long id)
         => await _db.Queryable<SysDbView>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync()
             ?? throw new BusinessException("数据库视图不存在", 404);
 
+    /// <summary>
+    /// 视图名称（DbViewService.ViewName）
+    /// </summary>
     private static string ViewName(string code) => $"view_{code}";
 
+    /// <summary>
+    /// 规范化 SQL（DbViewService.NormalizeSql）
+    /// </summary>
     private static string NormalizeSql(string sql)
     {
         var text = (sql ?? string.Empty).Trim();
@@ -134,6 +171,9 @@ public class DbViewService
         return text;
     }
 
+    /// <summary>
+    /// 转换为 DTO（DbViewService.ToDto）
+    /// </summary>
     private static DbViewDto ToDto(SysDbView x) => new()
     {
         Id = x.Id,

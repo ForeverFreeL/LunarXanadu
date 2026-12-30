@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/SensitiveWordService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -5,15 +9,24 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// SensitiveWordService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/SensitiveWordService.cs）
+/// </summary>
 public class SensitiveWordService
 {
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 SensitiveWordService 实例及其依赖
+    /// </summary>
     public SensitiveWordService(ISqlSugarClient db)
     {
         _db = db;
     }
 
+    /// <summary>
+    /// 分页查询（SensitiveWordService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<SensitiveWordDto>> GetPageAsync(SensitiveWordQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -39,8 +52,14 @@ public class SensitiveWordService
         };
     }
 
+    /// <summary>
+    /// 获取（SensitiveWordService.GetAsync）
+    /// </summary>
     public async Task<SensitiveWordDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 创建（SensitiveWordService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(SaveSensitiveWordRequest request, string account)
     {
         var word = request.Word.Trim();
@@ -62,6 +81,9 @@ public class SensitiveWordService
         return await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新（SensitiveWordService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, SaveSensitiveWordRequest request, string account)
     {
         var entity = await FindAsync(id);
@@ -81,6 +103,9 @@ public class SensitiveWordService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（SensitiveWordService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
@@ -95,6 +120,9 @@ public class SensitiveWordService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 检查（SensitiveWordService.CheckAsync）
+    /// </summary>
     public async Task<SensitiveCheckResultDto> CheckAsync(string text)
     {
         var words = await _db.Queryable<SysSensitiveWord>()
@@ -123,6 +151,9 @@ public class SensitiveWordService
         };
     }
 
+    /// <summary>
+    /// 确保 Clean（SensitiveWordService.EnsureCleanAsync）
+    /// </summary>
     public async Task EnsureCleanAsync(params string?[] texts)
     {
         var content = string.Join("\n", texts.Where(x => !string.IsNullOrWhiteSpace(x)));
@@ -143,6 +174,9 @@ public class SensitiveWordService
         }
     }
 
+    /// <summary>
+    /// 确保 Word Unique（SensitiveWordService.EnsureWordUniqueAsync）
+    /// </summary>
     private async Task EnsureWordUniqueAsync(string word, long? excludeId)
     {
         var exists = await _db.Queryable<SysSensitiveWord>()
@@ -155,6 +189,9 @@ public class SensitiveWordService
         }
     }
 
+    /// <summary>
+    /// 查找（SensitiveWordService.FindAsync）
+    /// </summary>
     private async Task<SysSensitiveWord> FindAsync(long id)
     {
         var entity = await _db.Queryable<SysSensitiveWord>()
@@ -168,12 +205,18 @@ public class SensitiveWordService
         return entity;
     }
 
+    /// <summary>
+    /// 规范化 Text（SensitiveWordService.NormalizeText）
+    /// </summary>
     private static string? NormalizeText(string? value)
     {
         var trimmed = value?.Trim();
         return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
+    /// <summary>
+    /// 转换为 DTO（SensitiveWordService.ToDto）
+    /// </summary>
     private static SensitiveWordDto ToDto(SysSensitiveWord x) => new()
     {
         Id = x.Id,

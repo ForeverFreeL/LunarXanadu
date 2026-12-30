@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/CodeGenService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -20,6 +24,9 @@ public class CodeGenService
     private readonly CodeGenSettings _settings;
     private readonly ILogger<CodeGenService> _logger;
 
+    /// <summary>
+    /// 构造函数：初始化 CodeGenService 实例及其依赖
+    /// </summary>
     public CodeGenService(ISqlSugarClient db, CodeGenSettings settings, ILogger<CodeGenService> logger)
     {
         _db = db;
@@ -27,6 +34,9 @@ public class CodeGenService
         _logger = logger;
     }
 
+    /// <summary>
+    /// 获取表（CodeGenService.GetTablesAsync）
+    /// </summary>
     public async Task<List<CodeGenTableDto>> GetTablesAsync()
     {
         var names = await GetTableNamesAsync();
@@ -45,12 +55,18 @@ public class CodeGenService
         return result;
     }
 
+    /// <summary>
+    /// 获取表格列（CodeGenService.GetColumnsAsync）
+    /// </summary>
     public async Task<List<CodeGenColumnDto>> GetColumnsAsync(string tableName)
     {
         var table = await ResolveTableNameAsync(tableName);
         return await GetColumnsInternalAsync(table);
     }
 
+    /// <summary>
+    /// 获取历史（CodeGenService.GetHistoryAsync）
+    /// </summary>
     public async Task<List<CodeGenHistoryDto>> GetHistoryAsync()
     {
         var items = await _db.Queryable<SysCodegenHistory>()
@@ -69,6 +85,9 @@ public class CodeGenService
         }).ToList();
     }
 
+    /// <summary>
+    /// 生成（CodeGenService.GenerateAsync）
+    /// </summary>
     public async Task<CodeGenResultDto> GenerateAsync(CodeGenRequest request, string currentAccount)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -180,6 +199,9 @@ public class CodeGenService
         };
     }
 
+    /// <summary>
+    /// 写入文件（CodeGenService.WriteFilesAsync）
+    /// </summary>
     private async Task WriteFilesAsync(IEnumerable<CodeGenFileDto> files)
     {
         var root = Path.GetFullPath(_settings.OutputPath);
@@ -212,6 +234,9 @@ public class CodeGenService
         _logger.LogInformation("代码生成文件已写入 OutputPath={OutputPath} FileCount={FileCount}", root, count);
     }
 
+    /// <summary>
+    /// 获取表 Names（CodeGenService.GetTableNamesAsync）
+    /// </summary>
     private async Task<List<string>> GetTableNamesAsync()
     {
         var rows = await _db.Ado.SqlQueryAsync<TableNameRow>(
@@ -219,6 +244,9 @@ public class CodeGenService
         return rows.Select(x => x.Name).Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
     }
 
+    /// <summary>
+    /// 解析表名称（CodeGenService.ResolveTableNameAsync）
+    /// </summary>
     private async Task<string> ResolveTableNameAsync(string tableName)
     {
         if (string.IsNullOrWhiteSpace(tableName))
@@ -236,6 +264,9 @@ public class CodeGenService
         return matched;
     }
 
+    /// <summary>
+    /// 获取表格列 Internal（CodeGenService.GetColumnsInternalAsync）
+    /// </summary>
     private async Task<List<CodeGenColumnDto>> GetColumnsInternalAsync(string tableName)
     {
         var rows = await _db.Ado.SqlQueryAsync<ColumnRow>(
@@ -250,6 +281,9 @@ public class CodeGenService
         }).ToList();
     }
 
+    /// <summary>
+    /// 构建列模型（CodeGenService.BuildColumnModelsAsync）
+    /// </summary>
     private async Task<List<ColumnModel>> BuildColumnModelsAsync(string tableName)
     {
         var columns = await GetColumnsInternalAsync(tableName);
@@ -287,6 +321,9 @@ public class CodeGenService
         return models;
     }
 
+    /// <summary>
+    /// 构建实体（CodeGenService.BuildEntity）
+    /// </summary>
     private static string BuildEntity(string entityName, string tableName, IReadOnlyList<ColumnModel> columns, ColumnModel primaryKey)
     {
         var builder = new StringBuilder();
@@ -309,6 +346,9 @@ public class CodeGenService
         return builder.ToString();
     }
 
+    /// <summary>
+    /// 构建 Dtos（CodeGenService.BuildDtos）
+    /// </summary>
     private static string BuildDtos(string entityName, IReadOnlyList<ColumnModel> columns, ColumnModel primaryKey)
     {
         var builder = new StringBuilder();
@@ -356,6 +396,9 @@ public class CodeGenService
         return builder.ToString();
     }
 
+    /// <summary>
+    /// 构建服务（CodeGenService.BuildService）
+    /// </summary>
     private static string BuildService(string entityName, IReadOnlyList<ColumnModel> columns, ColumnModel primaryKey)
     {
         var stringColumns = columns
@@ -452,6 +495,9 @@ public class CodeGenService
         return builder.ToString();
     }
 
+    /// <summary>
+    /// 构建控制器（CodeGenService.BuildController）
+    /// </summary>
     private static string BuildController(
         string entityName,
         string moduleName,
@@ -518,6 +564,9 @@ public class CodeGenService
         return builder.ToString();
     }
 
+    /// <summary>
+    /// 构建 Frontend 接口（CodeGenService.BuildFrontendApi）
+    /// </summary>
     private static string BuildFrontendApi(string moduleName, string routeSegment)
     {
         return $$"""
@@ -533,6 +582,9 @@ export const remove = (id) => http.delete(`${base}/${id}`);
 """;
     }
 
+    /// <summary>
+    /// 构建 Frontend 视图（CodeGenService.BuildFrontendView）
+    /// </summary>
     private static string BuildFrontendView(
         string entityName,
         IReadOnlyList<ColumnModel> columns,
@@ -695,6 +747,9 @@ onMounted(loadData);
 """;
     }
 
+    /// <summary>
+    /// 构建菜单 SQL（CodeGenService.BuildMenuSql）
+    /// </summary>
     private static string BuildMenuSql(
         string tableName,
         string entityName,
@@ -744,6 +799,9 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
 """;
     }
 
+    /// <summary>
+    /// 映射 C Sharp 类型（CodeGenService.MapCSharpType）
+    /// </summary>
     private static string MapCSharpType(CodeGenColumnDto column)
     {
         var sqlType = (column.DataType ?? string.Empty).ToUpperInvariant();
@@ -785,12 +843,18 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
         return type;
     }
 
+    /// <summary>
+    /// Is Integer 类型（CodeGenService.IsIntegerType）
+    /// </summary>
     private static bool IsIntegerType(string? dataType)
     {
         var sqlType = (dataType ?? string.Empty).ToUpperInvariant();
         return sqlType.Contains("INT");
     }
 
+    /// <summary>
+    /// 解析 String Length（CodeGenService.ParseStringLength）
+    /// </summary>
     private static int? ParseStringLength(string? dataType)
     {
         if (string.IsNullOrWhiteSpace(dataType))
@@ -804,6 +868,9 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
             : null;
     }
 
+    /// <summary>
+    /// 转 Pascal（CodeGenService.ToPascal）
+    /// </summary>
     private static string ToPascal(string name)
     {
         var parts = Regex.Split(name.Trim(), "[^A-Za-z0-9]+")
@@ -833,6 +900,9 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
         return result;
     }
 
+    /// <summary>
+    /// 转 Camel（CodeGenService.ToCamel）
+    /// </summary>
     private static string ToCamel(string name)
     {
         if (string.IsNullOrEmpty(name))
@@ -843,6 +913,9 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
         return char.ToLowerInvariant(name[0]) + name[1..];
     }
 
+    /// <summary>
+    /// 转 Snake（CodeGenService.ToSnake）
+    /// </summary>
     private static string ToSnake(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -882,6 +955,9 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
         return builder.ToString().Trim('_');
     }
 
+    /// <summary>
+    /// 转 Kebab（CodeGenService.ToKebab）
+    /// </summary>
     private static string ToKebab(string name)
     {
         var builder = new StringBuilder();
@@ -913,31 +989,67 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
         return builder.ToString().Trim('-');
     }
 
+    /// <summary>
+    /// 转义 C Sharp（CodeGenService.EscapeCSharp）
+    /// </summary>
     private static string EscapeCSharp(string? value)
         => (value ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
 
+    /// <summary>
+    /// 转义 Js（CodeGenService.EscapeJs）
+    /// </summary>
     private static string EscapeJs(string? value)
         => (value ?? string.Empty).Replace("\\", "\\\\").Replace("'", "\\'");
 
+    /// <summary>
+    /// 转义 Vue（CodeGenService.EscapeVue）
+    /// </summary>
     private static string EscapeVue(string? value)
         => EscapeCSharp(value);
 
+    /// <summary>
+    /// SQL Literal（CodeGenService.SqlLiteral）
+    /// </summary>
     private static string SqlLiteral(string? value)
         => (value ?? string.Empty).Replace("'", "''");
 
+    /// <summary>
+    /// TableNameRow：类型定义（src/backend/LunarXanadu.Application/Services/CodeGenService.cs）
+    /// </summary>
     private sealed class TableNameRow
     {
+        /// <summary>
+        /// Name 属性：名称
+        /// </summary>
         public string Name { get; set; } = string.Empty;
     }
 
+    /// <summary>
+    /// ColumnRow：类型定义（src/backend/LunarXanadu.Application/Services/CodeGenService.cs）
+    /// </summary>
     private sealed class ColumnRow
     {
+        /// <summary>
+        /// Name 属性：名称
+        /// </summary>
         public string Name { get; set; } = string.Empty;
+        /// <summary>
+        /// DataType 属性：数据类型
+        /// </summary>
         public string? DataType { get; set; }
+        /// <summary>
+        /// NotNullFlag 属性：Not Null 标志
+        /// </summary>
         public int NotNullFlag { get; set; }
+        /// <summary>
+        /// PrimaryKey 属性：Primary 密钥
+        /// </summary>
         public int PrimaryKey { get; set; }
     }
 
+    /// <summary>
+    /// ColumnModel：记录类型（src/backend/LunarXanadu.Application/Services/CodeGenService.cs）
+    /// </summary>
     private sealed record ColumnModel(
         CodeGenColumnDto Source,
         string PropertyName,

@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/extension/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="extension-page">
     <a-card class="page-card" :bordered="false">
@@ -153,6 +157,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -164,6 +169,7 @@ import {
 import { getMenuTree } from '../../../api/system';
 import { formatTime } from '../../../utils/format';
 
+// 方法说明：toTreeOptions —— 转树选项列表
 function toTreeOptions(nodes) {
   return (nodes || []).map((item) => ({
     value: item.id,
@@ -172,7 +178,9 @@ function toTreeOptions(nodes) {
   }));
 }
 
+// 响应式状态/监听：activeKey（激活状态密钥）
 const activeKey = ref('tenant');
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
 const statusOptions = [{ value: 1, label: '启用' }, { value: 0, label: '禁用' }];
 const categoryOptions = [
@@ -180,9 +188,12 @@ const categoryOptions = [
   { value: 'mq', label: '消息队列' },
   { value: 'elasticsearch', label: 'Elasticsearch 日志' },
 ];
+// 方法说明：categoryLabel —— 分类标签
 const categoryLabel = (value) => categoryOptions.find((x) => x.value === value)?.label || value;
 
+// 响应式状态/监听：tenants（租户）
 const tenants = ref([]);
+// 响应式状态/监听：tenantQuery（租户查询）
 const tenantQuery = reactive({ keyword: '' });
 const tenantColumns = [
   { title: '租户名称', dataIndex: 'name', key: 'name' },
@@ -193,6 +204,7 @@ const tenantColumns = [
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
   { title: '操作', key: 'actions', width: 130 },
 ];
+// 响应式状态/监听：packages（套餐）
 const packages = ref([]);
 const packageColumns = [
   { title: '套餐名称', dataIndex: 'name', key: 'name' },
@@ -201,6 +213,7 @@ const packageColumns = [
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
   { title: '操作', key: 'actions', width: 130 },
 ];
+// 响应式状态/监听：plugins（插件）
 const plugins = ref([]);
 const pluginColumns = [
   { title: '插件编码', dataIndex: 'code', key: 'code', width: 160 },
@@ -209,7 +222,9 @@ const pluginColumns = [
   { title: '说明', dataIndex: 'description', key: 'description', ellipsis: true },
   { title: '启用', dataIndex: 'enabled', key: 'enabled', width: 90 },
 ];
+// 响应式状态/监听：integrations（集成）
 const integrations = ref([]);
+// 响应式状态/监听：integrationQuery（集成查询）
 const integrationQuery = reactive({ keyword: '', category: undefined });
 const integrationColumns = [
   { title: '配置名称', dataIndex: 'name', key: 'name' },
@@ -220,23 +235,33 @@ const integrationColumns = [
   { title: '操作', key: 'actions', width: 130 },
 ];
 
+// 响应式状态/监听：tenantModal（租户弹窗状态）
 const tenantModal = reactive({ open: false, saving: false, id: null });
+// 响应式状态/监听：tenantForm（租户表单数据）
 const tenantForm = reactive({ name: '', code: '', packageId: null, status: 1, remark: '' });
+// 响应式状态/监听：packageModal（套餐弹窗状态）
 const packageModal = reactive({ open: false, saving: false, id: null });
+// 响应式状态/监听：packageForm（套餐表单数据）
 const packageForm = reactive({ name: '', code: '', description: '', menuIds: [], status: 1 });
+// 响应式状态/监听：menuTreeData（菜单树数据）
 const menuTreeData = ref([]);
+// 方法说明：loadMenuTree —— 加载菜单树
 async function loadMenuTree() {
   try { menuTreeData.value = toTreeOptions(await getMenuTree()); } catch { menuTreeData.value = []; }
 }
+// 响应式状态/监听：integrationModal（集成弹窗状态）
 const integrationModal = reactive({ open: false, saving: false, id: null });
+// 方法说明：emptyIntegrationForm —— empty 集成表单数据
 const emptyIntegrationForm = () => ({
   name: '', category: 'storage', provider: 'local', status: 1, remark: '',
   endpoint: '', accessKey: '', secretKey: '', bucket: 'lunarxanadu', useSsl: false,
   mqHost: 'localhost', mqPort: 5672, mqUserName: 'guest', mqPassword: 'guest', mqVirtualHost: '/', mqExchange: 'lunarxanadu.events', mqQueue: 'lunarxanadu.events',
   esUrl: 'http://localhost:9200', esIndex: 'lunarxanadu-logs', esUserName: '', esPassword: '', esApiKey: '',
 });
+// 响应式状态/监听：integrationForm（集成表单数据）
 const integrationForm = reactive(emptyIntegrationForm());
 
+// 方法说明：loadTenants —— 加载租户
 async function loadTenants() {
   loading.value = true;
   try {
@@ -244,12 +269,15 @@ async function loadTenants() {
     tenants.value = data.items || [];
   } catch {} finally { loading.value = false; }
 }
+// 方法说明：loadPackages —— 加载套餐
 async function loadPackages() {
   try { packages.value = (await getTenantPackages()) || []; } catch { packages.value = []; }
 }
+// 方法说明：loadPlugins —— 加载插件
 async function loadPlugins() {
   try { plugins.value = (await getPlugins())?.items || []; } catch { plugins.value = []; }
 }
+// 方法说明：loadIntegrations —— 加载集成
 async function loadIntegrations() {
   loading.value = true;
   try {
@@ -258,11 +286,13 @@ async function loadIntegrations() {
   } catch {} finally { loading.value = false; }
 }
 
+// 方法说明：openTenant —— 打开租户
 function openTenant(record) {
   tenantModal.id = record?.id || null;
   Object.assign(tenantForm, record ? { name: record.name, code: record.code, packageId: record.packageId, status: record.status, remark: record.remark || '' } : { name: '', code: '', packageId: null, status: 1, remark: '' });
   tenantModal.open = true;
 }
+// 方法说明：saveTenant —— 保存租户
 async function saveTenant() {
   if (!tenantForm.name.trim() || !tenantForm.code.trim()) { message.warning('请填写租户名称和编码'); return; }
   tenantModal.saving = true;
@@ -271,14 +301,17 @@ async function saveTenant() {
     message.success('保存成功'); tenantModal.open = false; loadTenants();
   } catch {} finally { tenantModal.saving = false; }
 }
+// 方法说明：removeTenant —— 移除租户
 function removeTenant(record) {
   Modal.confirm({ title: `确认删除租户「${record.name}」？`, okType: 'danger', onOk: async () => { await deleteTenant(record.id); message.success('删除成功'); loadTenants(); } });
 }
+// 方法说明：openPackage —— 打开套餐
 function openPackage(record) {
   packageModal.id = record?.id || null;
   Object.assign(packageForm, record ? { name: record.name, code: record.code, description: record.description || '', menuIds: record.menuIds || [], status: record.status } : { name: '', code: '', description: '', menuIds: [], status: 1 });
   packageModal.open = true;
 }
+// 方法说明：savePackage —— 保存套餐
 async function savePackage() {
   if (!packageForm.name.trim() || !packageForm.code.trim()) { message.warning('请填写套餐名称和编码'); return; }
   packageModal.saving = true;
@@ -287,12 +320,15 @@ async function savePackage() {
     message.success('保存成功'); packageModal.open = false; loadPackages();
   } catch {} finally { packageModal.saving = false; }
 }
+// 方法说明：removePackage —— 移除套餐
 function removePackage(record) {
   Modal.confirm({ title: `确认删除套餐「${record.name}」？`, okType: 'danger', onOk: async () => { await deleteTenantPackage(record.id); message.success('删除成功'); loadPackages(); } });
 }
+// 方法说明：handleTogglePlugin —— 处理切换插件
 async function handleTogglePlugin(record, checked) {
   try { await togglePlugin(record.id, checked); record.enabled = checked; message.success('操作成功'); } catch {}
 }
+// 方法说明：openIntegration —— 打开集成
 function openIntegration(record) {
   integrationModal.id = record?.id || null;
   Object.assign(integrationForm, emptyIntegrationForm());
@@ -311,6 +347,7 @@ function openIntegration(record) {
   }
   integrationModal.open = true;
 }
+// 方法说明：buildIntegrationConfigJson —— 构建集成配置 json
 function buildIntegrationConfigJson() {
   if (integrationForm.category === 'storage') {
     return JSON.stringify({
@@ -330,6 +367,7 @@ function buildIntegrationConfigJson() {
     userName: integrationForm.esUserName, password: integrationForm.esPassword, apiKey: integrationForm.esApiKey,
   });
 }
+// 方法说明：saveIntegration —— 保存集成
 async function saveIntegration() {
   if (!integrationForm.name.trim() || !integrationForm.provider.trim()) { message.warning('请填写配置名称和 Provider'); return; }
   integrationModal.saving = true;
@@ -346,6 +384,7 @@ async function saveIntegration() {
     message.success('保存成功'); integrationModal.open = false; loadIntegrations();
   } catch {} finally { integrationModal.saving = false; }
 }
+// 方法说明：removeIntegration —— 移除集成
 function removeIntegration(record) {
   Modal.confirm({ title: `确认删除配置「${record.name}」？`, okType: 'danger', onOk: async () => { await deleteIntegration(record.id); message.success('删除成功'); loadIntegrations(); } });
 }

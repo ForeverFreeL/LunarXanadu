@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/pay/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false" title="支付渠道">
@@ -120,6 +124,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -134,8 +139,10 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：channels（渠道）
 const channels = ref([]);
 const channelOptions = [
   { value: 'wechat', label: '微信支付' },
@@ -153,13 +160,18 @@ const statusMap = {
   2: { label: '已退款', color: 'purple' },
   3: { label: '已关闭', color: 'default' },
 };
+// 方法说明：channelMode —— 渠道模式
 function channelMode(channel) {
   return channels.value.find((item) => item.channel === channel)?.mode || 'Mock';
 }
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', channel: undefined, status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -178,6 +190,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
 
+// 方法说明：loadConfig —— 加载配置
 async function loadConfig() {
   try {
     const data = await getPayConfig();
@@ -186,6 +199,7 @@ async function loadConfig() {
     channels.value = [];
   }
 }
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -204,15 +218,18 @@ async function loadData() {
     loading.value = false;
   }
 }
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.channel = undefined;
@@ -221,12 +238,16 @@ function handleReset() {
   loadData();
 }
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false });
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ channel: 'wechat', subject: '', amount: 9.9, remark: '' });
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   Object.assign(form, { channel: 'wechat', subject: '', amount: 9.9, remark: '' });
   modal.open = true;
 }
+// 方法说明：handleCreate —— 处理创建
 async function handleCreate() {
   if (!form.subject.trim()) {
     message.warning('请输入商品标题');
@@ -253,6 +274,7 @@ async function handleCreate() {
     modal.saving = false;
   }
 }
+// 方法说明：handleMockPay —— 处理模拟支付
 async function handleMockPay(record) {
   try {
     await mockPayOrder(record.id);
@@ -262,6 +284,7 @@ async function handleMockPay(record) {
     // 错误提示由拦截器处理。
   }
 }
+// 方法说明：handleRefund —— 处理退款
 function handleRefund(record) {
   Modal.confirm({
     title: `确认对订单 ${record.outTradeNo} 退款 ￥${Number(record.amount).toFixed(2)}？`,
@@ -279,7 +302,9 @@ function handleRefund(record) {
     },
   });
 }
+// 响应式状态/监听：paramsModal（参数弹窗状态）
 const paramsModal = reactive({ open: false, content: '' });
+// 方法说明：showParams —— show 参数
 function showParams(record) {
   let content = record.payParams || '';
   try {

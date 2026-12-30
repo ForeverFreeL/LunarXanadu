@@ -1,7 +1,12 @@
+/**
+ * 文件说明：src/LunarXanadu.Frontend/src/stores/user.js
+ * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ */
 import { defineStore } from 'pinia';
 import * as authApi from '../api/auth';
 import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, TENANT_ID_KEY } from '../api/http';
 
+// 初始化组件/模块：useUserStore —— 使用用户 Store
 export const useUserStore = defineStore('user', {
   state: () => ({
     accessToken: localStorage.getItem(ACCESS_TOKEN_KEY) || '',

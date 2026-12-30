@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/codegen/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div class="codegen-page">
     <a-card class="page-card" :bordered="false" :title="t('codegen.title')">
@@ -136,6 +140,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { ReloadOutlined } from '@ant-design/icons-vue';
@@ -152,19 +157,31 @@ import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
 const localeStore = useLocaleStore();
+// 方法说明：t —— t 的业务/交互处理
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
+// 响应式状态/监听：canGenerate（can 生成）
 const canGenerate = computed(() => userStore.hasPermission('system:codegen:generate'));
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：generating
 const generating = ref(false);
+// 响应式状态/监听：tables（表）
 const tables = ref([]);
+// 响应式状态/监听：columns（表格列）
 const columns = ref([]);
+// 响应式状态/监听：history（历史）
 const history = ref([]);
+// 响应式状态/监听：menus（菜单）
 const menus = ref([]);
+// 响应式状态/监听：result（结果）
 const result = ref(null);
+// 响应式状态/监听：activeFileKey（激活状态文件密钥）
 const activeFileKey = ref('');
+// 响应式状态/监听：tableFilter（表过滤器）
 const tableFilter = ref('');
 
+// 响应式状态/监听：form（表单数据）
 const form = reactive({
   tableName: '',
   entityName: '',
@@ -173,6 +190,7 @@ const form = reactive({
   parentMenuId: undefined,
 });
 
+// 响应式状态/监听：filteredTables（filtered 表）
 const filteredTables = computed(() => {
   const keyword = tableFilter.value.trim().toLowerCase();
   if (!keyword) {
@@ -181,11 +199,13 @@ const filteredTables = computed(() => {
   return tables.value.filter((item) => item.tableName.toLowerCase().includes(keyword));
 });
 
+// 响应式状态/监听：tableColumns（表表格列）
 const tableColumns = computed(() => [
   { title: t('codegen.tableName'), dataIndex: 'tableName', key: 'tableName' },
   { title: t('codegen.columnCount'), dataIndex: 'columnCount', key: 'columnCount', width: 64 },
 ]);
 
+// 响应式状态/监听：columnColumns（列表格列）
 const columnColumns = computed(() => [
   { title: t('codegen.columnName'), dataIndex: 'columnName', key: 'columnName' },
   { title: t('codegen.dataType'), dataIndex: 'dataType', key: 'dataType', width: 110 },
@@ -193,6 +213,7 @@ const columnColumns = computed(() => [
   { title: t('codegen.primaryKey'), dataIndex: 'isPrimaryKey', key: 'isPrimaryKey', width: 70 },
 ]);
 
+// 响应式状态/监听：historyColumns（历史表格列）
 const historyColumns = computed(() => [
   { title: t('codegen.entityName'), dataIndex: 'entityName', key: 'entityName' },
   { title: t('codegen.tableName'), dataIndex: 'tableName', key: 'tableName' },
@@ -201,6 +222,7 @@ const historyColumns = computed(() => [
   { title: t('codegen.historyTime'), dataIndex: 'createTime', key: 'createTime', width: 170 },
 ]);
 
+// 方法说明：buildMenuOptions —— 构建菜单选项列表
 function buildMenuOptions(nodes) {
   return (nodes || [])
     .filter((node) => node.type !== 3)
@@ -211,8 +233,10 @@ function buildMenuOptions(nodes) {
     }));
 }
 
+// 响应式状态/监听：menuTreeSelect（菜单树 Select）
 const menuTreeSelect = computed(() => buildMenuOptions(menus.value));
 
+// 方法说明：findMenuIdByName —— 查找菜单编号按名称
 function findMenuIdByName(nodes, name) {
   for (const node of nodes || []) {
     if (node.name === name) {
@@ -226,16 +250,19 @@ function findMenuIdByName(nodes, name) {
   return undefined;
 }
 
+// 方法说明：customTableRow —— custom 表 Row
 function customTableRow(record) {
   return {
     onClick: () => selectTable(record),
   };
 }
 
+// 方法说明：rowClassName —— row Class 名称
 function rowClassName(record) {
   return record.tableName === form.tableName ? 'selected-row' : '';
 }
 
+// 方法说明：selectTable —— select 表
 async function selectTable(record) {
   form.tableName = record.tableName;
   form.entityName = record.entityNameSuggestion || '';
@@ -246,6 +273,7 @@ async function selectTable(record) {
   }
 }
 
+// 方法说明：reloadAll —— 重载全部
 async function reloadAll() {
   loading.value = true;
   try {
@@ -271,6 +299,7 @@ async function reloadAll() {
   }
 }
 
+// 方法说明：handleGenerate —— 处理生成
 async function handleGenerate() {
   if (!form.tableName) {
     message.warning(t('codegen.selectTableFirst'));
@@ -301,6 +330,7 @@ async function handleGenerate() {
   }
 }
 
+// 方法说明：copyText —— 复制 Text
 async function copyText(text) {
   try {
     if (navigator.clipboard?.writeText) {

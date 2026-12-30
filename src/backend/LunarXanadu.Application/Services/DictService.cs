@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/DictService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Common;
@@ -6,15 +10,24 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// DictService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/DictService.cs）
+/// </summary>
 public class DictService
 {
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 DictService 实例及其依赖
+    /// </summary>
     public DictService(ISqlSugarClient db)
     {
         _db = db;
     }
 
+    /// <summary>
+    /// 获取类型分页（DictService.GetTypesPageAsync）
+    /// </summary>
     public async Task<PageResult<DictTypeDto>> GetTypesPageAsync(DictTypeQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -36,6 +49,9 @@ public class DictService
         };
     }
 
+    /// <summary>
+    /// 获取全部类型（DictService.GetAllTypesAsync）
+    /// </summary>
     public async Task<List<DictTypeDto>> GetAllTypesAsync()
     {
         var types = await _db.Queryable<SysDictType>()
@@ -45,12 +61,18 @@ public class DictService
         return types.Select(ToDto).ToList();
     }
 
+    /// <summary>
+    /// 获取类型（DictService.GetTypeAsync）
+    /// </summary>
     public async Task<DictTypeDto> GetTypeAsync(long id)
     {
         var type = await GetTypeEntityAsync(id);
         return ToDto(type);
     }
 
+    /// <summary>
+    /// 创建类型（DictService.CreateTypeAsync）
+    /// </summary>
     public async Task<long> CreateTypeAsync(CreateDictTypeRequest request, string currentAccount)
     {
         var code = request.Code.Trim();
@@ -72,6 +94,9 @@ public class DictService
         return await _db.Insertable(type).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新类型（DictService.UpdateTypeAsync）
+    /// </summary>
     public async Task UpdateTypeAsync(long id, UpdateDictTypeRequest request, string currentAccount)
     {
         var type = await GetTypeEntityAsync(id);
@@ -102,6 +127,9 @@ public class DictService
         });
     }
 
+    /// <summary>
+    /// 删除类型（DictService.DeleteTypeAsync）
+    /// </summary>
     public async Task DeleteTypeAsync(long id, string currentAccount)
     {
         var type = await GetTypeEntityAsync(id);
@@ -116,6 +144,9 @@ public class DictService
         });
     }
 
+    /// <summary>
+    /// 获取数据列表（DictService.GetDataListAsync）
+    /// </summary>
     public async Task<List<DictDataDto>> GetDataListAsync(DictDataQuery query)
     {
         var typeCode = query.TypeCode.Trim();
@@ -132,12 +163,18 @@ public class DictService
         return list.Select(ToDto).ToList();
     }
 
+    /// <summary>
+    /// 获取数据（DictService.GetDataAsync）
+    /// </summary>
     public async Task<DictDataDto> GetDataAsync(long id)
     {
         var data = await GetDataEntityAsync(id);
         return ToDto(data);
     }
 
+    /// <summary>
+    /// 创建数据（DictService.CreateDataAsync）
+    /// </summary>
     public async Task<long> CreateDataAsync(CreateDictDataRequest request, string currentAccount)
     {
         var typeCode = await EnsureTypeExistsAsync(request.TypeCode);
@@ -164,6 +201,9 @@ public class DictService
         return await _db.Insertable(data).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新数据（DictService.UpdateDataAsync）
+    /// </summary>
     public async Task UpdateDataAsync(long id, UpdateDictDataRequest request, string currentAccount)
     {
         var data = await GetDataEntityAsync(id);
@@ -190,6 +230,9 @@ public class DictService
         await _db.Updateable(data).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除数据（DictService.DeleteDataAsync）
+    /// </summary>
     public async Task DeleteDataAsync(long id, string currentAccount)
     {
         var data = await GetDataEntityAsync(id);
@@ -199,6 +242,9 @@ public class DictService
         await _db.Updateable(data).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 确保类型 Exists（DictService.EnsureTypeExistsAsync）
+    /// </summary>
     private async Task<string> EnsureTypeExistsAsync(string? typeCode)
     {
         var code = typeCode?.Trim() ?? string.Empty;
@@ -211,6 +257,9 @@ public class DictService
         return code;
     }
 
+    /// <summary>
+    /// 获取类型实体（DictService.GetTypeEntityAsync）
+    /// </summary>
     private async Task<SysDictType> GetTypeEntityAsync(long id)
     {
         var type = await _db.Queryable<SysDictType>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync();
@@ -222,6 +271,9 @@ public class DictService
         return type;
     }
 
+    /// <summary>
+    /// 获取数据实体（DictService.GetDataEntityAsync）
+    /// </summary>
     private async Task<SysDictData> GetDataEntityAsync(long id)
     {
         var data = await _db.Queryable<SysDictData>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync();
@@ -233,6 +285,9 @@ public class DictService
         return data;
     }
 
+    /// <summary>
+    /// 转换为 DTO（DictService.ToDto）
+    /// </summary>
     private static DictTypeDto ToDto(SysDictType type) => new()
     {
         Id = type.Id,
@@ -243,6 +298,9 @@ public class DictService
         CreateTime = type.CreateTime
     };
 
+    /// <summary>
+    /// 转换为 DTO（DictService.ToDto）
+    /// </summary>
     private static DictDataDto ToDto(SysDictData data) => new()
     {
         Id = data.Id,
@@ -257,6 +315,9 @@ public class DictService
         CreateTime = data.CreateTime
     };
 
+    /// <summary>
+    /// Trim 转 Null（DictService.TrimToNull）
+    /// </summary>
     private static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

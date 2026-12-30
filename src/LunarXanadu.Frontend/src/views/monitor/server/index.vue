@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/monitor/server/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="server-monitor">
     <a-row :gutter="16">
@@ -70,12 +74,15 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ReloadOutlined } from '@ant-design/icons-vue';
 import { getServerMonitor } from '../../../api/operations';
 import { formatTime } from '../../../utils/format';
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：monitor
 const monitor = reactive({
   machineName: '',
   osDescription: '',
@@ -101,6 +108,7 @@ const diskColumns = [
   { title: '使用率', dataIndex: 'usagePercent', key: 'usagePercent', width: 220 },
 ];
 
+// 响应式状态/监听：uptimeText
 const uptimeText = computed(() => {
   const total = Math.max(0, Math.floor(monitor.uptimeSeconds || 0));
   const days = Math.floor(total / 86400);
@@ -110,6 +118,7 @@ const uptimeText = computed(() => {
   return `${days}天 ${hours}小时 ${minutes}分 ${seconds}秒`;
 });
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {

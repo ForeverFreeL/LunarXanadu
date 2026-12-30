@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Cache/RedisCacheService.cs（基础设施：数据库、缓存、迁移、安全实现）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
@@ -14,6 +18,9 @@ public sealed class RedisCacheService : ICacheService
     private readonly CacheSettings _settings;
     private readonly ILogger<RedisCacheService> _logger;
 
+    /// <summary>
+    /// 构造函数：初始化 RedisCacheService 实例及其依赖
+    /// </summary>
     public RedisCacheService(
         IConnectionMultiplexer connection,
         CacheSettings settings,
@@ -24,6 +31,9 @@ public sealed class RedisCacheService : ICacheService
         _logger = logger;
     }
 
+    /// <summary>
+    /// 获取（RedisCacheService.GetAsync）
+    /// </summary>
     public async Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -44,6 +54,9 @@ public sealed class RedisCacheService : ICacheService
         }
     }
 
+    /// <summary>
+    /// 设置（RedisCacheService.SetAsync）
+    /// </summary>
     public Task SetAsync<T>(string key, T value, TimeSpan? expiry = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -58,12 +71,18 @@ public sealed class RedisCacheService : ICacheService
         return database.StringSetAsync(BuildKey(key), payload, ttl);
     }
 
+    /// <summary>
+    /// 移除（RedisCacheService.RemoveAsync）
+    /// </summary>
     public Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         return _connection.GetDatabase().KeyDeleteAsync(BuildKey(key));
     }
 
+    /// <summary>
+    /// 移除按 Prefix（RedisCacheService.RemoveByPrefixAsync）
+    /// </summary>
     public async Task RemoveByPrefixAsync(string prefix, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
@@ -83,11 +102,17 @@ public sealed class RedisCacheService : ICacheService
         }
     }
 
+    /// <summary>
+    /// 处理 ExistsAsync 相关业务逻辑（RedisCacheService.ExistsAsync）
+    /// </summary>
     public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         return _connection.GetDatabase().KeyExistsAsync(BuildKey(key));
     }
 
+    /// <summary>
+    /// 构建密钥（RedisCacheService.BuildKey）
+    /// </summary>
     private string BuildKey(string key) => $"{_settings.InstanceName}{key}";
 }

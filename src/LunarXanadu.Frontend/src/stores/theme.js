@@ -1,3 +1,7 @@
+/**
+ * 文件说明：src/LunarXanadu.Frontend/src/stores/theme.js
+ * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ */
 import { defineStore } from 'pinia';
 import { theme } from 'ant-design-vue';
 
@@ -46,10 +50,12 @@ export const sidebarTextPresets = [
   { name: '珊瑚红', value: '#ff7875' },
 ];
 
+// 方法说明：isValidColor —— is Valid 颜色
 function isValidColor(value) {
   return typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value);
 }
 
+// 方法说明：loadPrefs —— 加载 Prefs
 function loadPrefs() {
   try {
     const raw = localStorage.getItem(THEME_STORAGE_KEY);
@@ -70,6 +76,7 @@ const initialSiderTextColor = isValidColor(initial.siderTextColor)
   ? initial.siderTextColor
   : DEFAULT_SIDER_TEXT_COLOR;
 
+// 初始化组件/模块：useThemeStore —— 使用 Theme Store
 export const useThemeStore = defineStore('theme', {
   state: () => ({
     mode: initialMode,

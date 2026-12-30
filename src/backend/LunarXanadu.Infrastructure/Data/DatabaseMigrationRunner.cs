@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Data/DatabaseMigrationRunner.cs（基础设施：数据库、缓存、迁移、安全实现）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +19,9 @@ public static class DatabaseMigrationRunner
     private static readonly Regex VersionRegex = new("^V(?<number>\\d+)_.+\\.sql$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Assembly MigrationAssembly = typeof(DatabaseMigrationRunner).Assembly;
 
+    /// <summary>
+    /// 运行（DatabaseMigrationRunner.RunAsync）
+    /// </summary>
     public static async Task<int> RunAsync(ISqlSugarClient db, ILogger logger, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -85,6 +92,9 @@ public static class DatabaseMigrationRunner
         return executed;
     }
 
+    /// <summary>
+    /// 加载 Scripts（DatabaseMigrationRunner.LoadScripts）
+    /// </summary>
     private static List<MigrationScript> LoadScripts()
     {
         var resourceNames = MigrationAssembly.GetManifestResourceNames()
@@ -125,12 +135,18 @@ public static class DatabaseMigrationRunner
             .ToList();
     }
 
+    /// <summary>
+    /// 处理 ComputeChecksum 相关业务逻辑（DatabaseMigrationRunner.ComputeChecksum）
+    /// </summary>
     private static string ComputeChecksum(string sql)
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(sql.Replace("\r\n", "\n")));
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// 处理 SplitStatements 相关业务逻辑（DatabaseMigrationRunner.SplitStatements）
+    /// </summary>
     private static IEnumerable<string> SplitStatements(string sql)
     {
         var builder = new StringBuilder();
@@ -195,11 +211,23 @@ public static class DatabaseMigrationRunner
         }
     }
 
+    /// <summary>
+    /// MigrationHistoryRow：类型定义（src/backend/LunarXanadu.Infrastructure/Data/DatabaseMigrationRunner.cs）
+    /// </summary>
     private sealed class MigrationHistoryRow
     {
+        /// <summary>
+        /// Version 属性：版本
+        /// </summary>
         public string Version { get; set; } = string.Empty;
+        /// <summary>
+        /// Checksum 属性：Checksum
+        /// </summary>
         public string Checksum { get; set; } = string.Empty;
     }
 
+    /// <summary>
+    /// MigrationScript：记录类型（src/backend/LunarXanadu.Infrastructure/Data/DatabaseMigrationRunner.cs）
+    /// </summary>
     private sealed record MigrationScript(string Version, string Name, string FileName, string Sql, string Checksum);
 }

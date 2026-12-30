@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Core/Common/ObjectMapper.cs（核心领域模型、DTO、通用配置与抽象接口）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
@@ -12,18 +16,27 @@ public sealed class ObjectMapper : IObjectMapper
 {
     private static readonly ConcurrentDictionary<(Type Source, Type Destination), PropertyMap[]> Maps = new();
 
+    /// <summary>
+    /// 映射（ObjectMapper.Map）
+    /// </summary>
     public TDestination Map<TDestination>(object source)
     {
         ArgumentNullException.ThrowIfNull(source);
         return (TDestination)MapCore(source, source.GetType(), typeof(TDestination));
     }
 
+    /// <summary>
+    /// 映射（ObjectMapper.Map）
+    /// </summary>
     public TDestination Map<TSource, TDestination>(TSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
         return (TDestination)MapCore(source, typeof(TSource), typeof(TDestination));
     }
 
+    /// <summary>
+    /// 映射列表（ObjectMapper.MapList）
+    /// </summary>
     public List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -41,6 +54,9 @@ public sealed class ObjectMapper : IObjectMapper
         return result;
     }
 
+    /// <summary>
+    /// 映射 Core（ObjectMapper.MapCore）
+    /// </summary>
     private static object MapCore(object source, Type sourceType, Type destinationType)
     {
         if (destinationType.IsAssignableFrom(sourceType))
@@ -77,6 +93,9 @@ public sealed class ObjectMapper : IObjectMapper
         return destination;
     }
 
+    /// <summary>
+    /// 构建映射（ObjectMapper.BuildMap）
+    /// </summary>
     private static PropertyMap[] BuildMap((Type Source, Type Destination) pair)
     {
         var sourceProperties = pair.Source
@@ -103,12 +122,21 @@ public sealed class ObjectMapper : IObjectMapper
         return maps.ToArray();
     }
 
+    /// <summary>
+    /// 构建 Getter（ObjectMapper.BuildGetter）
+    /// </summary>
     private static Func<object, object?> BuildGetter(PropertyInfo property)
         => source => property.GetValue(source);
 
+    /// <summary>
+    /// 构建 Setter（ObjectMapper.BuildSetter）
+    /// </summary>
     private static Action<object, object?> BuildSetter(PropertyInfo property)
         => (target, value) => property.SetValue(target, value);
 
+    /// <summary>
+    /// 转换值（ObjectMapper.ConvertValue）
+    /// </summary>
     private static object? ConvertValue(object value, Type destinationType)
     {
         var targetType = Nullable.GetUnderlyingType(destinationType) ?? destinationType;
@@ -137,6 +165,9 @@ public sealed class ObjectMapper : IObjectMapper
         return Convert.ChangeType(value, targetType, CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// PropertyMap：记录类型（src/backend/LunarXanadu.Core/Common/ObjectMapper.cs）
+    /// </summary>
     private sealed record PropertyMap(
         Type DestinationType,
         Func<object, object?> SourceGetter,

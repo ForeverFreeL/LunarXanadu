@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/PluginMarketService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -5,8 +9,14 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// PluginMarketService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/PluginMarketService.cs）
+/// </summary>
 public class PluginMarketService
 {
+    /// <summary>
+    /// 只读（PluginMarketService.readonly）
+    /// </summary>
     private static readonly (string Code, string Name, string Category, string Author, string Description, string Baseline, string Latest, string Changelog)[] BuiltIns =
     [
         ("approval-suite", "审批流增强包", "协同办公", "LunarXanadu", "审批流扩展：条件分支、比例会签、转交加签与可视化设计器", "1.0.0", "1.2.0", "1.2.0 新增比例通过与条件分支；1.1.0 新增转交/加签"),
@@ -19,8 +29,14 @@ public class PluginMarketService
 
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 PluginMarketService 实例及其依赖
+    /// </summary>
     public PluginMarketService(ISqlSugarClient db) => _db = db;
 
+    /// <summary>
+    /// 确保市场（PluginMarketService.EnsureMarketAsync）
+    /// </summary>
     public async Task EnsureMarketAsync()
     {
         var now = DateTime.Now;
@@ -60,6 +76,9 @@ public class PluginMarketService
         }
     }
 
+    /// <summary>
+    /// 获取列表（PluginMarketService.GetListAsync）
+    /// </summary>
     public async Task<PageResult<PluginMarketItemDto>> GetListAsync(PluginMarketQuery query)
     {
         await EnsureMarketAsync();
@@ -92,6 +111,9 @@ public class PluginMarketService
         };
     }
 
+    /// <summary>
+    /// 安装（PluginMarketService.InstallAsync）
+    /// </summary>
     public async Task<PluginMarketItemDto> InstallAsync(string code, string account)
     {
         await EnsureMarketAsync();
@@ -137,6 +159,9 @@ public class PluginMarketService
         return ToDto(market, plugin);
     }
 
+    /// <summary>
+    /// 处理 UpgradeAsync 相关业务逻辑（PluginMarketService.UpgradeAsync）
+    /// </summary>
     public async Task<PluginMarketItemDto> UpgradeAsync(string code, string account)
     {
         await EnsureMarketAsync();
@@ -167,6 +192,9 @@ public class PluginMarketService
         return ToDto(market, plugin);
     }
 
+    /// <summary>
+    /// 卸载（PluginMarketService.UninstallAsync）
+    /// </summary>
     public async Task UninstallAsync(string code, string account)
     {
         await EnsureMarketAsync();
@@ -184,6 +212,9 @@ public class PluginMarketService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 获取 Versions（PluginMarketService.GetVersionsAsync）
+    /// </summary>
     public async Task<List<PluginVersionDto>> GetVersionsAsync(string code)
     {
         await EnsureMarketAsync();
@@ -204,6 +235,9 @@ public class PluginMarketService
         }).ToList();
     }
 
+    /// <summary>
+    /// 查找市场（PluginMarketService.FindMarketAsync）
+    /// </summary>
     private async Task<SysPluginMarket> FindMarketAsync(string code)
     {
         var normalized = code.Trim().ToLowerInvariant();
@@ -212,6 +246,9 @@ public class PluginMarketService
             .FirstAsync() ?? throw new BusinessException("插件不存在", 404);
     }
 
+    /// <summary>
+    /// 转换为 DTO（PluginMarketService.ToDto）
+    /// </summary>
     private static PluginMarketItemDto ToDto(SysPluginMarket market, SysPlugin? plugin) => new()
     {
         Code = market.Code,

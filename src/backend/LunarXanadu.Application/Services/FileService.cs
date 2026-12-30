@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/FileService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
@@ -8,8 +12,14 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// FileDownloadInfo：记录类型（src/backend/LunarXanadu.Application/Services/FileService.cs）
+/// </summary>
 public sealed record FileDownloadInfo(Stream Stream, string ContentType, string DownloadName);
 
+/// <summary>
+/// FileService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/FileService.cs）
+/// </summary>
 public class FileService
 {
     private readonly ISqlSugarClient _db;

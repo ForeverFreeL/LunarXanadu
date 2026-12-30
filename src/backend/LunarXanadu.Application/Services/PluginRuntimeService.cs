@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/PluginRuntimeService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -15,26 +19,53 @@ namespace LunarXanadu.Application.Services;
 /// <summary>真实外部插件包：安装 zip 包（plugin.json + DLL）、AssemblyLoadContext 加载/卸载、启停与动作调用。</summary>
 public class PluginRuntimeService
 {
+    /// <summary>
+    /// LoadedPlugin：类型定义（src/backend/LunarXanadu.Application/Services/PluginRuntimeService.cs）
+    /// </summary>
     private sealed class LoadedPlugin
     {
+        /// <summary>
+        /// Context 属性：上下文
+        /// </summary>
         public required PluginLoadContext Context { get; init; }
+        /// <summary>
+        /// Instance 属性：实例
+        /// </summary>
         public required ILunarPlugin Instance { get; init; }
+        /// <summary>
+        /// Version 属性：版本
+        /// </summary>
         public required string Version { get; init; }
+        /// <summary>
+        /// EntryType 属性：入口类型
+        /// </summary>
         public required string EntryType { get; init; }
+        /// <summary>
+        /// Directory 属性：Directory
+        /// </summary>
         public required string Directory { get; init; }
     }
 
+    /// <summary>
+    /// PluginLoadContext：类型定义（src/backend/LunarXanadu.Application/Services/PluginRuntimeService.cs）
+    /// </summary>
     private sealed class PluginLoadContext : AssemblyLoadContext
     {
         private readonly string _directory;
         private readonly AssemblyDependencyResolver _resolver;
 
+        /// <summary>
+        /// 构造函数：初始化 PluginLoadContext 实例及其依赖
+        /// </summary>
         public PluginLoadContext(string pluginPath, string directory) : base(isCollectible: true)
         {
             _directory = directory;
             _resolver = new AssemblyDependencyResolver(pluginPath);
         }
 
+        /// <summary>
+        /// 加载（PluginLoadContext.Load）
+        /// </summary>
         protected override Assembly? Load(AssemblyName assemblyName)
         {
             if (string.Equals(assemblyName.Name, typeof(ILunarPlugin).Assembly.GetName().Name, StringComparison.OrdinalIgnoreCase))
@@ -48,6 +79,9 @@ public class PluginRuntimeService
             return File.Exists(local) ? LoadFromAssemblyPath(local) : null;
         }
 
+        /// <summary>
+        /// 加载 Unmanaged Dll（PluginLoadContext.LoadUnmanagedDll）
+        /// </summary>
         protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
         {
             var path = _resolver.ResolveUnmanagedDllToPath(unmanagedDllName);
@@ -61,6 +95,9 @@ public class PluginRuntimeService
     private readonly Dictionary<string, LoadedPlugin> _loaded = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
 
+    /// <summary>
+    /// 插件运行时服务（PluginLoadContext.PluginRuntimeService）
+    /// </summary>
     public PluginRuntimeService(IServiceScopeFactory scopeFactory, PluginsSettings settings, ILogger<PluginRuntimeService> logger)
     {
         _scopeFactory = scopeFactory;
@@ -68,6 +105,9 @@ public class PluginRuntimeService
         _logger = logger;
     }
 
+    /// <summary>
+    /// 加载已启用（PluginLoadContext.LoadEnabledAsync）
+    /// </summary>
     public async Task LoadEnabledAsync()
     {
         try
@@ -95,10 +135,16 @@ public class PluginRuntimeService
         }
     }
 
+    /// <summary>
+    /// 获取 Loaded（PluginLoadContext.GetLoaded）
+    /// </summary>
     public List<LoadedPluginDto> GetLoaded() => _loaded.Values
         .Select(x => new LoadedPluginDto { Code = _loaded.FirstOrDefault(kv => ReferenceEquals(kv.Value, x)).Key, Version = x.Version, EntryType = x.EntryType })
         .ToList();
 
+    /// <summary>
+    /// 安装套餐（PluginLoadContext.InstallPackageAsync）
+    /// </summary>
     public async Task<PluginPackageResultDto> InstallPackageAsync(string packageBase64, string account)
     {
         if (string.IsNullOrWhiteSpace(packageBase64)) throw new BusinessException("插件包内容不能为空");
@@ -221,6 +267,9 @@ public class PluginRuntimeService
         };
     }
 
+    /// <summary>
+    /// 调用（PluginLoadContext.InvokeAsync）
+    /// </summary>
     public async Task<PluginPackageResultDto> InvokeAsync(string code, string action, string? payload)
     {
         var normalized = code.Trim().ToLowerInvariant();
@@ -251,6 +300,9 @@ public class PluginRuntimeService
         }
     }
 
+    /// <summary>
+    /// 设置已启用（PluginLoadContext.SetEnabled）
+    /// </summary>
     public void SetEnabled(SysPlugin plugin, bool enabled)
     {
         if (enabled)
@@ -267,6 +319,9 @@ public class PluginRuntimeService
         }
     }
 
+    /// <summary>
+    /// 卸载套餐（PluginLoadContext.UninstallPackageAsync）
+    /// </summary>
     public async Task UninstallPackageAsync(string code, string account)
     {
         var normalized = code.Trim().ToLowerInvariant();
@@ -302,11 +357,17 @@ public class PluginRuntimeService
         }
     }
 
+    /// <summary>
+    /// 处理 IsLoaded 相关业务逻辑（PluginLoadContext.IsLoaded）
+    /// </summary>
     private bool IsLoaded(string code)
     {
         lock (_lock) return _loaded.ContainsKey(code);
     }
 
+    /// <summary>
+    /// 加载插件（PluginLoadContext.LoadPlugin）
+    /// </summary>
     private void LoadPlugin(SysPlugin plugin)
     {
         var root = Path.GetFullPath(Path.Combine(string.IsNullOrWhiteSpace(_settings.RootPath) ? "Data/plugins" : _settings.RootPath));
@@ -352,6 +413,9 @@ public class PluginRuntimeService
         }
     }
 
+    /// <summary>
+    /// 卸载 Internal（PluginLoadContext.UnloadInternal）
+    /// </summary>
     private void UnloadInternal(string code)
     {
         lock (_lock)
@@ -363,14 +427,38 @@ public class PluginRuntimeService
         }
     }
 
+    /// <summary>
+    /// PluginManifest：类型定义（src/backend/LunarXanadu.Application/Services/PluginRuntimeService.cs）
+    /// </summary>
     private sealed class PluginManifest
     {
+        /// <summary>
+        /// Code 属性：编码
+        /// </summary>
         public string? Code { get; set; }
+        /// <summary>
+        /// Name 属性：名称
+        /// </summary>
         public string? Name { get; set; }
+        /// <summary>
+        /// Version 属性：版本
+        /// </summary>
         public string? Version { get; set; }
+        /// <summary>
+        /// Description 属性：描述
+        /// </summary>
         public string? Description { get; set; }
+        /// <summary>
+        /// EntryType 属性：入口类型
+        /// </summary>
         public string? EntryType { get; set; }
+        /// <summary>
+        /// Assembly 属性：程序集
+        /// </summary>
         public string? Assembly { get; set; }
+        /// <summary>
+        /// Changelog 属性：Changelog
+        /// </summary>
         public string? Changelog { get; set; }
     }
 }

@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/RobotNotifyService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,12 +10,21 @@ using LunarXanadu.Core.Dtos;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// RobotNotifyService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/RobotNotifyService.cs）
+/// </summary>
 public class RobotNotifyService
 {
     private readonly RobotNotifySettings _settings;
 
+    /// <summary>
+    /// 构造函数：初始化 RobotNotifyService 实例及其依赖
+    /// </summary>
     public RobotNotifyService(RobotNotifySettings settings) => _settings = settings;
 
+    /// <summary>
+    /// 获取配置（RobotNotifyService.GetConfig）
+    /// </summary>
     public RobotConfigDto GetConfig() => new()
     {
         Mode = _settings.Mode,
@@ -19,6 +32,9 @@ public class RobotNotifyService
         WeComConfigured = !string.IsNullOrWhiteSpace(_settings.WeComWebhook)
     };
 
+    /// <summary>
+    /// 发送（RobotNotifyService.SendAsync）
+    /// </summary>
     public async Task<RobotTestResultDto> SendAsync(RobotTestRequest request)
     {
         var channel = request.Channel.Trim().ToLowerInvariant();
@@ -61,6 +77,9 @@ public class RobotNotifyService
         return new RobotTestResultDto { Channel = channel, Mode = "Http", Message = "发送成功" };
     }
 
+    /// <summary>
+    /// 签名 Ding Talk（RobotNotifyService.SignDingTalk）
+    /// </summary>
     private static string SignDingTalk(string timestamp, string secret)
     {
         using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));

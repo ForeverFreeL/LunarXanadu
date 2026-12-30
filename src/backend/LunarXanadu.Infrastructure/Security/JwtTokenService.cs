@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Security/JwtTokenService.cs（基础设施：数据库、缓存、迁移、安全实现）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -10,11 +14,17 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Infrastructure.Security;
 
+/// <summary>
+/// JwtTokenService：应用服务/处理器（src/backend/LunarXanadu.Infrastructure/Security/JwtTokenService.cs）
+/// </summary>
 public class JwtTokenService : ITokenService
 {
     private readonly JwtSettings _settings;
     private readonly SigningCredentials _credentials;
 
+    /// <summary>
+    /// 构造函数：初始化 JwtTokenService 实例及其依赖
+    /// </summary>
     public JwtTokenService(JwtSettings settings)
     {
         _settings = settings;
@@ -50,12 +60,18 @@ public class JwtTokenService : ITokenService
         return (accessToken, (int)TimeSpan.FromMinutes(_settings.AccessTokenMinutes).TotalSeconds);
     }
 
+    /// <summary>
+    /// 创建刷新令牌（JwtTokenService.CreateRefreshToken）
+    /// </summary>
     public string CreateRefreshToken()
         => Convert.ToBase64String(RandomNumberGenerator.GetBytes(64))
             .Replace('+', '-')
             .Replace('/', '_')
             .TrimEnd('=');
 
+    /// <summary>
+    /// 哈希刷新令牌（JwtTokenService.HashRefreshToken）
+    /// </summary>
     public string HashRefreshToken(string refreshToken)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken))).ToLowerInvariant();
 }

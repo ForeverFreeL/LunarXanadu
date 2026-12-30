@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ExtensionServices.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -5,16 +9,25 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// TenantService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ExtensionServices.cs）
+/// </summary>
 public class TenantService
 {
     private readonly ISqlSugarClient _db;
     private readonly PermissionService _permissionService;
+    /// <summary>
+    /// 构造函数：初始化 TenantService 实例及其依赖
+    /// </summary>
     public TenantService(ISqlSugarClient db, PermissionService permissionService)
     {
         _db = db;
         _permissionService = permissionService;
     }
 
+    /// <summary>
+    /// 分页查询（TenantService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<TenantDto>> GetPageAsync(TenantQuery q)
     {
         var keyword = q.Keyword?.Trim();
@@ -39,6 +52,9 @@ public class TenantService
         };
     }
 
+    /// <summary>
+    /// 创建租户（TenantService.CreateTenantAsync）
+    /// </summary>
     public async Task<long> CreateTenantAsync(SaveTenantRequest r, string account)
     {
         var code = r.Code.Trim();
@@ -48,6 +64,9 @@ public class TenantService
         return id;
     }
 
+    /// <summary>
+    /// 更新租户（TenantService.UpdateTenantAsync）
+    /// </summary>
     public async Task UpdateTenantAsync(long id, SaveTenantRequest r, string account)
     {
         var e = await _db.Queryable<SysTenant>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("租户不存在", 404);
@@ -58,12 +77,18 @@ public class TenantService
         await _permissionService.InvalidateAllAsync();
     }
 
+    /// <summary>
+    /// 删除租户（TenantService.DeleteTenantAsync）
+    /// </summary>
     public async Task DeleteTenantAsync(long id, string account)
     {
         await _db.Updateable<SysTenant>().SetColumns(x => new SysTenant { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
         await _permissionService.InvalidateAllAsync();
     }
 
+    /// <summary>
+    /// 获取（TenantService.GetAsync）
+    /// </summary>
     public async Task<TenantDto> GetAsync(long id)
     {
         var x = await _db.Queryable<SysTenant>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("租户不存在", 404);
@@ -79,6 +104,9 @@ public class TenantService
         };
     }
 
+    /// <summary>
+    /// 设置 Independent 数据库（TenantService.SetIndependentDatabaseAsync）
+    /// </summary>
     public async Task SetIndependentDatabaseAsync(long id, string? databasePath, string account)
     {
         var entity = await _db.Queryable<SysTenant>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("租户不存在", 404);
@@ -88,10 +116,16 @@ public class TenantService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 获取套餐（TenantService.GetPackagesAsync）
+    /// </summary>
     public async Task<List<TenantPackageDto>> GetPackagesAsync()
         => (await _db.Queryable<SysTenantPackage>().Where(x => !x.IsDeleted).OrderBy(x => x.Id).ToListAsync())
             .Select(x => new TenantPackageDto { Id = x.Id, Name = x.Name, Code = x.Code, Description = x.Description, MenuIds = ParseMenuIds(x.MenuIds), Status = x.Status, CreateTime = x.CreateTime }).ToList();
 
+    /// <summary>
+    /// 创建套餐（TenantService.CreatePackageAsync）
+    /// </summary>
     public async Task<long> CreatePackageAsync(SaveTenantPackageRequest r, string account)
     {
         var code = r.Code.Trim();
@@ -101,6 +135,9 @@ public class TenantService
         return id;
     }
 
+    /// <summary>
+    /// 更新套餐（TenantService.UpdatePackageAsync）
+    /// </summary>
     public async Task UpdatePackageAsync(long id, SaveTenantPackageRequest r, string account)
     {
         var e = await _db.Queryable<SysTenantPackage>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("套餐不存在", 404);
@@ -111,12 +148,21 @@ public class TenantService
         await _permissionService.InvalidateAllAsync();
     }
 
+    /// <summary>
+    /// Serialize 菜单编号列表（TenantService.SerializeMenuIds）
+    /// </summary>
     private static string SerializeMenuIds(IEnumerable<long>? ids)
         => string.Join(',', (ids ?? []).Where(x => x > 0).Distinct());
 
+    /// <summary>
+    /// 解析菜单编号列表（TenantService.ParseMenuIds）
+    /// </summary>
     private static List<long> ParseMenuIds(string? value)
         => string.IsNullOrWhiteSpace(value) ? [] : value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => long.TryParse(x, out var id) ? id : 0).Where(x => x > 0).ToList();
 
+    /// <summary>
+    /// 删除套餐（TenantService.DeletePackageAsync）
+    /// </summary>
     public async Task DeletePackageAsync(long id, string account)
     {
         if (await _db.Queryable<SysTenant>().AnyAsync(x => !x.IsDeleted && x.PackageId == id)) throw new BusinessException("套餐已被租户使用，无法删除");
@@ -125,8 +171,14 @@ public class TenantService
     }
 }
 
+/// <summary>
+/// PluginService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ExtensionServices.cs）
+/// </summary>
 public class PluginService
 {
+    /// <summary>
+    /// 只读（PluginService.readonly）
+    /// </summary>
     private static readonly (string Code, string Name, string Version, string Description)[] BuiltIns =
     [
         ("realtime", "实时通信", "3.0.0", "SignalR 通知、在线用户与强制下线"),
@@ -144,12 +196,18 @@ public class PluginService
     ];
     private readonly ISqlSugarClient _db;
     private readonly PluginRuntimeService _pluginRuntime;
+    /// <summary>
+    /// 构造函数：初始化 PluginService 实例及其依赖
+    /// </summary>
     public PluginService(ISqlSugarClient db, PluginRuntimeService pluginRuntime)
     {
         _db = db;
         _pluginRuntime = pluginRuntime;
     }
 
+    /// <summary>
+    /// 同步（PluginService.SyncAsync）
+    /// </summary>
     public async Task SyncAsync()
     {
         foreach (var p in BuiltIns)
@@ -176,6 +234,9 @@ public class PluginService
         }
     }
 
+    /// <summary>
+    /// 分页查询（PluginService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<PluginDto>> GetPageAsync(PluginQuery q)
     {
         await SyncAsync();
@@ -187,6 +248,9 @@ public class PluginService
         };
     }
 
+    /// <summary>
+    /// 切换（PluginService.ToggleAsync）
+    /// </summary>
     public async Task ToggleAsync(long id, bool enabled, string account)
     {
         var e = await _db.Queryable<SysPlugin>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("插件不存在", 404);
@@ -196,12 +260,21 @@ public class PluginService
     }
 }
 
+/// <summary>
+/// IntegrationConfigService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ExtensionServices.cs）
+/// </summary>
 public class IntegrationConfigService
 {
     private static readonly HashSet<string> Categories = new(StringComparer.OrdinalIgnoreCase) { "storage", "mq", "elasticsearch" };
     private readonly ISqlSugarClient _db;
+    /// <summary>
+    /// 构造函数：初始化 IntegrationConfigService 实例及其依赖
+    /// </summary>
     public IntegrationConfigService(ISqlSugarClient db) => _db = db;
 
+    /// <summary>
+    /// 分页查询（IntegrationConfigService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<IntegrationDto>> GetPageAsync(IntegrationQuery q)
     {
         var keyword = q.Keyword?.Trim();
@@ -215,6 +288,9 @@ public class IntegrationConfigService
         return new PageResult<IntegrationDto> { Items = list.Select(ToDto).ToList(), Total = total, PageIndex = q.NormalizedPageIndex, PageSize = q.NormalizedPageSize };
     }
 
+    /// <summary>
+    /// 获取激活状态（IntegrationConfigService.GetActiveAsync）
+    /// </summary>
     public async Task<IntegrationDto?> GetActiveAsync(string category)
     {
         var row = await _db.Queryable<SysIntegrationConfig>()
@@ -224,6 +300,9 @@ public class IntegrationConfigService
         return row is null ? null : ToDto(row);
     }
 
+    /// <summary>
+    /// 创建（IntegrationConfigService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(SaveIntegrationRequest r, string account)
     {
         Validate(r);
@@ -236,6 +315,9 @@ public class IntegrationConfigService
         return await _db.Insertable(new SysIntegrationConfig { Name = r.Name.Trim(), Category = category, Provider = r.Provider.Trim(), ConfigJson = r.ConfigJson.Trim(), Status = r.Status, Remark = r.Remark?.Trim(), CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新（IntegrationConfigService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, SaveIntegrationRequest r, string account)
     {
         Validate(r);
@@ -250,9 +332,15 @@ public class IntegrationConfigService
         await _db.Updateable(e).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（IntegrationConfigService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string account)
         => await _db.Updateable<SysIntegrationConfig>().SetColumns(x => new SysIntegrationConfig { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
 
+    /// <summary>
+    /// 校验（IntegrationConfigService.Validate）
+    /// </summary>
     private static void Validate(SaveIntegrationRequest r)
     {
         if (!Categories.Contains(r.Category.Trim())) throw new BusinessException("配置分类仅支持 storage、mq、elasticsearch");
@@ -260,6 +348,9 @@ public class IntegrationConfigService
         catch { throw new BusinessException("配置内容不是合法的 JSON"); }
     }
 
+    /// <summary>
+    /// 转换为 DTO（IntegrationConfigService.ToDto）
+    /// </summary>
     private static IntegrationDto ToDto(SysIntegrationConfig x) => new()
     {
         Id = x.Id, Name = x.Name, Category = x.Category, Provider = x.Provider, ConfigJson = x.ConfigJson, Status = x.Status, Remark = x.Remark, CreateBy = x.CreateBy, CreateTime = x.CreateTime

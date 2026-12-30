@@ -3,6 +3,8 @@
     <RootNamespace>LunarXanadu.Api</RootNamespace>
     <AssemblyName>LunarXanadu.Api</AssemblyName>
     <UserSecretsId>lunarxanadu-api-secrets</UserSecretsId>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\LunarXanadu.Core\LunarXanadu.Core.csproj" />

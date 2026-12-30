@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/monitor/event/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="event-page">
     <a-card class="page-card" :bordered="false" title="Elasticsearch 日志检索">
@@ -71,14 +75,19 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import { getDomainEvents, getElasticsearchStatus, searchElasticsearch } from '../../../api/operations';
 import { formatTime } from '../../../utils/format';
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', eventName: '', status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -101,6 +110,7 @@ const columns = [
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
 ];
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -120,17 +130,20 @@ async function loadData() {
   }
 }
 
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.eventName = '';
@@ -139,13 +152,19 @@ function handleReset() {
   loadData();
 }
 
+// 响应式状态/监听：esEnabled（es 已启用）
 const esEnabled = ref(false);
+// 响应式状态/监听：esQuery（es 查询）
 const esQuery = ref('');
+// 响应式状态/监听：esLoading（es 加载状态）
 const esLoading = ref(false);
+// 响应式状态/监听：esResult（es 结果）
 const esResult = ref('');
+// 方法说明：loadEsStatus —— 加载 Es 状态
 async function loadEsStatus() {
   try { esEnabled.value = !!(await getElasticsearchStatus())?.enabled; } catch { esEnabled.value = false; }
 }
+// 方法说明：handleEsSearch —— 处理 Es 搜索
 async function handleEsSearch() {
   esLoading.value = true;
   try {

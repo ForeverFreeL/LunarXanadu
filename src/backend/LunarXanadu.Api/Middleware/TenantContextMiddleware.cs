@@ -1,16 +1,29 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Api/Middleware/TenantContextMiddleware.cs（Web API 控制器、中间件、过滤器与后台服务）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Api.Middleware;
 
+/// <summary>
+/// TenantContextMiddleware：应用服务/处理器（src/backend/LunarXanadu.Api/Middleware/TenantContextMiddleware.cs）
+/// </summary>
 public class TenantContextMiddleware
 {
     private readonly RequestDelegate _next;
 
+    /// <summary>
+    /// 构造函数：初始化 TenantContextMiddleware 实例及其依赖
+    /// </summary>
     public TenantContextMiddleware(RequestDelegate next)
     {
         _next = next;
     }
 
+    /// <summary>
+    /// 调用（TenantContextMiddleware.InvokeAsync）
+    /// </summary>
     public async Task InvokeAsync(HttpContext context)
     {
         var tenantId = 1L;
@@ -44,6 +57,9 @@ public class TenantContextMiddleware
         }
     }
 
+    /// <summary>
+    /// Is 租户 Aware Anonymous 路径（TenantContextMiddleware.IsTenantAwareAnonymousPath）
+    /// </summary>
     private static bool IsTenantAwareAnonymousPath(PathString path)
         => path.StartsWithSegments("/api/auth/login")
            || path.StartsWithSegments("/api/auth/refresh")

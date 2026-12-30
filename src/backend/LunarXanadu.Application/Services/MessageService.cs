@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/MessageService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
@@ -6,6 +10,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// MessageService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/MessageService.cs）
+/// </summary>
 public class MessageService
 {
     private readonly ISqlSugarClient _db;
@@ -13,6 +20,9 @@ public class MessageService
     private readonly SensitiveWordService _sensitiveWordService;
     private readonly IEventBus _eventBus;
 
+    /// <summary>
+    /// 构造函数：初始化 MessageService 实例及其依赖
+    /// </summary>
     public MessageService(
         ISqlSugarClient db,
         IRealtimeNotifier notifier,
@@ -25,6 +35,9 @@ public class MessageService
         _eventBus = eventBus;
     }
 
+    /// <summary>
+    /// 获取 My 分页（MessageService.GetMyPageAsync）
+    /// </summary>
     public async Task<PageResult<MessageDto>> GetMyPageAsync(long userId, MyMessageQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -48,11 +61,17 @@ public class MessageService
         };
     }
 
+    /// <summary>
+    /// 获取 Unread 数量（MessageService.GetUnreadCountAsync）
+    /// </summary>
     public async Task<int> GetUnreadCountAsync(long userId)
         => await _db.Queryable<SysMessage>()
             .Where(x => !x.IsDeleted && x.ReceiverId == userId && !x.IsRead)
             .CountAsync();
 
+    /// <summary>
+    /// Mark 读取（MessageService.MarkReadAsync）
+    /// </summary>
     public async Task<MessageDto> MarkReadAsync(long id, long userId)
     {
         var entity = await FindOwnMessageAsync(id, userId);
@@ -74,6 +93,9 @@ public class MessageService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// Mark 全部读取（MessageService.MarkAllReadAsync）
+    /// </summary>
     public async Task<int> MarkAllReadAsync(long userId)
     {
         var now = DateTime.Now;
@@ -87,6 +109,9 @@ public class MessageService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除 My 消息（MessageService.DeleteMyMessageAsync）
+    /// </summary>
     public async Task DeleteMyMessageAsync(long id, long userId)
     {
         _ = await FindOwnMessageAsync(id, userId);
@@ -100,6 +125,9 @@ public class MessageService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 获取 Receivers（MessageService.GetReceiversAsync）
+    /// </summary>
     public async Task<List<MessageReceiverDto>> GetReceiversAsync(string? keyword)
     {
         var key = keyword?.Trim();
@@ -118,6 +146,9 @@ public class MessageService
             .ToListAsync();
     }
 
+    /// <summary>
+    /// 发送（MessageService.SendAsync）
+    /// </summary>
     public async Task<int> SendAsync(SendMessageRequest request, long senderId, string senderAccount, string senderName)
     {
         var receiverIds = (request.ReceiverIds ?? [])
@@ -188,6 +219,9 @@ public class MessageService
         return messages.Count;
     }
 
+    /// <summary>
+    /// 查找 Own 消息（MessageService.FindOwnMessageAsync）
+    /// </summary>
     private async Task<SysMessage> FindOwnMessageAsync(long id, long userId)
     {
         var entity = await _db.Queryable<SysMessage>()
@@ -206,6 +240,9 @@ public class MessageService
         return entity;
     }
 
+    /// <summary>
+    /// 转换为 DTO（MessageService.ToDto）
+    /// </summary>
     private static MessageDto ToDto(SysMessage x) => new()
     {
         Id = x.Id,

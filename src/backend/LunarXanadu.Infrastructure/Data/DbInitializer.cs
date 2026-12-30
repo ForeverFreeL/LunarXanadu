@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Data/DbInitializer.cs（基础设施：数据库、缓存、迁移、安全实现）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,11 +14,23 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Infrastructure.Data;
 
+/// <summary>
+/// DbInitializer：应用服务/处理器（src/backend/LunarXanadu.Infrastructure/Data/DbInitializer.cs）
+/// </summary>
 public static class DbInitializer
 {
+    /// <summary>
+    /// DefaultAdminAccount 字段：Default 管理员账号
+    /// </summary>
     public const string DefaultAdminAccount = "admin";
+    /// <summary>
+    /// DefaultAdminPassword 字段：Default 管理员密码
+    /// </summary>
     public const string DefaultAdminPassword = "Admin@123456";
 
+    /// <summary>
+    /// 初始化（DbInitializer.InitializeAsync）
+    /// </summary>
     public static async Task InitializeAsync(IServiceProvider serviceProvider)
     {
         using var scope = serviceProvider.CreateScope();
@@ -112,6 +128,9 @@ public static class DbInitializer
         await EnsureV14SeedAsync(db);
     }
 
+    /// <summary>
+    /// 确保 V14 种子（DbInitializer.EnsureV14SeedAsync）
+    /// </summary>
     private static async Task EnsureV14SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -229,6 +248,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V13 种子（DbInitializer.EnsureV13SeedAsync）
+    /// </summary>
     private static async Task EnsureV13SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -287,6 +309,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V12 种子（DbInitializer.EnsureV12SeedAsync）
+    /// </summary>
     private static async Task EnsureV12SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -378,6 +403,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V11 种子（DbInitializer.EnsureV11SeedAsync）
+    /// </summary>
     private static async Task EnsureV11SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -457,6 +485,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V10 种子（DbInitializer.EnsureV10SeedAsync）
+    /// </summary>
     private static async Task EnsureV10SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -498,6 +529,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V9 种子（DbInitializer.EnsureV9SeedAsync）
+    /// </summary>
     private static async Task EnsureV9SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -541,6 +575,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V8 种子（DbInitializer.EnsureV8SeedAsync）
+    /// </summary>
     private static async Task EnsureV8SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -613,6 +650,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V7 种子（DbInitializer.EnsureV7SeedAsync）
+    /// </summary>
     private static async Task EnsureV7SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -699,6 +739,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V6 种子（DbInitializer.EnsureV6SeedAsync）
+    /// </summary>
     private static async Task EnsureV6SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -849,6 +892,9 @@ public static class DbInitializer
             }
     }
 
+    /// <summary>
+    /// 确保 V5 种子（DbInitializer.EnsureV5SeedAsync）
+    /// </summary>
     private static async Task EnsureV5SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -1018,6 +1064,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V4 种子（DbInitializer.EnsureV4SeedAsync）
+    /// </summary>
     private static async Task EnsureV4SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -1203,6 +1252,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V3 种子（DbInitializer.EnsureV3SeedAsync）
+    /// </summary>
     private static async Task EnsureV3SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -1383,6 +1435,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 确保 V2 种子（DbInitializer.EnsureV2SeedAsync）
+    /// </summary>
     private static async Task EnsureV2SeedAsync(ISqlSugarClient db)
     {
         var now = DateTime.Now;
@@ -1695,6 +1750,9 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>
+    /// 种子（DbInitializer.SeedAsync）
+    /// </summary>
     private static async Task SeedAsync(ISqlSugarClient db, IPasswordHasher passwordHasher)
     {
         var now = DateTime.Now;

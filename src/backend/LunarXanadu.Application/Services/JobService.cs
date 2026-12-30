@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/JobService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Application.Common;
@@ -8,6 +12,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// JobService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/JobService.cs）
+/// </summary>
 public class JobService
 {
     private readonly ISqlSugarClient _db;
@@ -15,6 +22,9 @@ public class JobService
     private readonly ILogger<JobService> _logger;
     private readonly Dictionary<string, ITaskHandler> _handlers;
 
+    /// <summary>
+    /// 构造函数：初始化 JobService 实例及其依赖
+    /// </summary>
     public JobService(
         ISqlSugarClient db,
         IEventBus eventBus,
@@ -27,12 +37,18 @@ public class JobService
         _handlers = handlers.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 获取 Handlers（JobService.GetHandlers）
+    /// </summary>
     public List<TaskHandlerDto> GetHandlers()
         => _handlers.Values
             .OrderBy(x => x.Name)
             .Select(x => new TaskHandlerDto { Name = x.Name, Description = x.Description })
             .ToList();
 
+    /// <summary>
+    /// 预览 Cron（JobService.PreviewCron）
+    /// </summary>
     public CronPreviewDto PreviewCron(string cron)
     {
         var schedule = CronSchedule.Parse(cron);
@@ -49,6 +65,9 @@ public class JobService
         };
     }
 
+    /// <summary>
+    /// 分页查询（JobService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<JobDto>> GetPageAsync(JobQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -73,8 +92,14 @@ public class JobService
         };
     }
 
+    /// <summary>
+    /// 获取（JobService.GetAsync）
+    /// </summary>
     public async Task<JobDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 创建（JobService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(SaveJobRequest request, string account)
     {
         ValidateHandler(request.Handler);
@@ -98,6 +123,9 @@ public class JobService
         return await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新（JobService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, SaveJobRequest request, string account)
     {
         var entity = await FindAsync(id);
@@ -118,6 +146,9 @@ public class JobService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（JobService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
@@ -134,6 +165,9 @@ public class JobService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 设置状态（JobService.SetStatusAsync）
+    /// </summary>
     public async Task SetStatusAsync(long id, int status, string account)
     {
         var entity = await FindAsync(id);
@@ -151,6 +185,9 @@ public class JobService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 运行（JobService.RunAsync）
+    /// </summary>
     public async Task<JobLogDto> RunAsync(long id, string account, CancellationToken cancellationToken = default)
     {
         var job = await FindAsync(id);
@@ -158,6 +195,9 @@ public class JobService
         return ToLogDto(log);
     }
 
+    /// <summary>
+    /// 获取日志（JobService.GetLogsAsync）
+    /// </summary>
     public async Task<PageResult<JobLogDto>> GetLogsAsync(JobLogQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -183,6 +223,9 @@ public class JobService
         };
     }
 
+    /// <summary>
+    /// 执行 Due Jobs（JobService.ExecuteDueJobsAsync）
+    /// </summary>
     public async Task ExecuteDueJobsAsync(CancellationToken cancellationToken = default)
     {
         var now = DateTime.Now;
@@ -208,6 +251,9 @@ public class JobService
         }
     }
 
+    /// <summary>
+    /// 执行任务（JobService.ExecuteJobAsync）
+    /// </summary>
     private async Task<SysJobLog> ExecuteJobAsync(
         SysJob job,
         string trigger,
@@ -284,6 +330,9 @@ public class JobService
         return log;
     }
 
+    /// <summary>
+    /// 校验处理器（JobService.ValidateHandler）
+    /// </summary>
     private void ValidateHandler(string handler)
     {
         var name = handler?.Trim() ?? string.Empty;
@@ -293,9 +342,15 @@ public class JobService
         }
     }
 
+    /// <summary>
+    /// Require Next 运行（JobService.RequireNextRun）
+    /// </summary>
     private static DateTime RequireNextRun(CronSchedule schedule, DateTime from)
         => schedule.GetNextOccurrence(from) ?? throw new BusinessException("Cron 表达式在未来 5 年内没有可执行时间");
 
+    /// <summary>
+    /// 查找（JobService.FindAsync）
+    /// </summary>
     private async Task<SysJob> FindAsync(long id)
     {
         var entity = await _db.Queryable<SysJob>()
@@ -309,12 +364,18 @@ public class JobService
         return entity;
     }
 
+    /// <summary>
+    /// 规范化 Text（JobService.NormalizeText）
+    /// </summary>
     private static string? NormalizeText(string? value)
     {
         var trimmed = value?.Trim();
         return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
+    /// <summary>
+    /// 处理 Truncate 相关业务逻辑（JobService.Truncate）
+    /// </summary>
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))
@@ -325,6 +386,9 @@ public class JobService
         return value.Length <= maxLength ? value : value[..maxLength];
     }
 
+    /// <summary>
+    /// 转换为 DTO（JobService.ToDto）
+    /// </summary>
     private static JobDto ToDto(SysJob x) => new()
     {
         Id = x.Id,
@@ -342,6 +406,9 @@ public class JobService
         UpdateTime = x.UpdateTime
     };
 
+    /// <summary>
+    /// 转日志 DTO（JobService.ToLogDto）
+    /// </summary>
     private static JobLogDto ToLogDto(SysJobLog x) => new()
     {
         Id = x.Id,

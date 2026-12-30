@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：mobile/pages/login/index.vue
+  功能概述：uni-app 移动端页面与公共请求封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <view class="page login-page">
     <view class="login-header">
@@ -28,6 +32,7 @@
 </template>
 
 <script>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { httpPost } from '../../common/request';
 import { setAuth } from '../../common/auth';
 

@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/IntegrationRuntimeConfig.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -7,8 +11,14 @@ using LunarXanadu.Core.Dtos;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// IntegrationJson：类型定义（src/backend/LunarXanadu.Application/Services/IntegrationRuntimeConfig.cs）
+/// </summary>
 public static class IntegrationJson
 {
+    /// <summary>
+    /// 解析（IntegrationJson.Parse）
+    /// </summary>
     public static JsonElement? Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
@@ -23,6 +33,9 @@ public static class IntegrationJson
         }
     }
 
+    /// <summary>
+    /// 获取 String（IntegrationJson.GetString）
+    /// </summary>
     public static string? GetString(JsonElement? el, string name)
     {
         if (el is null) return null;
@@ -32,6 +45,9 @@ public static class IntegrationJson
         return null;
     }
 
+    /// <summary>
+    /// 获取 Bool（IntegrationJson.GetBool）
+    /// </summary>
     public static bool GetBool(JsonElement? el, string name, bool fallback)
     {
         if (el is null) return fallback;
@@ -41,6 +57,9 @@ public static class IntegrationJson
         return fallback;
     }
 
+    /// <summary>
+    /// 获取 Int（IntegrationJson.GetInt）
+    /// </summary>
     public static int GetInt(JsonElement? el, string name, int fallback)
     {
         if (el is null) return fallback;
@@ -51,6 +70,9 @@ public static class IntegrationJson
     }
 }
 
+/// <summary>
+/// DynamicFileStorageProvider：应用服务/处理器（src/backend/LunarXanadu.Application/Services/IntegrationRuntimeConfig.cs）
+/// </summary>
 public class DynamicFileStorageProvider : IFileStorageProvider
 {
     private readonly FileStorageSettings _fallback;
@@ -59,6 +81,9 @@ public class DynamicFileStorageProvider : IFileStorageProvider
     private IFileStorageProvider? _current;
     private string _signature = string.Empty;
 
+    /// <summary>
+    /// 构造函数：初始化 DynamicFileStorageProvider 实例及其依赖
+    /// </summary>
     public DynamicFileStorageProvider(FileStorageSettings fallback, IntegrationConfigService configService, ILogger<DynamicFileStorageProvider> logger)
     {
         _fallback = fallback;
@@ -66,26 +91,41 @@ public class DynamicFileStorageProvider : IFileStorageProvider
         _logger = logger;
     }
 
+    /// <summary>
+    /// Name 属性：名称
+    /// </summary>
     public string Name => _current?.Name ?? "local";
 
+    /// <summary>
+    /// 保存（DynamicFileStorageProvider.SaveAsync）
+    /// </summary>
     public async Task SaveAsync(string storagePath, Stream stream, string contentType, long length, CancellationToken cancellationToken = default)
     {
         var provider = await ResolveAsync();
         await provider.SaveAsync(storagePath, stream, contentType, length, cancellationToken);
     }
 
+    /// <summary>
+    /// 打开读取（DynamicFileStorageProvider.OpenReadAsync）
+    /// </summary>
     public async Task<Stream> OpenReadAsync(string storagePath, CancellationToken cancellationToken = default)
     {
         var provider = await ResolveAsync();
         return await provider.OpenReadAsync(storagePath, cancellationToken);
     }
 
+    /// <summary>
+    /// 删除（DynamicFileStorageProvider.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(string storagePath, CancellationToken cancellationToken = default)
     {
         var provider = await ResolveAsync();
         await provider.DeleteAsync(storagePath, cancellationToken);
     }
 
+    /// <summary>
+    /// 解析（DynamicFileStorageProvider.ResolveAsync）
+    /// </summary>
     private async Task<IFileStorageProvider> ResolveAsync()
     {
         var cfg = await _configService.GetActiveAsync("storage");

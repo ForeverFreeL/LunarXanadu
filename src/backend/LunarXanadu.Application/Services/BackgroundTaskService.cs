@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/BackgroundTaskService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
@@ -7,6 +11,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// BackgroundTaskService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/BackgroundTaskService.cs）
+/// </summary>
 public class BackgroundTaskService
 {
     private readonly ISqlSugarClient _db;
@@ -15,6 +22,9 @@ public class BackgroundTaskService
     private readonly ILogger<BackgroundTaskService> _logger;
     private readonly Dictionary<string, ITaskHandler> _handlers;
 
+    /// <summary>
+    /// 构造函数：初始化 BackgroundTaskService 实例及其依赖
+    /// </summary>
     public BackgroundTaskService(
         ISqlSugarClient db,
         IBackgroundTaskQueue queue,
@@ -29,12 +39,18 @@ public class BackgroundTaskService
         _handlers = handlers.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 获取 Handlers（BackgroundTaskService.GetHandlers）
+    /// </summary>
     public List<TaskHandlerDto> GetHandlers()
         => _handlers.Values
             .OrderBy(x => x.Name)
             .Select(x => new TaskHandlerDto { Name = x.Name, Description = x.Description })
             .ToList();
 
+    /// <summary>
+    /// 分页查询（BackgroundTaskService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<BackgroundTaskDto>> GetPageAsync(BackgroundTaskQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -60,8 +76,14 @@ public class BackgroundTaskService
         };
     }
 
+    /// <summary>
+    /// 获取（BackgroundTaskService.GetAsync）
+    /// </summary>
     public async Task<BackgroundTaskDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 创建（BackgroundTaskService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(CreateBackgroundTaskRequest request, string account)
     {
         var taskType = request.TaskType.Trim();
@@ -84,6 +106,9 @@ public class BackgroundTaskService
         return id;
     }
 
+    /// <summary>
+    /// 取消（BackgroundTaskService.CancelAsync）
+    /// </summary>
     public async Task CancelAsync(long id, string account)
     {
         var entity = await FindAsync(id);
@@ -109,6 +134,9 @@ public class BackgroundTaskService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 重试（BackgroundTaskService.RetryAsync）
+    /// </summary>
     public async Task RetryAsync(long id, string account)
     {
         var entity = await FindAsync(id);
@@ -136,6 +164,9 @@ public class BackgroundTaskService
         }
     }
 
+    /// <summary>
+    /// Requeue 待处理（BackgroundTaskService.RequeuePendingAsync）
+    /// </summary>
     public async Task RequeuePendingAsync(CancellationToken cancellationToken = default)
     {
         var taskIds = await _db.Queryable<SysBackgroundTask>()
@@ -149,6 +180,9 @@ public class BackgroundTaskService
         }
     }
 
+    /// <summary>
+    /// 执行任务（BackgroundTaskService.ExecuteTaskAsync）
+    /// </summary>
     public async Task ExecuteTaskAsync(long taskId, CancellationToken cancellationToken = default)
     {
         var task = await _db.Queryable<SysBackgroundTask>()
@@ -214,6 +248,9 @@ public class BackgroundTaskService
         }
     }
 
+    /// <summary>
+    /// Mark 失败（BackgroundTaskService.MarkFailedAsync）
+    /// </summary>
     private async Task MarkFailedAsync(SysBackgroundTask task, string error, DateTime startedAt)
     {
         var finishedAt = DateTime.Now;
@@ -229,6 +266,9 @@ public class BackgroundTaskService
         await PublishFinishedAsync(task, false, error, finishedAt);
     }
 
+    /// <summary>
+    /// 发布 Finished（BackgroundTaskService.PublishFinishedAsync）
+    /// </summary>
     private async Task PublishFinishedAsync(SysBackgroundTask task, bool success, string? error, DateTime finishedAt)
     {
         try
@@ -248,6 +288,9 @@ public class BackgroundTaskService
         }
     }
 
+    /// <summary>
+    /// 查找（BackgroundTaskService.FindAsync）
+    /// </summary>
     private async Task<SysBackgroundTask> FindAsync(long id)
     {
         var entity = await _db.Queryable<SysBackgroundTask>()
@@ -261,6 +304,9 @@ public class BackgroundTaskService
         return entity;
     }
 
+    /// <summary>
+    /// 处理 Truncate 相关业务逻辑（BackgroundTaskService.Truncate）
+    /// </summary>
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))
@@ -271,6 +317,9 @@ public class BackgroundTaskService
         return value.Length <= maxLength ? value : value[..maxLength];
     }
 
+    /// <summary>
+    /// 转换为 DTO（BackgroundTaskService.ToDto）
+    /// </summary>
     private static BackgroundTaskDto ToDto(SysBackgroundTask x) => new()
     {
         Id = x.Id,

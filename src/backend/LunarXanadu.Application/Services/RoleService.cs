@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/RoleService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Common;
@@ -6,17 +10,26 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// RoleService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/RoleService.cs）
+/// </summary>
 public class RoleService
 {
     private readonly ISqlSugarClient _db;
     private readonly PermissionService _permissionService;
 
+    /// <summary>
+    /// 构造函数：初始化 RoleService 实例及其依赖
+    /// </summary>
     public RoleService(ISqlSugarClient db, PermissionService permissionService)
     {
         _db = db;
         _permissionService = permissionService;
     }
 
+    /// <summary>
+    /// 分页查询（RoleService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<RoleDto>> GetPageAsync(RoleQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -39,6 +52,9 @@ public class RoleService
         };
     }
 
+    /// <summary>
+    /// 获取全部（RoleService.GetAllAsync）
+    /// </summary>
     public async Task<List<RoleDto>> GetAllAsync()
     {
         var roles = await _db.Queryable<SysRole>()
@@ -50,6 +66,9 @@ public class RoleService
         return roles.Select(ToDto).ToList();
     }
 
+    /// <summary>
+    /// 获取（RoleService.GetAsync）
+    /// </summary>
     public async Task<RoleDto> GetAsync(long id)
     {
         var role = await GetEntityAsync(id);
@@ -65,6 +84,9 @@ public class RoleService
         return dto;
     }
 
+    /// <summary>
+    /// 创建（RoleService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(CreateRoleRequest request, string currentAccount)
     {
         var code = request.Code.Trim();
@@ -98,6 +120,9 @@ public class RoleService
         return roleId;
     }
 
+    /// <summary>
+    /// 更新（RoleService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, UpdateRoleRequest request, string currentAccount)
     {
         var role = await GetEntityAsync(id);
@@ -141,6 +166,9 @@ public class RoleService
         await _permissionService.InvalidateAllAsync();
     }
 
+    /// <summary>
+    /// 删除（RoleService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string currentAccount)
     {
         var role = await GetEntityAsync(id);
@@ -169,6 +197,9 @@ public class RoleService
         await _permissionService.InvalidateAllAsync();
     }
 
+    /// <summary>
+    /// Assign 菜单（RoleService.AssignMenusAsync）
+    /// </summary>
     public async Task AssignMenusAsync(long id, AssignMenusRequest request)
     {
         var role = await GetEntityAsync(id);
@@ -206,6 +237,9 @@ public class RoleService
         await _permissionService.InvalidateAllAsync();
     }
 
+    /// <summary>
+    /// 规范化数据范围机构编号列表（RoleService.NormalizeDataScopeOrgIdsAsync）
+    /// </summary>
     private async Task<List<long>> NormalizeDataScopeOrgIdsAsync(int dataScope, List<long>? orgIds)
     {
         if (dataScope != 5)
@@ -231,6 +265,9 @@ public class RoleService
         return ids;
     }
 
+    /// <summary>
+    /// Replace 数据范围 Orgs（RoleService.ReplaceDataScopeOrgsAsync）
+    /// </summary>
     private async Task ReplaceDataScopeOrgsAsync(long roleId, List<long> orgIds)
     {
         await _db.Deleteable<SysRoleDataScopeOrg>().Where(x => x.RoleId == roleId).ExecuteCommandAsync();
@@ -250,6 +287,9 @@ public class RoleService
         await _db.Insertable(links).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 获取实体（RoleService.GetEntityAsync）
+    /// </summary>
     private async Task<SysRole> GetEntityAsync(long id)
     {
         var role = await _db.Queryable<SysRole>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync();
@@ -261,6 +301,9 @@ public class RoleService
         return role;
     }
 
+    /// <summary>
+    /// 转换为 DTO（RoleService.ToDto）
+    /// </summary>
     private static RoleDto ToDto(SysRole role) => new()
     {
         Id = role.Id,
@@ -273,6 +316,9 @@ public class RoleService
         CreateTime = role.CreateTime
     };
 
+    /// <summary>
+    /// Trim 转 Null（RoleService.TrimToNull）
+    /// </summary>
     private static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

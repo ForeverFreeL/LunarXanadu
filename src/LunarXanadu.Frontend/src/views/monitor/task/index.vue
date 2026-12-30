@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/monitor/task/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -101,6 +105,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -116,12 +121,18 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：handlers
 const handlers = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -137,12 +148,17 @@ const statusOptions = [
   { value: 3, label: '失败' },
   { value: 4, label: '已取消' },
 ];
+// 方法说明：statusLabel —— 状态标签
 const statusLabel = (status) => ({ 0: '排队中', 1: '执行中', 2: '成功', 3: '失败', 4: '已取消' }[status] || '未知');
+// 方法说明：statusColor —— 状态颜色
 const statusColor = (status) => ({ 0: 'blue', 1: 'orange', 2: 'green', 3: 'red', 4: 'default' }[status] || 'default');
+// 响应式状态/监听：handlerOptions（处理器选项列表）
 const handlerOptions = computed(() =>
   handlers.value.map((item) => ({ value: item.name, label: `${item.name} - ${item.description}` })),
 );
+// 响应式状态/监听：handlerMap（处理器映射）
 const handlerMap = computed(() => Object.fromEntries(handlers.value.map((item) => [item.name, item.description])));
+// 方法说明：handlerLabel —— 处理器标签
 const handlerLabel = (name) => {
   const desc = handlerMap.value[name];
   return desc ? `${name}（${desc}）` : name;
@@ -163,6 +179,7 @@ const columns = [
 
 let timer = null;
 
+// 方法说明：loadHandlers —— 加载 Handlers
 async function loadHandlers() {
   try {
     handlers.value = (await getTaskHandlers()) || [];
@@ -174,6 +191,7 @@ async function loadHandlers() {
   }
 }
 
+// 方法说明：loadData —— 加载数据
 async function loadData(silent = false) {
   if (!silent) {
     loading.value = true;
@@ -196,17 +214,20 @@ async function loadData(silent = false) {
   }
 }
 
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -214,13 +235,17 @@ function handleReset() {
   loadData();
 }
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false });
+// 响应式状态/监听：formRef（表单数据 Ref）
 const formRef = ref();
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ taskType: 'noop', payload: '' });
 const rules = {
   taskType: [{ required: true, message: '请选择任务类型', trigger: 'change' }],
 };
 
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   form.payload = '';
   if (handlers.value.length && !handlers.value.some((item) => item.name === form.taskType)) {
@@ -229,6 +254,7 @@ function openCreate() {
   modal.open = true;
 }
 
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -251,6 +277,7 @@ async function handleSave() {
   }
 }
 
+// 方法说明：handleRetry —— 处理重试
 async function handleRetry(record) {
   try {
     await retryBackgroundTask(record.id);
@@ -261,6 +288,7 @@ async function handleRetry(record) {
   }
 }
 
+// 方法说明：handleCancel —— 处理取消
 async function handleCancel(record) {
   try {
     await cancelBackgroundTask(record.id);

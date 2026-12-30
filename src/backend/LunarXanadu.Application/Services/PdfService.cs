@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/PdfService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Net;
 using System.Text.RegularExpressions;
 using PdfSharp.Drawing;
@@ -8,19 +12,34 @@ using LunarXanadu.Core.Dtos;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// LunarPdfFontResolver：应用服务/处理器（src/backend/LunarXanadu.Application/Services/PdfService.cs）
+/// </summary>
 public sealed class LunarPdfFontResolver : IFontResolver
 {
     private readonly string _fontPath;
 
+    /// <summary>
+    /// 构造函数：初始化 LunarPdfFontResolver 实例及其依赖
+    /// </summary>
     public LunarPdfFontResolver(string fontPath) => _fontPath = fontPath;
 
+    /// <summary>
+    /// 解析 Typeface（LunarPdfFontResolver.ResolveTypeface）
+    /// </summary>
     public FontResolverInfo ResolveTypeface(string familyName, bool bold, bool italic)
         => new("LunarChinese");
 
+    /// <summary>
+    /// 获取 Font（LunarPdfFontResolver.GetFont）
+    /// </summary>
     public byte[]? GetFont(string faceName)
         => File.Exists(_fontPath) ? File.ReadAllBytes(_fontPath) : null;
 }
 
+/// <summary>
+/// PdfService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/PdfService.cs）
+/// </summary>
 public class PdfService
 {
     private static readonly object FontLock = new();
@@ -34,6 +53,9 @@ public class PdfService
     private readonly PdfSettings _settings;
     private readonly PrintTemplateService _printTemplates;
 
+    /// <summary>
+    /// 构造函数：初始化 PdfService 实例及其依赖
+    /// </summary>
     public PdfService(PdfSettings settings, PrintTemplateService printTemplates)
     {
         _settings = settings;
@@ -83,6 +105,9 @@ public class PdfService
         return ($"{rendered.TemplateCode}_{DateTime.Now:yyyyMMddHHmmss}.pdf", stream.ToArray());
     }
 
+    /// <summary>
+    /// 确保 Font Resolver（PdfService.EnsureFontResolver）
+    /// </summary>
     private void EnsureFontResolver()
     {
         lock (FontLock)
@@ -93,6 +118,9 @@ public class PdfService
         }
     }
 
+    /// <summary>
+    /// 解析 Font 路径（PdfService.ResolveFontPath）
+    /// </summary>
     private string ResolveFontPath()
     {
         if (!string.IsNullOrWhiteSpace(_settings.FontPath) && File.Exists(_settings.FontPath)) return _settings.FontPath;
@@ -110,6 +138,9 @@ public class PdfService
         return found;
     }
 
+    /// <summary>
+    /// 处理 WrapLine 相关业务逻辑（PdfService.WrapLine）
+    /// </summary>
     private static IEnumerable<string> WrapLine(XGraphics gfx, XFont font, string line, double maxWidth)
     {
         if (string.IsNullOrEmpty(line))
@@ -136,6 +167,9 @@ public class PdfService
         if (current.Length > 0) yield return current;
     }
 
+    /// <summary>
+    /// html 转 Lines（PdfService.HtmlToLines）
+    /// </summary>
     private static List<string> HtmlToLines(string html)
     {
         var text = StyleScriptRegex.Replace(html ?? string.Empty, string.Empty);

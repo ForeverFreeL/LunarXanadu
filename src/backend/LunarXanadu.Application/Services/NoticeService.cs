@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/NoticeService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
@@ -6,6 +10,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// NoticeService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/NoticeService.cs）
+/// </summary>
 public class NoticeService
 {
     private readonly ISqlSugarClient _db;
@@ -13,6 +20,9 @@ public class NoticeService
     private readonly SensitiveWordService _sensitiveWordService;
     private readonly IEventBus _eventBus;
 
+    /// <summary>
+    /// 构造函数：初始化 NoticeService 实例及其依赖
+    /// </summary>
     public NoticeService(
         ISqlSugarClient db,
         IRealtimeNotifier notifier,
@@ -25,6 +35,9 @@ public class NoticeService
         _eventBus = eventBus;
     }
 
+    /// <summary>
+    /// 分页查询（NoticeService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<NoticeDto>> GetPageAsync(NoticeQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -47,9 +60,15 @@ public class NoticeService
         };
     }
 
+    /// <summary>
+    /// 获取（NoticeService.GetAsync）
+    /// </summary>
     public async Task<NoticeDto> GetAsync(long id)
         => ToDto(await FindAsync(id));
 
+    /// <summary>
+    /// 创建（NoticeService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(SaveNoticeRequest request, string account)
     {
         await _sensitiveWordService.EnsureCleanAsync(request.Title, request.Content);
@@ -66,6 +85,9 @@ public class NoticeService
         return await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新（NoticeService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, SaveNoticeRequest request, string account)
     {
         var entity = await FindAsync(id);
@@ -84,6 +106,9 @@ public class NoticeService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（NoticeService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
@@ -98,6 +123,9 @@ public class NoticeService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 发布（NoticeService.PublishAsync）
+    /// </summary>
     public async Task<NoticeDto> PublishAsync(long id, long publisherId, string publisherAccount, string publisherName)
     {
         var entity = await FindAsync(id);
@@ -168,6 +196,9 @@ public class NoticeService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// 关闭（NoticeService.CloseAsync）
+    /// </summary>
     public async Task<NoticeDto> CloseAsync(long id, string account)
     {
         var entity = await FindAsync(id);
@@ -183,6 +214,9 @@ public class NoticeService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// 查找（NoticeService.FindAsync）
+    /// </summary>
     private async Task<SysNotice> FindAsync(long id)
     {
         var entity = await _db.Queryable<SysNotice>()
@@ -196,6 +230,9 @@ public class NoticeService
         return entity;
     }
 
+    /// <summary>
+    /// 转换为 DTO（NoticeService.ToDto）
+    /// </summary>
     private static NoticeDto ToDto(SysNotice x) => new()
     {
         Id = x.Id,

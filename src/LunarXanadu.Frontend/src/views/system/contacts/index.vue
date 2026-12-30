@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/contacts/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="contacts-page">
     <a-card class="page-card" :bordered="false" title="企业通讯录">
@@ -35,19 +39,27 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { fetchContacts, getContactsStatus, syncContacts } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：provider（提供方）
 const provider = ref('dingtalk');
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：syncing
 const syncing = ref(false);
+// 响应式状态/监听：status（状态）
 const status = reactive({ dingTalkEnabled: false, dingTalkConfigured: false, weComEnabled: false, weComConfigured: false });
+// 响应式状态/监听：contacts（通讯录）
 const contacts = reactive({ departments: [], users: [] });
+// 响应式状态/监听：syncResult（同步结果）
 const syncResult = ref(null);
 const departmentColumns = [
   { title: '部门ID', dataIndex: 'id', key: 'id', width: 140 },
@@ -62,6 +74,7 @@ const userColumns = [
   { title: '部门', key: 'departmentIds' },
 ];
 
+// 方法说明：loadStatus —— 加载状态
 async function loadStatus() {
   try {
     Object.assign(status, (await getContactsStatus()) || {});
@@ -69,6 +82,7 @@ async function loadStatus() {
     // 错误提示由拦截器处理。
   }
 }
+// 方法说明：loadContacts —— 加载通讯录
 async function loadContacts() {
   loading.value = true;
   syncResult.value = null;
@@ -84,6 +98,7 @@ async function loadContacts() {
     loading.value = false;
   }
 }
+// 方法说明：handleSync —— 处理同步
 async function handleSync() {
   syncing.value = true;
   try {

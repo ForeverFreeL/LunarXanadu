@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/menu/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -148,6 +152,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue';
@@ -156,10 +161,14 @@ import { useUserStore } from '../../../stores/user';
 import { resolveIcon } from '../../../utils/icons';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：expandedKeys（expanded 密钥）
 const expandedKeys = ref([]);
 
 const typeLabels = { 1: '目录', 2: '菜单', 3: '按钮' };
@@ -186,6 +195,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
 
+// 方法说明：mapParentNodes —— 映射父级 Nodes
 function mapParentNodes(nodes) {
   return (nodes || [])
     .filter((node) => node.type !== 3)
@@ -195,10 +205,12 @@ function mapParentNodes(nodes) {
       ...(node.children?.length ? { children: mapParentNodes(node.children) } : {}),
     }));
 }
+// 响应式状态/监听：menuTreeSelect（菜单树 Select）
 const menuTreeSelect = computed(() => [
   { title: '根目录', value: 0, children: mapParentNodes(rows.value) },
 ]);
 
+// 方法说明：collectAllKeys —— collect 全部密钥
 function collectAllKeys(nodes, result = []) {
   for (const node of nodes || []) {
     result.push(node.id);
@@ -209,8 +221,11 @@ function collectAllKeys(nodes, result = []) {
   return result;
 }
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：formRef（表单数据 Ref）
 const formRef = ref();
+// 方法说明：emptyForm —— empty 表单数据
 const emptyForm = () => ({
   parentId: 0,
   name: '',
@@ -226,12 +241,14 @@ const emptyForm = () => ({
   status: 1,
   remark: '',
 });
+// 响应式状态/监听：form（表单数据）
 const form = reactive(emptyForm());
 const rules = {
   name: [{ required: true, message: '请输入名称' }],
   type: [{ required: true, message: '请选择类型' }],
 };
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -245,6 +262,7 @@ async function loadData() {
   }
 }
 
+// 方法说明：openCreate —— 打开创建
 function openCreate(parent) {
   modal.mode = 'create';
   modal.editingId = null;
@@ -259,6 +277,7 @@ function openCreate(parent) {
   modal.open = true;
 }
 
+// 方法说明：openEdit —— 打开编辑
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -280,6 +299,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -321,6 +341,7 @@ async function handleSave() {
   }
 }
 
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除「${record.name}」？`,

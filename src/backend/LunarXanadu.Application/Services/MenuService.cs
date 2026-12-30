@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/MenuService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Common;
@@ -6,17 +10,26 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// MenuService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/MenuService.cs）
+/// </summary>
 public class MenuService
 {
     private readonly ISqlSugarClient _db;
     private readonly PermissionService _permissionService;
 
+    /// <summary>
+    /// 构造函数：初始化 MenuService 实例及其依赖
+    /// </summary>
     public MenuService(ISqlSugarClient db, PermissionService permissionService)
     {
         _db = db;
         _permissionService = permissionService;
     }
 
+    /// <summary>
+    /// 获取树（MenuService.GetTreeAsync）
+    /// </summary>
     public async Task<List<MenuDto>> GetTreeAsync()
     {
         var menus = await _db.Queryable<SysMenu>()
@@ -28,12 +41,18 @@ public class MenuService
         return TreeBuilder.BuildMenuTree(menus);
     }
 
+    /// <summary>
+    /// 获取（MenuService.GetAsync）
+    /// </summary>
     public async Task<MenuDto> GetAsync(long id)
     {
         var menu = await GetEntityAsync(id);
         return TreeBuilder.ToMenuDto(menu);
     }
 
+    /// <summary>
+    /// 创建（MenuService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(CreateMenuRequest request, string currentAccount)
     {
         await ValidateAsync(request, null);
@@ -62,6 +81,9 @@ public class MenuService
         return id;
     }
 
+    /// <summary>
+    /// 更新（MenuService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, UpdateMenuRequest request, string currentAccount)
     {
         var menu = await GetEntityAsync(id);
@@ -93,6 +115,9 @@ public class MenuService
         await _permissionService.InvalidateAllAsync();
     }
 
+    /// <summary>
+    /// 删除（MenuService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string currentAccount)
     {
         var menu = await GetEntityAsync(id);
@@ -115,6 +140,9 @@ public class MenuService
         await _permissionService.InvalidateAllAsync();
     }
 
+    /// <summary>
+    /// 校验（MenuService.ValidateAsync）
+    /// </summary>
     private async Task ValidateAsync(CreateMenuRequest request, long? currentId)
     {
         if (request.ParentId != 0)
@@ -177,6 +205,9 @@ public class MenuService
 
     }
 
+    /// <summary>
+    /// 获取实体（MenuService.GetEntityAsync）
+    /// </summary>
     private async Task<SysMenu> GetEntityAsync(long id)
     {
         var menu = await _db.Queryable<SysMenu>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync();
@@ -188,6 +219,9 @@ public class MenuService
         return menu;
     }
 
+    /// <summary>
+    /// Trim 转 Null（MenuService.TrimToNull）
+    /// </summary>
     private static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

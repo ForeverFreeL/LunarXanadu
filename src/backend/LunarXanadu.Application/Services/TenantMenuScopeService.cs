@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/TenantMenuScopeService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
@@ -9,8 +13,14 @@ public class TenantMenuScopeService
 {
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 TenantMenuScopeService 实例及其依赖
+    /// </summary>
     public TenantMenuScopeService(ISqlSugarClient db) => _db = db;
 
+    /// <summary>
+    /// 获取 Allowed 菜单编号列表（TenantMenuScopeService.GetAllowedMenuIdsAsync）
+    /// </summary>
     public async Task<HashSet<long>?> GetAllowedMenuIdsAsync()
     {
         var tenantId = TenantContext.CurrentTenantId;

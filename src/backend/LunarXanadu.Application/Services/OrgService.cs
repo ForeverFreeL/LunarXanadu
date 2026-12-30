@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/OrgService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Common;
@@ -6,15 +10,24 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// OrgService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/OrgService.cs）
+/// </summary>
 public class OrgService
 {
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 OrgService 实例及其依赖
+    /// </summary>
     public OrgService(ISqlSugarClient db)
     {
         _db = db;
     }
 
+    /// <summary>
+    /// 获取树（OrgService.GetTreeAsync）
+    /// </summary>
     public async Task<List<OrgDto>> GetTreeAsync()
     {
         var orgs = await _db.Queryable<SysOrg>()
@@ -26,12 +39,18 @@ public class OrgService
         return TreeBuilder.BuildOrgTree(orgs);
     }
 
+    /// <summary>
+    /// 获取（OrgService.GetAsync）
+    /// </summary>
     public async Task<OrgDto> GetAsync(long id)
     {
         var org = await GetEntityAsync(id);
         return TreeBuilder.ToOrgDto(org);
     }
 
+    /// <summary>
+    /// 创建（OrgService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(CreateOrgRequest request, string currentAccount)
     {
         await ValidateAsync(request, null);
@@ -54,6 +73,9 @@ public class OrgService
         return await _db.Insertable(org).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新（OrgService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, UpdateOrgRequest request, string currentAccount)
     {
         var org = await GetEntityAsync(id);
@@ -73,6 +95,9 @@ public class OrgService
         await _db.Updateable(org).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（OrgService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string currentAccount)
     {
         var org = await GetEntityAsync(id);
@@ -95,6 +120,9 @@ public class OrgService
         await _db.Updateable(org).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 校验（OrgService.ValidateAsync）
+    /// </summary>
     private async Task ValidateAsync(CreateOrgRequest request, long? currentId)
     {
         if (request.ParentId != 0)
@@ -145,6 +173,9 @@ public class OrgService
         }
     }
 
+    /// <summary>
+    /// 获取实体（OrgService.GetEntityAsync）
+    /// </summary>
     private async Task<SysOrg> GetEntityAsync(long id)
     {
         var org = await _db.Queryable<SysOrg>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync();
@@ -156,6 +187,9 @@ public class OrgService
         return org;
     }
 
+    /// <summary>
+    /// Trim 转 Null（OrgService.TrimToNull）
+    /// </summary>
     private static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

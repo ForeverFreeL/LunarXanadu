@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/print/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -128,6 +132,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -143,11 +148,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -167,6 +177,7 @@ const columns = [
   { title: '创建时间', key: 'createTime', width: 165 },
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
 const defaultContent =
   '<style>body{font-family:sans-serif;padding:24px} h1{font-size:22px} table{width:100%;border-collapse:collapse} td,th{border:1px solid #999;padding:6px 10px}</style>\n' +
@@ -174,8 +185,10 @@ const defaultContent =
   '<p>姓名：{{name}}</p>\n' +
   '<p>日期：{{date}}</p>\n' +
   '<p>金额：{{amount}}</p>';
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ name: '', code: '', content: defaultContent, remark: '', status: 1 });
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -193,27 +206,32 @@ async function loadData() {
     loading.value = false;
   }
 }
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
   pagination.current = 1;
   loadData();
 }
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, { name: '', code: '', content: defaultContent, remark: '', status: 1 });
   modal.open = true;
 }
+// 方法说明：openEdit —— 打开编辑
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -226,6 +244,7 @@ function openEdit(record) {
   });
   modal.open = true;
 }
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   if (!form.name.trim() || !form.code.trim() || !form.content.trim()) {
     message.warning('请填写模板名称、编码和内容');
@@ -255,6 +274,7 @@ async function handleSave() {
     modal.saving = false;
   }
 }
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除打印模板「${record.name}」？`,
@@ -273,6 +293,7 @@ function handleDelete(record) {
   });
 }
 
+// 响应式状态/监听：preview（预览）
 const preview = reactive({
   open: false,
   template: null,
@@ -280,13 +301,16 @@ const preview = reactive({
   html: '',
   exporting: false,
 });
+// 响应式状态/监听：previewFrame（预览 Frame）
 const previewFrame = ref();
+// 方法说明：openPreview —— 打开预览
 function openPreview(record) {
   preview.template = record;
   preview.html = '';
   preview.open = true;
   renderPreview();
 }
+// 方法说明：renderPreview —— 渲染预览
 async function renderPreview() {
   if (!preview.template) return;
   let variables = {};
@@ -308,6 +332,7 @@ async function renderPreview() {
     preview.html = '';
   }
 }
+// 方法说明：printFrame —— 打印 Frame
 function printFrame() {
   const frame = previewFrame.value;
   if (frame?.contentWindow) {
@@ -315,6 +340,7 @@ function printFrame() {
     frame.contentWindow.print();
   }
 }
+// 方法说明：exportPdf —— 导出 PDF
 async function exportPdf() {
   if (!preview.template) return;
   let variables = {};

@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/MqttService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Net.Sockets;
 using System.Text;
 using SqlSugar;
@@ -7,12 +11,18 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// MqttService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/MqttService.cs）
+/// </summary>
 public class MqttService
 {
     private readonly ISqlSugarClient _db;
     private readonly MqttSettings _settings;
     private readonly ShardingSettings _shardingSettings;
 
+    /// <summary>
+    /// 构造函数：初始化 MqttService 实例及其依赖
+    /// </summary>
     public MqttService(ISqlSugarClient db, MqttSettings settings, ShardingSettings shardingSettings)
     {
         _db = db;
@@ -20,6 +30,9 @@ public class MqttService
         _shardingSettings = shardingSettings;
     }
 
+    /// <summary>
+    /// 获取状态（MqttService.GetStatus）
+    /// </summary>
     public MqttStatusDto GetStatus() => new()
     {
         Enabled = _settings.Enabled,
@@ -31,6 +44,9 @@ public class MqttService
         Configured = !string.IsNullOrWhiteSpace(_settings.Host) && _settings.Port > 0
     };
 
+    /// <summary>
+    /// 发布（MqttService.PublishAsync）
+    /// </summary>
     public async Task<MqttPublishResultDto> PublishAsync(MqttPublishRequest request, string account)
     {
         if (!_settings.Enabled) throw new BusinessException("MQTT 未启用");
@@ -74,6 +90,9 @@ public class MqttService
 /// <summary>最小 MQTT 3.1.1 客户端（TCP CONNECT / PUBLISH QoS0 / SUBSCRIBE / PUBACK）。</summary>
 public static class MqttWireClient
 {
+    /// <summary>
+    /// 发布（MqttWireClient.PublishAsync）
+    /// </summary>
     public static async Task PublishAsync(MqttSettings settings, string topic, string payload, CancellationToken cancellationToken = default)
     {
         using var client = new TcpClient();
@@ -86,6 +105,9 @@ public static class MqttWireClient
         await SendPacketAsync(stream, 0xE0, [], cancellationToken);
     }
 
+    /// <summary>
+    /// 订阅（MqttWireClient.SubscribeAsync）
+    /// </summary>
     public static async Task SubscribeAsync(
         MqttSettings settings,
         string topic,
@@ -141,6 +163,9 @@ public static class MqttWireClient
         }
     }
 
+    /// <summary>
+    /// 构建发布 Body（MqttWireClient.BuildPublishBody）
+    /// </summary>
     private static byte[] BuildPublishBody(string topic, string payload)
     {
         var topicBytes = Encoding.UTF8.GetBytes(topic);
@@ -153,6 +178,9 @@ public static class MqttWireClient
         return body;
     }
 
+    /// <summary>
+    /// 发送 Connect（MqttWireClient.SendConnectAsync）
+    /// </summary>
     private static async Task SendConnectAsync(NetworkStream stream, MqttSettings settings, CancellationToken cancellationToken)
     {
         var body = new List<byte>();
@@ -170,6 +198,9 @@ public static class MqttWireClient
         await SendPacketAsync(stream, 0x10, body.ToArray(), cancellationToken);
     }
 
+    /// <summary>
+    /// 新增 String（MqttWireClient.AddString）
+    /// </summary>
     private static void AddString(List<byte> buffer, string value)
     {
         var bytes = Encoding.UTF8.GetBytes(value);
@@ -178,6 +209,9 @@ public static class MqttWireClient
         buffer.AddRange(bytes);
     }
 
+    /// <summary>
+    /// 读取 Conn Ack（MqttWireClient.ReadConnAckAsync）
+    /// </summary>
     private static async Task ReadConnAckAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
         var (header, payload) = await ReadPacketAsync(stream, cancellationToken);
@@ -185,6 +219,9 @@ public static class MqttWireClient
         if (payload[1] != 0) throw new IOException($"MQTT 连接被拒绝，返回码 {payload[1]}");
     }
 
+    /// <summary>
+    /// 发送 Packet（MqttWireClient.SendPacketAsync）
+    /// </summary>
     private static async Task SendPacketAsync(NetworkStream stream, byte header, byte[] body, CancellationToken cancellationToken)
     {
         var lengthBytes = new List<byte>();
@@ -227,6 +264,9 @@ public static class MqttWireClient
         return (header, payload);
     }
 
+    /// <summary>
+    /// 读取 Exact（MqttWireClient.ReadExactAsync）
+    /// </summary>
     private static async Task ReadExactAsync(NetworkStream stream, byte[] buffer, CancellationToken cancellationToken)
     {
         var offset = 0;

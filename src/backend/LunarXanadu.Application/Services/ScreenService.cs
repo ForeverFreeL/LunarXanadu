@@ -1,15 +1,28 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ScreenService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// ScreenService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ScreenService.cs）
+/// </summary>
 public class ScreenService
 {
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 ScreenService 实例及其依赖
+    /// </summary>
     public ScreenService(ISqlSugarClient db) => _db = db;
 
+    /// <summary>
+    /// 获取概览（ScreenService.GetOverviewAsync）
+    /// </summary>
     public async Task<ScreenOverviewDto> GetOverviewAsync()
     {
         var today = DateTime.Today;

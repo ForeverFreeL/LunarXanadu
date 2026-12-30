@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/LogService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Common;
@@ -6,6 +10,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// LogService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/LogService.cs）
+/// </summary>
 public class LogService
 {
     private readonly ISqlSugarClient _db;
@@ -13,6 +20,9 @@ public class LogService
     private readonly IpLocationService _ipLocationService;
     private readonly ElasticsearchService _elasticsearch;
 
+    /// <summary>
+    /// 构造函数：初始化 LogService 实例及其依赖
+    /// </summary>
     public LogService(ISqlSugarClient db, ILogger<LogService> logger, IpLocationService ipLocationService, ElasticsearchService elasticsearch)
     {
         _db = db;
@@ -21,6 +31,9 @@ public class LogService
         _elasticsearch = elasticsearch;
     }
 
+    /// <summary>
+    /// 写入登录（LogService.WriteLoginAsync）
+    /// </summary>
     public async Task WriteLoginAsync(string? account, string? userName, string? ip, string? userAgent, bool success, string? message, string? traceId)
     {
         try
@@ -45,6 +58,9 @@ public class LogService
         }
     }
 
+    /// <summary>
+    /// 写入操作（LogService.WriteOperationAsync）
+    /// </summary>
     public async Task WriteOperationAsync(SysOperationLog log)
     {
         try
@@ -66,6 +82,9 @@ public class LogService
         }
     }
 
+    /// <summary>
+    /// 获取登录日志（LogService.GetLoginLogsAsync）
+    /// </summary>
     public async Task<PageResult<LoginLogDto>> GetLoginLogsAsync(LoginLogQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -102,6 +121,9 @@ public class LogService
         };
     }
 
+    /// <summary>
+    /// 获取操作日志（LogService.GetOperationLogsAsync）
+    /// </summary>
     public async Task<PageResult<OperationLogDto>> GetOperationLogsAsync(OperationLogQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -129,16 +151,25 @@ public class LogService
         };
     }
 
+    /// <summary>
+    /// 清空登录日志（LogService.ClearLoginLogsAsync）
+    /// </summary>
     public async Task ClearLoginLogsAsync()
     {
         await _db.Deleteable<SysLoginLog>().Where(x => x.Id > 0).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 清空操作日志（LogService.ClearOperationLogsAsync）
+    /// </summary>
     public async Task ClearOperationLogsAsync()
     {
         await _db.Deleteable<SysOperationLog>().Where(x => x.Id > 0).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 转登录日志 DTO（LogService.ToLoginLogDto）
+    /// </summary>
     public static LoginLogDto ToLoginLogDto(SysLoginLog x) => new()
     {
         Id = x.Id,
@@ -152,6 +183,9 @@ public class LogService
         TraceId = x.TraceId
     };
 
+    /// <summary>
+    /// 转操作日志 DTO（LogService.ToOperationLogDto）
+    /// </summary>
     private static OperationLogDto ToOperationLogDto(SysOperationLog x) => new()
     {
         Id = x.Id,
@@ -171,6 +205,9 @@ public class LogService
         CreateTime = x.CreateTime
     };
 
+    /// <summary>
+    /// 处理 Truncate 相关业务逻辑（LogService.Truncate）
+    /// </summary>
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))

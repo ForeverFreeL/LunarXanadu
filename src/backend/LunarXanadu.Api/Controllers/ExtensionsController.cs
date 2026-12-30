@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Api/Controllers/ExtensionsController.cs（Web API 控制器、中间件、过滤器与后台服务）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Data.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
@@ -14,6 +18,9 @@ using LunarXanadu.Infrastructure.Data;
 
 namespace LunarXanadu.Api.Controllers;
 
+/// <summary>
+/// ExtensionsController：Web API 控制器（src/backend/LunarXanadu.Api/Controllers/ExtensionsController.cs）
+/// </summary>
 [ApiController]
 [Route("api/system/extensions")]
 [Authorize]
@@ -28,6 +35,9 @@ public class ExtensionsController : ControllerBase
     private readonly IPasswordHasher _passwordHasher;
     private readonly ILoggerFactory _loggerFactory;
 
+    /// <summary>
+    /// 构造函数：初始化 ExtensionsController 实例及其依赖
+    /// </summary>
     public ExtensionsController(
         TenantService tenantService,
         PluginService pluginService,
@@ -48,17 +58,26 @@ public class ExtensionsController : ControllerBase
         _loggerFactory = loggerFactory;
     }
 
+    /// <summary>
+    /// 获取租户（ExtensionsController.GetTenants）
+    /// </summary>
     [HttpGet("tenants")]
     [Permission(PermissionCodes.Extension.TenantList)]
     public async Task<ApiResult<PageResult<TenantDto>>> GetTenants([FromQuery] TenantQuery query)
         => ApiResult<PageResult<TenantDto>>.Ok(await _tenantService.GetPageAsync(query));
 
+    /// <summary>
+    /// 创建租户（ExtensionsController.CreateTenant）
+    /// </summary>
     [HttpPost("tenants")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "新增租户")]
     public async Task<ApiResult<long>> CreateTenant([FromBody] SaveTenantRequest request)
         => ApiResult<long>.Ok(await _tenantService.CreateTenantAsync(request, _currentUser.Account), "新增成功");
 
+    /// <summary>
+    /// 更新租户（ExtensionsController.UpdateTenant）
+    /// </summary>
     [HttpPut("tenants/{id:long}")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "编辑租户")]
@@ -68,6 +87,9 @@ public class ExtensionsController : ControllerBase
         return ApiResult.Ok(null, "修改成功");
     }
 
+    /// <summary>
+    /// 删除租户（ExtensionsController.DeleteTenant）
+    /// </summary>
     [HttpDelete("tenants/{id:long}")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "删除租户")]
@@ -77,6 +99,9 @@ public class ExtensionsController : ControllerBase
         return ApiResult.Ok(null, "删除成功");
     }
 
+    /// <summary>
+    /// 初始化租户数据库（ExtensionsController.InitTenantDatabase）
+    /// </summary>
     [HttpPost("tenants/{id:long}/database/init")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "初始化租户独立数据库")]
@@ -122,6 +147,9 @@ public class ExtensionsController : ControllerBase
         }, "初始化成功");
     }
 
+    /// <summary>
+    /// 禁用租户数据库（ExtensionsController.DisableTenantDatabase）
+    /// </summary>
     [HttpDelete("tenants/{id:long}/database")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "关闭租户独立数据库")]
@@ -131,17 +159,26 @@ public class ExtensionsController : ControllerBase
         return ApiResult.Ok(null, "已关闭独立数据库配置（数据文件保留）");
     }
 
+    /// <summary>
+    /// 获取套餐（ExtensionsController.GetPackages）
+    /// </summary>
     [HttpGet("packages")]
     [Permission(PermissionCodes.Extension.TenantList)]
     public async Task<ApiResult<List<TenantPackageDto>>> GetPackages()
         => ApiResult<List<TenantPackageDto>>.Ok(await _tenantService.GetPackagesAsync());
 
+    /// <summary>
+    /// 创建套餐（ExtensionsController.CreatePackage）
+    /// </summary>
     [HttpPost("packages")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "新增套餐")]
     public async Task<ApiResult<long>> CreatePackage([FromBody] SaveTenantPackageRequest request)
         => ApiResult<long>.Ok(await _tenantService.CreatePackageAsync(request, _currentUser.Account), "新增成功");
 
+    /// <summary>
+    /// 更新套餐（ExtensionsController.UpdatePackage）
+    /// </summary>
     [HttpPut("packages/{id:long}")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "编辑套餐")]
@@ -151,6 +188,9 @@ public class ExtensionsController : ControllerBase
         return ApiResult.Ok(null, "修改成功");
     }
 
+    /// <summary>
+    /// 删除套餐（ExtensionsController.DeletePackage）
+    /// </summary>
     [HttpDelete("packages/{id:long}")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "删除套餐")]
@@ -160,11 +200,17 @@ public class ExtensionsController : ControllerBase
         return ApiResult.Ok(null, "删除成功");
     }
 
+    /// <summary>
+    /// 获取插件（ExtensionsController.GetPlugins）
+    /// </summary>
     [HttpGet("plugins")]
     [Permission(PermissionCodes.Extension.PluginList)]
     public async Task<ApiResult<PageResult<PluginDto>>> GetPlugins([FromQuery] PluginQuery query)
         => ApiResult<PageResult<PluginDto>>.Ok(await _pluginService.GetPageAsync(query));
 
+    /// <summary>
+    /// 切换插件（ExtensionsController.TogglePlugin）
+    /// </summary>
     [HttpPost("plugins/{id:long}/toggle")]
     [Permission(PermissionCodes.Extension.PluginUpdate)]
     [OperationLog("插件管理", "切换插件状态")]
@@ -174,17 +220,26 @@ public class ExtensionsController : ControllerBase
         return ApiResult.Ok(null, "操作成功");
     }
 
+    /// <summary>
+    /// 获取集成（ExtensionsController.GetIntegrations）
+    /// </summary>
     [HttpGet("integrations")]
     [Permission(PermissionCodes.Extension.IntegrationList)]
     public async Task<ApiResult<PageResult<IntegrationDto>>> GetIntegrations([FromQuery] IntegrationQuery query)
         => ApiResult<PageResult<IntegrationDto>>.Ok(await _integrationService.GetPageAsync(query));
 
+    /// <summary>
+    /// 创建集成（ExtensionsController.CreateIntegration）
+    /// </summary>
     [HttpPost("integrations")]
     [Permission(PermissionCodes.Extension.IntegrationManage)]
     [OperationLog("集成配置", "新增配置")]
     public async Task<ApiResult<long>> CreateIntegration([FromBody] SaveIntegrationRequest request)
         => ApiResult<long>.Ok(await _integrationService.CreateAsync(request, _currentUser.Account), "新增成功");
 
+    /// <summary>
+    /// 更新集成（ExtensionsController.UpdateIntegration）
+    /// </summary>
     [HttpPut("integrations/{id:long}")]
     [Permission(PermissionCodes.Extension.IntegrationManage)]
     [OperationLog("集成配置", "编辑配置")]
@@ -194,6 +249,9 @@ public class ExtensionsController : ControllerBase
         return ApiResult.Ok(null, "修改成功");
     }
 
+    /// <summary>
+    /// 删除集成（ExtensionsController.DeleteIntegration）
+    /// </summary>
     [HttpDelete("integrations/{id:long}")]
     [Permission(PermissionCodes.Extension.IntegrationManage)]
     [OperationLog("集成配置", "删除配置")]

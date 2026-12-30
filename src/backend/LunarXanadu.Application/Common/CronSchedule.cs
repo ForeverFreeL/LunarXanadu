@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Common/CronSchedule.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Application.Common;
@@ -15,6 +19,9 @@ public sealed class CronSchedule
     private readonly int[] _sortedHours;
     private readonly int[] _sortedMinutes;
 
+    /// <summary>
+    /// 构造函数：初始化 CronSchedule 实例及其依赖
+    /// </summary>
     private CronSchedule(
         HashSet<int> minutes,
         HashSet<int> hours,
@@ -35,6 +42,9 @@ public sealed class CronSchedule
         _sortedMinutes = minutes.OrderBy(x => x).ToArray();
     }
 
+    /// <summary>
+    /// 解析（CronSchedule.Parse）
+    /// </summary>
     public static CronSchedule Parse(string expression)
     {
         if (!TryParse(expression, out var schedule, out var error))
@@ -45,6 +55,9 @@ public sealed class CronSchedule
         return schedule!;
     }
 
+    /// <summary>
+    /// 尝试解析（CronSchedule.TryParse）
+    /// </summary>
     public static bool TryParse(string? expression, out CronSchedule? schedule, out string error)
     {
         schedule = null;
@@ -84,6 +97,9 @@ public sealed class CronSchedule
         return true;
     }
 
+    /// <summary>
+    /// 获取 Next Occurrence（CronSchedule.GetNextOccurrence）
+    /// </summary>
     public DateTime? GetNextOccurrence(DateTime from)
     {
         var cursor = new DateTime(from.Year, from.Month, from.Day, from.Hour, from.Minute, 0, from.Kind);
@@ -111,6 +127,9 @@ public sealed class CronSchedule
         return null;
     }
 
+    /// <summary>
+    /// 获取 Next Occurrence（CronSchedule.GetNextOccurrence）
+    /// </summary>
     public DateTime? GetNextOccurrence(DateTime from, int count, out List<DateTime> occurrences)
     {
         occurrences = [];
@@ -130,6 +149,9 @@ public sealed class CronSchedule
         return occurrences.Count > 0 ? occurrences[^1] : null;
     }
 
+    /// <summary>
+    /// 处理 IsDayMatched 相关业务逻辑（CronSchedule.IsDayMatched）
+    /// </summary>
     private bool IsDayMatched(DateTime day)
     {
         var domMatch = _daysOfMonth.Contains(day.Day);
@@ -152,6 +174,9 @@ public sealed class CronSchedule
         return true;
     }
 
+    /// <summary>
+    /// 尝试解析字段（CronSchedule.TryParseField）
+    /// </summary>
     private static bool TryParseField(string field, int min, int max, out HashSet<int> values, out string error)
     {
         values = [];

@@ -1,11 +1,21 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/DataScopeService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// DataScopeResult：记录类型（src/backend/LunarXanadu.Application/Services/DataScopeService.cs）
+/// </summary>
 public sealed record DataScopeResult(bool AllData, bool IncludeSelf, HashSet<long> OrgIds);
 
+/// <summary>
+/// DataScopeService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/DataScopeService.cs）
+/// </summary>
 public class DataScopeService
 {
     private readonly ISqlSugarClient _db;

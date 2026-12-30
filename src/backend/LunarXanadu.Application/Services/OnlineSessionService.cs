@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/OnlineSessionService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
@@ -8,6 +12,9 @@ using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// OnlineSessionService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/OnlineSessionService.cs）
+/// </summary>
 public class OnlineSessionService
 {
     private const string RevokedKeyPrefix = "online:revoked:";
@@ -18,6 +25,9 @@ public class OnlineSessionService
     private readonly ILogger<OnlineSessionService> _logger;
     private readonly IpLocationService _ipLocationService;
 
+    /// <summary>
+    /// 构造函数：初始化 OnlineSessionService 实例及其依赖
+    /// </summary>
     public OnlineSessionService(
         ISqlSugarClient db,
         CacheService cache,
@@ -34,10 +44,16 @@ public class OnlineSessionService
         _ipLocationService = ipLocationService;
     }
 
+    /// <summary>
+    /// Revoked 密钥（OnlineSessionService.RevokedKey）
+    /// </summary>
     private static string RevokedKey(string sessionId) => RevokedKeyPrefix + sessionId;
 
     private TimeSpan RevokedTtl => TimeSpan.FromMinutes(Math.Max(1, _jwtSettings.AccessTokenMinutes) + 5);
 
+    /// <summary>
+    /// 处理 IsRevokedAsync 相关业务逻辑（OnlineSessionService.IsRevokedAsync）
+    /// </summary>
     public Task<bool> IsRevokedAsync(string sessionId)
         => _cache.ExistsAsync(RevokedKey(sessionId));
 
@@ -105,6 +121,9 @@ public class OnlineSessionService
         }).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 分页查询（OnlineSessionService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<OnlineSessionDto>> GetPageAsync(OnlineQuery query)
     {
         var now = DateTime.Now;
@@ -149,6 +168,9 @@ public class OnlineSessionService
         };
     }
 
+    /// <summary>
+    /// Force 退出登录（OnlineSessionService.ForceLogoutAsync）
+    /// </summary>
     public async Task ForceLogoutAsync(string sessionId, string operatorAccount)
     {
         if (string.IsNullOrWhiteSpace(sessionId))
@@ -187,6 +209,9 @@ public class OnlineSessionService
         }
     }
 
+    /// <summary>
+    /// 撤销 Session（OnlineSessionService.RevokeSessionAsync）
+    /// </summary>
     private async Task RevokeSessionAsync(SysOnlineSession session, string? reason, bool notify)
     {
         var now = DateTime.Now;
@@ -208,6 +233,9 @@ public class OnlineSessionService
         }
     }
 
+    /// <summary>
+    /// 处理 Truncate 相关业务逻辑（OnlineSessionService.Truncate）
+    /// </summary>
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))

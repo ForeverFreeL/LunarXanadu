@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/PermissionService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
@@ -6,8 +10,14 @@ using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// UserAuthEntry：记录类型（src/backend/LunarXanadu.Application/Services/PermissionService.cs）
+/// </summary>
 public sealed record UserAuthEntry(bool IsValid, bool IsSuperAdmin, string[] Permissions);
 
+/// <summary>
+/// PermissionService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/PermissionService.cs）
+/// </summary>
 public class PermissionService
 {
     private const string CacheKeyPrefix = "perm:user:";

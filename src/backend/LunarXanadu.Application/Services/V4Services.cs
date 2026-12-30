@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/V4Services.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,6 +14,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// SmsService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/V4Services.cs）
+/// </summary>
 public class SmsService
 {
     private readonly ISqlSugarClient _db;
@@ -17,6 +24,9 @@ public class SmsService
     private readonly ILogger<SmsService> _logger;
     private readonly SecuritySettings _securitySettings;
 
+    /// <summary>
+    /// 构造函数：初始化 SmsService 实例及其依赖
+    /// </summary>
     public SmsService(ISqlSugarClient db, SmsSettings settings, ILogger<SmsService> logger, SecuritySettings securitySettings)
     {
         _db = db;
@@ -25,8 +35,14 @@ public class SmsService
         _securitySettings = securitySettings;
     }
 
+    /// <summary>
+    /// 获取配置（SmsService.GetConfig）
+    /// </summary>
     public SmsConfigDto GetConfig() => new() { Mode = NormalizeMode(_settings.Mode), HttpUrl = _settings.HttpUrl, Signature = _settings.Signature };
 
+    /// <summary>
+    /// 分页查询（SmsService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<SmsLogDto>> GetPageAsync(SmsLogQuery q)
     {
         var keyword = q.Keyword?.Trim();
@@ -42,6 +58,9 @@ public class SmsService
         };
     }
 
+    /// <summary>
+    /// 发送（SmsService.SendAsync）
+    /// </summary>
     public async Task<SmsLogDto> SendAsync(SendSmsRequest req, string account)
     {
         var phone = req.Phone.Trim();
@@ -101,6 +120,9 @@ public class SmsService
         return ToDto(entity);
     }
 
+    /// <summary>
+    /// 发送 http（SmsService.SendHttpAsync）
+    /// </summary>
     private async Task SendHttpAsync(string phone, string? templateCode, string content)
     {
         if (string.IsNullOrWhiteSpace(_settings.HttpUrl)) throw new BusinessException("未配置 Sms:HttpUrl");
@@ -111,6 +133,9 @@ public class SmsService
         if (!response.IsSuccessStatusCode) throw new BusinessException($"短信网关返回 {(int)response.StatusCode}");
     }
 
+    /// <summary>
+    /// 发送阿里云（SmsService.SendAliyunAsync）
+    /// </summary>
     private async Task SendAliyunAsync(string phone, string? templateCode, List<string> parameters)
     {
         if (string.IsNullOrWhiteSpace(_settings.AccessKeyId) || string.IsNullOrWhiteSpace(_settings.AccessKeySecret))
@@ -157,6 +182,9 @@ public class SmsService
         }
     }
 
+    /// <summary>
+    /// 发送腾讯（SmsService.SendTencentAsync）
+    /// </summary>
     private async Task SendTencentAsync(string phone, string? templateCode, List<string> parameters)
     {
         if (string.IsNullOrWhiteSpace(_settings.SecretId) || string.IsNullOrWhiteSpace(_settings.SecretKey))
@@ -224,18 +252,30 @@ public class SmsService
         }
     }
 
+    /// <summary>
+    /// 阿里云 Encode（SmsService.AliyunEncode）
+    /// </summary>
     private static string AliyunEncode(string value)
         => Uri.EscapeDataString(value).Replace("+", "%20").Replace("*", "%2A").Replace("%7E", "~");
 
+    /// <summary>
+    /// 处理 Sha256Hex 相关业务逻辑（SmsService.Sha256Hex）
+    /// </summary>
     private static string Sha256Hex(string text)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
+    /// <summary>
+    /// 处理 HmacSha256Bytes 相关业务逻辑（SmsService.HmacSha256Bytes）
+    /// </summary>
     private static byte[] HmacSha256Bytes(byte[] key, string text)
     {
         using var hmac = new HMACSHA256(key);
         return hmac.ComputeHash(Encoding.UTF8.GetBytes(text));
     }
 
+    /// <summary>
+    /// 规范化模式（SmsService.NormalizeMode）
+    /// </summary>
     private static string NormalizeMode(string? mode)
     {
         var value = (mode ?? "Log").Trim().ToLowerInvariant();
@@ -248,6 +288,9 @@ public class SmsService
         };
     }
 
+    /// <summary>
+    /// 转列表 DTO（SmsService.ToListDto）
+    /// </summary>
     private SmsLogDto ToListDto(SysSmsLog x)
     {
         var dto = ToDto(x);
@@ -255,6 +298,9 @@ public class SmsService
         return dto;
     }
 
+    /// <summary>
+    /// 转换为 DTO（SmsService.ToDto）
+    /// </summary>
     private static SmsLogDto ToDto(SysSmsLog x) => new()
     {
         Id = x.Id, Phone = x.Phone, TemplateCode = x.TemplateCode, Content = x.Content, Provider = x.Provider,
@@ -262,13 +308,22 @@ public class SmsService
     };
 }
 
+/// <summary>
+/// TotpService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/V4Services.cs）
+/// </summary>
 public class TotpService
 {
     private const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 TotpService 实例及其依赖
+    /// </summary>
     public TotpService(ISqlSugarClient db) => _db = db;
 
+    /// <summary>
+    /// 处理 SetupAsync 相关业务逻辑（TotpService.SetupAsync）
+    /// </summary>
     public async Task<TotpSetupDto> SetupAsync(long userId, string account)
     {
         var entity = await _db.Queryable<SysUserTotp>().Where(x => x.UserId == userId && !x.IsDeleted).FirstAsync();
@@ -288,6 +343,9 @@ public class TotpService
         return new TotpSetupDto { Secret = secret, OtpauthUri = uri };
     }
 
+    /// <summary>
+    /// 启用（TotpService.EnableAsync）
+    /// </summary>
     public async Task EnableAsync(long userId, string code, string account)
     {
         var entity = await _db.Queryable<SysUserTotp>().Where(x => x.UserId == userId && !x.IsDeleted).FirstAsync()
@@ -297,6 +355,9 @@ public class TotpService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 禁用（TotpService.DisableAsync）
+    /// </summary>
     public async Task DisableAsync(long userId, string code, string account)
     {
         var entity = await _db.Queryable<SysUserTotp>().Where(x => x.UserId == userId && !x.IsDeleted).FirstAsync();
@@ -306,6 +367,9 @@ public class TotpService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 验证用户编码（TotpService.VerifyUserCodeAsync）
+    /// </summary>
     public async Task<bool> VerifyUserCodeAsync(long userId, string? code)
     {
         var entity = await _db.Queryable<SysUserTotp>().Where(x => x.UserId == userId && !x.IsDeleted && x.Enabled).FirstAsync();
@@ -313,6 +377,9 @@ public class TotpService
         return VerifyCode(entity.Secret, code);
     }
 
+    /// <summary>
+    /// 验证编码（TotpService.VerifyCode）
+    /// </summary>
     public static bool VerifyCode(string secret, string? code)
     {
         if (string.IsNullOrWhiteSpace(code) || code.Trim().Length != 6 || !int.TryParse(code.Trim(), out _)) return false;
@@ -326,6 +393,9 @@ public class TotpService
         return false;
     }
 
+    /// <summary>
+    /// 生成编码（TotpService.GenerateCode）
+    /// </summary>
     private static string GenerateCode(byte[] key, long counter)
     {
         var buffer = new byte[8];
@@ -342,6 +412,9 @@ public class TotpService
         return (binary % 1_000_000).ToString("D6");
     }
 
+    /// <summary>
+    /// 处理 Base32Encode 相关业务逻辑（TotpService.Base32Encode）
+    /// </summary>
     private static string Base32Encode(byte[] data)
     {
         var sb = new StringBuilder();
@@ -362,6 +435,9 @@ public class TotpService
         return sb.ToString();
     }
 
+    /// <summary>
+    /// 处理 Base32Decode 相关业务逻辑（TotpService.Base32Decode）
+    /// </summary>
     private static byte[] Base32Decode(string input)
     {
         var text = input.Trim().Replace("=", string.Empty).ToUpperInvariant();

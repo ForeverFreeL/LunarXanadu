@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/message/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -143,6 +147,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons-vue';
@@ -160,11 +165,16 @@ import { formatTime } from '../../utils/format';
 
 const userStore = useUserStore();
 const notificationStore = useNotificationStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', isRead: undefined, type: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -194,6 +204,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 150, fixed: 'right' },
 ];
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -214,17 +225,20 @@ async function loadData() {
   }
 }
 
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.isRead = undefined;
@@ -233,6 +247,7 @@ function handleReset() {
   loadData();
 }
 
+// 方法说明：handleRead —— 处理读取
 async function handleRead(record) {
   try {
     await markMessageRead(record.id);
@@ -245,6 +260,7 @@ async function handleRead(record) {
   }
 }
 
+// 方法说明：handleReadAll —— 处理读取全部
 async function handleReadAll() {
   try {
     const count = await markAllMessagesRead();
@@ -255,6 +271,7 @@ async function handleReadAll() {
   }
 }
 
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除消息「${record.title}」？`,
@@ -273,17 +290,23 @@ function handleDelete(record) {
   });
 }
 
+// 响应式状态/监听：sendModal（发送弹窗状态）
 const sendModal = reactive({ open: false, saving: false });
+// 响应式状态/监听：sendFormRef（发送表单数据 Ref）
 const sendFormRef = ref();
+// 响应式状态/监听：sendForm（发送表单数据）
 const sendForm = reactive({ receiverIds: [], type: 1, title: '', content: '' });
 const sendRules = {
   receiverIds: [{ required: true, type: 'array', min: 1, message: '请选择接收用户' }],
   title: [{ required: true, message: '请输入消息标题', trigger: 'blur' }],
   content: [{ required: true, message: '请输入消息内容', trigger: 'blur' }],
 };
+// 响应式状态/监听：receiverOptions（receiver 选项列表）
 const receiverOptions = ref([]);
+// 响应式状态/监听：receiverLoading（receiver 加载状态）
 const receiverLoading = ref(false);
 
+// 方法说明：loadReceivers —— 加载 Receivers
 async function loadReceivers(keyword = '') {
   receiverLoading.value = true;
   try {
@@ -299,10 +322,12 @@ async function loadReceivers(keyword = '') {
   }
 }
 
+// 方法说明：handleReceiverSearch —— 处理 Receiver 搜索
 function handleReceiverSearch(keyword) {
   loadReceivers(keyword || '');
 }
 
+// 方法说明：openSend —— 打开发送
 function openSend() {
   Object.assign(sendForm, { receiverIds: [], type: 1, title: '', content: '' });
   receiverOptions.value = [];
@@ -310,6 +335,7 @@ function openSend() {
   loadReceivers('');
 }
 
+// 方法说明：handleSend —— 处理发送
 async function handleSend() {
   try {
     await sendFormRef.value.validate();

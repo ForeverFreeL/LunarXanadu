@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/Sharding.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
@@ -7,13 +11,25 @@ namespace LunarXanadu.Application.Services;
 /// <summary>领域事件水平分表：按发生月份拆分到 sys_domain_event_yyyyMM，可按 Sharding:Enabled 开关启停。</summary>
 public static class DomainEventSharding
 {
+    /// <summary>
+    /// BaseTable 字段：基础表
+    /// </summary>
     public const string BaseTable = "sys_domain_event";
 
+    /// <summary>
+    /// Is 已启用（DomainEventSharding.IsEnabled）
+    /// </summary>
     public static bool IsEnabled(ShardingSettings settings)
         => settings.Enabled;
 
+    /// <summary>
+    /// 表用于（DomainEventSharding.TableFor）
+    /// </summary>
     public static string TableFor(DateTime occurredAt) => $"{BaseTable}_{occurredAt:yyyyMM}";
 
+    /// <summary>
+    /// 确保表（DomainEventSharding.EnsureTableAsync）
+    /// </summary>
     public static async Task EnsureTableAsync(ISqlSugarClient db, string table)
     {
         if (!table.StartsWith(BaseTable + "_", StringComparison.Ordinal) || table.Length != BaseTable.Length + 7)
@@ -38,6 +54,9 @@ public static class DomainEventSharding
         await db.Ado.ExecuteCommandAsync($"CREATE INDEX IF NOT EXISTS ix_{table}_tenant_time ON {table} (tenant_id, occurred_at)");
     }
 
+    /// <summary>
+    /// 写入（DomainEventSharding.InsertAsync）
+    /// </summary>
     public static async Task<long> InsertAsync(ISqlSugarClient db, ShardingSettings settings, SysDomainEvent record)
     {
         if (!IsEnabled(settings))
@@ -68,6 +87,9 @@ public static class DomainEventSharding
         return record.Id;
     }
 
+    /// <summary>
+    /// Mark 失败（DomainEventSharding.MarkFailedAsync）
+    /// </summary>
     public static async Task MarkFailedAsync(ISqlSugarClient db, ShardingSettings settings, SysDomainEvent record, string error)
     {
         if (!IsEnabled(settings))
@@ -86,6 +108,9 @@ public static class DomainEventSharding
             new SugarParameter("@id", record.Id));
     }
 
+    /// <summary>
+    /// 获取 Existing 表（DomainEventSharding.GetExistingTablesAsync）
+    /// </summary>
     public static async Task<List<string>> GetExistingTablesAsync(ISqlSugarClient db)
     {
         var tables = new List<string> { BaseTable };
@@ -103,13 +128,22 @@ public static class DomainEventSharding
         return tables;
     }
 
+    /// <summary>
+    /// Is Shard 表（DomainEventSharding.IsShardTable）
+    /// </summary>
     private static bool IsShardTable(string name)
         => name.StartsWith(BaseTable + "_", StringComparison.Ordinal)
            && name.Length == BaseTable.Length + 7
            && name[(BaseTable.Length + 1)..].All(char.IsDigit);
 
+    /// <summary>
+    /// ShardTableRow：类型定义（src/backend/LunarXanadu.Application/Services/Sharding.cs）
+    /// </summary>
     private sealed class ShardTableRow
     {
+        /// <summary>
+        /// Name 属性：名称
+        /// </summary>
         public string Name { get; set; } = string.Empty;
     }
 }

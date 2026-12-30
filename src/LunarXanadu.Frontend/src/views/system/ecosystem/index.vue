@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/ecosystem/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="ecosystem-page">
     <a-row :gutter="16">
@@ -100,6 +104,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import {
@@ -113,31 +118,49 @@ import {
   testK3Connection,
 } from '../../../api/ecosystem';
 
+// 响应式状态/监听：mqttStatus（MQTT 状态）
 const mqttStatus = reactive({ enabled: false, mode: 'Log', host: '', port: 0, publishTopic: '', subscribeTopic: '' });
+// 响应式状态/监听：mqttForm（MQTT 表单数据）
 const mqttForm = reactive({ topic: '', payload: '{"eventName":"MqttTest","message":"hello mqtt"}' });
+// 响应式状态/监听：mqttLoading（MQTT 加载状态）
 const mqttLoading = ref(false);
+// 响应式状态/监听：mqttResult（MQTT 结果）
 const mqttResult = ref(null);
 
+// 响应式状态/监听：k3Status（k3 状态）
 const k3Status = reactive({ enabled: false, mode: 'Mock', configured: false, baseUrl: '' });
+// 响应式状态/监听：k3Form（k3 表单数据）
 const k3Form = reactive({
   serviceName: 'Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery',
   parametersJson: '{}',
 });
+// 响应式状态/监听：k3Loading（k3 加载状态）
 const k3Loading = ref(false);
+// 响应式状态/监听：k3Result（k3 结果）
 const k3Result = ref('');
 
+// 响应式状态/监听：reportStatus（report 状态）
 const reportStatus = reactive({ enabled: false, mode: 'Mock', configured: false, baseUrl: '' });
+// 响应式状态/监听：reportLoading（report 加载状态）
 const reportLoading = ref(false);
+// 响应式状态/监听：reports
 const reports = ref([]);
+// 响应式状态/监听：reportCode（report 编码）
 const reportCode = ref();
+// 响应式状态/监听：reportResult（report 结果）
 const reportResult = ref(null);
+// 响应式状态/监听：reportOptions（report 选项列表）
 const reportOptions = computed(() => reports.value.map((item) => ({ value: item.code, label: `${item.name}（${item.code}）` })));
+// 响应式状态/监听：reportColumns（report 表格列）
 const reportColumns = computed(() => (reportResult.value?.columns || []).map((name) => ({ title: name, dataIndex: name, key: name })));
+// 响应式状态/监听：reportRows（report 表格数据）
 const reportRows = computed(() => (reportResult.value?.rows || []).map((row, index) => ({ ...row, __rowKey: index })));
 
+// 方法说明：loadMqttStatus —— 加载 MQTT 状态
 async function loadMqttStatus() {
   try { Object.assign(mqttStatus, (await getMqttStatus()) || {}); } catch {}
 }
+// 方法说明：handleMqttPublish —— 处理 MQTT 发布
 async function handleMqttPublish() {
   if (!mqttForm.payload.trim()) {
     message.warning('请输入消息内容');
@@ -152,9 +175,11 @@ async function handleMqttPublish() {
   }
 }
 
+// 方法说明：loadK3Status —— 加载 K3 状态
 async function loadK3Status() {
   try { Object.assign(k3Status, (await getK3Status()) || {}); } catch {}
 }
+// 方法说明：handleK3Test —— 处理 K3 测试
 async function handleK3Test() {
   k3Loading.value = true;
   try {
@@ -165,6 +190,7 @@ async function handleK3Test() {
     k3Loading.value = false;
   }
 }
+// 方法说明：handleK3Execute —— 处理 K3 执行
 async function handleK3Execute() {
   if (!k3Form.serviceName.trim()) {
     message.warning('请输入业务服务名');
@@ -183,9 +209,11 @@ async function handleK3Execute() {
   }
 }
 
+// 方法说明：loadReportStatus —— 加载 Report 状态
 async function loadReportStatus() {
   try { Object.assign(reportStatus, (await getReportStatus()) || {}); } catch {}
 }
+// 方法说明：loadReports —— 加载 Reports
 async function loadReports() {
   reportLoading.value = true;
   try {
@@ -198,6 +226,7 @@ async function loadReports() {
     reportLoading.value = false;
   }
 }
+// 方法说明：handleRenderReport —— 处理渲染 Report
 async function handleRenderReport() {
   if (!reportCode.value) {
     message.warning('请先加载并选择报表');

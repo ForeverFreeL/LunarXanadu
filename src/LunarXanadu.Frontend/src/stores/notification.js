@@ -1,3 +1,7 @@
+/**
+ * 文件说明：src/LunarXanadu.Frontend/src/stores/notification.js
+ * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ */
 import { defineStore } from 'pinia';
 import { message } from 'ant-design-vue';
 import { clearAuthStorage } from '../api/http';
@@ -9,6 +13,7 @@ const ACCESS_TOKEN_KEY = 'lunarxanadu_access_token';
 let retryTimer = null;
 let retryCount = 0;
 
+// 初始化组件/模块：useNotificationStore —— 使用通知 Store
 export const useNotificationStore = defineStore('notification', {
   state: () => ({
     unreadCount: 0,

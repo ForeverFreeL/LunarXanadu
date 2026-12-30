@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Api/Middleware/ApiKeyAuthMiddleware.cs（Web API 控制器、中间件、过滤器与后台服务）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -14,8 +18,14 @@ public class ApiKeyAuthMiddleware
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly RequestDelegate _next;
 
+    /// <summary>
+    /// 构造函数：初始化 ApiKeyAuthMiddleware 实例及其依赖
+    /// </summary>
     public ApiKeyAuthMiddleware(RequestDelegate next) => _next = next;
 
+    /// <summary>
+    /// 调用（ApiKeyAuthMiddleware.InvokeAsync）
+    /// </summary>
     public async Task InvokeAsync(HttpContext context, ISqlSugarClient db, CacheService cache)
     {
         if (!context.Request.Path.StartsWithSegments("/api/open"))
@@ -105,6 +115,9 @@ public class ApiKeyAuthMiddleware
         }
     }
 
+    /// <summary>
+    /// 处理 FailAsync 相关业务逻辑（ApiKeyAuthMiddleware.FailAsync）
+    /// </summary>
     private static async Task FailAsync(HttpContext context, string message)
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;

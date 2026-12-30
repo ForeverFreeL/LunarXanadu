@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/approval/flow/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -218,6 +222,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -232,11 +237,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -258,12 +268,15 @@ const operatorOptions = [
   { value: 'contains', label: '包含 (contains)' },
   { value: 'in', label: '属于 (in)' },
 ];
+// 方法说明：operatorLabel —— operator 标签
 const operatorLabel = (op) => operatorOptions.find((item) => item.value === op)?.label || op;
+// 方法说明：modeLabel —— 模式标签
 const modeLabel = (node) => {
   if (node.mode === 'all') return '会签';
   if (node.mode === 'ratio') return `比例 ${Math.round((Number(node.approveRatio) || 0.6) * 100)}%`;
   return '或签';
 };
+// 方法说明：modeColor —— 模式颜色
 const modeColor = (mode) => (mode === 'all' ? 'purple' : mode === 'ratio' ? 'orange' : 'blue');
 
 const columns = [
@@ -276,13 +289,20 @@ const columns = [
   { title: '操作', key: 'actions', width: 130, fixed: 'right' },
 ];
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：formRef（表单数据 Ref）
 const formRef = ref();
+// 响应式状态/监听：userOptions（用户选项列表）
 const userOptions = ref([]);
+// 响应式状态/监听：selectedIndex
 const selectedIndex = ref(0);
+// 响应式状态/监听：dragIndex
 const dragIndex = ref(-1);
 let uidSeed = 1;
+// 方法说明：nextUid —— nextUid 的业务/交互处理
 const nextUid = () => `node_${uidSeed++}`;
+// 方法说明：emptyNode —— empty 节点
 const emptyNode = () => ({
   uid: nextUid(),
   name: '',
@@ -293,16 +313,20 @@ const emptyNode = () => ({
   conditionEnabled: false,
   condition: { field: '', operator: 'eq', valueText: '' },
 });
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ name: '', code: '', description: '', status: 1, nodes: [emptyNode()] });
+// 响应式状态/监听：selectedNode（selected 节点）
 const selectedNode = computed(() => form.nodes[selectedIndex.value] || null);
 const rules = {
   name: [{ required: true, message: '请输入流程名称', trigger: 'blur' }],
   code: [{ required: true, message: '请输入流程编码', trigger: 'blur' }],
 };
 
+// 方法说明：filterUser —— 过滤器用户
 function filterUser(input, option) {
   return String(option?.label || '').toLowerCase().includes(String(input || '').toLowerCase());
 }
+// 方法说明：parseNodes —— 解析 Nodes
 function parseNodes(json) {
   try {
     const nodes = JSON.parse(json || '[]');
@@ -311,6 +335,7 @@ function parseNodes(json) {
     return [];
   }
 }
+// 方法说明：toDesignerNode —— 转 Designer 节点
 function toDesignerNode(node) {
   let conditionEnabled = false;
   let field = '';
@@ -336,14 +361,17 @@ function toDesignerNode(node) {
     condition: { field, operator, valueText },
   };
 }
+// 方法说明：hasCondition —— hasCondition 的业务/交互处理
 function hasCondition(node) {
   return node.conditionEnabled && node.condition.field && node.condition.valueText !== '';
 }
+// 方法说明：approverNames —— approverNames 的业务/交互处理
 function approverNames(ids) {
   return (ids || [])
     .map((id) => userOptions.value.find((item) => item.value === id)?.label || `用户#${id}`)
     .join('、');
 }
+// 方法说明：parseConditionValue —— 解析 Condition 值
 function parseConditionValue(operator, valueText) {
   const text = String(valueText || '').trim();
   if (operator === 'in') {
@@ -358,6 +386,7 @@ function parseConditionValue(operator, valueText) {
   if (text === 'false') return false;
   return text;
 }
+// 方法说明：serializeNodes —— serializeNodes 的业务/交互处理
 function serializeNodes() {
   return form.nodes.map((node) => {
     const item = {
@@ -378,6 +407,7 @@ function serializeNodes() {
     return item;
   });
 }
+// 方法说明：loadUsers —— 加载用户
 async function loadUsers() {
   try {
     const data = await getUsers({ pageIndex: 1, pageSize: 200 });
@@ -389,6 +419,7 @@ async function loadUsers() {
     userOptions.value = [];
   }
 }
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -406,21 +437,25 @@ async function loadData() {
     loading.value = false;
   }
 }
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
   pagination.current = 1;
   loadData();
 }
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -428,6 +463,7 @@ function openCreate() {
   selectedIndex.value = 0;
   modal.open = true;
 }
+// 方法说明：openEdit —— 打开编辑
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -442,10 +478,12 @@ function openEdit(record) {
   selectedIndex.value = 0;
   modal.open = true;
 }
+// 方法说明：addNode —— 新增节点
 function addNode() {
   form.nodes.push(emptyNode());
   selectedIndex.value = form.nodes.length - 1;
 }
+// 方法说明：removeNode —— 移除节点
 function removeNode(index) {
   if (form.nodes.length <= 1) {
     message.warning('至少保留一个审批节点');
@@ -454,6 +492,7 @@ function removeNode(index) {
   form.nodes.splice(index, 1);
   selectedIndex.value = Math.min(selectedIndex.value, form.nodes.length - 1);
 }
+// 方法说明：moveNode —— move 节点
 function moveNode(index, offset) {
   const target = index + offset;
   if (target < 0 || target >= form.nodes.length) return;
@@ -461,6 +500,7 @@ function moveNode(index, offset) {
   form.nodes.splice(target, 0, item);
   selectedIndex.value = target;
 }
+// 方法说明：dropNode —— drop 节点
 function dropNode(targetIndex) {
   if (dragIndex.value < 0 || dragIndex.value === targetIndex) return;
   const [item] = form.nodes.splice(dragIndex.value, 1);
@@ -468,6 +508,7 @@ function dropNode(targetIndex) {
   selectedIndex.value = targetIndex;
   dragIndex.value = -1;
 }
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -526,6 +567,7 @@ async function handleSave() {
     modal.saving = false;
   }
 }
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除审批流程「${record.name}」？`,

@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/layouts/BasicLayout.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <a-layout class="layout">
     <a-layout-sider
@@ -303,6 +307,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
@@ -336,9 +341,12 @@ const userStore = useUserStore();
 const notificationStore = useNotificationStore();
 const themeStore = useThemeStore();
 const localeStore = useLocaleStore();
+// 方法说明：t —— t 的业务/交互处理
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
+// 响应式状态/监听：collapsed
 const collapsed = ref(false);
 
+// 方法说明：hasMenuPath —— has 菜单路径
 function hasMenuPath(menus, path) {
   for (const menu of menus || []) {
     if (menu.path === path) {
@@ -351,10 +359,13 @@ function hasMenuPath(menus, path) {
   return false;
 }
 
+// 响应式状态/监听：hasMessageMenu（has 消息菜单）
 const hasMessageMenu = computed(() => hasMenuPath(userStore.menus, '/message'));
 
+// 响应式状态/监听：messageDrawer（消息 Drawer）
 const messageDrawer = reactive({ open: false, loading: false, items: [] });
 
+// 方法说明：loadDrawerMessages —— 加载 Drawer 消息
 async function loadDrawerMessages() {
   messageDrawer.loading = true;
   try {
@@ -367,12 +378,14 @@ async function loadDrawerMessages() {
   }
 }
 
+// 方法说明：openMessageDrawer —— 打开消息 Drawer
 async function openMessageDrawer() {
   messageDrawer.open = true;
   await loadDrawerMessages();
   notificationStore.loadUnreadCount();
 }
 
+// 方法说明：handleReadMessage —— 处理读取消息
 async function handleReadMessage(item) {
   if (item.isRead) {
     return;
@@ -386,6 +399,7 @@ async function handleReadMessage(item) {
   }
 }
 
+// 方法说明：handleReadAll —— 处理读取全部
 async function handleReadAll() {
   try {
     await markAllMessagesRead();
@@ -398,17 +412,22 @@ async function handleReadAll() {
   }
 }
 
+// 方法说明：goMessageCenter —— go 消息居中
 function goMessageCenter() {
   messageDrawer.open = false;
   router.push('/message');
 }
 
+// 响应式状态/监听：tenants（租户）
 const tenants = ref([]);
+// 响应式状态/监听：currentTenantId（当前页租户编号）
 const currentTenantId = ref(Number(localStorage.getItem(TENANT_ID_KEY)) || 1);
+// 响应式状态/监听：tenantOptions（租户选项列表）
 const tenantOptions = computed(() =>
   tenants.value.map((item) => ({ value: item.id, label: `${item.name}（${item.code}）` })),
 );
 
+// 方法说明：loadTenants —— 加载租户
 async function loadTenants() {
   if (!userStore.isSuperAdmin) {
     return;
@@ -421,6 +440,7 @@ async function loadTenants() {
   }
 }
 
+// 方法说明：onTenantChange —— 事件租户修改
 function onTenantChange(value) {
   currentTenantId.value = value;
   localStorage.setItem(TENANT_ID_KEY, String(value));
@@ -440,18 +460,22 @@ onUnmounted(() => {
   notificationStore.disconnect();
 });
 
+// 响应式状态/监听：breadcrumbTitle（breadcrumb 标题）
 const breadcrumbTitle = computed(() => {
   const fallback = route.meta.title || t('layout.workbench');
   return localeStore.t(`menu.${route.path}`, fallback);
 });
 
+// 响应式状态/监听：watermarkEnabled（watermark 已启用）
 const watermarkEnabled = computed(() => !!userStore.userInfo?.watermarkEnabled);
+// 响应式状态/监听：watermarkText
 const watermarkText = computed(() => {
   const user = userStore.userInfo?.name || userStore.userInfo?.account || '';
   const extra = userStore.userInfo?.watermarkText || 'LunarXanadu';
   return user ? `${user} · ${extra}` : extra;
 });
 
+// 方法说明：collectDirKeys —— collect Dir 密钥
 function collectDirKeys(menus, result = []) {
   for (const menu of menus || []) {
     if (menu.children?.length) {
@@ -462,24 +486,29 @@ function collectDirKeys(menus, result = []) {
   return result;
 }
 
+// 响应式状态/监听：openKeys（打开密钥）
 const openKeys = ref(collectDirKeys(userStore.menus));
 
+// 方法说明：onMenuClick —— 事件菜单 Click
 function onMenuClick({ key }) {
   if (typeof key === 'string' && key.startsWith('/')) {
     router.push(key);
   }
 }
 
+// 方法说明：onSiderBreakpoint —— 事件 Sider Breakpoint
 function onSiderBreakpoint(broken) {
   if (broken) {
     collapsed.value = true;
   }
 }
 
+// 方法说明：onLocaleClick —— 事件 Locale Click
 function onLocaleClick({ key }) {
   localeStore.setLocale(key);
 }
 
+// 方法说明：onUserMenuClick —— 事件用户菜单 Click
 function onUserMenuClick({ key }) {
   if (key === 'changePassword') {
     openChangePassword();
@@ -505,14 +534,18 @@ function onUserMenuClick({ key }) {
   }
 }
 
+// 响应式状态/监听：passwordModal（密码弹窗状态）
 const passwordModal = reactive({ open: false, saving: false });
+// 响应式状态/监听：passwordFormRef（密码表单数据 Ref）
 const passwordFormRef = ref();
+// 响应式状态/监听：passwordForm（密码表单数据）
 const passwordForm = reactive({
   oldPassword: '',
   newPassword: '',
   confirmPassword: '',
 });
 
+// 响应式状态/监听：passwordRules（密码校验规则）
 const passwordRules = computed(() => ({
   oldPassword: [{ required: true, message: t('layout.oldPasswordRequired'), trigger: 'blur' }],
   newPassword: [
@@ -535,6 +568,7 @@ const passwordRules = computed(() => ({
   ],
 }));
 
+// 方法说明：openChangePassword —— 打开修改密码
 function openChangePassword() {
   passwordForm.oldPassword = '';
   passwordForm.newPassword = '';
@@ -543,6 +577,7 @@ function openChangePassword() {
   nextTick(() => passwordFormRef.value?.clearValidate());
 }
 
+// 方法说明：handleChangePasswordOk —— 处理修改密码 Ok
 async function handleChangePasswordOk() {
   try {
     await passwordFormRef.value.validate();

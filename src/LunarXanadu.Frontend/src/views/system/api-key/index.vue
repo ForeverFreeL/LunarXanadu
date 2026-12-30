@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/api-key/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false" title="开放平台 API Key" data-testid="apikey-page">
@@ -113,6 +117,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -127,11 +132,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -155,10 +165,14 @@ const columns = [
   { title: '操作', key: 'actions', width: 200, fixed: 'right' },
 ];
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ name: '', expireTime: '', status: 1, remark: '' });
+// 响应式状态/监听：secretModal（凭证弹窗状态）
 const secretModal = reactive({ open: false, data: null });
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -176,27 +190,32 @@ async function loadData() {
     loading.value = false;
   }
 }
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
   pagination.current = 1;
   loadData();
 }
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, { name: '', expireTime: '', status: 1, remark: '' });
   modal.open = true;
 }
+// 方法说明：openEdit —— 打开编辑
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -208,6 +227,7 @@ function openEdit(record) {
   });
   modal.open = true;
 }
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   if (!form.name.trim()) {
     message.warning('请输入名称');
@@ -243,6 +263,7 @@ async function handleSave() {
     modal.saving = false;
   }
 }
+// 方法说明：handleResetSecret —— 处理重置凭证
 function handleResetSecret(record) {
   Modal.confirm({
     title: `确认重置「${record.name}」的 SecretKey？旧密钥将立即失效。`,
@@ -262,6 +283,7 @@ function handleResetSecret(record) {
     },
   });
 }
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除 API Key「${record.name}」？`,

@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/BackupService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using Microsoft.Data.Sqlite;
 using SqlSugar;
 using LunarXanadu.Core.Common;
@@ -6,17 +10,26 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// BackupService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/BackupService.cs）
+/// </summary>
 public class BackupService
 {
     private readonly ISqlSugarClient _db;
     private readonly BackupSettings _settings;
 
+    /// <summary>
+    /// 构造函数：初始化 BackupService 实例及其依赖
+    /// </summary>
     public BackupService(ISqlSugarClient db, BackupSettings settings)
     {
         _db = db;
         _settings = settings;
     }
 
+    /// <summary>
+    /// 分页查询（BackupService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<DbBackupDto>> GetPageAsync(DbBackupQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -39,6 +52,9 @@ public class BackupService
         };
     }
 
+    /// <summary>
+    /// 创建（BackupService.CreateAsync）
+    /// </summary>
     public async Task<DbBackupDto> CreateAsync(CreateDbBackupRequest request, string account)
     {
         EnsureSqlite();
@@ -110,6 +126,9 @@ public class BackupService
         return (fullPath, entity.FileName);
     }
 
+    /// <summary>
+    /// 处理 RestoreAsync 相关业务逻辑（BackupService.RestoreAsync）
+    /// </summary>
     public async Task RestoreAsync(long id)
     {
         EnsureSqlite();
@@ -134,6 +153,9 @@ public class BackupService
         source.BackupDatabase(target);
     }
 
+    /// <summary>
+    /// 删除（BackupService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id)
     {
         var entity = await FindAsync(id);
@@ -160,6 +182,9 @@ public class BackupService
         }
     }
 
+    /// <summary>
+    /// 查找（BackupService.FindAsync）
+    /// </summary>
     private async Task<SysDbBackup> FindAsync(long id)
     {
         var entity = await _db.Queryable<SysDbBackup>()
@@ -173,6 +198,9 @@ public class BackupService
         return entity;
     }
 
+    /// <summary>
+    /// 确保 Sqlite（BackupService.EnsureSqlite）
+    /// </summary>
     private void EnsureSqlite()
     {
         if (_db.CurrentConnectionConfig.DbType != DbType.Sqlite)
@@ -181,8 +209,14 @@ public class BackupService
         }
     }
 
+    /// <summary>
+    /// 获取根 Directory（BackupService.GetRootDirectory）
+    /// </summary>
     private string GetRootDirectory() => Path.GetFullPath(_settings.OutputPath);
 
+    /// <summary>
+    /// 确保 Under 根（BackupService.EnsureUnderRoot）
+    /// </summary>
     private static void EnsureUnderRoot(string fullPath, string root)
     {
         var rootPrefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
@@ -192,6 +226,9 @@ public class BackupService
         }
     }
 
+    /// <summary>
+    /// 转换为 DTO（BackupService.ToDto）
+    /// </summary>
     private static DbBackupDto ToDto(SysDbBackup x) => new()
     {
         Id = x.Id,

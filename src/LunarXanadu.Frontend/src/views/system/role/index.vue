@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/role/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -144,6 +148,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -161,12 +166,18 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：orgTree（机构树）
 const orgTree = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', status: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -189,6 +200,7 @@ const dataScopeOptions = [
 ];
 const dataScopeLabels = Object.fromEntries(dataScopeOptions.map((item) => [item.value, item.label]));
 
+// 方法说明：mapOrgNodes —— 映射机构 Nodes
 function mapOrgNodes(nodes) {
   return (nodes || []).map((node) => ({
     title: node.name,
@@ -196,6 +208,7 @@ function mapOrgNodes(nodes) {
     ...(node.children?.length ? { children: mapOrgNodes(node.children) } : {}),
   }));
 }
+// 响应式状态/监听：orgTreeSelect（机构树 Select）
 const orgTreeSelect = computed(() => mapOrgNodes(orgTree.value));
 
 const columns = [
@@ -209,9 +222,13 @@ const columns = [
   { title: '操作', key: 'actions', width: 200, fixed: 'right' },
 ];
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null, isSuperAdminRole: false });
+// 响应式状态/监听：formRef（表单数据 Ref）
 const formRef = ref();
+// 方法说明：emptyForm —— empty 表单数据
 const emptyForm = () => ({ code: '', name: '', sort: 0, status: 1, dataScope: 1, dataScopeOrgIds: [], remark: '' });
+// 响应式状态/监听：form（表单数据）
 const form = reactive(emptyForm());
 const rules = {
   code: [
@@ -221,11 +238,16 @@ const rules = {
   name: [{ required: true, message: '请输入角色名称' }],
 };
 
+// 响应式状态/监听：assignModal（assign 弹窗状态）
 const assignModal = reactive({ open: false, loading: false, saving: false, roleId: null, roleName: '' });
+// 响应式状态/监听：menuTree（菜单树）
 const menuTree = ref([]);
+// 响应式状态/监听：checkedKeys（checked 密钥）
 const checkedKeys = ref([]);
+// 响应式状态/监听：halfCheckedKeys（half Checked 密钥）
 const halfCheckedKeys = ref([]);
 
+// 方法说明：mapMenuNodes —— 映射菜单 Nodes
 function mapMenuNodes(nodes) {
   return (nodes || []).map((node) => ({
     key: node.id,
@@ -233,8 +255,10 @@ function mapMenuNodes(nodes) {
     children: node.children?.length ? mapMenuNodes(node.children) : undefined,
   }));
 }
+// 响应式状态/监听：menuTreeData（菜单树数据）
 const menuTreeData = computed(() => mapMenuNodes(menuTree.value));
 
+// 方法说明：collectLeafKeys —— collect Leaf 密钥
 function collectLeafKeys(nodes, allowed, result = []) {
   for (const node of nodes || []) {
     if (node.children?.length) {
@@ -246,6 +270,7 @@ function collectLeafKeys(nodes, allowed, result = []) {
   return result;
 }
 
+// 方法说明：buildParentMap —— 构建父级映射
 function buildParentMap(nodes, map = new Map()) {
   for (const node of nodes || []) {
     for (const child of node.children || []) {
@@ -256,6 +281,7 @@ function buildParentMap(nodes, map = new Map()) {
   return map;
 }
 
+// 方法说明：expandWithAncestors —— expand 带 Ancestors
 function expandWithAncestors(keys) {
   const parentMap = buildParentMap(menuTree.value);
   const result = new Set(keys);
@@ -269,6 +295,7 @@ function expandWithAncestors(keys) {
   return [...result];
 }
 
+// 方法说明：loadOrgs —— 加载 Orgs
 async function loadOrgs() {
   try {
     orgTree.value = (await getOrgTree()) || [];
@@ -277,6 +304,7 @@ async function loadOrgs() {
   }
 }
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -295,17 +323,20 @@ async function loadData() {
   }
 }
 
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -313,6 +344,7 @@ function handleReset() {
   loadData();
 }
 
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -321,6 +353,7 @@ function openCreate() {
   modal.open = true;
 }
 
+// 方法说明：openEdit —— 打开编辑
 async function openEdit(record) {
   let detail = record;
   try {
@@ -343,6 +376,7 @@ async function openEdit(record) {
   modal.open = true;
 }
 
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -377,6 +411,7 @@ async function handleSave() {
   }
 }
 
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除角色「${record.name}」？`,
@@ -396,6 +431,7 @@ function handleDelete(record) {
   });
 }
 
+// 方法说明：openAssign —— 打开 Assign
 async function openAssign(record) {
   assignModal.roleId = record.id;
   assignModal.roleName = record.name;
@@ -414,11 +450,13 @@ async function openAssign(record) {
   }
 }
 
+// 方法说明：handleMenuCheck —— 处理菜单检查
 function handleMenuCheck(keys, info) {
   checkedKeys.value = keys;
   halfCheckedKeys.value = info.halfCheckedKeys || [];
 }
 
+// 方法说明：handleAssignSave —— 处理 Assign 保存
 async function handleAssignSave() {
   assignModal.saving = true;
   try {

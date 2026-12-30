@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/LogArchiveService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Text;
 using System.Text.Json;
 using SqlSugar;
@@ -7,18 +11,27 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// LogArchiveService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/LogArchiveService.cs）
+/// </summary>
 public class LogArchiveService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly ISqlSugarClient _db;
     private readonly LogArchiveSettings _settings;
 
+    /// <summary>
+    /// 构造函数：初始化 LogArchiveService 实例及其依赖
+    /// </summary>
     public LogArchiveService(ISqlSugarClient db, LogArchiveSettings settings)
     {
         _db = db;
         _settings = settings;
     }
 
+    /// <summary>
+    /// 分页查询（LogArchiveService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<LogArchiveDto>> GetPageAsync(LogArchiveQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -41,6 +54,9 @@ public class LogArchiveService
         };
     }
 
+    /// <summary>
+    /// 处理 ArchiveAsync 相关业务逻辑（LogArchiveService.ArchiveAsync）
+    /// </summary>
     public async Task<LogArchiveDto> ArchiveAsync(ArchiveLogsRequest request, string account, CancellationToken cancellationToken = default)
     {
         var logType = (request.LogType ?? string.Empty).Trim().ToLowerInvariant();
@@ -169,6 +185,9 @@ public class LogArchiveService
         return (fullPath, entity.FileName);
     }
 
+    /// <summary>
+    /// 转换为 DTO（LogArchiveService.ToDto）
+    /// </summary>
     private static LogArchiveDto ToDto(SysLogArchive x) => new()
     {
         Id = x.Id,

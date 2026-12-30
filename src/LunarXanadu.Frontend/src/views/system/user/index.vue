@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/user/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
@@ -218,6 +222,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, h, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons-vue';
@@ -241,17 +246,28 @@ import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
 const localeStore = useLocaleStore();
+// 方法说明：t —— t 的业务/交互处理
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
+// 方法说明：can —— 权限判断
 const can = (code) => userStore.hasPermission(code);
 
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：exporting
 const exporting = ref(false);
+// 响应式状态/监听：importing
 const importing = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：orgTree（机构树）
 const orgTree = ref([]);
+// 响应式状态/监听：roles（角色）
 const roles = ref([]);
+// 响应式状态/监听：positions
 const positions = ref([]);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', status: undefined, orgId: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -270,7 +286,9 @@ const genderOptions = [
   { value: 1, label: '男' },
   { value: 2, label: '女' },
 ];
+// 响应式状态/监听：roleOptions（角色选项列表）
 const roleOptions = computed(() => roles.value.map((role) => ({ value: role.id, label: `${role.name} (${role.code})` })));
+// 响应式状态/监听：positionOptions（position 选项列表）
 const positionOptions = computed(() =>
   positions.value.map((position) => ({ value: position.id, label: `${position.name} (${position.code})` })),
 );
@@ -287,6 +305,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 250, fixed: 'right' },
 ];
 
+// 方法说明：mapOrgNodes —— 映射机构 Nodes
 function mapOrgNodes(nodes) {
   return (nodes || []).map((node) => ({
     title: node.name,
@@ -294,10 +313,14 @@ function mapOrgNodes(nodes) {
     ...(node.children?.length ? { children: mapOrgNodes(node.children) } : {}),
   }));
 }
+// 响应式状态/监听：orgTreeSelect（机构树 Select）
 const orgTreeSelect = computed(() => mapOrgNodes(orgTree.value));
 
+// 响应式状态/监听：modal（弹窗状态）
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 响应式状态/监听：formRef（表单数据 Ref）
 const formRef = ref();
+// 方法说明：emptyForm —— empty 表单数据
 const emptyForm = () => ({
   account: '',
   password: '',
@@ -311,6 +334,7 @@ const emptyForm = () => ({
   positionIds: [],
   remark: '',
 });
+// 响应式状态/监听：form（表单数据）
 const form = reactive(emptyForm());
 const createRules = {
   account: [
@@ -327,11 +351,16 @@ const updateRules = {
   name: [{ required: true, message: '请输入姓名' }],
 };
 
+// 响应式状态/监听：assignModal（assign 弹窗状态）
 const assignModal = reactive({ open: false, saving: false, userId: null, userName: '' });
+// 响应式状态/监听：assignForm（assign 表单数据）
 const assignForm = reactive({ roleIds: [] });
+// 响应式状态/监听：resetModal（重置弹窗状态）
 const resetModal = reactive({ open: false, saving: false, userId: null, userName: '' });
+// 响应式状态/监听：resetForm（重置表单数据）
 const resetForm = reactive({ newPassword: '' });
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -351,6 +380,7 @@ async function loadData() {
   }
 }
 
+// 方法说明：loadOptions —— 加载选项列表
 async function loadOptions() {
   try {
     const [orgData, roleData, positionData] = await Promise.all([getOrgTree(), getAllRoles(), getAllPositions()]);
@@ -362,17 +392,20 @@ async function loadOptions() {
   }
 }
 
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -381,10 +414,12 @@ function handleReset() {
   loadData();
 }
 
+// 方法说明：resetFormObject —— 重置表单数据 Object
 function resetFormObject(values = {}) {
   Object.assign(form, emptyForm(), values);
 }
 
+// 方法说明：openCreate —— 打开创建
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -392,6 +427,7 @@ function openCreate() {
   modal.open = true;
 }
 
+// 方法说明：openEdit —— 打开编辑
 async function openEdit(record) {
   try {
     const detail = await getUser(record.id);
@@ -415,6 +451,7 @@ async function openEdit(record) {
   }
 }
 
+// 方法说明：buildPayload —— 构建负载
 function buildPayload() {
   return {
     name: form.name.trim(),
@@ -429,6 +466,7 @@ function buildPayload() {
   };
 }
 
+// 方法说明：handleSave —— 处理保存
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -458,6 +496,7 @@ async function handleSave() {
   }
 }
 
+// 方法说明：handleDelete —— 处理删除
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除用户「${record.name}」？`,
@@ -477,6 +516,7 @@ function handleDelete(record) {
   });
 }
 
+// 方法说明：openAssign —— 打开 Assign
 function openAssign(record) {
   assignModal.userId = record.id;
   assignModal.userName = record.name || record.account;
@@ -484,6 +524,7 @@ function openAssign(record) {
   assignModal.open = true;
 }
 
+// 方法说明：handleAssignSave —— 处理 Assign 保存
 async function handleAssignSave() {
   assignModal.saving = true;
   try {
@@ -498,6 +539,7 @@ async function handleAssignSave() {
   }
 }
 
+// 方法说明：openReset —— 打开重置
 function openReset(record) {
   resetModal.userId = record.id;
   resetModal.userName = record.name || record.account;
@@ -505,6 +547,7 @@ function openReset(record) {
   resetModal.open = true;
 }
 
+// 方法说明：handleResetSave —— 处理重置保存
 async function handleResetSave() {
   if (!resetForm.newPassword || resetForm.newPassword.length < 6) {
     message.warning('新密码长度不能少于 6 位');
@@ -522,6 +565,7 @@ async function handleResetSave() {
   }
 }
 
+// 方法说明：buildQueryParams —— 构建查询参数
 function buildQueryParams() {
   return {
     keyword: query.keyword || undefined,
@@ -530,6 +574,7 @@ function buildQueryParams() {
   };
 }
 
+// 方法说明：handleExport —— 处理导出
 async function handleExport() {
   exporting.value = true;
   try {
@@ -550,6 +595,7 @@ async function handleExport() {
   }
 }
 
+// 方法说明：handleImport —— 处理导入
 async function handleImport(options) {
   const file = options.file;
   if (!file || !file.name.toLowerCase().endsWith('.xlsx')) {

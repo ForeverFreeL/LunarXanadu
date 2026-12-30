@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/tools/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="tools-page">
     <a-row :gutter="16">
@@ -160,6 +164,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { reactive } from 'vue';
 import { message } from 'ant-design-vue';
 import {
@@ -182,11 +187,17 @@ import {
   sm4Encrypt,
 } from '../../api/operations';
 
+// 响应式状态/监听：base64
 const base64 = reactive({ input: 'LunarXanadu', output: '' });
+// 响应式状态/监听：urlTool（链接工具）
 const urlTool = reactive({ input: '', output: '' });
+// 响应式状态/监听：hash（哈希）
 const hash = reactive({ input: '', algorithm: 'SHA256', output: '' });
+// 响应式状态/监听：idTool（编号工具）
 const idTool = reactive({ count: 3, output: '' });
+// 响应式状态/监听：sm3Tool（SM 3 工具）
 const sm3Tool = reactive({ input: '', output: '' });
+// 响应式状态/监听：sm4Tool（SM 4 工具）
 const sm4Tool = reactive({
   input: '',
   mode: 'CBC',
@@ -194,11 +205,14 @@ const sm4Tool = reactive({
   iv: '00000000000000000000000000000000',
   output: '',
 });
+// 响应式状态/监听：qrTool（二维码工具）
 const qrTool = reactive({ input: 'https://example.com', svg: '' });
+// 响应式状态/监听：apiJsonTool（接口 json 工具）
 const apiJsonTool = reactive({
   input: '{"[]":{"count":5,"sys_notice":{"@column":"id,title,status","@order":"id-"}}}',
   output: '',
 });
+// 响应式状态/监听：sm2Tool（SM 2 工具）
 const sm2Tool = reactive({
   text: 'LunarXanadu SM2',
   privateKey: '',
@@ -214,6 +228,7 @@ const hashOptions = [
   { value: 'SHA512', label: 'SHA512' },
 ];
 
+// 方法说明：doBase64Encode —— doBase64Encode 的业务/交互处理
 async function doBase64Encode() {
   if (!base64.input) {
     return;
@@ -226,6 +241,7 @@ async function doBase64Encode() {
   }
 }
 
+// 方法说明：doBase64Decode —— doBase64Decode 的业务/交互处理
 async function doBase64Decode() {
   if (!base64.input) {
     return;
@@ -238,6 +254,7 @@ async function doBase64Decode() {
   }
 }
 
+// 方法说明：doUrlEncode —— do 链接 Encode
 async function doUrlEncode() {
   if (!urlTool.input) {
     return;
@@ -250,6 +267,7 @@ async function doUrlEncode() {
   }
 }
 
+// 方法说明：doUrlDecode —— do 链接 Decode
 async function doUrlDecode() {
   if (!urlTool.input) {
     return;
@@ -262,6 +280,7 @@ async function doUrlDecode() {
   }
 }
 
+// 方法说明：doHash —— do 哈希
 async function doHash() {
   if (!hash.input) {
     return;
@@ -274,6 +293,7 @@ async function doHash() {
   }
 }
 
+// 方法说明：doUuid —— doUuid 的业务/交互处理
 async function doUuid() {
   try {
     const data = await getUuids(idTool.count);
@@ -283,6 +303,7 @@ async function doUuid() {
   }
 }
 
+// 方法说明：doSnowflake —— doSnowflake 的业务/交互处理
 async function doSnowflake() {
   try {
     const data = await getSnowflakeIds(idTool.count);
@@ -292,6 +313,7 @@ async function doSnowflake() {
   }
 }
 
+// 方法说明：doSm3 —— do SM 3
 async function doSm3() {
   if (!sm3Tool.input) {
     return;
@@ -304,6 +326,7 @@ async function doSm3() {
   }
 }
 
+// 方法说明：doSm4Encrypt —— do SM 4 加密
 async function doSm4Encrypt() {
   if (!sm4Tool.input) {
     return;
@@ -321,6 +344,7 @@ async function doSm4Encrypt() {
   }
 }
 
+// 方法说明：doSm4Decrypt —— do SM 4 解密
 async function doSm4Decrypt() {
   if (!sm4Tool.input) {
     return;
@@ -338,6 +362,7 @@ async function doSm4Decrypt() {
   }
 }
 
+// 方法说明：doQrCode —— do 二维码编码
 async function doQrCode() {
   if (!qrTool.input.trim()) {
     message.warning('请输入二维码内容');
@@ -351,6 +376,7 @@ async function doQrCode() {
   }
 }
 
+// 方法说明：doApiJson —— do 接口 json
 async function doApiJson() {
   let payload;
   try {
@@ -367,6 +393,7 @@ async function doApiJson() {
   }
 }
 
+// 方法说明：doSm2KeyPair —— do SM 2 密钥 Pair
 async function doSm2KeyPair() {
   try {
     const data = await sm2KeyPair();
@@ -380,6 +407,7 @@ async function doSm2KeyPair() {
   }
 }
 
+// 方法说明：doSm2Sign —— do SM 2 签名
 async function doSm2Sign() {
   if (!sm2Tool.text || !sm2Tool.privateKey) {
     return;
@@ -393,6 +421,7 @@ async function doSm2Sign() {
   }
 }
 
+// 方法说明：doSm2Verify —— do SM 2 验证
 async function doSm2Verify() {
   if (!sm2Tool.text || !sm2Tool.publicKey || !sm2Tool.signature) {
     return;
@@ -409,6 +438,7 @@ async function doSm2Verify() {
   }
 }
 
+// 方法说明：doSm2Encrypt —— do SM 2 加密
 async function doSm2Encrypt() {
   if (!sm2Tool.text || !sm2Tool.publicKey) {
     return;
@@ -422,6 +452,7 @@ async function doSm2Encrypt() {
   }
 }
 
+// 方法说明：doSm2Decrypt —— do SM 2 解密
 async function doSm2Decrypt() {
   if (!sm2Tool.cipher || !sm2Tool.privateKey) {
     return;

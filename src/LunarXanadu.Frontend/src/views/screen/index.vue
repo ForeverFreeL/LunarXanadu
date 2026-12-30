@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/screen/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div class="screen-page" data-testid="screen-page">
     <div class="screen-header">
@@ -28,10 +32,12 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import * as echarts from 'echarts';
 import { getScreenOverview } from '../../api/ecosystem';
 
+// 响应式状态/监听：overview（概览）
 const overview = reactive({
   userCount: 0,
   roleCount: 0,
@@ -43,10 +49,13 @@ const overview = reactive({
   goviewUrl: '',
   loginTrend: [],
 });
+// 响应式状态/监听：nowText
 const nowText = ref('');
+// 响应式状态/监听：chartRef（图表 Ref）
 const chartRef = ref();
 let chart = null;
 
+// 响应式状态/监听：statCards
 const statCards = computed(() => [
   { key: 'users', label: '用户总数', value: overview.userCount, color: '#38bdf8' },
   { key: 'roles', label: '角色数量', value: overview.roleCount, color: '#a78bfa' },
@@ -57,9 +66,11 @@ const statCards = computed(() => [
   { key: 'tasks', label: '待处理任务', value: overview.pendingTaskCount, color: '#fb7185' },
 ]);
 
+// 方法说明：updateTime —— 更新时间
 function updateTime() {
   nowText.value = new Date().toLocaleString('zh-CN', { hour12: false });
 }
+// 方法说明：renderChart —— 渲染图表
 function renderChart() {
   if (!chartRef.value) return;
   chart = chart || echarts.init(chartRef.value);
@@ -91,6 +102,7 @@ function renderChart() {
     ],
   });
 }
+// 方法说明：handleResize —— 处理 Resize
 function handleResize() {
   chart?.resize();
 }

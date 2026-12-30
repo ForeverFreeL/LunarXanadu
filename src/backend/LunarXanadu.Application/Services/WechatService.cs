@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/WechatService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,17 +10,26 @@ using LunarXanadu.Core.Dtos;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// WechatService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/WechatService.cs）
+/// </summary>
 public class WechatService
 {
     private readonly WeChatSettings _settings;
     private readonly OAuthService _oauthService;
 
+    /// <summary>
+    /// 构造函数：初始化 WechatService 实例及其依赖
+    /// </summary>
     public WechatService(WeChatSettings settings, OAuthService oauthService)
     {
         _settings = settings;
         _oauthService = oauthService;
     }
 
+    /// <summary>
+    /// 获取配置（WechatService.GetConfig）
+    /// </summary>
     public WeChatConfigDto GetConfig() => new()
     {
         Enabled = _settings.Enabled,
@@ -24,6 +37,9 @@ public class WechatService
         AppIdConfigured = !string.IsNullOrWhiteSpace(_settings.AppId) && !string.IsNullOrWhiteSpace(_settings.AppSecret)
     };
 
+    /// <summary>
+    /// 登录（WechatService.LoginAsync）
+    /// </summary>
     public async Task<LoginResult> LoginAsync(WeChatLoginRequest request, string? ip, string? userAgent, string? traceId)
     {
         if (!_settings.Enabled) throw new BusinessException("微信登录未启用");

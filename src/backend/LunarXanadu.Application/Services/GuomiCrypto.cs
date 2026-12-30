@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/GuomiCrypto.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 namespace LunarXanadu.Application.Services;
 
 /// <summary>SM3 国密杂凑算法（GB/T 32905-2016）。</summary>
@@ -9,15 +13,27 @@ public static class Sm3
         0xa96f30bcu, 0x163138aau, 0xe38dee4du, 0xb0fb0e4eu
     ];
 
+    /// <summary>
+    /// 处理 Rotl 相关业务逻辑（Sm3.Rotl）
+    /// </summary>
     private static uint Rotl(uint x, int n)
     {
         n &= 31;
         return n == 0 ? x : (x << n) | (x >> (32 - n));
     }
 
+    /// <summary>
+    /// 处理 P0 相关业务逻辑（Sm3.P0）
+    /// </summary>
     private static uint P0(uint x) => x ^ Rotl(x, 9) ^ Rotl(x, 17);
+    /// <summary>
+    /// 处理 P1 相关业务逻辑（Sm3.P1）
+    /// </summary>
     private static uint P1(uint x) => x ^ Rotl(x, 15) ^ Rotl(x, 23);
 
+    /// <summary>
+    /// 哈希（Sm3.Hash）
+    /// </summary>
     public static byte[] Hash(byte[] data)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -113,6 +129,9 @@ public static class Sm4
     private static readonly uint[] Fk = [0xa3b1bac6u, 0x56aa3350u, 0x677d9197u, 0xb27022dcu];
     private static readonly uint[] Ck = BuildCk();
 
+    /// <summary>
+    /// 构建 Ck（Sm4.BuildCk）
+    /// </summary>
     private static uint[] BuildCk()
     {
         var ck = new uint[32];
@@ -125,15 +144,24 @@ public static class Sm4
         return ck;
     }
 
+    /// <summary>
+    /// 处理 Rotl 相关业务逻辑（Sm4.Rotl）
+    /// </summary>
     private static uint Rotl(uint x, int n)
     {
         n &= 31;
         return n == 0 ? x : (x << n) | (x >> (32 - n));
     }
 
+    /// <summary>
+    /// 读取 U Int（Sm4.ReadUInt）
+    /// </summary>
     private static uint ReadUInt(byte[] data, int offset)
         => ((uint)data[offset] << 24) | ((uint)data[offset + 1] << 16) | ((uint)data[offset + 2] << 8) | data[offset + 3];
 
+    /// <summary>
+    /// 写入 U Int（Sm4.WriteUInt）
+    /// </summary>
     private static void WriteUInt(byte[] data, int offset, uint value)
     {
         data[offset] = (byte)(value >> 24);
@@ -142,13 +170,25 @@ public static class Sm4
         data[offset + 3] = (byte)value;
     }
 
+    /// <summary>
+    /// 处理 Tau 相关业务逻辑（Sm4.Tau）
+    /// </summary>
     private static uint Tau(uint value)
         => ((uint)Sbox[(value >> 24) & 0xff] << 24) | ((uint)Sbox[(value >> 16) & 0xff] << 16)
             | ((uint)Sbox[(value >> 8) & 0xff] << 8) | Sbox[value & 0xff];
 
+    /// <summary>
+    /// 处理 L 相关业务逻辑（Sm4.L）
+    /// </summary>
     private static uint L(uint value) => value ^ Rotl(value, 2) ^ Rotl(value, 10) ^ Rotl(value, 18) ^ Rotl(value, 24);
+    /// <summary>
+    /// 处理 Lp 相关业务逻辑（Sm4.Lp）
+    /// </summary>
     private static uint Lp(uint value) => value ^ Rotl(value, 13) ^ Rotl(value, 23);
 
+    /// <summary>
+    /// Expand Round 密钥（Sm4.ExpandRoundKeys）
+    /// </summary>
     private static uint[] ExpandRoundKeys(byte[] key)
     {
         if (key is null || key.Length != 16) throw new ArgumentException("SM4 密钥必须为 16 字节");
@@ -160,6 +200,9 @@ public static class Sm4
         return roundKeys;
     }
 
+    /// <summary>
+    /// 处理 CryptBlock 相关业务逻辑（Sm4.CryptBlock）
+    /// </summary>
     private static void CryptBlock(byte[] input, byte[] output, uint[] roundKeys)
     {
         var x = new uint[36];
@@ -171,6 +214,9 @@ public static class Sm4
         WriteUInt(output, 12, x[32]);
     }
 
+    /// <summary>
+    /// 加密 Block（Sm4.EncryptBlock）
+    /// </summary>
     public static byte[] EncryptBlock(byte[] block, byte[] key)
     {
         if (block is null || block.Length != 16) throw new ArgumentException("SM4 分组必须为 16 字节");
@@ -179,6 +225,9 @@ public static class Sm4
         return output;
     }
 
+    /// <summary>
+    /// 解密 Block（Sm4.DecryptBlock）
+    /// </summary>
     public static byte[] DecryptBlock(byte[] block, byte[] key)
     {
         if (block is null || block.Length != 16) throw new ArgumentException("SM4 分组必须为 16 字节");
@@ -188,6 +237,9 @@ public static class Sm4
         return output;
     }
 
+    /// <summary>
+    /// 加密 Ecb Pkcs7（Sm4.EncryptEcbPkcs7）
+    /// </summary>
     public static byte[] EncryptEcbPkcs7(byte[] data, byte[] key)
     {
         var roundKeys = ExpandRoundKeys(key);
@@ -205,6 +257,9 @@ public static class Sm4
         return output;
     }
 
+    /// <summary>
+    /// 解密 Ecb Pkcs7（Sm4.DecryptEcbPkcs7）
+    /// </summary>
     public static byte[] DecryptEcbPkcs7(byte[] data, byte[] key)
     {
         if (data.Length == 0 || data.Length % 16 != 0) throw new ArgumentException("SM4 密文长度必须为 16 的倍数");
@@ -222,6 +277,9 @@ public static class Sm4
         return UnpadPkcs7(plain);
     }
 
+    /// <summary>
+    /// 加密 Cbc Pkcs7（Sm4.EncryptCbcPkcs7）
+    /// </summary>
     public static byte[] EncryptCbcPkcs7(byte[] data, byte[] key, byte[] iv)
     {
         if (iv is null || iv.Length != 16) throw new ArgumentException("SM4 CBC 初始向量必须为 16 字节");
@@ -242,6 +300,9 @@ public static class Sm4
         return output;
     }
 
+    /// <summary>
+    /// 解密 Cbc Pkcs7（Sm4.DecryptCbcPkcs7）
+    /// </summary>
     public static byte[] DecryptCbcPkcs7(byte[] data, byte[] key, byte[] iv)
     {
         if (iv is null || iv.Length != 16) throw new ArgumentException("SM4 CBC 初始向量必须为 16 字节");
@@ -262,6 +323,9 @@ public static class Sm4
         return UnpadPkcs7(plain);
     }
 
+    /// <summary>
+    /// 处理 PadPkcs7 相关业务逻辑（Sm4.PadPkcs7）
+    /// </summary>
     private static byte[] PadPkcs7(byte[] data)
     {
         var padding = 16 - data.Length % 16;
@@ -271,6 +335,9 @@ public static class Sm4
         return padded;
     }
 
+    /// <summary>
+    /// 处理 UnpadPkcs7 相关业务逻辑（Sm4.UnpadPkcs7）
+    /// </summary>
     private static byte[] UnpadPkcs7(byte[] data)
     {
         if (data.Length == 0 || data.Length % 16 != 0) throw new ArgumentException("SM4 密文长度必须为 16 的倍数");

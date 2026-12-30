@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Core/Common/SnowflakeIdGenerator.cs（核心领域模型、DTO、通用配置与抽象接口）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using LunarXanadu.Core.Abstractions;
 
 namespace LunarXanadu.Core.Common;
@@ -24,6 +28,9 @@ public sealed class SnowflakeIdGenerator : ISnowflakeIdGenerator
     private long _lastTimestamp = -1L;
     private long _sequence;
 
+    /// <summary>
+    /// 构造函数：初始化 SnowflakeIdGenerator 实例及其依赖
+    /// </summary>
     public SnowflakeIdGenerator(SnowflakeSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -50,6 +57,9 @@ public sealed class SnowflakeIdGenerator : ISnowflakeIdGenerator
         _datacenterId = settings.DatacenterId;
     }
 
+    /// <summary>
+    /// Next 编号（SnowflakeIdGenerator.NextId）
+    /// </summary>
     public long NextId()
     {
         lock (_lock)
@@ -81,8 +91,14 @@ public sealed class SnowflakeIdGenerator : ISnowflakeIdGenerator
         }
     }
 
+    /// <summary>
+    /// 当前页 Millis（SnowflakeIdGenerator.CurrentMillis）
+    /// </summary>
     private static long CurrentMillis() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
+    /// <summary>
+    /// 等待 Next Millis（SnowflakeIdGenerator.WaitNextMillis）
+    /// </summary>
     private static long WaitNextMillis(long lastTimestamp)
     {
         var timestamp = CurrentMillis();

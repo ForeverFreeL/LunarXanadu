@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/log/archive.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div data-testid="archive-page">
     <a-card class="page-card" :bordered="false" title="新增日志归档">
@@ -69,6 +73,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -80,12 +85,19 @@ const logTypeOptions = [
   { value: 'operation', label: '操作日志' },
 ];
 
+// 响应式状态/监听：form（表单数据）
 const form = reactive({ logType: 'login', beforeDays: 0 });
+// 响应式状态/监听：archiving
 const archiving = ref(false);
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
+// 响应式状态/监听：rows（表格数据）
 const rows = ref([]);
+// 响应式状态/监听：downloadingId（downloading 编号）
 const downloadingId = ref(null);
+// 响应式状态/监听：query（查询）
 const query = reactive({ keyword: '', logType: undefined });
+// 响应式状态/监听：pagination（分页参数）
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -106,6 +118,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 90, fixed: 'right' },
 ];
 
+// 方法说明：loadData —— 加载数据
 async function loadData() {
   loading.value = true;
   try {
@@ -124,17 +137,20 @@ async function loadData() {
   }
 }
 
+// 方法说明：handleTableChange —— 处理表修改
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
+// 方法说明：handleSearch —— 处理搜索
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
+// 方法说明：handleReset —— 处理重置
 function handleReset() {
   query.keyword = '';
   query.logType = undefined;
@@ -142,6 +158,7 @@ function handleReset() {
   loadData();
 }
 
+// 方法说明：handleArchive —— 处理 Archive
 async function handleArchive() {
   archiving.value = true;
   try {
@@ -156,6 +173,7 @@ async function handleArchive() {
   }
 }
 
+// 方法说明：handleDownload —— 处理下载
 async function handleDownload(record) {
   downloadingId.value = record.id;
   try {

@@ -1,3 +1,7 @@
+<!--
+  页面/组件说明：src/LunarXanadu.Frontend/src/views/login/index.vue
+  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+-->
 <template>
   <div class="login-page">
     <div class="login-tools">
@@ -92,6 +96,7 @@
 </template>
 
 <script setup>
+// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
@@ -107,9 +112,12 @@ const router = useRouter();
 const userStore = useUserStore();
 const themeStore = useThemeStore();
 const localeStore = useLocaleStore();
+// 方法说明：t —— t 的业务/交互处理
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
+// 响应式状态/监听：loading（加载状态）
 const loading = ref(false);
 
+// 响应式状态/监听：form（表单数据）
 const form = reactive({
   account: 'admin',
   password: '',
@@ -117,12 +125,14 @@ const form = reactive({
   captchaCode: '',
 });
 
+// 响应式状态/监听：captcha（验证码）
 const captcha = reactive({
   enabled: false,
   id: '',
   image: '',
 });
 
+// 响应式状态/监听：rules（校验规则）
 const rules = computed(() => ({
   account: [{ required: true, message: t('login.accountRequired'), trigger: 'blur' }],
   password: [{ required: true, message: t('login.passwordRequired'), trigger: 'blur' }],
@@ -141,10 +151,12 @@ const rules = computed(() => ({
   ],
 }));
 
+// 方法说明：toggleLocale —— 切换 Locale
 function toggleLocale() {
   localeStore.setLocale(localeStore.isEnglish ? 'zh-CN' : 'en-US');
 }
 
+// 方法说明：loadCaptcha —— 加载验证码
 async function loadCaptcha() {
   try {
     const data = await getCaptcha();
@@ -161,6 +173,7 @@ async function loadCaptcha() {
   }
 }
 
+// 方法说明：onSubmit —— 事件 Submit
 async function onSubmit() {
   loading.value = true;
   try {
@@ -187,7 +200,9 @@ async function onSubmit() {
   }
 }
 
+// 响应式状态/监听：oauthProviders（OAuth 提供方）
 const oauthProviders = ref([]);
+// 方法说明：loadOAuthProviders —— 加载 OAuth 提供方
 async function loadOAuthProviders() {
   try {
     const list = (await getOAuthProviders()) || [];
@@ -196,6 +211,7 @@ async function loadOAuthProviders() {
     oauthProviders.value = [];
   }
 }
+// 方法说明：onOAuthLogin —— 事件 OAuth 登录
 async function onOAuthLogin(item) {
   try {
     const data = await getOAuthAuthorizeUrl(item.name);
@@ -207,8 +223,11 @@ async function onOAuthLogin(item) {
   }
 }
 
+// 响应式状态/监听：wechatConfig（微信配置）
 const wechatConfig = reactive({ enabled: false, mode: 'Mock' });
+// 响应式状态/监听：wechatLoading（微信加载状态）
 const wechatLoading = ref(false);
+// 方法说明：loadWechatConfig —— 加载微信配置
 async function loadWechatConfig() {
   try {
     Object.assign(wechatConfig, (await getWechatConfig()) || {});
@@ -216,6 +235,7 @@ async function loadWechatConfig() {
     wechatConfig.enabled = false;
   }
 }
+// 方法说明：onWechatLogin —— 事件微信登录
 async function onWechatLogin() {
   wechatLoading.value = true;
   try {
@@ -231,8 +251,11 @@ async function onWechatLogin() {
   }
 }
 
+// 响应式状态/监听：ldapConfig（LDAP 配置）
 const ldapConfig = reactive({ enabled: false });
+// 响应式状态/监听：ldapLoading（LDAP 加载状态）
 const ldapLoading = ref(false);
+// 方法说明：loadLdapConfig —— 加载 LDAP 配置
 async function loadLdapConfig() {
   try {
     Object.assign(ldapConfig, (await getLdapConfig()) || {});
@@ -240,6 +263,7 @@ async function loadLdapConfig() {
     ldapConfig.enabled = false;
   }
 }
+// 方法说明：onLdapLogin —— 事件 LDAP 登录
 async function onLdapLogin() {
   if (!form.account.trim() || !form.password) {
     message.warning('请输入 LDAP 账号和密码');
@@ -260,13 +284,16 @@ async function onLdapLogin() {
   }
 }
 
+// 响应式状态/监听：qrModal（二维码弹窗状态）
 const qrModal = reactive({ open: false, ticket: '', image: '', status: 'pending', timer: null });
+// 方法说明：stopQrPolling —— 停止二维码 Polling
 function stopQrPolling() {
   if (qrModal.timer) {
     clearInterval(qrModal.timer);
     qrModal.timer = null;
   }
 }
+// 方法说明：startQrLogin —— 启动二维码登录
 async function startQrLogin() {
   stopQrPolling();
   qrModal.image = '';
@@ -280,6 +307,7 @@ async function startQrLogin() {
     // 错误提示由拦截器处理。
   }
 }
+// 方法说明：pollQrLogin —— poll 二维码登录
 async function pollQrLogin() {
   if (!qrModal.ticket || !qrModal.open) return;
   try {
@@ -300,10 +328,12 @@ async function pollQrLogin() {
     // 轮询异常时忽略，等待下一次轮询。
   }
 }
+// 方法说明：openQrLogin —— 打开二维码登录
 async function openQrLogin() {
   qrModal.open = true;
   await startQrLogin();
 }
+// 方法说明：closeQrLogin —— 关闭二维码登录
 function closeQrLogin() {
   stopQrPolling();
   qrModal.open = false;

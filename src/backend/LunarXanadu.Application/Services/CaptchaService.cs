@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/CaptchaService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,6 +12,9 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// CaptchaService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/CaptchaService.cs）
+/// </summary>
 public class CaptchaService
 {
     private const string ConfigKey = "system.login.captcha.enabled";
@@ -16,12 +23,18 @@ public class CaptchaService
     private readonly ISqlSugarClient _db;
     private readonly SecuritySettings _settings;
 
+    /// <summary>
+    /// 构造函数：初始化 CaptchaService 实例及其依赖
+    /// </summary>
     public CaptchaService(ISqlSugarClient db, SecuritySettings settings)
     {
         _db = db;
         _settings = settings;
     }
 
+    /// <summary>
+    /// Is 已启用（CaptchaService.IsEnabledAsync）
+    /// </summary>
     public async Task<bool> IsEnabledAsync()
     {
         var config = await _db.Queryable<SysConfig>()
@@ -31,6 +44,9 @@ public class CaptchaService
         return config?.ConfigValue?.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) == true;
     }
 
+    /// <summary>
+    /// 创建结果（CaptchaService.CreateResultAsync）
+    /// </summary>
     public async Task<CaptchaResultDto> CreateResultAsync()
     {
         if (!await IsEnabledAsync())
@@ -54,6 +70,9 @@ public class CaptchaService
         };
     }
 
+    /// <summary>
+    /// 校验（CaptchaService.Validate）
+    /// </summary>
     public bool Validate(string? captchaId, string? captchaCode)
     {
         if (string.IsNullOrWhiteSpace(captchaId) || string.IsNullOrWhiteSpace(captchaCode))
@@ -75,6 +94,9 @@ public class CaptchaService
         return string.Equals(entry.Code, captchaCode.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 生成编码（CaptchaService.GenerateCode）
+    /// </summary>
     private static string GenerateCode(int length)
     {
         var chars = new char[length];
@@ -86,6 +108,9 @@ public class CaptchaService
         return new string(chars);
     }
 
+    /// <summary>
+    /// 构建 Svg（CaptchaService.BuildSvg）
+    /// </summary>
     private static string BuildSvg(string code)
     {
         var palette = new[] { "#1677ff", "#13a8a8", "#52c41a", "#722ed1", "#fa8c16", "#eb2f96" };
@@ -125,6 +150,9 @@ public class CaptchaService
         return sb.ToString();
     }
 
+    /// <summary>
+    /// 处理 CleanupExpired 相关业务逻辑（CaptchaService.CleanupExpired）
+    /// </summary>
     private void CleanupExpired()
     {
         var now = DateTime.UtcNow;
@@ -137,5 +165,8 @@ public class CaptchaService
         }
     }
 
+    /// <summary>
+    /// CaptchaEntry：记录类型（src/backend/LunarXanadu.Application/Services/CaptchaService.cs）
+    /// </summary>
     private sealed record CaptchaEntry(string Code, DateTime ExpiresAt);
 }

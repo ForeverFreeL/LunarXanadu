@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ApiKeyService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using System.Security.Cryptography;
 using SqlSugar;
 using LunarXanadu.Core.Common;
@@ -6,12 +10,21 @@ using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// ApiKeyService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ApiKeyService.cs）
+/// </summary>
 public class ApiKeyService
 {
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 ApiKeyService 实例及其依赖
+    /// </summary>
     public ApiKeyService(ISqlSugarClient db) => _db = db;
 
+    /// <summary>
+    /// 分页查询（ApiKeyService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<ApiKeyDto>> GetPageAsync(ApiKeyQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -34,6 +47,9 @@ public class ApiKeyService
         };
     }
 
+    /// <summary>
+    /// 创建（ApiKeyService.CreateAsync）
+    /// </summary>
     public async Task<ApiKeySecretDto> CreateAsync(CreateApiKeyRequest request, string account)
     {
         var now = DateTime.Now;
@@ -64,6 +80,9 @@ public class ApiKeyService
         };
     }
 
+    /// <summary>
+    /// 更新（ApiKeyService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, UpdateApiKeyRequest request, string account)
     {
         var entity = await FindAsync(id);
@@ -78,6 +97,9 @@ public class ApiKeyService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 重置凭证（ApiKeyService.ResetSecretAsync）
+    /// </summary>
     public async Task<ApiKeySecretDto> ResetSecretAsync(long id, string account)
     {
         var entity = await FindAsync(id);
@@ -95,6 +117,9 @@ public class ApiKeyService
         };
     }
 
+    /// <summary>
+    /// 删除（ApiKeyService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
@@ -104,6 +129,9 @@ public class ApiKeyService
             .ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 查找（ApiKeyService.FindAsync）
+    /// </summary>
     private async Task<SysApiKey> FindAsync(long id)
     {
         var tenantId = TenantContext.CurrentTenantId;
@@ -112,6 +140,9 @@ public class ApiKeyService
             .FirstAsync() ?? throw new BusinessException("API Key 不存在", 404);
     }
 
+    /// <summary>
+    /// 生成 Access 密钥（ApiKeyService.GenerateAccessKeyAsync）
+    /// </summary>
     private async Task<string> GenerateAccessKeyAsync()
     {
         while (true)
@@ -121,9 +152,15 @@ public class ApiKeyService
         }
     }
 
+    /// <summary>
+    /// 生成凭证密钥（ApiKeyService.GenerateSecretKey）
+    /// </summary>
     private static string GenerateSecretKey()
         => "sk_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
 
+    /// <summary>
+    /// 转换为 DTO（ApiKeyService.ToDto）
+    /// </summary>
     private static ApiKeyDto ToDto(SysApiKey x) => new()
     {
         Id = x.Id,

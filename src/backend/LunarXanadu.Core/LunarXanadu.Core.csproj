@@ -2,6 +2,8 @@
   <PropertyGroup>
     <RootNamespace>LunarXanadu.Core</RootNamespace>
     <AssemblyName>LunarXanadu.Core</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SqlSugarCore" Version="5.1.4.221" />

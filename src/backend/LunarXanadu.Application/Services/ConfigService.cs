@@ -1,3 +1,7 @@
+// ------------------------------------------------------------
+// 文件说明：src/backend/LunarXanadu.Application/Services/ConfigService.cs（应用服务、业务逻辑与集成适配）
+// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -6,15 +10,24 @@ using ConfigQuery = LunarXanadu.Core.Dtos.ConfigQuery;
 
 namespace LunarXanadu.Application.Services;
 
+/// <summary>
+/// ConfigService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ConfigService.cs）
+/// </summary>
 public class ConfigService
 {
     private readonly ISqlSugarClient _db;
 
+    /// <summary>
+    /// 构造函数：初始化 ConfigService 实例及其依赖
+    /// </summary>
     public ConfigService(ISqlSugarClient db)
     {
         _db = db;
     }
 
+    /// <summary>
+    /// 分页查询（ConfigService.GetPageAsync）
+    /// </summary>
     public async Task<PageResult<ConfigDto>> GetPageAsync(ConfigQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -37,12 +50,18 @@ public class ConfigService
         };
     }
 
+    /// <summary>
+    /// 获取（ConfigService.GetAsync）
+    /// </summary>
     public async Task<ConfigDto> GetAsync(long id)
     {
         var config = await GetEntityAsync(id);
         return ToDto(config);
     }
 
+    /// <summary>
+    /// 创建（ConfigService.CreateAsync）
+    /// </summary>
     public async Task<long> CreateAsync(CreateConfigRequest request, string currentAccount)
     {
         var key = request.ConfigKey.Trim();
@@ -66,6 +85,9 @@ public class ConfigService
         return await _db.Insertable(config).ExecuteReturnBigIdentityAsync();
     }
 
+    /// <summary>
+    /// 更新（ConfigService.UpdateAsync）
+    /// </summary>
     public async Task UpdateAsync(long id, UpdateConfigRequest request, string currentAccount)
     {
         var config = await GetEntityAsync(id);
@@ -85,6 +107,9 @@ public class ConfigService
         await _db.Updateable(config).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 删除（ConfigService.DeleteAsync）
+    /// </summary>
     public async Task DeleteAsync(long id, string currentAccount)
     {
         var config = await GetEntityAsync(id);
@@ -99,6 +124,9 @@ public class ConfigService
         await _db.Updateable(config).ExecuteCommandAsync();
     }
 
+    /// <summary>
+    /// 获取实体（ConfigService.GetEntityAsync）
+    /// </summary>
     private async Task<SysConfig> GetEntityAsync(long id)
     {
         var config = await _db.Queryable<SysConfig>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync();
@@ -110,6 +138,9 @@ public class ConfigService
         return config;
     }
 
+    /// <summary>
+    /// 转换为 DTO（ConfigService.ToDto）
+    /// </summary>
     private static ConfigDto ToDto(SysConfig config) => new()
     {
         Id = config.Id,
@@ -122,6 +153,9 @@ public class ConfigService
         CreateTime = config.CreateTime
     };
 
+    /// <summary>
+    /// Trim 转 Null（ConfigService.TrimToNull）
+    /// </summary>
     private static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

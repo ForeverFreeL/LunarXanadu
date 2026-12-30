@@ -1,3 +1,7 @@
+/**
+ * 文件说明：src/LunarXanadu.Frontend/src/router/index.js
+ * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ */
 import { createRouter, createWebHistory } from 'vue-router';
 import { useUserStore } from '../stores/user';
 
@@ -44,11 +48,13 @@ const routes = [
   },
 ];
 
+// 初始化组件/模块：router —— router 的业务/交互处理
 const router = createRouter({
   history: createWebHistory(),
   routes,
 });
 
+// 方法说明：flattenMenus —— flatten 菜单
 function flattenMenus(menus, result = []) {
   for (const menu of menus || []) {
     if (menu.type === 2) {
@@ -61,6 +67,7 @@ function flattenMenus(menus, result = []) {
   return result;
 }
 
+// 方法说明：resolveView —— 解析视图
 function resolveView(component) {
   if (!component) {
     return null;
@@ -69,6 +76,7 @@ function resolveView(component) {
   return viewModules[key] || null;
 }
 
+// 方法说明：installDynamicRoutes —— 安装 Dynamic Routes
 export function installDynamicRoutes(menus) {
   for (const menu of flattenMenus(menus)) {
     if (!menu.path) {
@@ -128,4 +136,5 @@ router.beforeEach(async (to) => {
   return true;
 });
 
+// 默认导出：模块入口配置
 export default router;

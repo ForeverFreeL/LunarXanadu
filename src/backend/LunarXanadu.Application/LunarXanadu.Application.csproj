@@ -2,6 +2,8 @@
   <PropertyGroup>
     <RootNamespace>LunarXanadu.Application</RootNamespace>
     <AssemblyName>LunarXanadu.Application</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Minio" Version="7.0.0" />
