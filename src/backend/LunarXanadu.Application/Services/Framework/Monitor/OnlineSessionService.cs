@@ -123,8 +123,9 @@ public class OnlineSessionService
         }
 
         var now = DateTime.Now;
+        var currentTenantId = TenantContext.CurrentTenantId;
         var session = await _db.Queryable<SysOnlineSession>()
-            .Where(x => x.SessionId == sessionId && x.ExpiresAt > now)
+            .Where(x => x.SessionId == sessionId && x.ExpiresAt > now && x.TenantId == currentTenantId)
             .Select(x => new { x.Id, x.LastActiveTime })
             .FirstAsync();
         if (session is null)
@@ -146,7 +147,8 @@ public class OnlineSessionService
     /// <summary>
     /// 登录或刷新令牌成功后登记或续期在线会话：createNew 为 false 时按 SessionId 更新已有会话的
     /// 刷新令牌哈希、最近活跃时间与过期时间，若更新影响 0 行说明会话已被撤销或清理，则抛出 401 禁止复活；
-    /// createNew 为 true 时插入新的在线会话记录，并对 IP 与 UserAgent 做长度截断。
+    /// createNew 为 true 时先撤销当前租户下同一用户在同一 IP 与 User-Agent 设备上的旧会话，再插入新的在线会话记录，
+    /// 并对 IP 与 UserAgent 做长度截断，保证同设备重复登录只保留最新一条“当前在线”会话。
     /// </summary>
     /// <param name="user">会话所属用户，用于写入账号与显示名称。</param>
     /// <param name="sessionId">新签发或待续期的会话标识。</param>
@@ -166,6 +168,7 @@ public class OnlineSessionService
         DateTime now,
         DateTime expiresAt)
     {
+        var currentTenantId = TenantContext.CurrentTenantId;
         if (!createNew)
         {
             // 续期已有会话：仅更新令牌哈希、最近活跃时间和过期时间，不改变登录时间与用户信息。
@@ -176,7 +179,7 @@ public class OnlineSessionService
                     LastActiveTime = now,
                     ExpiresAt = expiresAt
                 })
-                .Where(x => x.SessionId == sessionId)
+                .Where(x => x.SessionId == sessionId && x.TenantId == currentTenantId)
                 .ExecuteCommandAsync();
             if (affected > 0)
             {
@@ -187,10 +190,25 @@ public class OnlineSessionService
             throw new BusinessException("登录已失效，请重新登录", 401);
         }
 
-        // 首次登录创建在线会话；IP 与 UserAgent 按数据库列长度截断，避免超长请求头导致写入失败。
+        // 首次登录创建在线会话：先撤销同一用户在同一 IP 与 User-Agent 设备上的旧会话，
+        // 防止重复登录产生多条完全相同的“当前在线”记录，并让旧设备的访问令牌与刷新令牌立即失效。
+        var normalizedIp = Truncate(ip, 64) ?? string.Empty;
+        var normalizedUserAgent = Truncate(userAgent, 512) ?? string.Empty;
+        var existingSessions = await _db.Queryable<SysOnlineSession>()
+            .Where(x => x.UserId == user.Id && x.TenantId == currentTenantId)
+            .ToListAsync();
+        foreach (var oldSession in existingSessions.Where(x =>
+                     string.Equals((x.Ip ?? string.Empty).Trim(), normalizedIp.Trim(), StringComparison.OrdinalIgnoreCase)
+                     && string.Equals((x.UserAgent ?? string.Empty).Trim(), normalizedUserAgent.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            await RevokeSessionAsync(oldSession, "账号已在同一设备重新登录", notify: false);
+        }
+
+        // IP 与 UserAgent 按数据库列长度截断，避免超长请求头导致写入失败。
         await _db.Insertable(new SysOnlineSession
         {
             SessionId = sessionId,
+            TenantId = currentTenantId,
             UserId = user.Id,
             Account = user.Account,
             UserName = user.Name,
@@ -217,8 +235,10 @@ public class OnlineSessionService
         var now = DateTime.Now;
         var cutoff = GetOnlineCutoff(now);
         var keyword = query.Keyword?.Trim();
+        var currentTenantId = TenantContext.CurrentTenantId;
         RefAsync<int> total = 0;
         var list = await _db.Queryable<SysOnlineSession>()
+            .Where(x => x.TenantId == currentTenantId)
             .WhereIF(query.Status == 1, x => x.ExpiresAt > now && x.LastActiveTime > cutoff)
             .WhereIF(query.Status == 0, x => x.ExpiresAt <= now || x.LastActiveTime <= cutoff)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
@@ -271,13 +291,14 @@ public class OnlineSessionService
         }
 
         var now = DateTime.Now;
-        // 先清理已过期会话，避免把实际已失效的会话当作有效会话处理。
+        var currentTenantId = TenantContext.CurrentTenantId;
+        // 先清理当前租户的已过期会话，避免把实际已失效的会话当作有效会话处理。
         await _db.Deleteable<SysOnlineSession>()
-            .Where(x => x.ExpiresAt <= now)
+            .Where(x => x.ExpiresAt <= now && x.TenantId == currentTenantId)
             .ExecuteCommandAsync();
 
         var session = await _db.Queryable<SysOnlineSession>()
-            .Where(x => x.SessionId == sessionId)
+            .Where(x => x.SessionId == sessionId && x.TenantId == currentTenantId)
             .FirstAsync();
         if (session is null)
         {
@@ -300,8 +321,9 @@ public class OnlineSessionService
     /// <param name="notify">是否通过实时通知器向各会话推送强制下线事件。</param>
     public async Task RevokeUserSessionsAsync(long userId, string? reason, bool notify)
     {
+        var currentTenantId = TenantContext.CurrentTenantId;
         var sessions = await _db.Queryable<SysOnlineSession>()
-            .Where(x => x.UserId == userId)
+            .Where(x => x.UserId == userId && x.TenantId == currentTenantId)
             .ToListAsync();
         foreach (var session in sessions)
         {

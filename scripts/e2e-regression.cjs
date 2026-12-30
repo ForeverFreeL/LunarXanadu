@@ -792,7 +792,9 @@ async function clickRowAction(page, anchorRow, action) {
   };
 
   try {
+    // 使用独立 User-Agent 模拟独立 API 客户端，避免同设备登录去重策略撤销页面 UI 的管理员会话
     const loginResponse = await page.request.post(`${apiUrl}/api/auth/login`, {
+      headers: { 'User-Agent': 'LunarXanadu-E2E-API/1.0' },
       data: { account: 'admin', password: 'Admin@123456' },
     });
     const loginBody = await loginResponse.json();
@@ -937,7 +939,8 @@ async function clickRowAction(page, anchorRow, action) {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
 
-  const victimContext = await browser.newContext();
+  // 被下线会话使用独立 User-Agent，避免同设备重新登录去重策略影响主浏览器会话
+  const victimContext = await browser.newContext({ userAgent: 'LunarXanadu-E2E-Victim/1.0' });
   try {
     const victimPage = await victimContext.newPage();
     const victimErrors = [];
@@ -960,15 +963,43 @@ async function clickRowAction(page, anchorRow, action) {
       );
     }
     await victimPage.waitForTimeout(1200);
-    const victimToken = await victimPage.evaluate(() => localStorage.getItem('lunarxanadu_access_token'));
+    const firstVictimToken = await victimPage.evaluate(() => localStorage.getItem('lunarxanadu_access_token'));
     const victimPayload = JSON.parse(
+      Buffer.from(
+        String(firstVictimToken).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'),
+        'base64',
+      ).toString('utf8'),
+    );
+    const firstVictimSid = victimPayload.sid;
+    check(!!firstVictimSid, 'victim session id parsed');
+
+    // 同一设备再次登录：后端应撤销该设备旧会话并仅保留最新会话，旧访问令牌立即失效
+    const reloginData = await victimPage.evaluate(async ({ baseApi }) => {
+      const res = await fetch(`${baseApi}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account: 'admin', password: 'Admin@123456' }),
+      }).then((r) => r.json());
+      return res?.data || null;
+    }, { baseApi: apiUrl });
+    check(!!reloginData?.accessToken, 'same device relogin succeeds');
+    const oldVictimTokenResp = await page.request.get(`${apiUrl}/api/auth/profile`, {
+      headers: { Authorization: `Bearer ${firstVictimToken}` },
+    });
+    check(oldVictimTokenResp.status() === 401, 'relogin revokes previous same-device session');
+    await victimPage.evaluate((loginData) => {
+      localStorage.setItem('lunarxanadu_access_token', loginData.accessToken);
+      localStorage.setItem('lunarxanadu_refresh_token', loginData.refreshToken);
+    }, reloginData);
+    const victimToken = reloginData.accessToken;
+    const victimSid = JSON.parse(
       Buffer.from(
         String(victimToken).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'),
         'base64',
       ).toString('utf8'),
-    );
-    const victimSid = victimPayload.sid;
-    check(!!victimSid, 'victim session id parsed');
+    ).sid;
+    await victimPage.reload({ waitUntil: 'networkidle' });
+    await victimPage.waitForTimeout(1200);
 
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(700);
@@ -976,6 +1007,22 @@ async function clickRowAction(page, anchorRow, action) {
     const victimRows = page.locator(`tr[class*="online-session-${victimSid}"]`);
     await victimRows.first().waitFor({ state: 'visible', timeout: 8000 });
     check((await victimRows.count()) > 0, 'victim session visible in online list');
+    // 等新会话行渲染后再断言同设备 UA 在列表中只保留当前一条“当前在线”记录；
+    // vxe-grid 固定列会渲染主表与固定列两份 tr 副本，因此按唯一 online-session-会话ID 样式类去重统计
+    const sameDeviceSessionClasses = await page
+      .locator('tbody tr', { hasText: 'LunarXanadu-E2E-Victim/1.0' })
+      .evaluateAll((rows) => [
+        ...new Set(
+          rows.flatMap((row) =>
+            [...row.classList].filter((name) => name.startsWith('online-session-')),
+          ),
+        ),
+      ]);
+    check(
+      sameDeviceSessionClasses.length === 1 && sameDeviceSessionClasses[0].includes(victimSid),
+      'same device relogin keeps single online session',
+      `sessions=${sameDeviceSessionClasses.join(',')}`,
+    );
     await clickRowAction(page, victimRows.first(), /强制下线/);
     await page.locator('.ant-modal-confirm .ant-btn-dangerous').waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('.ant-modal-confirm .ant-btn-dangerous').click();
@@ -1485,7 +1532,8 @@ async function clickRowAction(page, anchorRow, action) {
 
   // 微信 Mock 登录：新账号未分配菜单权限时应退回登录页提示，且不能锁死后续 admin 登录
   try {
-    const wxContext = await browser.newContext();
+    // 微信登录场景使用独立 User-Agent，避免后续管理员登录撤销主测试浏览器会话
+    const wxContext = await browser.newContext({ userAgent: 'LunarXanadu-E2E-WeChat/1.0' });
     const wxPage = await wxContext.newPage();
     await wxPage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
     await wxPage.waitForTimeout(800);
@@ -1513,7 +1561,8 @@ async function clickRowAction(page, anchorRow, action) {
 
   // 扫码登录：登录页二维码 + 已登录管理员确认 + 轮询登录
   try {
-    const qrLoginContext = await browser.newContext();
+    // 扫码登录轮询端使用独立 User-Agent，模拟另一台扫码设备，避免撤销主测试浏览器会话
+    const qrLoginContext = await browser.newContext({ userAgent: 'LunarXanadu-E2E-QR-Poll/1.0' });
     const qrLoginPage = await qrLoginContext.newPage();
     await qrLoginPage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
     await qrLoginPage.waitForTimeout(500);
@@ -1580,7 +1629,8 @@ async function clickRowAction(page, anchorRow, action) {
 
   // V5：移动端响应式布局
   try {
-    const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    // 移动端场景使用独立 User-Agent，避免与桌面主测试浏览器互相撤销同账号会话
+    const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'LunarXanadu-E2E-Mobile/1.0' });
     const mobilePage = await mobileContext.newPage();
     await mobilePage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
     await mobilePage.locator('input').nth(0).fill('admin');
@@ -1632,7 +1682,8 @@ async function clickRowAction(page, anchorRow, action) {
         },
       });
 
-      const captchaContext = await browser.newContext();
+      // 验证码场景使用独立 User-Agent，保证各独立浏览器上下文的会话互不干扰
+      const captchaContext = await browser.newContext({ userAgent: 'LunarXanadu-E2E-Captcha/1.0' });
       const captchaPage = await captchaContext.newPage();
       await captchaPage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
       await captchaPage

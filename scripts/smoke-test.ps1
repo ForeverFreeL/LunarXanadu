@@ -1972,13 +1972,13 @@ Assert-True ($shardedEvents.Status -eq 200 -and $shardedEvents.Json.data.total -
 $qrCreate = Invoke-Api -Method POST -Path "/api/auth/qr"
 Assert-True ($qrCreate.Status -eq 200 -and $qrCreate.Json.data.ticket -and $qrCreate.Json.data.content -like "*/qr-confirm?ticket=*") "create qr login ticket" ("status=$($qrCreate.Status) content=$($qrCreate.Content)")
 $qrTicket = $qrCreate.Json.data.ticket
-$qrPending = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status"
+$qrPending = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status" -ExtraHeaders @{ "User-Agent" = "LunarXanadu-Smoke-QR-Poll/1.0" }
 Assert-True ($qrPending.Status -eq 200 -and $qrPending.Json.data.status -eq "pending") "qr login pending status"
 $qrConfirm = Invoke-Api -Method POST -Path "/api/auth/qr/$qrTicket/confirm" -Token $adminToken
 Assert-True ($qrConfirm.Status -eq 200) "confirm qr login with logged-in user" ("status=$($qrConfirm.Status) content=$($qrConfirm.Content)")
-$qrStatus = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status"
+$qrStatus = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status" -ExtraHeaders @{ "User-Agent" = "LunarXanadu-Smoke-QR-Poll/1.0" }
 Assert-True ($qrStatus.Status -eq 200 -and $qrStatus.Json.data.status -eq "confirmed" -and $qrStatus.Json.data.tokens.accessToken -and $qrStatus.Json.data.tokens.passwordExpired -eq $false) "qr login confirmed returns tokens" ("status=$($qrStatus.Status) content=$($qrStatus.Content)")
-$qrConsumed = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status"
+$qrConsumed = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status" -ExtraHeaders @{ "User-Agent" = "LunarXanadu-Smoke-QR-Poll/1.0" }
 Assert-True ($qrConsumed.Status -eq 200 -and $qrConsumed.Json.data.status -eq "expired") "qr login ticket consumed once" ("content=$($qrConsumed.Content)")
 $qrConfirmBad = Invoke-Api -Method POST -Path "/api/auth/qr/notexists/confirm" -Token $adminToken
 Assert-True ($qrConfirmBad.Status -eq 400) "qr confirm unknown ticket rejected" ("actual=$($qrConfirmBad.Status)")

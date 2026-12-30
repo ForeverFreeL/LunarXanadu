@@ -144,6 +144,12 @@ public class SysOnlineSession
     public string SessionId { get; set; } = string.Empty;
 
     /// <summary>
+    /// 会话所属租户编号：登录时从当前租户上下文写入，用于在线会话按租户隔离与同设备去重判断，避免跨租户撤销会话。
+    /// </summary>
+    [SugarColumn(ColumnName = "tenant_id", IsNullable = false)]
+    public long TenantId { get; set; } = 1;
+
+    /// <summary>
     /// 会话所属用户主键（SysUser.Id），用于按用户查询在线会话和批量撤销会话。
     /// </summary>
     [SugarColumn(ColumnName = "user_id", IsNullable = false)]
