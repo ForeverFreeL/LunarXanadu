@@ -138,6 +138,7 @@ public static class DbInitializer
         await EnsureV12SeedAsync(db);
         await EnsureV13SeedAsync(db);
         await EnsureV14SeedAsync(db);
+        await EnsureV15SeedAsync(db);
     }
 
     /// <summary>
@@ -216,9 +217,186 @@ public static class DbInitializer
     }
 
     /// <summary>
+    /// V15 幂等增量种子：把“系统管理”下原本平铺的页面菜单按业务功能重新挂载到二级目录分组
+    /// （权限与组织、系统设置、消息与通知、业务模块、开发与扩展），降低侧边栏单层菜单数量；
+    /// 同时为已授权组内页面的角色补齐分组目录的 SysRoleMenu 关联、为包含组内页面的租户套餐补齐目录菜单 ID，
+    /// 避免新增层级后普通角色或套餐租户的菜单树丢失父级目录；最后把 system.version 同步为 5.6.0。
+    /// 整体事务执行，失败回滚并抛出异常，可重复启动幂等执行。
+    /// </summary>
+    private static async Task EnsureV15SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            var superRole = await db.Queryable<SysRole>()
+                .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                .FirstAsync();
+            var systemDir = await db.Queryable<SysMenu>()
+                .Where(x => x.ParentId == 0 && x.Type == 1 && !x.IsDeleted && (x.Path == "/system" || x.Name == "系统管理"))
+                .FirstAsync();
+
+            if (systemDir is not null)
+            {
+                // 角色-菜单关联幂等写入：已存在则跳过，防止重复启动产生重复授权记录
+                async Task BindRoleAsync(long roleId, long menuId)
+                {
+                    if (await db.Queryable<SysRoleMenu>().AnyAsync(x => x.RoleId == roleId && x.MenuId == menuId)) return;
+                    await db.Insertable(new SysRoleMenu { RoleId = roleId, MenuId = menuId, CreateTime = now }).ExecuteCommandAsync();
+                }
+
+                // 二级分组定义：每个分组包含唯一路由路径、图标、排序以及需要归属到该分组的页面菜单路径
+                var groups = new (string Name, string Path, string Icon, int Sort, string[] ChildPaths)[]
+                {
+                    ("权限与组织", "/system/access", "SafetyOutlined", 1, new[]
+                    {
+                        "/system/user", "/system/role", "/system/menu", "/system/org", "/system/position"
+                    }),
+                    ("系统设置", "/system/settings", "ControlOutlined", 2, new[]
+                    {
+                        "/system/dict", "/system/config", "/system/file", "/system/ip-location", "/system/sensitive"
+                    }),
+                    ("消息与通知", "/system/notify", "MessageOutlined", 3, new[]
+                    {
+                        "/system/notice", "/system/email", "/system/email-template", "/system/sms", "/system/robot", "/system/contacts"
+                    }),
+                    ("业务模块", "/system/business", "AppstoreOutlined", 4, new[]
+                    {
+                        "/approval/flow", "/approval/instance", "/system/form", "/system/pay", "/system/print"
+                    }),
+                    ("开发与扩展", "/system/develop", "CodeOutlined", 5, new[]
+                    {
+                        "/system/codegen", "/system/db-view", "/system/job", "/system/extension", "/system/api-key", "/system/plugin-market", "/system/ecosystem"
+                    })
+                };
+
+                foreach (var group in groups)
+                {
+                    var groupDir = await db.Queryable<SysMenu>()
+                        .Where(x => x.Path == group.Path && x.Type == 1 && !x.IsDeleted)
+                        .FirstAsync();
+                    long groupId;
+                    if (groupDir is null)
+                    {
+                        // 新建分组目录：Type=1 目录不配置组件，仅用于承载下级页面菜单
+                        groupId = await db.Insertable(new SysMenu
+                        {
+                            ParentId = systemDir.Id,
+                            Name = group.Name,
+                            Type = 1,
+                            Path = group.Path,
+                            Component = null,
+                            PermissionCode = null,
+                            Icon = group.Icon,
+                            Sort = group.Sort,
+                            Visible = true,
+                            KeepAlive = false,
+                            IsExternal = false,
+                            Status = 1,
+                            CreateBy = "system",
+                            CreateTime = now
+                        }).ExecuteReturnBigIdentityAsync();
+                    }
+                    else
+                    {
+                        groupId = groupDir.Id;
+                        // 已有分组目录时校正父级、名称、图标、排序与显示状态，便于旧库升级后保持一致
+                        if (groupDir.ParentId != systemDir.Id || groupDir.Name != group.Name || groupDir.Icon != group.Icon
+                            || groupDir.Sort != group.Sort || groupDir.Status != 1 || !groupDir.Visible)
+                        {
+                            groupDir.ParentId = systemDir.Id;
+                            groupDir.Name = group.Name;
+                            groupDir.Icon = group.Icon;
+                            groupDir.Sort = group.Sort;
+                            groupDir.Visible = true;
+                            groupDir.Status = 1;
+                            groupDir.UpdateBy = "system";
+                            groupDir.UpdateTime = now;
+                            await db.Updateable(groupDir).ExecuteCommandAsync();
+                        }
+                    }
+
+                    if (superRole is not null) await BindRoleAsync(superRole.Id, groupId);
+
+                    // 将分组下的页面菜单迁移到该分组目录并按分组内顺序重排 Sort
+                    var childMenuIds = new List<long>();
+                    for (var i = 0; i < group.ChildPaths.Length; i++)
+                    {
+                        var childPath = group.ChildPaths[i];
+                        var child = await db.Queryable<SysMenu>()
+                            .Where(x => x.Path == childPath && x.Type == 2 && !x.IsDeleted)
+                            .FirstAsync();
+                        if (child is null) continue;
+                        childMenuIds.Add(child.Id);
+                        if (child.ParentId != groupId || child.Sort != i + 1)
+                        {
+                            child.ParentId = groupId;
+                            child.Sort = i + 1;
+                            child.UpdateBy = "system";
+                            child.UpdateTime = now;
+                            await db.Updateable(child).ExecuteCommandAsync();
+                        }
+                        if (superRole is not null) await BindRoleAsync(superRole.Id, child.Id);
+                    }
+
+                    if (childMenuIds.Count == 0) continue;
+
+                    // 已授权组内页面的普通角色补齐新分组目录绑定，保证角色菜单树能通过父目录挂接页面
+                    var roleIds = await db.Queryable<SysRoleMenu>()
+                        .Where(x => childMenuIds.Contains(x.MenuId))
+                        .Select(x => x.RoleId)
+                        .Distinct()
+                        .ToListAsync();
+                    foreach (var roleId in roleIds)
+                    {
+                        await BindRoleAsync(roleId, groupId);
+                    }
+
+                    // 租户套餐使用逗号分隔的菜单 ID 字符串，包含组内页面时同步补齐分组目录 ID
+                    var packages = await db.Queryable<SysTenantPackage>()
+                        .Where(x => !x.IsDeleted)
+                        .ToListAsync();
+                    foreach (var package in packages)
+                    {
+                        var ids = (package.MenuIds ?? string.Empty)
+                            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                            .Select(x => long.TryParse(x, out var id) ? id : 0)
+                            .Where(x => x > 0)
+                            .ToList();
+                        if (!ids.Any(childMenuIds.Contains) || ids.Contains(groupId)) continue;
+                        ids.Add(groupId);
+                        package.MenuIds = string.Join(',', ids.Distinct());
+                        package.UpdateBy = "system";
+                        package.UpdateTime = now;
+                        await db.Updateable(package).ExecuteCommandAsync();
+                    }
+                }
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>()
+                .Where(x => x.ConfigKey == "system.version" && !x.IsDeleted)
+                .FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "5.6.0")
+            {
+                versionConfig.ConfigValue = "5.6.0";
+                versionConfig.UpdateBy = "system";
+                versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// 初始化独立库租户的专属数据库。根据传入的连接字符串与数据库类型创建独立 SqlSugar 客户端，
     /// 临时把 TenantContext 切换到目标 tenantId 后执行完整内嵌 SQL 迁移；若用户表为空则在事务中写入基础种子；
-    /// 随后依次执行 EnsureV2~EnsureV13 幂等种子补齐菜单、权限与配置。
+    /// 随后依次执行 EnsureV2~EnsureV15 幂等种子补齐菜单、权限与配置。
     /// 无论成功与否都会释放独立客户端并恢复调用前的租户上下文；迁移或种子失败时异常向上抛出（事务内已回滚）。
     /// </summary>
     public static async Task InitializeIndependentTenantDatabaseAsync(
@@ -264,6 +442,8 @@ public static class DbInitializer
             await EnsureV11SeedAsync(db);
             await EnsureV12SeedAsync(db);
             await EnsureV13SeedAsync(db);
+            await EnsureV14SeedAsync(db);
+            await EnsureV15SeedAsync(db);
         }
         finally
         {

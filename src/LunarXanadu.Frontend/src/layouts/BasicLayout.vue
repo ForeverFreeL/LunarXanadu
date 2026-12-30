@@ -522,23 +522,30 @@ const watermarkText = computed(() => {
 });
 
 /**
- * 收集菜单树中所有含子节点目录的展开 key（格式 dir-<菜单ID>），与 SideMenu 中 a-sub-menu 的 key 规则一致。
+ * 查找当前路由页面在菜单树中的祖先目录 key（格式 dir-<菜单ID>），与 SideMenu 中 a-sub-menu 的 key 规则一致。
+ * 用于初始化时只展开当前页面所在的目录链，使系统管理等多级菜单默认保持分组折叠，避免侧边栏过长。
  * @param {Array} menus 菜单树
- * @param {Array} [result=[]] 结果数组
- * @returns {Array<string>} 目录 key 列表
+ * @param {string} targetPath 当前路由路径
+ * @param {Array<string>} [trail=[]] 递归过程中的祖先目录 key
+ * @returns {Array<string>|null} 祖先目录 key 列表；未命中返回 null
  */
-function collectDirKeys(menus, result = []) {
+function findActiveDirKeys(menus, targetPath, trail = []) {
   for (const menu of menus || []) {
+    if (menu.path === targetPath) {
+      return trail;
+    }
     if (menu.children?.length) {
-      result.push(`dir-${menu.id}`);
-      collectDirKeys(menu.children, result);
+      const found = findActiveDirKeys(menu.children, targetPath, [...trail, `dir-${menu.id}`]);
+      if (found) {
+        return found;
+      }
     }
   }
-  return result;
+  return null;
 }
 
-// 侧边栏当前展开的目录 key 列表：初始化时默认展开所有目录，便于用户直接看到全部菜单项。
-const openKeys = ref(collectDirKeys(userStore.menus));
+// 侧边栏初始展开目录：仅展开当前路由所属的目录链，其他业务分组保持折叠。
+const openKeys = ref(findActiveDirKeys(userStore.menus, route.path) || []);
 
 /**
  * 侧边栏菜单点击：仅当 key 为以 '/' 开头的路由路径（页面菜单）时执行路由跳转，目录节点 key 不处理。

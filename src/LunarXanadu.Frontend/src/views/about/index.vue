@@ -10,7 +10,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">5.5.0（V5 企业级：LDAP、企业通讯录、数据库视图、APIJSON、PDF 与插件包）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">5.6.0（V5 企业级：菜单按权限与组织/系统设置/消息与通知/业务模块/开发与扩展分组，LDAP、企业通讯录、数据库视图、APIJSON、PDF 与插件包）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>

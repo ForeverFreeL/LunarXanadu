@@ -146,35 +146,22 @@ function check(condition, name, detail = '') {
   check(layoutFixedCheck, 'sider stays fixed while content scrolls independently');
   check(
     dashboardText.includes('系统管理') &&
-      dashboardText.includes('职位管理') &&
       dashboardText.includes('日志管理') &&
-      dashboardText.includes('公告管理') &&
+      dashboardText.includes('系统监控') &&
       dashboardText.includes('消息中心') &&
-      dashboardText.includes('在线用户') &&
-      dashboardText.includes('定时任务') &&
-      dashboardText.includes('敏感词管理') &&
       dashboardText.includes('小工具') &&
-      dashboardText.includes('服务监控') &&
-      dashboardText.includes('后台任务') &&
-      dashboardText.includes('邮件发送') &&
-      dashboardText.includes('日志归档') &&
-      dashboardText.includes('邮件模板') &&
-      dashboardText.includes('IP归属地') &&
-      dashboardText.includes('数据备份') &&
-      dashboardText.includes('平台扩展') &&
-      dashboardText.includes('短信发送') &&
-      dashboardText.includes('审批流程') &&
-      dashboardText.includes('审批中心') &&
-      dashboardText.includes('在线表单') &&
-      dashboardText.includes('支付管理') &&
-      dashboardText.includes('打印模板') &&
-      dashboardText.includes('生态集成') &&
-      dashboardText.includes('开放平台') &&
-      dashboardText.includes('插件市场') &&
-      dashboardText.includes('数据库视图') &&
-      dashboardText.includes('企业通讯录') &&
-      dashboardText.includes('数据大屏'),
+      dashboardText.includes('数据大屏') &&
+      dashboardText.includes('关于项目'),
     'dynamic sidebar menus rendered',
+  );
+  // 系统管理一级目录下按业务功能分为五个二级目录，默认折叠，点击一级与二级目录可展开对应页面菜单
+  await page.locator('.sider-menu .ant-menu-submenu-title', { hasText: '系统管理' }).click();
+  await page.waitForTimeout(300);
+  await page.locator('.sider-menu .ant-menu-submenu-title', { hasText: '权限与组织' }).click();
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator('.sider-menu .ant-menu-item', { hasText: '用户管理' }).count()) > 0,
+    'system management grouped submenus expand',
   );
 
   const routes = [

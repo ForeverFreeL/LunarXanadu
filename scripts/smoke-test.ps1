@@ -293,6 +293,11 @@ Assert-True ($null -ne $dashboardMenu -and $null -ne $userListMenu -and $null -n
 $menuTreeNoButtons = Invoke-Api -Method GET -Path "/api/system/menus/tree?includeButtons=false" -Token $adminToken
 $flatNoButtons = Flatten-Menus -Nodes $menuTreeNoButtons.Json.data
 Assert-True ($menuTreeNoButtons.Status -eq 200 -and @($flatNoButtons | Where-Object { $_.type -eq 3 }).Count -eq 0 -and @($flatNoButtons | Where-Object { $_.type -eq 2 }).Count -gt 0) "menu tree excludes buttons when includeButtons=false" ("status=$($menuTreeNoButtons.Status)")
+$systemGroupRoot = $flatNoButtons | Where-Object { $_.path -eq "/system" -and $_.type -eq 1 } | Select-Object -First 1
+$menuGroupPaths = @("/system/access", "/system/settings", "/system/notify", "/system/business", "/system/develop")
+$groupDirs = @($flatNoButtons | Where-Object { $_.type -eq 1 -and ($menuGroupPaths -contains $_.path) -and [long]$_.parentId -eq [long]$systemGroupRoot.id })
+$systemDirectPages = @($flatNoButtons | Where-Object { $_.type -eq 2 -and [long]$_.parentId -eq [long]$systemGroupRoot.id })
+Assert-True ($null -ne $systemGroupRoot -and $groupDirs.Count -eq 5 -and $systemDirectPages.Count -eq 0) "system management menus grouped into business sub directories" ("groups=$($groupDirs.Count) directPages=$($systemDirectPages.Count)")
 $seedPageButtons = Invoke-Api -Method GET -Path "/api/system/menus/$($userListMenu.id)/buttons" -Token $adminToken
 Assert-True ($seedPageButtons.Status -eq 200 -and @($seedPageButtons.Json.data | Where-Object { $_.permissionCode -eq "system:user:create" }).Count -eq 1) "page buttons endpoint returns seed buttons" ("status=$($seedPageButtons.Status) content=$($seedPageButtons.Content)")
 
