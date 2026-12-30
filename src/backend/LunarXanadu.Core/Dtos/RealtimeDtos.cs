@@ -196,6 +196,12 @@ public class SendMessageRequest
 /// </summary>
 public class OnlineQuery : PagedQuery
 {
+    /// <summary>
+    /// 在线状态筛选：1=当前在线（默认，仅返回未过期且最近活跃时间在 Online.IdleMinutes 窗口内的会话）、
+    /// 0=离线（会话已过期或超过活跃窗口无心跳）、-1=全部（不限制在线状态）。
+    /// 与字典 online_status 的值保持一致，供在线用户页下拉筛选使用。
+    /// </summary>
+    public int Status { get; set; } = 1;
 }
 
 /// <summary>
@@ -230,6 +236,11 @@ public class OnlineSessionDto
     /// 且对应访问令牌与刷新令牌不再被接受。
     /// </summary>
     public DateTime ExpiresAt { get; set; }
+    /// <summary>
+    /// 实时在线状态：1=当前在线（会话未过期且最近活跃时间在配置窗口内）、0=离线（会话过期或超过活跃窗口无心跳），
+    /// 对应字典 online_status 的字典值，供列表状态标签与筛选使用。
+    /// </summary>
+    public int Status { get; set; }
 }
 
 #endregion

@@ -1205,7 +1205,16 @@ if ($importedToken) {
 }
 $onlineBefore = Invoke-Api -Method GET -Path "/api/system/online?pageIndex=1&pageSize=50&keyword=$([uri]::EscapeDataString($importAccount))" -Token $adminToken
 $importedSession = $onlineBefore.Json.data.items | Where-Object { $_.sessionId -eq $importedSessionId } | Select-Object -First 1
-Assert-True ($onlineBefore.Status -eq 200 -and $importedSessionId -and $null -ne $importedSession -and $importedSession.account -eq $importAccount) "online list shows imported session" ("status=$($onlineBefore.Status) sid=$importedSessionId content=$($onlineBefore.Content)")
+Assert-True ($onlineBefore.Status -eq 200 -and $importedSessionId -and $null -ne $importedSession -and $importedSession.account -eq $importAccount -and $importedSession.status -eq 1) "online list shows imported session" ("status=$($onlineBefore.Status) sid=$importedSessionId content=$($onlineBefore.Content)")
+
+# V21: 在线状态字典与当前在线/离线/全部筛选
+$onlineStatusDict = Invoke-Api -Method GET -Path "/api/system/dicts/data?typeCode=online_status&onlyEnabled=true" -Token $adminToken
+$onlineStatusValues = @($onlineStatusDict.Json.data | ForEach-Object { $_.value })
+Assert-True ($onlineStatusDict.Status -eq 200 -and ($onlineStatusValues -contains "1") -and ($onlineStatusValues -contains "0") -and ($onlineStatusValues -contains "-1")) "online status dictionary exists" ("status=$($onlineStatusDict.Status) content=$($onlineStatusDict.Content)")
+$onlineAll = Invoke-Api -Method GET -Path "/api/system/online?pageIndex=1&pageSize=50&status=-1" -Token $adminToken
+$onlineOffline = Invoke-Api -Method GET -Path "/api/system/online?pageIndex=1&pageSize=50&status=0" -Token $adminToken
+Assert-True ($onlineAll.Status -eq 200 -and $onlineOffline.Status -eq 200 -and @($onlineAll.Json.data.items).Count -ge 1) "online list supports status filters" ("all=$($onlineAll.Status) offline=$($onlineOffline.Status)")
+Assert-True (@($onlineOffline.Json.data.items | Where-Object { $_.status -ne 0 }).Count -eq 0) "offline filter returns only offline sessions" ("content=$($onlineOffline.Content)")
 
 $importedProfileBefore = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $importedToken
 Assert-True ($importedProfileBefore.Status -eq 200) "imported token valid before force logout" ("actual=$($importedProfileBefore.Status)")

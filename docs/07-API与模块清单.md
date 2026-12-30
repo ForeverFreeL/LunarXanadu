@@ -41,6 +41,7 @@
 | GET | `/captcha` | 匿名（限流） | 获取图形验证码开关、captchaId、SVG 图片 |
 | POST | `/login` | 匿名（限流） | 账号密码登录，验证码开启时需携带 captchaId/captchaCode |
 | POST | `/refresh` | 匿名 | 使用 Refresh Token 刷新 |
+| POST | `/heartbeat` | 登录 | 在线心跳：JWT 会话校验通过后节流刷新 `LastActiveTime`（供前端布局每分钟调用，用于区分当前在线与离线） |
 | POST | `/logout` | 登录 | 退出登录，撤销当前用户全部 Refresh Token 与在线会话（Access Token 立即失效） |
 | POST | `/change-password` | 登录 | 修改当前用户密码，成功后撤销全部 Refresh Token 与在线会话 |
 | GET | `/profile` | 登录 | 当前用户信息、角色、权限码 |
@@ -264,7 +265,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `` | `monitor:online:list` | 在线会话分页，支持 `keyword` 匹配账号/姓名/IP/User-Agent；查询前清理过期会话 |
+| GET | `` | `monitor:online:list` | 会话分页，支持 `keyword` 匹配账号/姓名/IP/User-Agent；`status` 支持 `1` 当前在线（默认，未过期且最近活跃时间在 `Security:Online:IdleMinutes` 窗口内）、`0` 离线（会话过期或超过活跃窗口无心跳）、`-1` 全部；返回每条会话实时 `status` |
 | DELETE | `/{sessionId}` | `monitor:online:force-logout` | 强制下线指定会话：写入撤销标记、撤销 Refresh Token、删除会话并推送 `ForceLogout` 事件 |
 
 ## 17. 实时通知 Hub `/hubs/notifications`

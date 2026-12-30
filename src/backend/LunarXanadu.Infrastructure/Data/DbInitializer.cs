@@ -220,7 +220,8 @@ public static class DbInitializer
     /// V15 幂等增量种子：把“系统管理”下原本平铺的页面菜单按业务功能重新挂载到二级目录分组
     /// （权限与组织、系统设置、消息与通知、业务模块、开发与扩展），降低侧边栏单层菜单数量；
     /// 同时为已授权组内页面的角色补齐分组目录的 SysRoleMenu 关联、为包含组内页面的租户套餐补齐目录菜单 ID，
-    /// 避免新增层级后普通角色或套餐租户的菜单树丢失父级目录；最后把 system.version 同步为 5.6.0。
+    /// 避免新增层级后普通角色或套餐租户的菜单树丢失父级目录；并补齐在线状态字典 online_status
+    /// （1=当前在线、0=离线、-1=全部）供在线用户筛选下拉框关联；最后把 system.version 同步为 5.6.0。
     /// 整体事务执行，失败回滚并抛出异常，可重复启动幂等执行。
     /// </summary>
     private static async Task EnsureV15SeedAsync(ISqlSugarClient db)
@@ -371,6 +372,46 @@ public static class DbInitializer
                         await db.Updateable(package).ExecuteCommandAsync();
                     }
                 }
+            }
+
+            // 在线状态字典：供在线用户页的“当前在线/离线/全部”筛选下拉框关联使用，值 1=当前在线、0=离线、-1=全部
+            if (!await db.Queryable<SysDictType>().AnyAsync(x => x.Code == "online_status" && !x.IsDeleted))
+            {
+                await db.Insertable(new SysDictType
+                {
+                    Code = "online_status",
+                    Name = "在线状态",
+                    Status = 1,
+                    Remark = "在线用户状态筛选与展示字典",
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+            }
+            var onlineStatusItems = new (string Label, string Value, int Sort, bool IsDefault, string CssClass)[]
+            {
+                ("当前在线", "1", 1, true, "success"),
+                ("离线", "0", 2, false, "default"),
+                ("全部", "-1", 3, false, "processing")
+            };
+            foreach (var item in onlineStatusItems)
+            {
+                if (await db.Queryable<SysDictData>().AnyAsync(x => x.TypeCode == "online_status" && x.Value == item.Value && !x.IsDeleted))
+                {
+                    continue;
+                }
+                await db.Insertable(new SysDictData
+                {
+                    TypeCode = "online_status",
+                    Label = item.Label,
+                    Value = item.Value,
+                    Sort = item.Sort,
+                    Status = 1,
+                    IsDefault = item.IsDefault,
+                    CssClass = item.CssClass,
+                    Remark = "在线用户状态字典项",
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteCommandAsync();
             }
 
             var versionConfig = await db.Queryable<SysConfig>()

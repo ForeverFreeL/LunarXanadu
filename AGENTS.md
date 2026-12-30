@@ -86,5 +86,5 @@ node scripts/check-code-comments.cjs
 ## 4. 技术与回归基线
 
 - 后端：.NET 10 + SqlSugar + SQLite；前端：Vue 3 + Ant Design Vue + Vite + JavaScript；移动端：uni-app。
-- 全量回归命令：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/full-regression.ps1`（当前基线：接口冒烟 451 项、安全基线 19 项、移动端结构校验 24 项、浏览器 E2E 178 项，以后续实际回归文档为准）。
+- 全量回归命令：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/full-regression.ps1`（当前基线：接口冒烟 454 项、安全基线 19 项、移动端结构校验 24 项、浏览器 E2E 180 项，以后续实际回归文档为准）。
 - 外部集成（LDAP、钉钉/企业微信、支付、短信、MQTT、K3Cloud、ReZero 等）真实协议代码已实现，回归采用配置校验/本地 mock；生产部署需配置真实凭证与字体/证书路径。

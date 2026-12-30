@@ -18,6 +18,14 @@
             style="width: 240px"
             @press-enter="handleSearch"
           />
+          <!-- 在线状态筛选：选项来自字典 online_status，默认只看当前在线，可切换离线或全部 -->
+          <a-select
+            v-model:value="query.status"
+            :options="statusOptions"
+            style="width: 130px"
+            data-testid="online-status-filter"
+            @change="handleStatusChange"
+          />
           <a-button type="primary" @click="handleSearch">
             <template #icon><SearchOutlined /></template>
             查询
@@ -43,11 +51,14 @@
         :loading="loading"
         :pagination="pagination"
         :custom-row="customRow"
-        :scroll="{ x: 1250 }"
+        :scroll="{ x: 1350 }"
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'userAgent'">
+          <template v-if="column.key === 'status'">
+            <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ statusLabel(record.status) }}</a-tag>
+          </template>
+          <template v-else-if="column.key === 'userAgent'">
             <a-tooltip :title="record.userAgent">
               <span>{{ record.userAgent || '-' }}</span>
             </a-tooltip>
@@ -83,6 +94,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import { forceLogoutSession, getOnlineSessions } from '../../../api/realtime';
+import { getDictDataList } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
@@ -95,8 +107,14 @@ const can = (code) => userStore.hasPermission(code);
 const loading = ref(false);
 // 当前页在线会话数据，每条记录唯一键为 sessionId。
 const rows = ref([]);
-// 会话筛选条件：keyword 可模糊匹配账号、姓名、IP 或 User-Agent。
-const query = reactive({ keyword: '' });
+// 会话筛选条件：keyword 可模糊匹配账号、姓名、IP 或 User-Agent；status=1 当前在线（默认）、0 离线、-1 全部。
+const query = reactive({ keyword: '', status: 1 });
+// 在线状态筛选下拉选项：默认作为字典加载失败时的兜底，加载成功后被字典 online_status 的启用项覆盖。
+const statusOptions = ref([
+  { value: 1, label: '当前在线' },
+  { value: 0, label: '离线' },
+  { value: -1, label: '全部' },
+]);
 // 在线会话分页配置：维护当前页、每页条数、总数，支持切换每页条数与快速跳页。
 const pagination = reactive({
   current: 1,
@@ -107,10 +125,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
-// 在线会话表格列：账号、姓名、登录 IP、IP 归属地、User-Agent、登录/活跃/过期时间与操作列。
+// 在线会话表格列：账号、姓名、实时状态、登录 IP、IP 归属地、User-Agent、登录/活跃/过期时间与操作列。
 const columns = [
   { title: '账号', dataIndex: 'account', key: 'account', width: 130 },
   { title: '姓名', dataIndex: 'userName', key: 'userName', width: 120 },
+  { title: '状态', dataIndex: 'status', key: 'status', width: 100 },
   { title: '登录 IP', dataIndex: 'ip', key: 'ip', width: 130 },
   { title: '归属地', dataIndex: 'ipLocation', key: 'ipLocation', width: 130 },
   { title: 'User-Agent', dataIndex: 'userAgent', key: 'userAgent', width: 240, ellipsis: true },
@@ -119,6 +138,31 @@ const columns = [
   { title: '会话过期', dataIndex: 'expiresAt', key: 'expiresAt', width: 165 },
   { title: '操作', key: 'actions', width: 110, fixed: 'right' },
 ];
+
+// 加载在线状态字典选项：字典编码 online_status 对应 1=当前在线、0=离线、-1=全部，加载失败时保留默认兜底选项。
+async function loadStatusOptions() {
+  try {
+    const list = await getDictDataList({ typeCode: 'online_status', onlyEnabled: true });
+    const options = (list || []).map((item) => ({
+      value: Number(item.value),
+      label: item.label,
+    }));
+    if (options.length) {
+      statusOptions.value = options;
+    }
+  } catch {
+    // 字典接口异常时保留内置兜底选项，不影响在线用户列表查询。
+  }
+}
+
+// 根据字典标签映射在线状态文本，未匹配到字典项时按 1/0 回退显示当前在线/离线。
+function statusLabel(value) {
+  const option = statusOptions.value.find((item) => item.value === Number(value));
+  if (option) {
+    return option.label;
+  }
+  return Number(value) === 1 ? '当前在线' : '离线';
+}
 
 // 为每行附加 data-session-id 自定义属性，供自动化测试与调试按会话标识定位表格行。
 function customRow(record) {
@@ -133,6 +177,7 @@ async function loadData() {
       pageIndex: pagination.current,
       pageSize: pagination.pageSize,
       keyword: query.keyword || undefined,
+      status: query.status,
     });
     rows.value = data.items || [];
     pagination.total = data.total || 0;
@@ -156,9 +201,16 @@ function handleSearch() {
   loadData();
 }
 
-// 重置搜索条件：清空关键字并回到第一页重新加载。
+// 在线状态筛选变更：回到第一页并按新状态重新加载在线会话列表。
+function handleStatusChange() {
+  pagination.current = 1;
+  loadData();
+}
+
+// 重置搜索条件：清空关键字、恢复默认当前在线筛选并回到第一页重新加载。
 function handleReset() {
   query.keyword = '';
+  query.status = 1;
   pagination.current = 1;
   loadData();
 }
@@ -184,5 +236,9 @@ function handleForceLogout(record) {
   });
 }
 
-onMounted(loadData);
+onMounted(async () => {
+  // 先加载在线状态字典选项，再按默认“当前在线”条件查询会话列表。
+  await loadStatusOptions();
+  await loadData();
+});
 </script>

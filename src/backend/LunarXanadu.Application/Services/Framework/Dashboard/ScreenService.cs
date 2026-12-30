@@ -5,6 +5,7 @@
 //           以及近 7 天每日成功登录趋势。
 // ------------------------------------------------------------
 using SqlSugar;
+using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
 
@@ -20,11 +21,19 @@ public class ScreenService
     /// <summary>SqlSugar 数据库客户端，用于统计各业务表数据并读取系统配置。</summary>
     private readonly ISqlSugarClient _db;
 
-    /// <summary>注入数据库客户端，供大屏概览与登录趋势统计查询使用。</summary>
-    public ScreenService(ISqlSugarClient db) => _db = db;
+    /// <summary>安全策略配置，读取 Online.IdleMinutes 使大屏在线人数与在线用户页采用同一活跃窗口口径。</summary>
+    private readonly SecuritySettings _securitySettings;
+
+    /// <summary>注入数据库客户端与安全策略配置，供大屏概览、实时在线人数与登录趋势统计查询使用。</summary>
+    public ScreenService(ISqlSugarClient db, SecuritySettings securitySettings)
+    {
+        _db = db;
+        _securitySettings = securitySettings;
+    }
 
     /// <summary>
-    /// 汇总数据大屏概览数据：统计未删除的用户数与角色数、未过期的在线会话数、今天 0 点起的成功登录次数、
+    /// 汇总数据大屏概览数据：统计未删除的用户数与角色数、当前在线会话数（未过期且最近活跃时间在
+    /// Online.IdleMinutes 活跃窗口内，与在线用户页“当前在线”口径一致）、今天 0 点起的成功登录次数、
     /// 登录日志总条数、未删除且已发布（Status=1）的公告数，以及未删除且处于排队中或执行中
     /// （Status 为 0 或 1）的后台任务数；从 sys_config 读取键 screen.goview.url 作为大屏嵌入地址，
     /// 空白值返回 null；最后按自然日统计从 6 天前到今天共 7 天的成功登录次数，生成登录趋势列表。
@@ -34,12 +43,15 @@ public class ScreenService
     {
         var today = DateTime.Today;
         var now = DateTime.Now;
+        var onlineCutoff = now.AddMinutes(-Math.Max(1, _securitySettings.Online.IdleMinutes));
         var dto = new ScreenOverviewDto
         {
             UserCount = await _db.Queryable<SysUser>().Where(x => !x.IsDeleted).CountAsync(),
             RoleCount = await _db.Queryable<SysRole>().Where(x => !x.IsDeleted).CountAsync(),
-            // 以会话过期时间晚于当前时间作为在线判定条件，不计入已过期会话。
-            OnlineCount = await _db.Queryable<SysOnlineSession>().Where(x => x.ExpiresAt > now).CountAsync(),
+            // 仅统计会话未过期且最近活跃时间在活跃窗口内的真实在线会话，排除超过心跳窗口的离线会话。
+            OnlineCount = await _db.Queryable<SysOnlineSession>()
+                .Where(x => x.ExpiresAt > now && x.LastActiveTime > onlineCutoff)
+                .CountAsync(),
             // 今日登录仅统计成功且发生在今天 0 点之后的登录记录。
             TodayLoginCount = await _db.Queryable<SysLoginLog>().Where(x => x.Success && x.LoginTime >= today).CountAsync(),
             LoginTotal = await _db.Queryable<SysLoginLog>().CountAsync(),

@@ -567,6 +567,20 @@ function check(condition, name, detail = '') {
       (await page.locator('th').allInnerTexts()).some((text) => text.includes('会话过期')),
     'online page rendered',
   );
+  check(
+    (await page.locator('[data-testid="online-status-filter"]').count()) === 1,
+    'online status filter rendered',
+  );
+  await page.locator('[data-testid="online-status-filter"]').click();
+  await page.waitForTimeout(300);
+  const onlineFilterText = await page.locator('.ant-select-dropdown:visible').innerText();
+  check(
+    onlineFilterText.includes('当前在线') && onlineFilterText.includes('离线') && onlineFilterText.includes('全部'),
+    'online status filter uses dictionary options',
+    onlineFilterText.replace(/\s+/g, ' '),
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
 
   const victimContext = await browser.newContext();
   try {

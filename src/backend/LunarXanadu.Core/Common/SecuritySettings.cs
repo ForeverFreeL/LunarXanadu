@@ -31,6 +31,24 @@ public class SecuritySettings
     /// 敏感数据脱敏配置（Masking 子节），决定响应或日志中的手机号、邮箱、证件号等敏感字段是否掩码输出。
     /// </summary>
     public MaskingSecurityOptions Masking { get; set; } = new();
+
+    /// <summary>
+    /// 在线用户活跃判定配置（Online 子节），用于根据最近活跃时间区分当前在线与离线会话。
+    /// </summary>
+    public OnlineSecurityOptions Online { get; set; } = new();
+}
+
+/// <summary>
+/// 在线用户活跃判定配置：会话在最近 IdleMinutes 分钟内仍有心跳/接口访问且未过期时视为当前在线，
+/// 超过该时间未活跃或会话已过期则视为离线，用于在线用户列表的当前在线/离线/全部筛选。
+/// </summary>
+public class OnlineSecurityOptions
+{
+    /// <summary>
+    /// 判定当前在线的最近活跃时间窗口，单位分钟，默认 30；有效值下限按 1 分钟处理。
+    /// 前端布局定时发送心跳刷新会话 LastActiveTime，关闭页面后超过该窗口即判定为离线。
+    /// </summary>
+    public int IdleMinutes { get; set; } = 30;
 }
 
 /// <summary>

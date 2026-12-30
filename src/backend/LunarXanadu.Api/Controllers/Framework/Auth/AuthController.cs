@@ -237,6 +237,13 @@ public class AuthController : ControllerBase
         => ApiResult<LoginResult>.Ok(await _authService.RefreshAsync(request), "刷新成功");
 
     /// <summary>
+    /// 在线心跳：要求已登录，调用时 JWT 校验链会校验会话有效性并节流刷新 LastActiveTime，
+    /// 供前端布局每分钟调用一次以维持“当前在线”状态；页面关闭后心跳停止，超过活跃窗口自动判定为离线。
+    /// </summary>
+    [HttpPost("heartbeat")]
+    public ApiResult<object?> Heartbeat() => ApiResult.Ok(null, "ok");
+
+    /// <summary>
     /// 退出当前登录：要求已登录，按当前用户编号撤销其全部刷新令牌，并吊销该用户的所有在线会话（不重复发送下线通知）；
     /// 前端后续请求需重新登录获取令牌。
     /// </summary>

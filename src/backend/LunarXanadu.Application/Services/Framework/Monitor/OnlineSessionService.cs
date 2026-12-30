@@ -43,9 +43,12 @@ public class OnlineSessionService
     /// <summary>IP 归属地解析服务，用于在线会话列表补全登录 IP 的地理位置。</summary>
     private readonly IpLocationService _ipLocationService;
 
+    /// <summary>安全策略配置，读取 Online.IdleMinutes 用于根据最近活跃时间判定当前在线/离线。</summary>
+    private readonly SecuritySettings _securitySettings;
+
     /// <summary>
-    /// 注入数据库、缓存、实时通知、JWT 配置、日志器与 IP 归属地解析服务；
-    /// 依赖用于会话持久化、撤销标记缓存、实时下线推送以及在线列表展示。
+    /// 注入数据库、缓存、实时通知、JWT 配置、日志器、IP 归属地解析服务与安全策略配置；
+    /// 依赖用于会话持久化、撤销标记缓存、实时下线推送、在线列表展示以及在线状态活跃窗口判定。
     /// </summary>
     public OnlineSessionService(
         ISqlSugarClient db,
@@ -53,7 +56,8 @@ public class OnlineSessionService
         IRealtimeNotifier notifier,
         JwtSettings jwtSettings,
         ILogger<OnlineSessionService> logger,
-        IpLocationService ipLocationService)
+        IpLocationService ipLocationService,
+        SecuritySettings securitySettings)
     {
         _db = db;
         _cache = cache;
@@ -61,7 +65,19 @@ public class OnlineSessionService
         _jwtSettings = jwtSettings;
         _logger = logger;
         _ipLocationService = ipLocationService;
+        _securitySettings = securitySettings;
     }
+
+    /// <summary>
+    /// 当前在线判定的活跃时间窗口（分钟）：读取 Security:Online:IdleMinutes，最小按 1 分钟处理，
+    /// 最近活跃时间早于现在减去该窗口的会话会被判定为离线。
+    /// </summary>
+    private int OnlineIdleMinutes => Math.Max(1, _securitySettings.Online.IdleMinutes);
+
+    /// <summary>
+    /// 计算当前时刻的在线活跃截止时间：LastActiveTime 晚于该时间且会话未过期才视为当前在线。
+    /// </summary>
+    private DateTime GetOnlineCutoff(DateTime now) => now.AddMinutes(-OnlineIdleMinutes);
 
     /// <summary>
     /// 生成指定会话在缓存中的撤销标记键，用于标识该会话签发的访问令牌已被强制失效。
@@ -86,9 +102,11 @@ public class OnlineSessionService
         => _cache.ExistsAsync(RevokedKey(sessionId));
 
     /// <summary>
-    /// 校验访问令牌对应的会话是否仍然有效：会标识为空直接判定无效；
+    /// 校验访问令牌对应的会话是否仍然有效并刷新最近活跃时间：会话标识为空直接判定无效；
     /// 若缓存中存在撤销标记返回 false；否则要求 sys_online_session 中存在同 SessionId
     /// 且 ExpiresAt 晚于当前时间的会话记录（未撤销、未删除且未过期）。
+    /// 校验通过后若最近活跃时间距今超过 30 秒则节流更新 LastActiveTime，作为在线状态心跳依据，
+    /// 避免每个请求都写库同时保证活跃用户持续被判定为当前在线。
     /// </summary>
     /// <param name="sessionId">访问令牌携带的会话标识。</param>
     /// <returns>会话仍有效时返回 true，否则返回 false。</returns>
@@ -105,8 +123,24 @@ public class OnlineSessionService
         }
 
         var now = DateTime.Now;
-        return await _db.Queryable<SysOnlineSession>()
-            .AnyAsync(x => x.SessionId == sessionId && x.ExpiresAt > now);
+        var session = await _db.Queryable<SysOnlineSession>()
+            .Where(x => x.SessionId == sessionId && x.ExpiresAt > now)
+            .Select(x => new { x.Id, x.LastActiveTime })
+            .FirstAsync();
+        if (session is null)
+        {
+            return false;
+        }
+
+        // 节流刷新活跃时间：同一会话 30 秒内多个并发请求只落库一次，减少写库压力。
+        if (now - session.LastActiveTime >= TimeSpan.FromSeconds(30))
+        {
+            await _db.Updateable<SysOnlineSession>()
+                .SetColumns(x => new SysOnlineSession { LastActiveTime = now })
+                .Where(x => x.Id == session.Id)
+                .ExecuteCommandAsync();
+        }
+        return true;
     }
 
     /// <summary>
@@ -170,24 +204,23 @@ public class OnlineSessionService
     }
 
     /// <summary>
-    /// 分页查询当前在线会话：查询前先物理清理 ExpiresAt 不晚于当前时间的过期会话，
-    /// 再按关键字（账号、用户名、IP、UserAgent）过滤未过期会话，按登录时间与主键倒序分页，
-    /// 并批量解析当前页 IP 归属地回填到 DTO。
+    /// 分页查询在线会话：按 Status 过滤实时在线状态——1 仅返回当前在线（ExpiresAt 大于当前时间且
+    /// LastActiveTime 晚于活跃截止时间 = 当前时间减 Online.IdleMinutes），0 返回离线（会话已过期或超过活跃窗口），
+    /// -1 返回全部会话；再按关键字（账号、用户名、IP、UserAgent）过滤，按登录时间与主键倒序分页，
+    /// 并批量解析当前页 IP 归属地、为每条记录计算实时状态 Status 回填到 DTO。
+    /// 离线会话记录保留用于筛选查看，由清理任务负责过期数据清理，不在查询时物理删除。
     /// </summary>
-    /// <param name="query">在线会话分页与关键字查询条件。</param>
-    /// <returns>当前页在线会话 DTO 列表及总条数。</returns>
+    /// <param name="query">在线会话分页、关键字与在线状态筛选条件。</param>
+    /// <returns>当前页会话 DTO 列表及总条数。</returns>
     public async Task<PageResult<OnlineSessionDto>> GetPageAsync(OnlineQuery query)
     {
         var now = DateTime.Now;
-        // 惰性清理已过期会话，避免过期记录继续占用在线列表与数据库空间。
-        await _db.Deleteable<SysOnlineSession>()
-            .Where(x => x.ExpiresAt <= now)
-            .ExecuteCommandAsync();
-
+        var cutoff = GetOnlineCutoff(now);
         var keyword = query.Keyword?.Trim();
         RefAsync<int> total = 0;
         var list = await _db.Queryable<SysOnlineSession>()
-            .Where(x => x.ExpiresAt > now)
+            .WhereIF(query.Status == 1, x => x.ExpiresAt > now && x.LastActiveTime > cutoff)
+            .WhereIF(query.Status == 0, x => x.ExpiresAt <= now || x.LastActiveTime <= cutoff)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.Account.Contains(keyword!) ||
                 x.UserName.Contains(keyword!) ||
@@ -214,7 +247,8 @@ public class OnlineSessionService
                 UserAgent = x.UserAgent,
                 LoginTime = x.LoginTime,
                 LastActiveTime = x.LastActiveTime,
-                ExpiresAt = x.ExpiresAt
+                ExpiresAt = x.ExpiresAt,
+                Status = x.ExpiresAt > now && x.LastActiveTime > cutoff ? 1 : 0
             }).ToList(),
             Total = total,
             PageIndex = query.NormalizedPageIndex,

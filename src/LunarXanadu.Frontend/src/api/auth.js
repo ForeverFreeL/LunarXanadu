@@ -31,6 +31,11 @@ export const changePassword = (data) => http.post('/auth/change-password', data)
  */
 export const refresh = (data) => http.post('/auth/refresh', data);
 /**
+ * 在线心跳：已登录布局每分钟调用一次，后端在校验会话有效的同时刷新 LastActiveTime，
+ * 用于区分当前在线与离线会话；网络异常不弹出全局错误提示。
+ */
+export const heartbeat = () => http.post('/auth/heartbeat', undefined, { skipErrorMessage: true });
+/**
  * 退出当前登录会话（后端注销令牌/清理在线会话），前端随后仍需清理本地 store 与存储。
  */
 export const logout = () => http.post('/auth/logout');

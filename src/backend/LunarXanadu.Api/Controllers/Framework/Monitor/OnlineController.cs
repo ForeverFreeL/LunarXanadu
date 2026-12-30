@@ -45,12 +45,13 @@ public class OnlineController : ControllerBase
     }
 
     /// <summary>
-    /// 分页查询当前仍在有效期内的在线会话（过期时间晚于当前时间）。
-    /// 查询前服务层会先删除已过期的会话记录；query 的 Keyword 可模糊匹配账号、用户名、IP 或 UserAgent，
-    /// 结果按登录时间倒序并按页返回，同时为每条会话补充 IP 归属地信息。
+    /// 分页查询在线会话：query.Status 支持 1=当前在线（默认，仅返回未过期且最近活跃时间在
+    /// Security:Online:IdleMinutes 窗口内的会话）、0=离线（会话过期或超过活跃窗口无心跳）、-1=全部。
+    /// Keyword 可模糊匹配账号、用户名、IP 或 UserAgent；结果按登录时间倒序分页返回，
+    /// 同时为每条会话补充 IP 归属地与实时在线状态。
     /// </summary>
-    /// <param name="query">分页参数与关键字条件。</param>
-    /// <returns>有效在线会话 DTO 分页结果。</returns>
+    /// <param name="query">分页、关键字与在线状态筛选条件。</param>
+    /// <returns>会话 DTO 分页结果。</returns>
     [HttpGet]
     [Permission(PermissionCodes.Online.List)]
     public async Task<ApiResult<PageResult<OnlineSessionDto>>> GetPage([FromQuery] OnlineQuery query)

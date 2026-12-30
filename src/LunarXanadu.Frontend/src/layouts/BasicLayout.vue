@@ -342,7 +342,7 @@ import { useUserStore } from '../stores/user';
 import { useNotificationStore } from '../stores/notification';
 import { useThemeStore, themePresets, sidebarPresets, sidebarTextPresets } from '../stores/theme';
 import { useLocaleStore } from '../stores/locale';
-import { changePassword } from '../api/auth';
+import { changePassword, heartbeat } from '../api/auth';
 import { TENANT_ID_KEY } from '../api/http';
 import { getTenants } from '../api/operations';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
@@ -490,9 +490,43 @@ function onTenantChange(value) {
   window.location.reload();
 }
 
-// 布局挂载：建立实时通知连接、加载租户选项，并检查是否需要强制弹出修改密码框。
+// 在线心跳定时器句柄与间隔：页面保持打开时每分钟刷新一次在线会话活跃时间，关闭页面后自动停止。
+let onlineHeartbeatTimer = null;
+// 心跳间隔（毫秒）：60 秒一次，小于后端默认 30 分钟的在线活跃窗口，确保在线状态持续有效。
+const ONLINE_HEARTBEAT_INTERVAL_MS = 60 * 1000;
+
+// 启动在线心跳：挂载后立即发送一次心跳刷新活跃时间，并建立定时器；请求失败静默忽略不干扰正常操作。
+function startOnlineHeartbeat() {
+  if (onlineHeartbeatTimer) {
+    return;
+  }
+  if (userStore.accessToken) {
+    heartbeat().catch(() => {
+      // 心跳失败由请求拦截器处理登录失效场景，此处静默忽略网络抖动。
+    });
+  }
+  onlineHeartbeatTimer = setInterval(() => {
+    if (!userStore.accessToken) {
+      return;
+    }
+    heartbeat().catch(() => {
+      // 静默忽略心跳异常，等待下一轮重试。
+    });
+  }, ONLINE_HEARTBEAT_INTERVAL_MS);
+}
+
+// 停止在线心跳：清除定时器并释放句柄，用于布局卸载或退出登录时避免后台继续请求。
+function stopOnlineHeartbeat() {
+  if (onlineHeartbeatTimer) {
+    clearInterval(onlineHeartbeatTimer);
+    onlineHeartbeatTimer = null;
+  }
+}
+
+// 布局挂载：建立实时通知连接、启动在线心跳、加载租户选项，并检查是否需要强制弹出修改密码框。
 onMounted(() => {
   notificationStore.connect();
+  startOnlineHeartbeat();
   loadTenants();
   // 登录接口在密码过期/首次登录等场景会写入该标记，这里读取后立即清除，防止刷新后重复弹窗。
   if (localStorage.getItem('lunarxanadu_force_password_change') === '1') {
@@ -501,8 +535,9 @@ onMounted(() => {
   }
 });
 
-// 布局卸载：断开实时通知长连接，释放网络与重试定时器资源。
+// 布局卸载：停止在线心跳、断开实时通知长连接，释放网络与重试定时器资源。
 onUnmounted(() => {
+  stopOnlineHeartbeat();
   notificationStore.disconnect();
 });
 
