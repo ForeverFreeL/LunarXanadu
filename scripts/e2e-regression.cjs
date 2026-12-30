@@ -241,6 +241,16 @@ async function clickRowAction(page, anchorRow, action) {
     return activeRect.left >= barRect.left - 1 && activeRect.right <= barRect.right + 1;
   });
   check(activeHistoryTabVisible, 'active route history tab scrolled into view');
+  // 手动滚动：标签溢出时点击左滚动按钮应能向左滚动查看历史标签
+  const routeTabsOverflow = await page
+    .locator('[data-testid="route-history-tabs"]')
+    .evaluate((el) => el.scrollWidth > el.clientWidth);
+  check(routeTabsOverflow, 'route history tabs overflow manually scrollable');
+  const scrollLeftBefore = await page.locator('[data-testid="route-history-tabs"]').evaluate((el) => el.scrollLeft);
+  await page.locator('[data-testid="route-tabs-scroll-left"]').click();
+  await page.waitForTimeout(500);
+  const scrollLeftAfter = await page.locator('[data-testid="route-history-tabs"]').evaluate((el) => el.scrollLeft);
+  check(scrollLeftAfter < scrollLeftBefore, 'manual scroll button scrolls route history tabs');
   // 顶部菜单搜索：输入关键字显示匹配菜单下拉项，点击后在当前页面跳转
   await page.locator('[data-testid="menu-search-input"]').fill('用户管理');
   await page.waitForTimeout(300);

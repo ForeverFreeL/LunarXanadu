@@ -249,24 +249,52 @@
         </div>
       </a-layout-header>
 
-      <!-- 历史打开记录标签栏：位于页头下方独立成栏，记录访问过的页面标签，支持点击切换与关闭并持久化到本地存储 -->
-      <div ref="routeTabsBarRef" class="route-tabs-bar" data-testid="route-history-tabs">
-        <div
-          v-for="tab in historyTabs"
-          :key="tab.path"
-          class="history-tab"
-          :class="{ 'is-active': route.path === tab.path }"
-          :data-testid="`route-history-tab-${tab.path}`"
-          :title="getHistoryTabTitle(tab)"
-          @click="goHistoryTab(tab)"
+      <!-- 历史打开记录标签栏：位于页头下方独立成栏，支持左右按钮、滚轮与滚动条手动滚动，并记录访问历史 -->
+      <div class="route-tabs-wrapper">
+        <button
+          type="button"
+          class="route-tabs-nav"
+          :disabled="!canScrollTabsLeft"
+          title="向左滚动标签"
+          data-testid="route-tabs-scroll-left"
+          @click="scrollRouteTabs(-1)"
         >
-          <span class="history-tab-title">{{ getHistoryTabTitle(tab) }}</span>
-          <CloseOutlined
-            v-if="tab.path !== '/dashboard'"
-            class="history-tab-close"
-            @click.stop="closeHistoryTab(tab)"
-          />
+          <LeftOutlined />
+        </button>
+        <div
+          ref="routeTabsBarRef"
+          class="route-tabs-bar"
+          data-testid="route-history-tabs"
+          @scroll="updateRouteTabScrollState"
+          @wheel="onRouteTabsWheel"
+        >
+          <div
+            v-for="tab in historyTabs"
+            :key="tab.path"
+            class="history-tab"
+            :class="{ 'is-active': route.path === tab.path }"
+            :data-testid="`route-history-tab-${tab.path}`"
+            :title="getHistoryTabTitle(tab)"
+            @click="goHistoryTab(tab)"
+          >
+            <span class="history-tab-title">{{ getHistoryTabTitle(tab) }}</span>
+            <CloseOutlined
+              v-if="tab.path !== '/dashboard'"
+              class="history-tab-close"
+              @click.stop="closeHistoryTab(tab)"
+            />
+          </div>
         </div>
+        <button
+          type="button"
+          class="route-tabs-nav"
+          :disabled="!canScrollTabsRight"
+          title="向右滚动标签"
+          data-testid="route-tabs-scroll-right"
+          @click="scrollRouteTabs(1)"
+        >
+          <RightOutlined />
+        </button>
       </div>
 
       <a-layout-content class="content">
@@ -374,9 +402,11 @@ import {
   GlobalOutlined,
   InfoCircleOutlined,
   KeyOutlined,
+  LeftOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  RightOutlined,
   SearchOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue';
@@ -573,6 +603,7 @@ onMounted(() => {
   startOnlineHeartbeat();
   loadTenants();
   document.addEventListener('click', handleDocumentClick);
+  window.addEventListener('resize', updateRouteTabScrollState);
   scrollActiveTabIntoView();
   // 登录接口在密码过期/首次登录等场景会写入该标记，这里读取后立即清除，防止刷新后重复弹窗。
   if (localStorage.getItem('lunarxanadu_force_password_change') === '1') {
@@ -586,6 +617,7 @@ onUnmounted(() => {
   stopOnlineHeartbeat();
   notificationStore.disconnect();
   document.removeEventListener('click', handleDocumentClick);
+  window.removeEventListener('resize', updateRouteTabScrollState);
 });
 
 // 历史打开页面标签的本地存储键名，刷新或重新进入系统后仍可展示最近访问过的功能页面
@@ -600,6 +632,9 @@ const menuSearchOpen = ref(false);
 const menuSearchBoxRef = ref(null);
 // 历史打开记录标签栏 DOM 引用：用于在新增标签或切换页面时自动横向滚动使当前标签保持可见
 const routeTabsBarRef = ref(null);
+// 历史标签栏左右滚动按钮可用状态：根据当前滚动位置与总宽度实时计算
+const canScrollTabsLeft = ref(false);
+const canScrollTabsRight = ref(false);
 
 // 从 localStorage 读取历史打开页面记录，过滤非法结构；存储损坏时安全降级为空数组
 function loadHistoryTabs() {
@@ -695,11 +730,44 @@ function scrollActiveTabIntoView() {
     const left = active.offsetLeft;
     const right = left + active.offsetWidth;
     if (left < bar.scrollLeft) {
-      bar.scrollTo({ left: Math.max(0, left - 12) });
+      bar.scrollLeft = Math.max(0, left - 12);
     } else if (right > bar.scrollLeft + bar.clientWidth) {
-      bar.scrollTo({ left: right - bar.clientWidth + 12 });
+      bar.scrollLeft = right - bar.clientWidth + 12;
     }
+    updateRouteTabScrollState();
   });
+}
+
+// 刷新历史标签栏左右滚动按钮状态：滚动位置不在最左/最右时启用对应方向按钮
+function updateRouteTabScrollState() {
+  const bar = routeTabsBarRef.value;
+  if (!bar) {
+    canScrollTabsLeft.value = false;
+    canScrollTabsRight.value = false;
+    return;
+  }
+  canScrollTabsLeft.value = bar.scrollLeft > 1;
+  canScrollTabsRight.value = bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1;
+}
+
+// 点击左右按钮手动滚动历史标签栏：每次滚动可视宽度约 60%，平滑滚动后同步按钮状态
+function scrollRouteTabs(direction) {
+  const bar = routeTabsBarRef.value;
+  if (!bar) return;
+  const step = Math.max(180, Math.floor(bar.clientWidth * 0.6));
+  bar.scrollBy({ left: direction * step, behavior: 'smooth' });
+  window.setTimeout(updateRouteTabScrollState, 320);
+}
+
+// 鼠标滚轮在历史标签栏上滚动时转换为横向滚动，方便无需拖拽滚动条即可浏览被遮挡的标签
+function onRouteTabsWheel(event) {
+  const bar = routeTabsBarRef.value;
+  if (!bar || bar.scrollWidth <= bar.clientWidth) return;
+  if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+    bar.scrollLeft += event.deltaY;
+    event.preventDefault();
+    updateRouteTabScrollState();
+  }
 }
 
 // 点击历史标签在当前页面跳转到对应功能页面
@@ -1094,23 +1162,65 @@ async function handleChangePasswordOk() {
   flex-shrink: 0;
 }
 
-/* 历史打开记录标签栏：独立位于页头与内容区之间，横向滚动展示已访问页面并隐藏滚动条 */
+/* 历史打开记录标签栏容器：固定占满主内容区宽度，左右提供手动滚动按钮 */
+.route-tabs-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 5px 8px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--lx-border, #f0f0f0);
+  background: var(--lx-header-bg, #ffffff);
+  overflow: hidden;
+  flex-shrink: 0;
+}
 .route-tabs-bar {
   position: relative;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
-  padding: 5px 16px;
-  border-bottom: 1px solid var(--lx-border, #f0f0f0);
-  background: var(--lx-header-bg, #ffffff);
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: none;
-  flex-shrink: 0;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
 }
 .route-tabs-bar::-webkit-scrollbar {
-  display: none;
+  height: 6px;
+}
+.route-tabs-bar::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.4);
+  border-radius: 3px;
+}
+.route-tabs-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+.route-tabs-nav:hover:not(:disabled) {
+  background: rgba(22, 119, 255, 0.1);
+  color: var(--lx-primary);
+}
+.route-tabs-nav:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 .history-tab {
   display: inline-flex;
