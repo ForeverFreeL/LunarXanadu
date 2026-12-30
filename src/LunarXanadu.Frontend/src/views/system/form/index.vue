@@ -9,7 +9,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件区与工具栏：按表单名称/编码与状态筛选，右侧为受权限控制的新增表单按钮 -->
+      <!-- 查询条件栏：按表单名称/编码与状态筛选；新增表单按钮位于表格工具栏左侧并受权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -35,12 +35,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:form:create')" type="primary" data-testid="form-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增表单
-          </a-button>
-        </div>
       </div>
 
       <!-- 表单列表：字段列解析 schemaJson 统计字段数；操作列按权限与状态提供填写/数据/编辑/删除 -->
@@ -53,6 +47,12 @@
         :scroll="{ x: 1050 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:form:create')" type="primary" data-testid="form-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增表单
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'fields'">{{ fieldCount(record.schemaJson) }} 个字段</template>
           <template v-else-if="column.key === 'status'">
@@ -263,16 +263,7 @@
       :footer="null"
       destroy-on-close
     >
-      <!-- 数据工具栏：导出当前表单全部提交记录为 CSV 文件 -->
-      <div class="toolbar">
-        <div class="toolbar-left">
-          <a-button v-if="can('system:form:data')" data-testid="form-data-export" @click="handleExportData">
-            <template #icon><DownloadOutlined /></template>
-            导出 CSV
-          </a-button>
-        </div>
-      </div>
-      <!-- 提交数据表格：字段列 key 以 field_ 为前缀，从每行 dataJson 中解析对应字段值并按类型格式化 -->
+      <!-- 提交数据表格：字段列 key 以 field_ 为前缀，从每行 dataJson 中解析对应字段值并按类型格式化；导出按钮位于表格工具栏左侧 -->
       <app-data-table @refresh="refreshDataRows"
         row-key="id"
         size="small"
@@ -283,6 +274,13 @@
         :pagination="{ pageSize: 10, showTotal: (total) => `共 ${total} 条` }"
         data-testid="form-data-table"
       >
+        <!-- 导出当前表单全部提交记录为 CSV 文件 -->
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:form:data')" data-testid="form-data-export" @click="handleExportData">
+            <template #icon><DownloadOutlined /></template>
+            导出 CSV
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'submitTime'">{{ formatTime(record.submitTime) }}</template>
           <template v-else-if="column.key.startsWith('field_')">

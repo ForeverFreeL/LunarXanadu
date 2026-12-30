@@ -7,7 +7,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 打印模板查询栏：模板名称/编码关键字与状态筛选，新增模板按钮受 system:print:create 权限控制 -->
+      <!-- 打印模板查询栏：按模板名称/编码关键字与状态筛选；新增模板按钮位于表格工具栏左侧并受 system:print:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -27,12 +27,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:print:create')" type="primary" data-testid="print-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增模板
-          </a-button>
-        </div>
       </div>
 
       <!-- 打印模板分页表格：展示模板名称、编码、备注、状态与创建时间，操作列按权限提供预览打印、编辑与删除 -->
@@ -45,6 +39,12 @@
         :scroll="{ x: 980 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:print:create')" type="primary" data-testid="print-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增模板
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '停用' }}</a-tag>

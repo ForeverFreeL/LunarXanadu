@@ -7,7 +7,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件与操作栏：关键字/登录结果筛选，导出与清空按钮按 system:log:login、system:log:clear 权限控制 -->
+      <!-- 查询条件栏：按关键字/登录结果筛选；导出与清空按钮位于表格工具栏左侧，分别按 system:log:login、system:log:clear 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -33,16 +33,6 @@
             重置
           </a-button>
         </div>
-        <div class="log-actions">
-          <a-button v-if="can('system:log:login')" data-testid="login-log-export" @click="handleExport">
-            <template #icon><DownloadOutlined /></template>
-            导出
-          </a-button>
-          <a-button v-if="can('system:log:clear')" danger @click="handleClear">
-            <template #icon><DeleteOutlined /></template>
-            清空登录日志
-          </a-button>
-        </div>
       </div>
 
       <!-- 登录日志分页表格：展示账号、姓名、IP、归属地、结果、说明、User-Agent、登录时间与 TraceId -->
@@ -55,6 +45,16 @@
         :scroll="{ x: 1250 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:log:login')" data-testid="login-log-export" @click="handleExport">
+            <template #icon><DownloadOutlined /></template>
+            导出
+          </a-button>
+          <a-button v-if="can('system:log:clear')" danger @click="handleClear">
+            <template #icon><DeleteOutlined /></template>
+            清空登录日志
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'success'">
             <a-tag :color="record.success ? 'green' : 'red'">{{ record.success ? '成功' : '失败' }}</a-tag>

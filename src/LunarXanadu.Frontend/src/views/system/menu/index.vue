@@ -8,21 +8,11 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 页面工具栏：新增根菜单与刷新按钮，提示当前页用于配置目录、页面菜单和按钮权限码 -->
+      <!-- 页面标题栏：提示当前页用于配置目录、页面菜单和按钮权限码；新增根菜单与刷新按钮位于表格工具栏左侧 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <span style="font-weight: 600">菜单管理</span>
           <span style="color: rgba(0, 0, 0, 0.45)">配置目录、页面菜单；页面按钮权限在对应页面编辑中维护</span>
-        </div>
-        <div>
-          <a-button v-if="can('system:menu:create')" type="primary" @click="openCreate(null)">
-            <template #icon><PlusOutlined /></template>
-            新增菜单
-          </a-button>
-          <a-button style="margin-left: 8px" @click="loadData">
-            <template #icon><ReloadOutlined /></template>
-            刷新
-          </a-button>
         </div>
       </div>
 
@@ -37,6 +27,16 @@
         :scroll="{ x: 1250 }"
         @expanded-rows-change="(keys) => (expandedKeys = keys)"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:menu:create')" type="primary" @click="openCreate(null)">
+            <template #icon><PlusOutlined /></template>
+            新增菜单
+          </a-button>
+          <a-button @click="loadData">
+            <template #icon><ReloadOutlined /></template>
+            刷新
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'">
             <span style="margin-right: 6px">

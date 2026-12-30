@@ -7,21 +7,11 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 页面工具栏：新增根机构与刷新按钮，提示当前页用于维护树形组织架构 -->
+      <!-- 页面标题栏：提示当前页用于维护树形组织架构；新增根机构与刷新按钮位于表格工具栏左侧 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <span style="font-weight: 600">机构管理</span>
           <span style="color: rgba(0, 0, 0, 0.45)">维护树形组织架构</span>
-        </div>
-        <div>
-          <a-button v-if="can('system:org:create')" type="primary" @click="openCreate(null)">
-            <template #icon><PlusOutlined /></template>
-            新增机构
-          </a-button>
-          <a-button style="margin-left: 8px" @click="loadData">
-            <template #icon><ReloadOutlined /></template>
-            刷新
-          </a-button>
         </div>
       </div>
 
@@ -35,6 +25,16 @@
         :expanded-row-keys="expandedKeys"
         @expanded-rows-change="(keys) => (expandedKeys = keys)"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:org:create')" type="primary" @click="openCreate(null)">
+            <template #icon><PlusOutlined /></template>
+            新增机构
+          </a-button>
+          <a-button @click="loadData">
+            <template #icon><ReloadOutlined /></template>
+            刷新
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag>

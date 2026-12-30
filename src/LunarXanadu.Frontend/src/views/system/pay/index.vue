@@ -18,7 +18,7 @@
 
     <!-- 支付订单列表区：筛选、分页查看订单并执行创建/模拟支付/退款等操作 -->
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件与操作栏：订单号/商品/交易号关键字、渠道与状态筛选，创建订单按钮受 pay:order:manage 权限控制 -->
+      <!-- 查询条件栏：按订单号/商品/交易号关键字、渠道与状态筛选；创建订单按钮位于表格工具栏左侧并受 pay:order:manage 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -39,12 +39,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('pay:order:manage')" type="primary" data-testid="pay-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            创建订单
-          </a-button>
-        </div>
       </div>
 
       <!-- 支付订单分页表格：展示订单号、渠道、商品标题、金额、状态、交易号与创建时间；操作列含支付参数、模拟支付与退款 -->
@@ -57,6 +51,12 @@
         :scroll="{ x: 1050 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('pay:order:manage')" type="primary" data-testid="pay-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            创建订单
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'channel'">
             <a-tag :color="record.channel === 'wechat' ? 'green' : 'blue'">

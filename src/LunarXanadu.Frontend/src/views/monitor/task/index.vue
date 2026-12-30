@@ -8,7 +8,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询与操作工具栏：左侧关键字/状态筛选，右侧按权限显示新建任务按钮 -->
+      <!-- 查询条件栏：左侧关键字/状态筛选；新建任务按钮位于表格工具栏左侧并按权限显示 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -34,12 +34,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('monitor:task:create')" type="primary" data-testid="task-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新建任务
-          </a-button>
-        </div>
       </div>
 
       <!-- 任务列表表格：展示状态标签、结果/错误、重试次数，并按状态与权限提供重试/取消操作 -->
@@ -52,6 +46,12 @@
         :scroll="{ x: 1350 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('monitor:task:create')" type="primary" data-testid="task-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新建任务
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'taskType'">
             {{ handlerLabel(record.taskType) }}

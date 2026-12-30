@@ -12,16 +12,18 @@
       <!-- 四个扩展管理标签页：租户、套餐、插件、集成配置，切换时保留各页已加载数据 -->
       <a-tabs v-model:activeKey="activeKey">
         <a-tab-pane key="tenant" tab="租户管理">
-          <!-- 租户查询工具栏：名称/编码关键字过滤，右侧新增租户 -->
+          <!-- 租户查询工具栏：左侧名称/编码关键字过滤，新增租户按钮位于表格工具栏左侧 -->
           <div class="toolbar">
             <div class="toolbar-left">
               <a-input v-model:value="tenantQuery.keyword" placeholder="租户名称 / 编码" allow-clear style="width: 220px" @press-enter="loadTenants" />
               <a-button type="primary" @click="loadTenants"><template #icon><SearchOutlined /></template>查询</a-button>
             </div>
-            <a-button type="primary" data-testid="tenant-create" @click="openTenant()"><template #icon><PlusOutlined /></template>新增租户</a-button>
           </div>
-          <!-- 租户列表表格：展示租户名称/编码/套餐/状态/到期时间/备注及编辑、删除操作 -->
+          <!-- 租户列表表格：展示租户名称/编码/套餐/状态/到期时间/备注及编辑、删除操作，工具栏左侧提供新增租户 -->
           <app-data-table @refresh="loadTenants" row-key="id" :data-source="tenants" :columns="tenantColumns" :loading="loading" size="small">
+            <template #toolbar-buttons>
+              <a-button type="primary" data-testid="tenant-create" @click="openTenant()"><template #icon><PlusOutlined /></template>新增租户</a-button>
+            </template>
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
               <template v-else-if="column.key === 'expireTime'">{{ formatTime(record.expireTime) }}</template>
@@ -34,13 +36,15 @@
         </a-tab-pane>
 
         <a-tab-pane key="package" tab="租户套餐">
-          <!-- 套餐工具栏：说明套餐仅标记授权范围，右侧为新增套餐入口 -->
+          <!-- 套餐提示区：说明套餐仅标记授权范围，新增套餐按钮位于表格工具栏左侧 -->
           <div class="toolbar">
             <span class="tip">套餐用于标记租户授权范围（当前提供管理基础，字段级隔离待后续）</span>
-            <a-button type="primary" data-testid="package-create" @click="openPackage()"><template #icon><PlusOutlined /></template>新增套餐</a-button>
           </div>
-          <!-- 套餐列表表格：展示套餐名称、编码、说明、状态及编辑/删除操作 -->
+          <!-- 套餐列表表格：展示套餐名称、编码、说明、状态及编辑/删除操作，工具栏左侧提供新增套餐 -->
           <app-data-table @refresh="loadPackages" row-key="id" :data-source="packages" :columns="packageColumns" size="small">
+            <template #toolbar-buttons>
+              <a-button type="primary" data-testid="package-create" @click="openPackage()"><template #icon><PlusOutlined /></template>新增套餐</a-button>
+            </template>
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
               <template v-else-if="column.key === 'actions'">
@@ -63,17 +67,19 @@
         </a-tab-pane>
 
         <a-tab-pane key="integration" tab="集成配置">
-          <!-- 集成配置工具栏：按名称/Provider 关键字与分类筛选，右侧新增配置 -->
+          <!-- 集成配置工具栏：按名称/Provider 关键字与分类筛选，新增配置按钮位于表格工具栏左侧 -->
           <div class="toolbar">
             <div class="toolbar-left">
               <a-input v-model:value="integrationQuery.keyword" placeholder="名称 / Provider" allow-clear style="width: 220px" @press-enter="loadIntegrations" />
               <a-select v-model:value="integrationQuery.category" placeholder="分类" allow-clear style="width: 150px" :options="categoryOptions" />
               <a-button type="primary" @click="loadIntegrations"><template #icon><SearchOutlined /></template>查询</a-button>
             </div>
-            <a-button type="primary" data-testid="integration-create" @click="openIntegration()"><template #icon><PlusOutlined /></template>新增配置</a-button>
           </div>
-          <!-- 集成配置表格：分类列翻译为中文标签，操作列提供编辑与删除 -->
+          <!-- 集成配置表格：分类列翻译为中文标签，操作列提供编辑与删除，工具栏左侧提供新增配置 -->
           <app-data-table @refresh="loadIntegrations" row-key="id" :data-source="integrations" :columns="integrationColumns" :loading="loading" size="small">
+            <template #toolbar-buttons>
+              <a-button type="primary" data-testid="integration-create" @click="openIntegration()"><template #icon><PlusOutlined /></template>新增配置</a-button>
+            </template>
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'category'"><a-tag>{{ categoryLabel(record.category) }}</a-tag></template>
               <template v-else-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>

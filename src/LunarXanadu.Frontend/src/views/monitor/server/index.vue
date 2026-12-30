@@ -34,17 +34,8 @@
       </a-col>
     </a-row>
 
-    <!-- 服务器基础信息卡片：展示主机、运行时与进程时间等描述项，右上角刷新按钮 -->
-    <a-card class="page-card" :bordered="false">
-      <div class="toolbar">
-        <div class="toolbar-left">
-          <span class="card-title">服务器信息</span>
-        </div>
-        <a-button :loading="loading" data-testid="server-refresh" @click="loadData">
-          <template #icon><ReloadOutlined /></template>
-          刷新
-        </a-button>
-      </div>
+    <!-- 服务器基础信息卡片：展示主机、运行时与进程时间等描述项，刷新按钮统一放在下方表格工具栏左侧 -->
+    <a-card class="page-card" :bordered="false" title="服务器信息">
       <a-spin :spinning="loading">
         <a-descriptions :column="2" bordered size="small">
           <a-descriptions-item label="主机名">{{ monitor.machineName || '-' }}</a-descriptions-item>
@@ -68,6 +59,13 @@
         :data-source="monitor.disks || []"
         :pagination="false"
       >
+        <!-- 页面级刷新按钮放在磁盘表格工具栏左侧，点击后重新采样整页服务器监控数据 -->
+        <template #toolbar-buttons>
+          <a-button :loading="loading" data-testid="server-refresh" @click="loadData">
+            <template #icon><ReloadOutlined /></template>
+            刷新
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'usagePercent'">
             <a-progress :percent="Math.min(100, record.usagePercent || 0)" size="small" />

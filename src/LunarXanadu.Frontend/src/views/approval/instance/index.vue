@@ -12,7 +12,7 @@
       <a-tabs v-model:activeKey="activeTab">
         <!-- 我的申请：状态筛选、发起入口与申请列表 -->
         <a-tab-pane key="mine" tab="我的申请">
-          <!-- 我的申请工具栏：状态筛选、查询/刷新，具备审批实例创建权限时可发起申请 -->
+          <!-- 我的申请查询栏：状态筛选、查询/刷新；发起申请按钮位于表格工具栏左侧并按权限显示 -->
           <div class="toolbar">
             <div class="toolbar-left">
               <a-select
@@ -31,17 +31,6 @@
                 刷新
               </a-button>
             </div>
-            <div>
-              <a-button
-                v-if="can('approval:instance:create')"
-                type="primary"
-                data-testid="approval-start"
-                @click="openStart"
-              >
-                <template #icon><PlusOutlined /></template>
-                发起申请
-              </a-button>
-            </div>
           </div>
           <!-- 我的申请表格：展示状态标签，进行中的申请且具备权限时显示撤回按钮 -->
           <app-data-table @refresh="loadMine"
@@ -53,6 +42,17 @@
             :scroll="{ x: 1000 }"
             @change="handleMineTableChange"
           >
+            <template #toolbar-buttons>
+              <a-button
+                v-if="can('approval:instance:create')"
+                type="primary"
+                data-testid="approval-start"
+                @click="openStart"
+              >
+                <template #icon><PlusOutlined /></template>
+                发起申请
+              </a-button>
+            </template>
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'status'">
                 <a-tag :color="statusMap[record.status]?.color || 'default'">

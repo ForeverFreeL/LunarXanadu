@@ -14,15 +14,13 @@
         :message="`钉钉：${status.dingTalkEnabled ? (status.dingTalkConfigured ? '已启用并配置' : '已启用但未配置凭证') : '未启用'}；企业微信：${status.weComEnabled ? (status.weComConfigured ? '已启用并配置' : '已启用但未配置凭证') : '未启用'}`"
         description="配置 DingTalk / WeCom 凭证后可拉取真实通讯录（部门+成员），并同步为本地机构与用户（自动生成 dd_ / wc_ 前缀账号）。"
       />
-      <!-- 操作工具栏：切换钉钉/企业微信服务商，加载远程通讯录，或按权限执行同步到本地 -->
+      <!-- 服务商筛选区：切换钉钉/企业微信服务商，加载与同步按钮统一放在下方表格工具栏左侧 -->
       <div class="toolbar" style="margin-top: 16px">
         <div class="toolbar-left">
           <a-radio-group v-model:value="provider" option-type="button">
             <a-radio-button value="dingtalk">钉钉</a-radio-button>
             <a-radio-button value="wecom">企业微信</a-radio-button>
           </a-radio-group>
-          <a-button type="primary" :loading="loading" data-testid="contacts-load" @click="loadContacts">加载通讯录</a-button>
-          <a-button v-if="can('system:integration:manage')" :loading="syncing" data-testid="contacts-sync" @click="handleSync">同步到本地</a-button>
         </div>
       </div>
       <!-- 同步结果提示：展示最近一次同步返回的部门/成员处理统计信息 -->
@@ -31,7 +29,13 @@
 
     <!-- 远程部门列表区：不分页展示拉取到的全部部门及其上级部门 ID -->
     <a-card class="page-card" :bordered="false" :title="`部门（${contacts.departments.length}）`">
-      <app-data-table @refresh="loadContacts" row-key="id" size="small" :columns="departmentColumns" :data-source="contacts.departments" :pagination="false" :loading="loading" />
+      <app-data-table @refresh="loadContacts" row-key="id" size="small" :columns="departmentColumns" :data-source="contacts.departments" :pagination="false" :loading="loading">
+        <!-- 页面级通讯录操作按钮：加载远程通讯录与按权限同步到本地，作用于部门及成员两张表格 -->
+        <template #toolbar-buttons>
+          <a-button type="primary" :loading="loading" data-testid="contacts-load" @click="loadContacts">加载通讯录</a-button>
+          <a-button v-if="can('system:integration:manage')" :loading="syncing" data-testid="contacts-sync" @click="handleSync">同步到本地</a-button>
+        </template>
+      </app-data-table>
     </a-card>
 
     <!-- 远程成员列表区：分页展示成员信息，部门列将数组形式的 departmentIds 拼接为逗号分隔文本 -->

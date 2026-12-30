@@ -249,6 +249,13 @@ async function clickRowAction(page, anchorRow, action) {
       (await page.locator('[data-testid="user-import"]').count()) === 1,
     'user export/import buttons visible',
   );
+  // 页面操作按钮布局校验：导出/导入按钮位于 vxe 表格工具栏左侧自定义按钮插槽内
+  const userToolbarButtons = page.locator('.app-data-table .vxe-toolbar .vxe-buttons--wrapper');
+  check(
+    (await userToolbarButtons.locator('[data-testid="user-export"]').count()) === 1 &&
+      (await userToolbarButtons.locator('[data-testid="user-import"]').count()) === 1,
+    'page action buttons moved into table toolbar left',
+  );
   await page.getByRole('button', { name: /新增用户/ }).click();
   await page.waitForTimeout(500);
   const userModalText = await page.locator('.ant-modal').first().innerText();

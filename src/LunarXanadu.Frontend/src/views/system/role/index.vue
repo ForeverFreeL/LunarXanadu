@@ -8,7 +8,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件与操作栏：角色编码/名称关键字与状态筛选，新增按钮受 system:role:create 权限控制 -->
+      <!-- 查询条件栏：按角色编码/名称关键字与状态筛选；新增按钮位于表格工具栏左侧并受 system:role:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -34,12 +34,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:role:create')" type="primary" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增角色
-          </a-button>
-        </div>
       </div>
 
       <!-- 角色分页表格：数据范围翻译为中文展示，super_admin 禁用删除，操作列含编辑/分配菜单/删除 -->
@@ -52,6 +46,12 @@
         :scroll="{ x: 1100 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:role:create')" type="primary" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增角色
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'dataScope'">
             {{ dataScopeLabels[record.dataScope] || '-' }}

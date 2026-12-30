@@ -8,7 +8,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件与操作栏：关键字/状态/所属机构筛选，导出、导入与新增按钮按对应权限码显隐 -->
+      <!-- 查询条件栏：按关键字/状态/所属机构筛选；导出、导入与新增用户按钮位于表格工具栏左侧并按对应权限码显隐 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -41,7 +41,19 @@
             重置
           </a-button>
         </div>
-        <div style="display: flex; gap: 8px; align-items: center">
+      </div>
+
+      <!-- 用户分页表格：展示账号、姓名、机构、角色/职位、状态、最后登录与创建时间；admin/超级管理员禁用删除 -->
+      <app-data-table @refresh="loadData"
+        row-key="id"
+        :columns="columns"
+        :data-source="rows"
+        :loading="loading"
+        :pagination="pagination"
+        :scroll="{ x: 1420 }"
+        @change="handleTableChange"
+      >
+        <template #toolbar-buttons>
           <a-button
             v-if="can('system:user:export')"
             :loading="exporting"
@@ -67,19 +79,7 @@
             <template #icon><PlusOutlined /></template>
             新增用户
           </a-button>
-        </div>
-      </div>
-
-      <!-- 用户分页表格：展示账号、姓名、机构、角色/职位、状态、最后登录与创建时间；admin/超级管理员禁用删除 -->
-      <app-data-table @refresh="loadData"
-        row-key="id"
-        :columns="columns"
-        :data-source="rows"
-        :loading="loading"
-        :pagination="pagination"
-        :scroll="{ x: 1420 }"
-        @change="handleTableChange"
-      >
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'roles'">
             {{ record.roles?.length ? record.roles.map((item) => item.name).join('、') : '-' }}

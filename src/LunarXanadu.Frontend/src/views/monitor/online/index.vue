@@ -8,7 +8,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询工具栏：左侧关键字搜索，右侧手动刷新在线会话列表 -->
+      <!-- 查询条件栏：按关键字与在线状态筛选；手动刷新按钮位于表格工具栏左侧 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -35,12 +35,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button :loading="loading" @click="loadData">
-            <template #icon><ReloadOutlined /></template>
-            刷新
-          </a-button>
-        </div>
       </div>
 
       <!-- 在线会话表格：以 sessionId 为行键，按权限在操作列展示强制下线按钮 -->
@@ -54,6 +48,12 @@
         :scroll="{ x: 1350 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button :loading="loading" @click="loadData">
+            <template #icon><ReloadOutlined /></template>
+            刷新
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ statusLabel(record.status) }}</a-tag>

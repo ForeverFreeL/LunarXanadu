@@ -7,7 +7,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件与操作栏：职位名称/编码关键字与状态筛选，新增按钮受 system:position:create 权限控制 -->
+      <!-- 查询条件栏：按职位名称/编码关键字与状态筛选；新增按钮位于表格工具栏左侧并受 system:position:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -33,12 +33,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:position:create')" type="primary" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增职位
-          </a-button>
-        </div>
       </div>
 
       <!-- 职位分页表格：展示职位名称、编码、排序、状态、备注与创建时间，操作列按权限显示编辑/删除 -->
@@ -50,6 +44,12 @@
         :pagination="pagination"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:position:create')" type="primary" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增职位
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag>

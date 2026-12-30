@@ -8,15 +8,9 @@
 <template>
   <a-row :gutter="16">
     <a-col :xs="24" :xl="10">
-      <!-- 左侧字典类型面板：卡片右上角新增类型，工具栏按名称/编码与状态筛选 -->
+      <!-- 左侧字典类型面板：工具栏按名称/编码与状态筛选，新增类型按钮位于表格工具栏左侧 -->
       <a-card :bordered="false">
         <template #title>字典类型</template>
-        <template #extra>
-          <a-button v-if="can('system:dict:create')" type="primary" size="small" @click="openCreateType">
-            <template #icon><PlusOutlined /></template>
-            新增类型
-          </a-button>
-        </template>
 
         <!-- 类型查询条件区：名称/编码关键字与启用状态，支持回车查询 -->
         <div class="toolbar">
@@ -52,6 +46,12 @@
           :row-class-name="(record) => (selectedType?.id === record.id ? 'selected-row' : '')"
           @change="handleTypeTableChange"
         >
+          <template #toolbar-buttons>
+            <a-button v-if="can('system:dict:create')" type="primary" size="small" @click="openCreateType">
+              <template #icon><PlusOutlined /></template>
+              新增类型
+            </a-button>
+          </template>
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'status'">
               <a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag>
@@ -66,25 +66,13 @@
     </a-col>
 
     <a-col :xs="24" :xl="14">
-      <!-- 右侧字典数据面板：标题显示当前选中类型名称与编码，未选类型时禁用新增数据按钮 -->
+      <!-- 右侧字典数据面板：标题显示当前选中类型名称与编码，表格工具栏左侧提供新增数据按钮 -->
       <a-card :bordered="false">
         <template #title>
           字典数据
           <span v-if="selectedType" style="font-weight: 400; color: rgba(0, 0, 0, 0.45)">
             - {{ selectedType.name }}（{{ selectedType.code }}）
           </span>
-        </template>
-        <template #extra>
-          <a-button
-            v-if="can('system:dict:create')"
-            type="primary"
-            size="small"
-            :disabled="!selectedType"
-            @click="openCreateData"
-          >
-            <template #icon><PlusOutlined /></template>
-            新增数据
-          </a-button>
         </template>
 
         <!-- 字典数据筛选区：按标签或值关键字过滤当前选中类型的字典项 -->
@@ -111,6 +99,18 @@
           :pagination="false"
           :locale="{ emptyText: selectedType ? '暂无字典数据' : '请先选择左侧字典类型' }"
         >
+          <template #toolbar-buttons>
+            <a-button
+              v-if="can('system:dict:create')"
+              type="primary"
+              size="small"
+              :disabled="!selectedType"
+              @click="openCreateData"
+            >
+              <template #icon><PlusOutlined /></template>
+              新增数据
+            </a-button>
+          </template>
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'isDefault'">
               <a-tag v-if="record.isDefault" color="blue">默认</a-tag>

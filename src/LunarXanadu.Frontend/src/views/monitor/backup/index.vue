@@ -8,7 +8,7 @@
 <template>
   <div data-testid="backup-page">
     <a-card class="page-card" :bordered="false">
-      <!-- 查询与操作工具栏：关键字筛选，具备 monitor:backup:create 权限时可创建备份 -->
+      <!-- 查询条件栏：按关键字筛选；创建备份按钮位于表格工具栏左侧并按 monitor:backup:create 权限显示 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -27,12 +27,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('monitor:backup:create')" type="primary" :loading="creating" data-testid="backup-create" @click="handleCreate">
-            <template #icon><PlusOutlined /></template>
-            创建备份
-          </a-button>
-        </div>
       </div>
 
       <!-- 备份文件列表：展示文件大小/备注/创建人，并提供下载、恢复、删除操作入口 -->
@@ -45,6 +39,12 @@
         :scroll="{ x: 1050 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('monitor:backup:create')" type="primary" :loading="creating" data-testid="backup-create" @click="handleCreate">
+            <template #icon><PlusOutlined /></template>
+            创建备份
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'sizeBytes'">{{ formatSize(record.sizeBytes) }}</template>
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>

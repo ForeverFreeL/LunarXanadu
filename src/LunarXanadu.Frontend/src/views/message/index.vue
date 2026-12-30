@@ -8,7 +8,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询与操作工具栏：左侧条件筛选，右侧为全部已读和发送消息按钮 -->
+      <!-- 查询条件栏：按关键字、阅读状态与消息类型筛选；全部已读与发送消息按钮位于表格工具栏左侧 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -41,20 +41,6 @@
             重置
           </a-button>
         </div>
-        <div class="toolbar-actions">
-          <a-button :disabled="notificationStore.unreadCount === 0" data-testid="message-read-all" @click="handleReadAll">
-            全部已读
-          </a-button>
-          <a-button
-            v-if="can('system:message:send')"
-            type="primary"
-            data-testid="message-send"
-            @click="openSend"
-          >
-            <template #icon><SendOutlined /></template>
-            发送消息
-          </a-button>
-        </div>
       </div>
 
       <!-- 消息列表表格：未读消息标题带红点，按权限显示重发按钮，支持分页条数切换 -->
@@ -67,6 +53,20 @@
         :scroll="{ x: 1250 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button :disabled="notificationStore.unreadCount === 0" data-testid="message-read-all" @click="handleReadAll">
+            全部已读
+          </a-button>
+          <a-button
+            v-if="can('system:message:send')"
+            type="primary"
+            data-testid="message-send"
+            @click="openSend"
+          >
+            <template #icon><SendOutlined /></template>
+            发送消息
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'title'">
             <a-badge :dot="!record.isRead">

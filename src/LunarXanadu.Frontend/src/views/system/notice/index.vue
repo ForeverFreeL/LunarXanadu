@@ -7,7 +7,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件与操作栏：标题/内容关键字、公告类型与发布状态筛选，新增按钮受 system:notice:create 权限控制 -->
+      <!-- 查询条件栏：按标题/内容关键字、公告类型与发布状态筛选；新增按钮位于表格工具栏左侧并受 system:notice:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -40,17 +40,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button
-            v-if="can('system:notice:create')"
-            type="primary"
-            data-testid="notice-create"
-            @click="openCreate"
-          >
-            <template #icon><PlusOutlined /></template>
-            新增公告
-          </a-button>
-        </div>
       </div>
 
       <!-- 公告分页表格：标题列附带置顶标签，展示类型、状态、内容摘要、发布人/发布时间与创建时间，操作列按权限和状态显示 -->
@@ -63,6 +52,17 @@
         :scroll="{ x: 1150 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button
+            v-if="can('system:notice:create')"
+            type="primary"
+            data-testid="notice-create"
+            @click="openCreate"
+          >
+            <template #icon><PlusOutlined /></template>
+            新增公告
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'title'">
             <span class="notice-title">{{ record.title }}</span>

@@ -297,6 +297,14 @@ const toolbarConfig = computed(() => ({
   print: true,
   zoom: true,
   custom: true,
+  // 工具栏左侧自定义按钮插槽：承载各业务页面迁移过来的新增、导入、导出等页面级操作按钮；
+  // Vue 对带连字符的插槽名保留 #toolbar-buttons 原键名，同时兼容驼峰访问方式
+  slots: {
+    buttons: () => {
+      const toolbarButtonsSlot = slots['toolbar-buttons'] || slots.toolbarButtons;
+      return toolbarButtonsSlot ? toolbarButtonsSlot() : [];
+    },
+  },
 }));
 
 // 放大配置：允许按 Esc 退出全屏放大，与 vxe-grid 内置 zoom 能力配合
@@ -387,6 +395,20 @@ function handleTreeExpandChange() {
 /* 工具栏与表格之间保留轻量间距，并让内置工具按钮继承主题蓝色视觉 */
 .app-data-table :deep(.vxe-grid--toolbar-wrapper) {
   margin-bottom: 8px;
+}
+
+/* 工具栏左侧业务操作按钮组：页面迁移后的按钮在红框位置横向排列并与右侧 vxe 工具图标垂直居中 */
+.app-data-table :deep(.vxe-toolbar .vxe-buttons--wrapper) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 工具栏整体保持紧凑高度，避免右侧圆形工具按钮被 Ant 默认按钮高度撑开产生错位 */
+.app-data-table :deep(.vxe-toolbar) {
+  min-height: 32px;
+  padding: 2px 0;
 }
 
 /* 覆盖原 Ant 选中行样式：字典类型与代码生成表列表通过 selected-row 类高亮当前选中行 */

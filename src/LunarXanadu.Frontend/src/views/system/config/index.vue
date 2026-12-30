@@ -7,7 +7,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件区与工具栏：按配置名称/配置键和分组筛选，右侧为受 system:config:create 权限控制的新增按钮 -->
+      <!-- 查询条件栏：按配置名称/配置键和分组筛选；新增按钮位于表格工具栏左侧并受 system:config:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -33,12 +33,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:config:create')" type="primary" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增配置
-          </a-button>
-        </div>
       </div>
 
       <!-- 配置列表表格：展示配置名称/键/值/分组/来源/备注/创建时间，操作列按权限显示编辑与删除 -->
@@ -51,6 +45,12 @@
         :scroll="{ x: 1100 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:config:create')" type="primary" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增配置
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <!-- 来源列：区分系统初始化内置配置（蓝色标签）与用户自定义配置 -->
           <template v-if="column.key === 'isBuiltIn'">

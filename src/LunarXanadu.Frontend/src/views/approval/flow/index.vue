@@ -9,7 +9,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询与操作工具栏：按名称/编码与状态下拉筛选，具备权限时可新增流程 -->
+      <!-- 查询条件栏：按名称/编码与状态下拉筛选；新增流程按钮位于表格工具栏左侧并按权限显示 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -35,12 +35,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('approval:flow:create')" type="primary" data-testid="flow-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增流程
-          </a-button>
-        </div>
       </div>
 
       <!-- 流程列表表格：节点列解析 nodesJson 展示各节点名称与比例通过百分比，操作列按权限显示编辑/删除 -->
@@ -53,6 +47,12 @@
         :scroll="{ x: 1000 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('approval:flow:create')" type="primary" data-testid="flow-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增流程
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'nodes'">
             <a-space :size="4" wrap>

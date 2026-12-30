@@ -7,7 +7,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件与操作栏：任务名称/Cron/处理器关键字与任务状态筛选，新增按钮受 system:job:create 权限控制 -->
+      <!-- 查询条件栏：按任务名称/Cron/处理器关键字与任务状态筛选；新增任务按钮位于表格工具栏左侧并受 system:job:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -33,12 +33,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:job:create')" type="primary" data-testid="job-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增任务
-          </a-button>
-        </div>
       </div>
 
       <!-- 定时任务分页表格：展示名称、Cron、处理器（名称+说明）、状态、下次/上次执行、执行次数及操作列 -->
@@ -51,6 +45,12 @@
         :scroll="{ x: 1350 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:job:create')" type="primary" data-testid="job-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增任务
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'default'">

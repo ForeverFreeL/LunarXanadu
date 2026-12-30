@@ -7,7 +7,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件区与工具栏：按模板编码/名称/主题和状态筛选，右侧为受权限控制的新增模板按钮 -->
+      <!-- 查询条件栏：按模板编码/名称/主题和状态筛选；新增模板按钮位于表格工具栏左侧并受权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -27,12 +27,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:email-template:create')" type="primary" data-testid="template-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增模板
-          </a-button>
-        </div>
       </div>
 
       <!-- 模板列表：格式列区分 HTML/文本，操作列按权限提供编辑、发送测试与删除 -->
@@ -45,6 +39,12 @@
         :scroll="{ x: 1150 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:email-template:create')" type="primary" data-testid="template-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增模板
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'isHtml'">
             <a-tag :color="record.isHtml ? 'purple' : 'blue'">{{ record.isHtml ? 'HTML' : '文本' }}</a-tag>

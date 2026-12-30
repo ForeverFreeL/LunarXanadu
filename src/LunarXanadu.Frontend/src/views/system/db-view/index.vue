@@ -7,7 +7,7 @@
 <template>
   <div data-testid="dbview-page">
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件区与工具栏：按视图名称/编码与状态筛选，右侧为受 system:dbview:manage 权限控制的新增视图入口 -->
+      <!-- 查询条件栏：按视图名称/编码与状态筛选；新增视图按钮位于表格工具栏左侧并受 system:dbview:manage 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input v-model:value="query.keyword" placeholder="视图名称 / 编码" allow-clear style="width: 220px" @press-enter="handleSearch" />
@@ -19,12 +19,6 @@
           <a-button @click="handleReset">
             <template #icon><ReloadOutlined /></template>
             重置
-          </a-button>
-        </div>
-        <div>
-          <a-button v-if="can('system:dbview:manage')" type="primary" data-testid="dbview-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增视图
           </a-button>
         </div>
       </div>
@@ -39,6 +33,12 @@
         :scroll="{ x: 1050 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:dbview:manage')" type="primary" data-testid="dbview-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增视图
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <!-- 状态列：1 启用、0 停用 -->
           <template v-if="column.key === 'status'">

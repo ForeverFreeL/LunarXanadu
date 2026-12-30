@@ -8,13 +8,6 @@
 <template>
   <div class="codegen-page">
     <a-card class="page-card" :bordered="false" :title="t('codegen.title')">
-      <template #extra>
-        <a-button :loading="loading" @click="reloadAll">
-          <template #icon><ReloadOutlined /></template>
-          {{ t('codegen.refresh') }}
-        </a-button>
-      </template>
-
       <!-- 主体左右分栏：左侧选择数据库表，右侧配置生成参数并预览字段 -->
       <a-row :gutter="16">
         <a-col :xs="24" :lg="8">
@@ -35,7 +28,15 @@
             :pagination="{ pageSize: 8, size: 'small' }"
             :custom-row="customTableRow"
             :row-class-name="rowClassName"
-          />
+          >
+            <!-- 页面级刷新按钮统一放在表格工具栏左侧，重新加载数据表、生成历史与菜单树 -->
+            <template #toolbar-buttons>
+              <a-button :loading="loading" @click="reloadAll">
+                <template #icon><ReloadOutlined /></template>
+                {{ t('codegen.refresh') }}
+              </a-button>
+            </template>
+          </app-data-table>
         </a-col>
 
         <a-col :xs="24" :lg="16">

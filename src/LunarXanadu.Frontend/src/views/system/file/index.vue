@@ -8,7 +8,7 @@
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询工具栏：按文件名关键字检索；右侧上传组件通过 custom-request 接管上传逻辑并按权限显示 -->
+      <!-- 查询条件栏：按文件名关键字检索；上传组件位于表格工具栏左侧并通过 custom-request 接管上传逻辑、按权限显示 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -27,7 +27,18 @@
             重置
           </a-button>
         </div>
-        <div>
+      </div>
+
+      <!-- 文件列表表格：大小列格式化为 B/KB/MB，时间列统一格式化；操作列提供下载与删除 -->
+      <app-data-table @refresh="loadData"
+        row-key="id"
+        :columns="columns"
+        :data-source="rows"
+        :loading="loading"
+        :pagination="pagination"
+        @change="handleTableChange"
+      >
+        <template #toolbar-buttons>
           <!-- 上传入口：限制可选扩展名，隐藏默认文件列表，由 handleUpload 触发上传成功后刷新第一页 -->
           <a-upload
             v-if="can('system:file:upload')"
@@ -40,18 +51,7 @@
               上传文件
             </a-button>
           </a-upload>
-        </div>
-      </div>
-
-      <!-- 文件列表表格：大小列格式化为 B/KB/MB，时间列统一格式化；操作列提供下载与删除 -->
-      <app-data-table @refresh="loadData"
-        row-key="id"
-        :columns="columns"
-        :data-source="rows"
-        :loading="loading"
-        :pagination="pagination"
-        @change="handleTableChange"
-      >
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'size'">
             {{ formatSize(record.size) }}

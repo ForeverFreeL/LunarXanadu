@@ -34,7 +34,7 @@
 
     <!-- IP 网段列表区：筛选、分页维护用于归属地查询的 CIDR 网段数据 -->
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件与操作栏：关键字/状态筛选，新增按钮受 system:ip-location:create 权限控制 -->
+      <!-- 查询条件栏：按关键字/状态筛选；新增 IP 段按钮位于表格工具栏左侧并受 system:ip-location:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -54,12 +54,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:ip-location:create')" type="primary" data-testid="ip-location-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增 IP 段
-          </a-button>
-        </div>
       </div>
 
       <!-- 网段数据表格：展示 CIDR、归属地、运营商、状态、备注与创建时间，操作列按权限显示编辑/删除 -->
@@ -72,6 +66,12 @@
         :scroll="{ x: 1050 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:ip-location:create')" type="primary" data-testid="ip-location-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增 IP 段
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag>

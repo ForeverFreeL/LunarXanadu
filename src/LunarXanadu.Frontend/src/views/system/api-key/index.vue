@@ -24,7 +24,7 @@
         </template>
       </a-alert>
 
-      <!-- 查询条件区与工具栏：左侧按名称/AccessKey 与状态筛选，右侧为受权限控制的“新增 API Key”入口 -->
+      <!-- 查询条件栏：按名称/AccessKey 与状态筛选；“新增 API Key”按钮位于表格工具栏左侧并按权限显示 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -44,12 +44,6 @@
             重置
           </a-button>
         </div>
-        <div>
-          <a-button v-if="can('system:apikey:manage')" type="primary" data-testid="apikey-create" @click="openCreate">
-            <template #icon><PlusOutlined /></template>
-            新增 API Key
-          </a-button>
-        </div>
       </div>
 
       <!-- API Key 列表：展示脱敏 SecretKey、启用状态、过期/最近使用时间；操作列含重置密钥、编辑、删除 -->
@@ -62,6 +56,12 @@
         :scroll="{ x: 1100 }"
         @change="handleTableChange"
       >
+        <template #toolbar-buttons>
+          <a-button v-if="can('system:apikey:manage')" type="primary" data-testid="apikey-create" @click="openCreate">
+            <template #icon><PlusOutlined /></template>
+            新增 API Key
+          </a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <!-- 状态列：1 为启用（绿色标签），0 为停用（灰色标签） -->
           <template v-if="column.key === 'status'">
