@@ -90,6 +90,7 @@
       :width="1160"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form layout="vertical">
         <a-row :gutter="[16, 0]">

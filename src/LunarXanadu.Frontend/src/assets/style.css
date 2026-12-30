@@ -71,3 +71,29 @@ body {
   flex-wrap: wrap;
   gap: 4px;
 }
+
+/* 统一业务表单弹窗容器：加宽后的 1160px 弹窗设置最小高度并让内容区纵向撑满，避免宽而扁的视觉比例；
+   footer 固定在底部并增加上下内边距，使表单与操作按钮之间留白更舒展，暗色模式由 Ant token 自动适配 */
+.lx-form-modal .ant-modal-content {
+  min-height: 640px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.lx-form-modal .ant-modal-body {
+  flex: 1;
+  padding: 28px 28px 12px;
+}
+
+.lx-form-modal .ant-modal-footer {
+  padding: 12px 28px 24px;
+}
+
+/* 窄屏/低高度视口下取消强制最小高度，避免弹窗超出可视区域造成无法滚动操作 */
+@media (max-width: 768px), (max-height: 720px) {
+  .lx-form-modal .ant-modal-content {
+    min-height: auto;
+  }
+}

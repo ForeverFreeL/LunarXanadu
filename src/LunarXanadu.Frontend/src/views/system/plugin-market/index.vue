@@ -130,6 +130,7 @@
       width="1160px"
       :footer="null"
       destroy-on-close
+      wrap-class-name="lx-form-modal"
     >
       <app-data-table
         row-key="id"

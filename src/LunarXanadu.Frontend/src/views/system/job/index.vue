@@ -107,6 +107,7 @@
       :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -220,6 +221,7 @@
       centered
       :footer="null"
       destroy-on-close
+      wrap-class-name="lx-form-modal"
     >
       <div class="handler-manager-header">
         <div class="handler-manager-tip">
@@ -285,6 +287,7 @@
       :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
       destroy-on-close
       @ok="handleCustomHandlerSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form ref="customFormRef" :model="customForm" :rules="customRules" layout="vertical">
         <a-row :gutter="16">
@@ -421,7 +424,9 @@
     </a-modal>
 
     <!-- 任务执行日志弹窗：分页展示该任务每次执行的状态、开始时间、耗时、处理器与结果/错误信息 -->
-    <a-modal v-model:open="logModal.open" :title="`任务日志 - ${logModal.jobName}`" :width="1160" :footer="null" destroy-on-close>
+    <a-modal v-model:open="logModal.open" :title="`任务日志 - ${logModal.jobName}`" :width="1160" :footer="null" destroy-on-close
+      wrap-class-name="lx-form-modal"
+    >
       <app-data-table @refresh="loadLogs"
         row-key="id"
         :columns="logColumns"

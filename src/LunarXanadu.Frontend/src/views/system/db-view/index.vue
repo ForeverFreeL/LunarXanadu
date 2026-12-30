@@ -68,6 +68,7 @@
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -101,7 +102,9 @@
     </a-modal>
 
     <!-- 视图预览弹窗：宽度加宽至 1160px，动态列渲染后端返回的查询结果，最多展示 100 条 -->
-    <a-modal v-model:open="preview.open" :title="`视图预览：${preview.viewName || ''}`" width="1160px" :footer="null" destroy-on-close>
+    <a-modal v-model:open="preview.open" :title="`视图预览：${preview.viewName || ''}`" width="1160px" :footer="null" destroy-on-close
+      wrap-class-name="lx-form-modal"
+    >
       <a-alert v-if="preview.data" type="info" show-icon :message="`共返回 ${preview.data.returnedCount} 条（最多 100 条）`" style="margin-bottom: 12px" />
       <app-data-table
         row-key="__rowKey"

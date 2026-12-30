@@ -150,6 +150,7 @@
       :width="1160"
       destroy-on-close
       @ok="handleStart"
+      wrap-class-name="lx-form-modal"
     >
       <a-form layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -196,6 +197,7 @@
       :width="1160"
       destroy-on-close
       @ok="submitTaskAction"
+      wrap-class-name="lx-form-modal"
     >
       <p>{{ taskAction.task?.instanceTitle }}（{{ taskAction.task?.nodeName }}）</p>
       <a-form layout="vertical">
@@ -230,6 +232,7 @@
       :width="1160"
       destroy-on-close
       @ok="handleSubmit"
+      wrap-class-name="lx-form-modal"
     >
       <p>{{ handleModal.task?.instanceTitle }}（{{ handleModal.task?.nodeName }}）</p>
       <a-textarea v-model:value="handleModal.comment" :rows="3" :maxlength="1000" placeholder="请输入审批意见（可选）" />

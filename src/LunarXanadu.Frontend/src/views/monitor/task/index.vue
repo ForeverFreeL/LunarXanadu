@@ -99,6 +99,7 @@
       :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-form-item label="任务类型" name="taskType">

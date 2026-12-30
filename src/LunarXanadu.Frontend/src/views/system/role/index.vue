@@ -91,6 +91,7 @@
       :width="1160"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form ref="formRef" :model="form" :rules="formRules" layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -163,6 +164,7 @@
       :width="1160"
       destroy-on-close
       @ok="handleAssignSave"
+      wrap-class-name="lx-form-modal"
     >
       <!-- 菜单树加载遮罩：菜单树与角色详情并行请求期间阻止操作 -->
       <a-spin :spinning="assignModal.loading">
@@ -188,6 +190,7 @@
       :confirm-loading="apiScopeModal.saving"
       destroy-on-close
       @ok="handleApiScopeSave"
+      wrap-class-name="lx-form-modal"
     >
       <div class="api-scope-tip">
         可为指定业务接口单独覆盖数据范围；选择“继承角色数据范围”表示沿用角色基础数据范围。

@@ -72,6 +72,7 @@
       :width="1160"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -129,6 +130,7 @@
       :width="1160"
       destroy-on-close
       @ok="handleSendTest"
+      wrap-class-name="lx-form-modal"
     >
       <a-form layout="vertical">
         <a-row :gutter="[16, 0]">

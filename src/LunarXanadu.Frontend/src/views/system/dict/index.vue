@@ -137,7 +137,8 @@
     :width="1160"
     destroy-on-close
     @ok="handleSaveType"
-  >
+      wrap-class-name="lx-form-modal"
+    >
     <a-form ref="typeFormRef" :model="typeForm" :rules="typeRules" layout="vertical">
       <a-row :gutter="[16, 0]">
         <a-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -172,7 +173,8 @@
     :width="1160"
     destroy-on-close
     @ok="handleSaveData"
-  >
+      wrap-class-name="lx-form-modal"
+    >
     <a-form ref="dataFormRef" :model="dataForm" :rules="dataRules" layout="vertical">
       <a-row :gutter="[16, 0]">
         <a-col :xs="24" :sm="12" :md="8" :lg="6">

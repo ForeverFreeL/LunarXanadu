@@ -83,6 +83,7 @@
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <!-- 基础信息区：流程名称、编码、启停状态与说明 -->

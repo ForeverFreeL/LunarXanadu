@@ -80,6 +80,7 @@
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form layout="vertical">
         <a-row :gutter="16">
@@ -284,6 +285,7 @@
       :title="`打印预览：${preview.template?.name || ''}`"
       width="1160px"
       destroy-on-close
+      wrap-class-name="lx-form-modal"
     >
       <div class="toolbar">
         <div class="toolbar-left" style="flex: 1">

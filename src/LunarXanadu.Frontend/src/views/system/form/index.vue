@@ -90,6 +90,7 @@
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
+      wrap-class-name="lx-form-modal"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -203,6 +204,7 @@
       width="1160px"
       destroy-on-close
       @ok="handleFillSubmit"
+      wrap-class-name="lx-form-modal"
     >
       <a-form layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -269,6 +271,7 @@
       width="1160px"
       :footer="null"
       destroy-on-close
+      wrap-class-name="lx-form-modal"
     >
       <!-- 提交数据表格：字段列 key 以 field_ 为前缀，从每行 dataJson 中解析对应字段值并按类型格式化；导出按钮位于表格工具栏左侧 -->
       <app-data-table @refresh="refreshDataRows"

@@ -119,6 +119,7 @@
       :width="1160"
       destroy-on-close
       @ok="handleSend"
+      wrap-class-name="lx-form-modal"
     >
       <a-form ref="sendFormRef" :model="sendForm" :rules="sendRules" layout="vertical">
         <a-row :gutter="[16, 0]">

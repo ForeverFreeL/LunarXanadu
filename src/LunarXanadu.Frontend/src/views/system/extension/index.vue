@@ -94,7 +94,9 @@
     </a-card>
 
     <!-- 租户新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，套餐下拉复用已加载的 packages 列表，可清空表示不绑定套餐 -->
-    <a-modal v-model:open="tenantModal.open" :title="tenantModal.id ? '编辑租户' : '新增租户'" :width="1160" :confirm-loading="tenantModal.saving" destroy-on-close @ok="saveTenant">
+    <a-modal v-model:open="tenantModal.open" :title="tenantModal.id ? '编辑租户' : '新增租户'" :width="1160" :confirm-loading="tenantModal.saving" destroy-on-close @ok="saveTenant"
+      wrap-class-name="lx-form-modal"
+    >
       <a-form :model="tenantForm" layout="vertical">
         <a-row :gutter="[16, 0]">
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -118,7 +120,9 @@
 
     <!-- 套餐新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格；授权菜单使用可勾选的多选树，选项来自菜单树转换后的 menuTreeData，
          已选菜单只展示前 6 项，其余折叠为“+N 项菜单”，避免菜单较多时弹窗被标签撑得过高 -->
-    <a-modal v-model:open="packageModal.open" :title="packageModal.id ? '编辑套餐' : '新增套餐'" :width="1160" :confirm-loading="packageModal.saving" destroy-on-close @ok="savePackage">
+    <a-modal v-model:open="packageModal.open" :title="packageModal.id ? '编辑套餐' : '新增套餐'" :width="1160" :confirm-loading="packageModal.saving" destroy-on-close @ok="savePackage"
+      wrap-class-name="lx-form-modal"
+    >
       <a-form :model="packageForm" layout="vertical">
         <a-row :gutter="[16, 0]">
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -153,7 +157,9 @@
     </a-modal>
 
     <!-- 集成配置弹窗：宽度加宽至 1160px 并使用响应式栅格，按分类（storage/mq/elasticsearch）动态切换 Provider 选项与连接参数字段，保存时序列化为 configJson -->
-    <a-modal v-model:open="integrationModal.open" :title="integrationModal.id ? '编辑集成配置' : '新增集成配置'" :confirm-loading="integrationModal.saving" :width="1160" destroy-on-close @ok="saveIntegration">
+    <a-modal v-model:open="integrationModal.open" :title="integrationModal.id ? '编辑集成配置' : '新增集成配置'" :confirm-loading="integrationModal.saving" :width="1160" destroy-on-close @ok="saveIntegration"
+      wrap-class-name="lx-form-modal"
+    >
       <a-form :model="integrationForm" layout="vertical">
         <a-row :gutter="[16, 0]">
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
