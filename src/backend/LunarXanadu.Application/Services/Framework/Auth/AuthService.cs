@@ -51,6 +51,8 @@ public class AuthService
     private readonly ITenantDirectory _tenantDirectory;
     /// <summary>账号密码组合全局唯一校验服务：修改密码前确保新密码不与其它租户同名账号重复。</summary>
     private readonly AccountUniquenessService _accountUniqueness;
+    /// <summary>当前登录用户身份：用于识别平台超级管理员，在切换租户后从主库加载其本人账号。</summary>
+    private readonly ICurrentUser _currentUser;
 
     /// <summary>
     /// 注入认证流程所需的数据库、密码/令牌/权限/日志/会话/验证码/TOTP 等服务与安全配置，
@@ -71,13 +73,15 @@ public class AuthService
         TotpService totpService,
         TenantMenuScopeService tenantMenuScope,
         ITenantDirectory tenantDirectory,
-        AccountUniquenessService accountUniqueness)
+        AccountUniquenessService accountUniqueness,
+        ICurrentUser currentUser)
     {
         _eventBus = eventBus;
         _totpService = totpService;
         _tenantMenuScope = tenantMenuScope;
         _tenantDirectory = tenantDirectory;
         _accountUniqueness = accountUniqueness;
+        _currentUser = currentUser;
         _db = db;
         _passwordHasher = passwordHasher;
         _tokenService = tokenService;
@@ -375,160 +379,223 @@ public class AuthService
     }
 
     /// <summary>
-    /// 获取当前登录用户的个人资料与前端初始化所需上下文：基础信息、所属组织名称、生效角色列表、
-    /// 权限码集合（超级管理员取全部启用菜单的权限码，普通用户取权限缓存条目中的权限）以及水印开关与文案配置。
-    /// 用户不存在或被禁用时抛出 401 业务异常。
+    /// 加载当前登录用户实体：普通用户从当前请求租户上下文对应的数据库按用户 Id + 全局租户过滤查询；
+    /// 平台超级管理员（JWT super=true）切换租户后，其账号仍保存在主库（默认/共享库）中，因此显式通过
+    /// ITenantDirectory 创建默认主库客户端并 ClearFilter 按 Id 查找超管账号，避免目标租户数据库或租户过滤导致“用户不存在”。
+    /// 返回的 MainClient 仅在超级管理员分支非空，调用方必须在 finally 中释放。
     /// </summary>
-    public async Task<UserProfileDto> GetProfileAsync(long userId)
+    private async Task<(SysUser? User, ISqlSugarClient? MainClient)> LoadCurrentUserAsync(long userId)
     {
-        var user = await _db.Queryable<SysUser>()
-            .Where(x => x.Id == userId && !x.IsDeleted)
+        if (!_currentUser.IsSuperAdmin)
+        {
+            var normalUser = await _db.Queryable<SysUser>()
+                .Where(x => x.Id == userId && !x.IsDeleted)
+                .FirstAsync();
+            return (normalUser, null);
+        }
+
+        var mainClient = await _tenantDirectory.CreateClientAsync(1);
+        var superUser = await mainClient.Queryable<SysUser>()
+            .ClearFilter()
+            .Where(x => x.Id == userId && x.IsSuperAdmin && !x.IsDeleted)
             .FirstAsync();
-
-        if (user is null)
+        if (superUser is null)
         {
-            throw new BusinessException("用户不存在或已删除", 401);
+            mainClient.Dispose();
+            return (null, null);
         }
-
-        if (user.Status != 1)
-        {
-            throw new BusinessException("账号已被禁用", 401);
-        }
-
-        string? orgName = null;
-        if (user.OrgId.HasValue)
-        {
-            var org = await _db.Queryable<SysOrg>().Where(x => x.Id == user.OrgId.Value && !x.IsDeleted).FirstAsync();
-            orgName = org?.Name;
-        }
-
-        var activeRoleIds = await _permissionService.GetActiveRoleIdsAsync(user.Id);
-        List<SysRole> roles = activeRoleIds.Count == 0
-            ? []
-            : await _db.Queryable<SysRole>()
-                .Where(x => activeRoleIds.Contains(x.Id))
-                .OrderBy(x => x.Sort)
-                .OrderBy(x => x.Id)
-                .ToListAsync();
-
-        string[] permissionArray;
-        // 超级管理员直接汇总全部启用菜单的权限码（去空白、忽略大小写去重），不依赖角色授权缓存。
-        if (user.IsSuperAdmin)
-        {
-            var allPermissions = await _db.Queryable<SysMenu>()
-                .Where(x => !x.IsDeleted && x.Status == 1 && x.PermissionCode != null && x.PermissionCode != "")
-                .Select(x => x.PermissionCode!)
-                .ToListAsync();
-            permissionArray = allPermissions
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Select(x => x.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-        }
-        else
-        {
-            var entry = await _permissionService.GetAuthEntryAsync(user.Id);
-            permissionArray = entry.IsValid ? entry.Permissions : [];
-        }
-
-        // 水印配置缺失或未开启时返回关闭状态，文案为空时由前端/接口回退为默认产品名。
-        var watermarkConfigs = await _db.Queryable<SysConfig>()
-            .Where(x => !x.IsDeleted && (x.ConfigKey == "system.watermark.enabled" || x.ConfigKey == "system.watermark.text"))
-            .ToListAsync();
-        var watermarkEnabled = watermarkConfigs
-            .FirstOrDefault(x => x.ConfigKey == "system.watermark.enabled")?.ConfigValue
-            ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
-        var watermarkText = watermarkConfigs
-            .FirstOrDefault(x => x.ConfigKey == "system.watermark.text")?.ConfigValue;
-        var tenantInfo = await _tenantDirectory.GetTenantAsync(user.TenantId);
-
-        return new UserProfileDto
-        {
-            Id = user.Id,
-            Account = user.Account,
-            Name = user.Name,
-            Avatar = user.Avatar,
-            Email = user.Email,
-            Phone = user.Phone,
-            OrgId = user.OrgId,
-            OrgName = orgName,
-            IsSuperAdmin = user.IsSuperAdmin,
-            Roles = roles.Select(r => new RoleSimpleDto { Id = r.Id, Code = r.Code, Name = r.Name }).ToList(),
-            Permissions = permissionArray.ToList(),
-            WatermarkEnabled = watermarkEnabled,
-            WatermarkText = string.IsNullOrWhiteSpace(watermarkText) ? "LunarXanadu" : watermarkText,
-            TenantId = user.TenantId,
-            TenantName = tenantInfo?.Name ?? string.Empty
-        };
+        return (superUser, mainClient);
     }
 
     /// <summary>
-    /// 获取当前用户可见的导航菜单树。用户不存在或被禁用时抛出 401；超级管理员返回全部启用、可见且非按钮类型的菜单，
-    /// 普通用户则按“生效角色 -> 角色菜单 -> 租户套餐允许菜单”逐级求交集，再过滤启用/可见/非按钮菜单；
+    /// 获取当前登录用户的个人资料与前端初始化所需上下文：基础信息、所属组织名称、生效角色列表、
+    /// 权限码集合（超级管理员取全部启用菜单的权限码，普通用户取权限缓存条目中的权限）以及水印开关与文案配置。
+    /// 超级管理员切换租户后仍从主库读取本人账号、所属机构与角色，保证切换租户后前端刷新用户上下文不报“用户不存在或已删除”；
+    /// 菜单/水印等租户视角数据仍从当前租户上下文查询。用户不存在或被禁用时抛出 401 业务异常。
+    /// </summary>
+    public async Task<UserProfileDto> GetProfileAsync(long userId)
+    {
+        var (user, mainClient) = await LoadCurrentUserAsync(userId);
+        try
+        {
+            if (user is null)
+            {
+                throw new BusinessException("用户不存在或已删除", 401);
+            }
+
+            if (user.Status != 1)
+            {
+                throw new BusinessException("账号已被禁用", 401);
+            }
+
+            // 超级管理员本人数据位于主库时使用主库客户端并显式限定其所属租户；普通用户使用当前请求客户端。
+            var userDb = mainClient ?? _db;
+            string? orgName = null;
+            if (user.OrgId.HasValue)
+            {
+                var org = await userDb.Queryable<SysOrg>()
+                    .ClearFilter()
+                    .Where(x => x.Id == user.OrgId.Value && x.TenantId == user.TenantId && !x.IsDeleted)
+                    .FirstAsync();
+                orgName = org?.Name;
+            }
+
+            List<SysRole> roles;
+            if (user.IsSuperAdmin)
+            {
+                // 超级管理员切换租户后其角色位于本人所属租户（主库），按主库显式租户条件读取，避免误读目标租户同名角色。
+                var roleIds = await userDb.Queryable<SysUserRole>()
+                    .Where(x => x.UserId == user.Id)
+                    .Select(x => x.RoleId)
+                    .ToListAsync();
+                roles = roleIds.Count == 0
+                    ? []
+                    : await userDb.Queryable<SysRole>()
+                        .ClearFilter()
+                        .Where(x => roleIds.Contains(x.Id) && x.TenantId == user.TenantId && !x.IsDeleted)
+                        .OrderBy(x => x.Sort)
+                        .OrderBy(x => x.Id)
+                        .ToListAsync();
+            }
+            else
+            {
+                var activeRoleIds = await _permissionService.GetActiveRoleIdsAsync(user.Id);
+                roles = activeRoleIds.Count == 0
+                    ? []
+                    : await _db.Queryable<SysRole>()
+                        .Where(x => activeRoleIds.Contains(x.Id))
+                        .OrderBy(x => x.Sort)
+                        .OrderBy(x => x.Id)
+                        .ToListAsync();
+            }
+
+            string[] permissionArray;
+            // 超级管理员直接汇总全部启用菜单的权限码（去空白、忽略大小写去重），不依赖角色授权缓存。
+            if (user.IsSuperAdmin)
+            {
+                var allPermissions = await _db.Queryable<SysMenu>()
+                    .Where(x => !x.IsDeleted && x.Status == 1 && x.PermissionCode != null && x.PermissionCode != "")
+                    .Select(x => x.PermissionCode!)
+                    .ToListAsync();
+                permissionArray = allPermissions
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(x => x.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+            else
+            {
+                var entry = await _permissionService.GetAuthEntryAsync(user.Id);
+                permissionArray = entry.IsValid ? entry.Permissions : [];
+            }
+
+            // 水印配置缺失或未开启时返回关闭状态，文案为空时由前端/接口回退为默认产品名。
+            var watermarkConfigs = await _db.Queryable<SysConfig>()
+                .Where(x => !x.IsDeleted && (x.ConfigKey == "system.watermark.enabled" || x.ConfigKey == "system.watermark.text"))
+                .ToListAsync();
+            var watermarkEnabled = watermarkConfigs
+                .FirstOrDefault(x => x.ConfigKey == "system.watermark.enabled")?.ConfigValue
+                ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+            var watermarkText = watermarkConfigs
+                .FirstOrDefault(x => x.ConfigKey == "system.watermark.text")?.ConfigValue;
+            var tenantInfo = await _tenantDirectory.GetTenantAsync(user.TenantId);
+
+            return new UserProfileDto
+            {
+                Id = user.Id,
+                Account = user.Account,
+                Name = user.Name,
+                Avatar = user.Avatar,
+                Email = user.Email,
+                Phone = user.Phone,
+                OrgId = user.OrgId,
+                OrgName = orgName,
+                IsSuperAdmin = user.IsSuperAdmin,
+                Roles = roles.Select(r => new RoleSimpleDto { Id = r.Id, Code = r.Code, Name = r.Name }).ToList(),
+                Permissions = permissionArray.ToList(),
+                WatermarkEnabled = watermarkEnabled,
+                WatermarkText = string.IsNullOrWhiteSpace(watermarkText) ? "LunarXanadu" : watermarkText,
+                TenantId = user.TenantId,
+                TenantName = tenantInfo?.Name ?? string.Empty
+            };
+        }
+        finally
+        {
+            mainClient?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 获取当前用户可见的导航菜单树。超级管理员切换租户后从主库读取超管本人账号并返回当前目标租户数据库中的启用菜单；
+    /// 普通用户按“生效角色 -> 角色菜单 -> 租户套餐允许菜单”逐级求交集，再过滤启用/可见/非按钮菜单；
     /// 最终结果同样受租户菜单范围约束并按 Sort、Id 排序后构建树形结构返回。
     /// </summary>
     public async Task<List<MenuDto>> GetMenusAsync(long userId)
     {
-        var user = await _db.Queryable<SysUser>()
-            .Where(x => x.Id == userId && !x.IsDeleted)
-            .FirstAsync();
-
-        if (user is null || user.Status != 1)
+        var (user, mainClient) = await LoadCurrentUserAsync(userId);
+        try
         {
-            throw new BusinessException("用户不存在或已被禁用", 401);
-        }
-
-        List<SysMenu> menus;
-        if (user.IsSuperAdmin)
-        {
-            menus = await _db.Queryable<SysMenu>()
-                .Where(x => !x.IsDeleted && x.Status == 1 && x.Visible && x.Type != 3)
-                .OrderBy(x => x.Sort)
-                .OrderBy(x => x.Id)
-                .ToListAsync();
-        }
-        else
-        {
-            var activeRoleIds = await _permissionService.GetActiveRoleIdsAsync(user.Id);
-            if (activeRoleIds.Count == 0)
+            if (user is null || user.Status != 1)
             {
-                return [];
+                throw new BusinessException("用户不存在或已被禁用", 401);
             }
 
-            var menuIds = await _db.Queryable<SysRoleMenu>()
-                .Where(x => activeRoleIds.Contains(x.RoleId))
-                .Select(x => x.MenuId)
-                .Distinct()
-                .ToListAsync();
-
-            if (menuIds.Count == 0)
+            List<SysMenu> menus;
+            if (user.IsSuperAdmin)
             {
-                return [];
+                menus = await _db.Queryable<SysMenu>()
+                    .Where(x => !x.IsDeleted && x.Status == 1 && x.Visible && x.Type != 3)
+                    .OrderBy(x => x.Sort)
+                    .OrderBy(x => x.Id)
+                    .ToListAsync();
+            }
+            else
+            {
+                var activeRoleIds = await _permissionService.GetActiveRoleIdsAsync(user.Id);
+                if (activeRoleIds.Count == 0)
+                {
+                    return [];
+                }
+
+                var menuIds = await _db.Queryable<SysRoleMenu>()
+                    .Where(x => activeRoleIds.Contains(x.RoleId))
+                    .Select(x => x.MenuId)
+                    .Distinct()
+                    .ToListAsync();
+
+                if (menuIds.Count == 0)
+                {
+                    return [];
+                }
+
+                // 普通用户菜单先与租户套餐允许的菜单取交集，避免套餐外菜单通过角色授权泄露。
+                var allowedMenuIds = await _tenantMenuScope.GetAllowedMenuIdsAsync();
+                if (allowedMenuIds is not null)
+                {
+                    menuIds = menuIds.Where(allowedMenuIds.Contains).ToList();
+                    if (menuIds.Count == 0) return [];
+                }
+
+                menus = await _db.Queryable<SysMenu>()
+                    .Where(x => menuIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1 && x.Visible && x.Type != 3)
+                    .OrderBy(x => x.Sort)
+                    .OrderBy(x => x.Id)
+                    .ToListAsync();
             }
 
-            // 普通用户菜单先与租户套餐允许的菜单取交集，避免套餐外菜单通过角色授权泄露。
-            var allowedMenuIds = await _tenantMenuScope.GetAllowedMenuIdsAsync();
-            if (allowedMenuIds is not null)
+            // 超级管理员分支同样需要受租户菜单范围约束（null 表示该租户不受套餐限制）。
+            var scopeAllow = await _tenantMenuScope.GetAllowedMenuIdsAsync();
+            if (scopeAllow is not null)
             {
-                menuIds = menuIds.Where(allowedMenuIds.Contains).ToList();
-                if (menuIds.Count == 0) return [];
+                menus = menus.Where(x => scopeAllow.Contains(x.Id)).ToList();
             }
 
-            menus = await _db.Queryable<SysMenu>()
-                .Where(x => menuIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1 && x.Visible && x.Type != 3)
-                .OrderBy(x => x.Sort)
-                .OrderBy(x => x.Id)
-                .ToListAsync();
+            return TreeBuilder.BuildMenuTree(menus);
         }
-
-        // 超级管理员分支同样需要受租户菜单范围约束（null 表示该租户不受套餐限制）。
-        var scopeAllow = await _tenantMenuScope.GetAllowedMenuIdsAsync();
-        if (scopeAllow is not null)
+        finally
         {
-            menus = menus.Where(x => scopeAllow.Contains(x.Id)).ToList();
+            mainClient?.Dispose();
         }
-
-        return TreeBuilder.BuildMenuTree(menus);
     }
 
     /// <summary>

@@ -609,7 +609,7 @@
 | POST | `/api/system/extensions/tenants/{id}/database/init` | `system:tenant:manage` | 初始化租户独立 SQLite 数据库（迁移 + 完整种子），写入 `sys_tenant.db_path` 并切换为独立库模式 |
 | DELETE | `/api/system/extensions/tenants/{id}/database` | `system:tenant:manage` | 关闭独立库配置（数据文件保留） |
 
-账号密码登录 `/api/auth/login` 无需选择租户：后端按账号跨共享库与独立库检索候选并匹配密码，唯一确定所属租户后写入 `TenantContext` 并签发含 `tid` 的 JWT，登录响应返回 `tenantId`/`tenantName`；兼容显式 `X-Tenant-Id` 请求头。独立库刷新 Token、验证码等匿名请求仍可携带 `X-Tenant-Id`（前端使用登录返回的 `tenantId`）；登录后 JWT `tid` 声明为租户 ID，后续请求由 `SqlSugarSetup` 按租户路由到独立数据库。机构接口 `/api/system/orgs` 中根机构（`parentId=0`）创建必须提交 `tenantId`，子机构强制继承父机构租户且不能修改，编辑机构不能修改租户；用户接口 `/api/system/users` 中 `orgId` 必填，用户所属租户由所选机构自动确定，不能单独指定/修改租户；平台超级管理员可通过 `X-Tenant-Id` 切换到目标租户后创建该租户的根机构与用户；独立库初始化接口额外返回 `initialAdminAccount` 与 `initialAdminPassword`。默认 `TenantDatabase:RootPath` 为空时独立库文件位于内容根目录 `Data/tenants/`。
+账号密码登录 `/api/auth/login` 无需选择租户：后端按账号跨共享库与独立库检索候选并匹配密码，唯一确定所属租户后写入 `TenantContext` 并签发含 `tid` 的 JWT，登录响应返回 `tenantId`/`tenantName`；兼容显式 `X-Tenant-Id` 请求头。独立库刷新 Token、验证码等匿名请求仍可携带 `X-Tenant-Id`（前端使用登录返回的 `tenantId`）；登录后 JWT `tid` 声明为租户 ID，后续请求由 `SqlSugarSetup` 按租户路由到独立数据库。超级管理员切换租户后，`GET /api/auth/profile` 与 `/api/auth/menus` 会从默认主库读取超管本人账号并返回当前目标租户菜单，避免跨租户切换时报“用户不存在或已删除”。机构接口 `/api/system/orgs` 中根机构（`parentId=0`）创建必须提交 `tenantId`，子机构强制继承父机构租户且不能修改，编辑机构不能修改租户；用户接口 `/api/system/users` 中 `orgId` 必填，用户所属租户由所选机构自动确定，不能单独指定/修改租户；平台超级管理员可通过 `X-Tenant-Id` 切换到目标租户后创建该租户的根机构与用户；独立库初始化接口额外返回 `initialAdminAccount` 与 `initialAdminPassword`。默认 `TenantDatabase:RootPath` 为空时独立库文件位于内容根目录 `Data/tenants/`。
 
 ## 41. 领域事件分表状态
 
