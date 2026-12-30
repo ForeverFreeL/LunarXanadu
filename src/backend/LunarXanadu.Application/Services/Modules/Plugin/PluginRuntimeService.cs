@@ -10,6 +10,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
+using LunarXanadu.Application.Services.Framework.Monitor;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -130,15 +131,26 @@ public class PluginRuntimeService
     /// 保护 _loaded 字典及加载/卸载切换过程的互斥锁，防止并发安装、调用、卸载造成竞态。
     /// </summary>
     private readonly object _lock = new();
+    /// <summary>
+    /// 插件任务处理器目录（单例）：插件加载时登记程序集内实现 ITaskHandler 的无参构造类型，
+    /// 停用、升级或卸载时移除，让定时任务与后台任务自动发现插件提供的任务类型。
+    /// </summary>
+    private readonly PluginTaskHandlerCatalog _taskHandlerCatalog;
 
     /// <summary>
-    /// 构造函数：注入作用域工厂、插件配置与日志记录器，分别用于按需访问数据库、确定插件根路径与包大小限制，以及记录运行时异常。
+    /// 构造函数：注入作用域工厂、插件配置、日志记录器与插件任务处理器目录，分别用于按需访问数据库、
+    /// 确定插件根路径与包大小限制、记录运行时异常以及发布插件任务处理器元数据。
     /// </summary>
-    public PluginRuntimeService(IServiceScopeFactory scopeFactory, PluginsSettings settings, ILogger<PluginRuntimeService> logger)
+    public PluginRuntimeService(
+        IServiceScopeFactory scopeFactory,
+        PluginsSettings settings,
+        ILogger<PluginRuntimeService> logger,
+        PluginTaskHandlerCatalog taskHandlerCatalog)
     {
         _scopeFactory = scopeFactory;
         _settings = settings;
         _logger = logger;
+        _taskHandlerCatalog = taskHandlerCatalog;
     }
 
     /// <summary>
@@ -472,6 +484,10 @@ public class PluginRuntimeService
                     Directory = dir
                 };
             }
+
+            // 扫描当前插件程序集中实现了 ITaskHandler 的类型并登记为 plugin-{编码}-{名称} 任务处理器，
+            // 插件升级时覆盖旧登记，卸载或停用时由 UnloadInternal 移除。
+            _taskHandlerCatalog.RegisterPluginHandlers(plugin.Code, assembly);
         }
         catch
         {
@@ -495,6 +511,9 @@ public class PluginRuntimeService
                 loaded.Context.Unload();
             }
         }
+
+        // 先移除插件任务处理器登记再卸载程序集，避免已卸载程序集中的类型继续出现在任务处理器列表。
+        _taskHandlerCatalog.RemovePluginHandlers(code);
     }
 
     /// <summary>

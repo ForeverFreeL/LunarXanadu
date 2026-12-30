@@ -1176,6 +1176,44 @@ async function clickRowAction(page, anchorRow, action) {
     fail('job UI scenario', error.message);
   }
 
+  // 配置化处理器：动态字段表单渲染与 HTTP 请求任务执行
+  const e2eHttpJobName = `E2E HTTP Job ${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/system/job`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="job-create"]').click();
+    await page.locator('[data-testid="job-name"]').fill(e2eHttpJobName);
+    await page.locator('[data-testid="job-cron"]').fill('0 0 1 * *');
+    await page.locator('[data-testid="job-handler"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: 'http-request -' })
+      .first()
+      .click();
+    await page.locator('[data-testid="job-field-url"]').waitFor({ state: 'visible', timeout: 5000 });
+    check(
+      (await page.locator('[data-testid="job-field-url"]').count()) === 1 &&
+        (await page.locator('[data-testid="job-field-sql"]').count()) === 0,
+      'job handler schema renders dynamic form',
+    );
+    await page.locator('[data-testid="job-field-url"]').fill(`${apiUrl}/api/auth/captcha`);
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    const httpJobRow = page.locator('tbody tr', { hasText: e2eHttpJobName }).first();
+    await httpJobRow.waitFor({ state: 'visible', timeout: 8000 });
+    check(true, 'configured http job created via UI');
+    await clickRowAction(page, httpJobRow, /立即执行/);
+    check(await waitToast('执行成功'), 'configured http job run via UI');
+    await page.waitForTimeout(800);
+    await clickRowAction(page, page.locator('tbody tr', { hasText: e2eHttpJobName }).first(), '日志');
+    const httpLogModal = page.locator('.ant-modal:visible', { hasText: '任务日志' }).last();
+    await httpLogModal.waitFor({ state: 'visible', timeout: 6000 });
+    await page.waitForTimeout(500);
+    const httpLogText = await httpLogModal.innerText();
+    check(httpLogText.includes('HTTP 200'), 'configured http job log shows response', httpLogText.slice(0, 200));
+  } catch (error) {
+    fail('configured job handler UI scenario', error.message);
+  }
+
   const e2eTaskPayload = `e2e-task-${Date.now()}`;
   try {
     await page.goto(`${frontendUrl}/monitor/task`, { waitUntil: 'networkidle' });
@@ -1200,6 +1238,47 @@ async function clickRowAction(page, anchorRow, action) {
     }
   } catch (error) {
     fail('background task UI scenario', error.message);
+  }
+
+  // 配置化后台任务：SQL 处理器动态字段表单渲染并执行只读查询
+  try {
+    await page.goto(`${frontendUrl}/monitor/task`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="task-create"]').click();
+    await page.locator('[data-testid="task-type"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: 'sql -' })
+      .first()
+      .click();
+    await page.locator('[data-testid="task-field-sql"]').waitFor({ state: 'visible', timeout: 5000 });
+    check(
+      (await page.locator('[data-testid="task-field-sql"]').count()) === 1 &&
+        (await page.locator('[data-testid="task-payload"]').count()) === 0,
+      'task handler schema renders dynamic form',
+    );
+    await page.locator('[data-testid="task-field-sql"]').fill('SELECT 7 AS e2e_value');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    await page.locator('tbody tr', { hasText: 'e2e_value' }).first().waitFor({ state: 'visible', timeout: 8000 });
+    try {
+      await page.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('tbody tr')).some(
+            (tr) => (tr.textContent || '').includes('e2e_value') && (tr.textContent || '').includes('成功'),
+          ),
+        null,
+        { timeout: 10000 },
+      );
+      check(true, 'configured sql background task completed via UI');
+    } catch {
+      check(
+        false,
+        'configured sql background task completed via UI',
+        await page.locator('tbody tr', { hasText: 'e2e_value' }).first().innerText().catch(() => ''),
+      );
+    }
+  } catch (error) {
+    fail('configured task handler UI scenario', error.message);
   }
 
   // V5：邮件发送、事件日志、日志归档与页面水印

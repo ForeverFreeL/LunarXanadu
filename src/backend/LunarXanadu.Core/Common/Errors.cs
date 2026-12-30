@@ -757,6 +757,10 @@ public static class PermissionCodes
         /// 立即手动触发执行一次定时任务的权限码；不影响原有调度计划。
         /// </summary>
         public const string Run = "system:job:run";
+        /// <summary>
+        /// 使用高风险任务处理器的权限码：配置 HTTP 请求、SQL 执行、多步骤编排等处理器以及提交对应后台任务时必须具备该权限。
+        /// </summary>
+        public const string Advanced = "system:job:advanced";
     }
 
     // 敏感词权限组：用于控制敏感词库维护与内容检测。

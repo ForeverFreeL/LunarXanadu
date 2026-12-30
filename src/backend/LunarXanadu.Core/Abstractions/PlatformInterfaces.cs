@@ -276,6 +276,34 @@ public interface ITaskHandler
 }
 
 /// <summary>
+/// 任务处理器参数元数据扩展接口（可选实现）：配置化处理器通过该接口声明分类、风险等级、参数示例与字段结构，
+/// 管理端据此动态渲染任务参数表单，替代手写原始 JSON 文本，同时为风险分级权限校验提供依据。
+/// </summary>
+public interface ITaskHandlerSchemaProvider
+{
+    /// <summary>
+    /// 处理器分类标签（如“网络”“数据库”“编排”“扩展”），用于管理端展示与分组。
+    /// </summary>
+    string Category { get; }
+
+    /// <summary>
+    /// 风险等级：low 表示安全只读或空操作，medium 表示可控扩展，high 表示可执行 HTTP/SQL/多步骤编排等高风险动作；
+    /// 标记为 high 的处理器用于定时任务或后台任务时需要 system:job:advanced 权限。
+    /// </summary>
+    string RiskLevel { get; }
+
+    /// <summary>
+    /// 可直接填入表单的 JSON 参数示例，必须是合法 JSON 对象；新建任务选择该处理器时用于预填字段值。
+    /// </summary>
+    string PayloadExample { get; }
+
+    /// <summary>
+    /// 参数字段定义列表，管理端按字段类型（string、textarea、number、boolean、select、json）动态渲染输入控件。
+    /// </summary>
+    IReadOnlyList<TaskHandlerFieldDto> Fields { get; }
+}
+
+/// <summary>
 /// 进程内领域事件总线。
 /// 发布时负责持久化事件记录、把事件同步分发给当前作用域内所有匹配的 <see cref="IEventHandler{TEvent}"/> 实现，
 /// 并可转发到外部消息队列；单个处理器失败不应中断其他处理器，事件状态与错误信息应可追踪。

@@ -31,35 +31,36 @@ public class JobService
     /// <summary>日志记录器，用于在发布任务执行事件失败时输出告警。</summary>
     private readonly ILogger<JobService> _logger;
 
-    /// <summary>按处理器名称（忽略大小写）建立的任务处理器字典，用于创建校验与执行路由。</summary>
-    private readonly Dictionary<string, ITaskHandler> _handlers;
+    /// <summary>任务处理器注册表：内置处理器由依赖注入提供，插件处理器由动态目录登记，统一提供列表、元数据与实例解析。</summary>
+    private readonly TaskHandlerRegistry _registry;
+
+    /// <summary>任务处理器使用守卫：统一校验处理器存在性、JSON 参数结构、高风险权限与 workflow 子步骤权限。</summary>
+    private readonly TaskHandlerGuardService _guard;
 
     /// <summary>
-    /// 注入数据库客户端、事件总线、日志器与所有已注册的任务处理器；
-    /// 处理器按 Name 忽略大小写建立字典索引，供校验与调度执行时快速查找。
+    /// 注入数据库客户端、事件总线、日志器、任务处理器注册表与使用守卫；
+    /// 处理器实例与插件处理器目录由注册表统一解析，校验失败时抛出业务异常。
     /// </summary>
     public JobService(
         ISqlSugarClient db,
         IEventBus eventBus,
         ILogger<JobService> logger,
-        IEnumerable<ITaskHandler> handlers)
+        TaskHandlerRegistry registry,
+        TaskHandlerGuardService guard)
     {
         _db = db;
         _eventBus = eventBus;
         _logger = logger;
-        _handlers = handlers.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
+        _registry = registry;
+        _guard = guard;
     }
 
     /// <summary>
-    /// 返回所有已注册的定时任务处理器名称与描述，按名称升序排序，
-    /// 供管理端配置定时任务时选择可用的处理器。
+    /// 返回所有可用的定时任务处理器元数据（内置 + 插件），按名称升序排序，
+    /// 包含分类、风险等级、参数示例与动态表单字段定义，供管理端配置定时任务。
     /// </summary>
     /// <returns>任务处理器 DTO 列表。</returns>
-    public List<TaskHandlerDto> GetHandlers()
-        => _handlers.Values
-            .OrderBy(x => x.Name)
-            .Select(x => new TaskHandlerDto { Name = x.Name, Description = x.Description })
-            .ToList();
+    public List<TaskHandlerDto> GetHandlers() => _registry.GetHandlers();
 
     /// <summary>
     /// 校验并预览 Cron 表达式：使用 5 段 Cron 解析器校验表达式合法性（格式错误会抛出业务异常），
@@ -131,7 +132,8 @@ public class JobService
     /// <returns>新建定时任务的主键编号。</returns>
     public async Task<long> CreateAsync(SaveJobRequest request, string account)
     {
-        ValidateHandler(request.Handler);
+        // 保存前统一校验处理器存在性、JSON 参数必填字段与高风险权限（含 workflow 子步骤递归校验）。
+        await _guard.EnsureCanUseAsync(request.Handler, request.Payload);
         var cron = request.Cron.Trim();
         var schedule = CronSchedule.Parse(cron);
         var now = DateTime.Now;
@@ -165,7 +167,8 @@ public class JobService
     public async Task UpdateAsync(long id, SaveJobRequest request, string account)
     {
         var entity = await FindAsync(id);
-        ValidateHandler(request.Handler);
+        // 编辑时重新执行与新增一致的处理器、参数与高风险权限校验，防止通过修改参数绕过创建限制。
+        await _guard.EnsureCanUseAsync(request.Handler, request.Payload);
         var cron = request.Cron.Trim();
         var schedule = CronSchedule.Parse(cron);
         var now = DateTime.Now;
@@ -242,6 +245,8 @@ public class JobService
     public async Task<JobLogDto> RunAsync(long id, string account, CancellationToken cancellationToken = default)
     {
         var job = await FindAsync(id);
+        // 手动执行前同样校验当前操作人是否具备该高风险处理器的使用权限。
+        await _guard.EnsureCanUseAsync(job.Handler, job.Payload);
         // nextRunTime 传 null 表示手动触发不改变任务原有的下次调度时间。
         var log = await ExecuteJobAsync(job, account, null, cancellationToken);
         return ToLogDto(log);
@@ -337,11 +342,9 @@ public class JobService
         string? error = null;
         try
         {
-            if (!_handlers.TryGetValue(job.Handler, out var handler))
-            {
-                throw new BusinessException($"未找到任务处理器：{job.Handler}");
-            }
-
+            // 调度执行不重复校验用户权限（创建与手动执行已校验），只按名称解析内置或插件处理器。
+            var handler = _registry.Resolve(job.Handler)
+                ?? throw new BusinessException($"未找到任务处理器：{job.Handler}");
             result = await handler.ExecuteAsync(job.Payload, cancellationToken);
         }
         catch (Exception ex)
@@ -368,6 +371,8 @@ public class JobService
             DurationMs = stopwatch.ElapsedMilliseconds,
             Result = Truncate(result, 2000),
             Error = Truncate(error, 2000),
+            // 参数摘要按敏感字段脱敏并截断后落日志，便于审计排查且避免泄露令牌、密码等明文。
+            RequestSummary = TaskPayloadSanitizer.Summarize(job.Payload),
             CreateBy = trigger,
             CreateTime = startTime
         };
@@ -402,20 +407,6 @@ public class JobService
         }
 
         return log;
-    }
-
-    /// <summary>
-    /// 校验任务处理器名称：去除首尾空白后必须在已注册的 ITaskHandler 字典中存在（忽略大小写），
-    /// 否则抛出业务异常，防止创建或更新出无法执行的定时任务。
-    /// </summary>
-    /// <param name="handler">待校验的处理器名称。</param>
-    private void ValidateHandler(string handler)
-    {
-        var name = handler?.Trim() ?? string.Empty;
-        if (!_handlers.ContainsKey(name))
-        {
-            throw new BusinessException($"不支持的任务处理器：{name}");
-        }
     }
 
     /// <summary>
@@ -511,6 +502,7 @@ public class JobService
         EndTime = x.EndTime,
         DurationMs = x.DurationMs,
         Result = x.Result,
-        Error = x.Error
+        Error = x.Error,
+        RequestSummary = x.RequestSummary
     };
 }

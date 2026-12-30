@@ -94,16 +94,32 @@
       v-model:open="modal.open"
       title="新建后台任务"
       :confirm-loading="modal.saving"
-      :width="560"
+      :width="660"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-form-item label="任务类型" name="taskType">
-          <a-select v-model:value="form.taskType" :options="handlerOptions" data-testid="task-type" />
+          <a-select v-model:value="form.taskType" :options="handlerOptions" data-testid="task-type" @change="handleHandlerChange" />
+          <!-- 展示当前处理器的分类与风险等级，高风险处理器需要高级任务权限 -->
+          <div v-if="currentHandler" class="handler-meta">
+            <a-tag color="blue">{{ currentHandler.category || '基础' }}</a-tag>
+            <a-tag v-if="currentHandler.riskLevel === 'high'" color="red">高风险</a-tag>
+            <a-tag v-else-if="currentHandler.riskLevel === 'medium'" color="orange">中风险</a-tag>
+            <a-tag v-else color="default">低风险</a-tag>
+            <span v-if="currentHandler.riskLevel === 'high'" class="handler-risk-tip">需要高级任务权限（system:job:advanced）</span>
+          </div>
         </a-form-item>
-        <a-form-item label="任务参数" name="payload">
-          <a-textarea v-model:value="form.payload" :rows="4" :maxlength="2000" placeholder="传递给处理器的文本参数（选填）" data-testid="task-payload" />
+        <!-- 配置化处理器按字段元数据动态渲染参数表单，旧处理器仍使用文本参数输入框 -->
+        <task-payload-fields
+          v-if="hasHandlerFields"
+          ref="payloadFieldsRef"
+          v-model="form.payload"
+          :handler="currentHandler"
+          testid-prefix="task"
+        />
+        <a-form-item v-else label="任务参数" name="payload">
+          <a-textarea v-model:value="form.payload" :rows="4" :maxlength="8000" placeholder="传递给处理器的文本参数（选填）" data-testid="task-payload" />
         </a-form-item>
       </a-form>
     </a-modal>
@@ -114,6 +130,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
+import TaskPayloadFields from '../../../components/TaskPayloadFields.vue';
 import {
   cancelBackgroundTask,
   createBackgroundTask,
@@ -170,6 +187,12 @@ const handlerLabel = (name) => {
   const desc = handlerMap.value[name];
   return desc ? `${name}（${desc}）` : name;
 };
+// 当前选中处理器的完整元数据（分类、风险等级、参数示例与动态字段定义）。
+const currentHandler = computed(() => handlers.value.find((item) => item.name === form.taskType) || null);
+// 当前处理器是否配置了动态字段：有字段时渲染配置化表单，否则回退为文本参数输入框。
+const hasHandlerFields = computed(() => (currentHandler.value?.fields || []).length > 0);
+// 动态参数表单组件引用：提交前调用其 validate 校验必填字段与 JSON 格式。
+const payloadFieldsRef = ref();
 
 // 后台任务表格列定义：ID、任务类型、状态、参数、结果/错误、重试次数、创建人、时间与操作列。
 const columns = [
@@ -195,10 +218,22 @@ async function loadHandlers() {
     handlers.value = (await getTaskHandlers()) || [];
     if (!handlers.value.some((item) => item.name === form.taskType) && handlers.value.length) {
       form.taskType = handlers.value[0].name;
+      applyHandlerExample(form.taskType);
     }
   } catch {
     handlers.value = [];
   }
+}
+
+// 按处理器元数据预填参数示例：声明了字段的处理器使用其 payloadExample，旧文本处理器清空参数。
+function applyHandlerExample(handlerName) {
+  const meta = handlers.value.find((item) => item.name === handlerName);
+  form.payload = meta?.fields?.length ? meta.payloadExample || '{}' : '';
+}
+
+// 处理器下拉切换时重置参数为该处理器的字段示例，避免不同处理器 JSON 结构互相串用。
+function handleHandlerChange(value) {
+  applyHandlerExample(value);
 }
 
 // 加载后台任务列表：silent 为 true 时供 3 秒轮询静默调用，不显示 loading 遮罩也不抢占用户操作。
@@ -263,6 +298,8 @@ function openCreate() {
   if (handlers.value.length && !handlers.value.some((item) => item.name === form.taskType)) {
     form.taskType = handlers.value[0].name;
   }
+  // 打开弹窗时按当前处理器元数据预填参数示例，配置化处理器立即可见字段表单。
+  applyHandlerExample(form.taskType);
   modal.open = true;
 }
 
@@ -273,6 +310,14 @@ async function handleSave() {
   } catch {
     // 校验失败由表单展示错误，不继续提交。
     return;
+  }
+  // 动态参数表单校验必填项与 JSON 字段合法性，校验失败提示并阻止提交。
+  if (hasHandlerFields.value) {
+    const error = payloadFieldsRef.value?.validate?.();
+    if (error) {
+      message.warning(error);
+      return;
+    }
   }
   modal.saving = true;
   try {
@@ -333,5 +378,16 @@ onUnmounted(() => {
 <style scoped>
 .task-error {
   color: #ff4d4f;
+}
+.handler-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.handler-risk-tip {
+  font-size: 12px;
+  color: var(--lx-text-secondary);
 }
 </style>

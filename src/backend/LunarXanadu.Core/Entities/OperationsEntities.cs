@@ -32,9 +32,10 @@ public class SysJob : EntityBase
     public string Handler { get; set; } = "noop";
 
     /// <summary>
-    /// 传给任务处理器的原始文本参数（如 send-email 的 JSON 参数），可为空，最长 1000 字符。
+    /// 传给任务处理器的原始文本参数，通常为 JSON 文本（send-email、http-request、sql、workflow、plugin 等），
+    /// 可为空；长度上限按 8000 字符设计，SQLite 底层不强制 VARCHAR 长度限制，新库由 CodeFirst 按 8000 创建。
     /// </summary>
-    [SugarColumn(ColumnName = "payload", Length = 1000, IsNullable = true)]
+    [SugarColumn(ColumnName = "payload", Length = 8000, IsNullable = true)]
     public string? Payload { get; set; }
 
     /// <summary>
@@ -128,6 +129,12 @@ public class SysJobLog : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "error", Length = 2000, IsNullable = true)]
     public string? Error { get; set; }
+
+    /// <summary>
+    /// 本次执行使用的参数摘要：对敏感字段脱敏并截断到 1000 字符后记录，用于审计与排查且不暴露密钥明文。
+    /// </summary>
+    [SugarColumn(ColumnName = "request_summary", Length = 1000, IsNullable = true)]
+    public string? RequestSummary { get; set; }
 }
 
 /// <summary>
@@ -144,9 +151,9 @@ public class SysBackgroundTask : EntityBase
     public string TaskType { get; set; } = string.Empty;
 
     /// <summary>
-    /// 任务参数原始文本（通常为 JSON，如邮件收件人、主题和正文），可为空，最长 2000 字符。
+    /// 任务参数原始文本（通常为 JSON，如邮件收件人、主题和正文或 http-request/sql/workflow 配置），可为空，按 8000 字符上限设计。
     /// </summary>
-    [SugarColumn(ColumnName = "payload", Length = 2000, IsNullable = true)]
+    [SugarColumn(ColumnName = "payload", Length = 8000, IsNullable = true)]
     public string? Payload { get; set; }
 
     /// <summary>

@@ -1271,6 +1271,194 @@ $jobDelete = Invoke-Api -Method DELETE -Path "/api/system/jobs/$jobId" -Token $a
 $jobDeleted = Invoke-Api -Method GET -Path "/api/system/jobs/$jobId" -Token $adminToken
 Assert-True ($jobDelete.Status -eq 200 -and $jobDeleted.Status -eq 404) "delete job" ("delete=$($jobDelete.Status) get=$($jobDeleted.Status)")
 
+# V22: configurable job handlers (schema metadata, SQL, HTTP, workflow, security switches and advanced permission)
+$jobHandlersConfig = Invoke-Api -Method GET -Path "/api/system/jobs/handlers" -Token $adminToken
+$httpHandlerMeta = $jobHandlersConfig.Json.data | Where-Object { $_.name -eq "http-request" } | Select-Object -First 1
+$sqlHandlerMeta = $jobHandlersConfig.Json.data | Where-Object { $_.name -eq "sql" } | Select-Object -First 1
+$workflowHandlerMeta = $jobHandlersConfig.Json.data | Where-Object { $_.name -eq "workflow" } | Select-Object -First 1
+$pluginHandlerMeta = $jobHandlersConfig.Json.data | Where-Object { $_.name -eq "plugin" } | Select-Object -First 1
+Assert-True ($jobHandlersConfig.Status -eq 200 -and $null -ne $httpHandlerMeta -and $httpHandlerMeta.riskLevel -eq "high" -and @($httpHandlerMeta.fields).Count -ge 6 -and $httpHandlerMeta.payloadExample -like "*}*" -and $null -ne $sqlHandlerMeta -and @($sqlHandlerMeta.fields).Count -ge 4 -and $null -ne $workflowHandlerMeta -and $null -ne $pluginHandlerMeta) "job handlers expose configurable schema metadata" ("status=$($jobHandlersConfig.Status)")
+
+$sqlReadPayload = @{
+    sql = "SELECT @token AS value"
+    parameters = @{ token = "s3cr3t" }
+    timeoutSeconds = 10
+    allowWrite = $false
+    allowDdl = $false
+} | ConvertTo-Json -Depth 10 -Compress
+$sqlReadJobResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke SQL Read $suffix"; cron = "0 0 1 * *"; handler = "sql"; payload = $sqlReadPayload; status = 0; remark = "smoke sql read"
+}
+$sqlReadJobId = $sqlReadJobResp.Json.data
+$sqlReadRun = Invoke-Api -Method POST -Path "/api/system/jobs/$sqlReadJobId/run" -Token $adminToken
+Assert-True ($sqlReadJobResp.Status -eq 200 -and $sqlReadRun.Status -eq 200 -and $sqlReadRun.Json.data.status -eq 1 -and $sqlReadRun.Json.data.result -like "*查询成功*" -and $sqlReadRun.Json.data.result -like "*s3cr3t*") "run sql readonly job" ("status=$($sqlReadRun.Json.data.status) error=$($sqlReadRun.Json.data.error) result=$($sqlReadRun.Json.data.result)")
+$sqlReadLogs = Invoke-Api -Method GET -Path "/api/system/jobs/logs?jobId=$sqlReadJobId&pageIndex=1&pageSize=10" -Token $adminToken
+$sqlLogSummary = $sqlReadLogs.Json.data.items[0].requestSummary
+Assert-True ($sqlReadLogs.Status -eq 200 -and $sqlLogSummary -like '*"token":"***"*' -and $sqlLogSummary -notlike "*s3cr3t*") "sql job log masks sensitive parameters" ("summary=$sqlLogSummary")
+
+$sqlWritePayloadDenied = @{
+    sql = "UPDATE sys_config SET config_value = @value WHERE config_key = @key AND is_deleted = 0"
+    parameters = @{ value = "LunarXanadu"; key = "system.name" }
+    timeoutSeconds = 10
+    allowWrite = $false
+    allowDdl = $false
+} | ConvertTo-Json -Depth 10 -Compress
+$sqlWriteJobResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke SQL Write $suffix"; cron = "0 0 1 * *"; handler = "sql"; payload = $sqlWritePayloadDenied; status = 1; remark = "smoke sql write"
+}
+$sqlWriteJobId = $sqlWriteJobResp.Json.data
+$sqlWriteDeniedRun = Invoke-Api -Method POST -Path "/api/system/jobs/$sqlWriteJobId/run" -Token $adminToken
+Assert-True ($sqlWriteDeniedRun.Status -eq 200 -and $sqlWriteDeniedRun.Json.data.status -eq 0 -and $sqlWriteDeniedRun.Json.data.error -like "*allowWrite*") "sql write requires allowWrite" ("status=$($sqlWriteDeniedRun.Json.data.status) error=$($sqlWriteDeniedRun.Json.data.error)")
+
+$sqlWritePayloadAllowed = @{
+    sql = "UPDATE sys_config SET config_value = @value WHERE config_key = @key AND is_deleted = 0"
+    parameters = @{ value = "LunarXanadu"; key = "system.name" }
+    timeoutSeconds = 10
+    allowWrite = $true
+    allowDdl = $false
+} | ConvertTo-Json -Depth 10 -Compress
+$sqlWriteAllowedUpdate = Invoke-Api -Method PUT -Path "/api/system/jobs/$sqlWriteJobId" -Token $adminToken -Body @{
+    name = "Smoke SQL Write $suffix"; cron = "0 0 1 * *"; handler = "sql"; payload = $sqlWritePayloadAllowed; status = 1; remark = "smoke sql write"
+}
+$sqlWriteAllowedRun = Invoke-Api -Method POST -Path "/api/system/jobs/$sqlWriteJobId/run" -Token $adminToken
+Assert-True ($sqlWriteAllowedUpdate.Status -eq 200 -and $sqlWriteAllowedRun.Status -eq 200 -and $sqlWriteAllowedRun.Json.data.status -eq 1 -and $sqlWriteAllowedRun.Json.data.result -like "*执行成功*") "sql write executes with allowWrite" ("status=$($sqlWriteAllowedRun.Json.data.status) error=$($sqlWriteAllowedRun.Json.data.error)")
+
+$safeSuffix = ($suffix -replace "[^0-9A-Za-z]", "")
+$tmpTable = "smoke_job_tmp_$safeSuffix"
+$sqlDdlPayloadDenied = @{
+    sql = "CREATE TABLE IF NOT EXISTS $tmpTable (id INTEGER)"
+    parameters = @{}
+    timeoutSeconds = 10
+    allowWrite = $false
+    allowDdl = $false
+} | ConvertTo-Json -Depth 10 -Compress
+$sqlDdlJobResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke SQL DDL $suffix"; cron = "0 0 1 * *"; handler = "sql"; payload = $sqlDdlPayloadDenied; status = 1; remark = "smoke sql ddl"
+}
+$sqlDdlJobId = $sqlDdlJobResp.Json.data
+$sqlDdlDeniedRun = Invoke-Api -Method POST -Path "/api/system/jobs/$sqlDdlJobId/run" -Token $adminToken
+Assert-True ($sqlDdlDeniedRun.Status -eq 200 -and $sqlDdlDeniedRun.Json.data.status -eq 0 -and $sqlDdlDeniedRun.Json.data.error -like "*allowDdl*") "sql ddl requires allowDdl" ("status=$($sqlDdlDeniedRun.Json.data.status) error=$($sqlDdlDeniedRun.Json.data.error)")
+$sqlDdlPayloadAllowed = @{
+    sql = "CREATE TABLE IF NOT EXISTS $tmpTable (id INTEGER)"
+    parameters = @{}
+    timeoutSeconds = 10
+    allowWrite = $false
+    allowDdl = $true
+} | ConvertTo-Json -Depth 10 -Compress
+$sqlDdlUpdate = Invoke-Api -Method PUT -Path "/api/system/jobs/$sqlDdlJobId" -Token $adminToken -Body @{
+    name = "Smoke SQL DDL $suffix"; cron = "0 0 1 * *"; handler = "sql"; payload = $sqlDdlPayloadAllowed; status = 1; remark = "smoke sql ddl"
+}
+$sqlDdlRun = Invoke-Api -Method POST -Path "/api/system/jobs/$sqlDdlJobId/run" -Token $adminToken
+$sqlDropPayload = @{
+    sql = "DROP TABLE IF EXISTS $tmpTable"
+    parameters = @{}
+    timeoutSeconds = 10
+    allowWrite = $false
+    allowDdl = $true
+} | ConvertTo-Json -Depth 10 -Compress
+$sqlDropUpdate = Invoke-Api -Method PUT -Path "/api/system/jobs/$sqlDdlJobId" -Token $adminToken -Body @{
+    name = "Smoke SQL DDL $suffix"; cron = "0 0 1 * *"; handler = "sql"; payload = $sqlDropPayload; status = 1; remark = "smoke sql ddl"
+}
+$sqlDropRun = Invoke-Api -Method POST -Path "/api/system/jobs/$sqlDdlJobId/run" -Token $adminToken
+Assert-True ($sqlDdlUpdate.Status -eq 200 -and $sqlDdlRun.Json.data.status -eq 1 -and $sqlDropUpdate.Status -eq 200 -and $sqlDropRun.Json.data.status -eq 1) "sql ddl executes with allowDdl" ("create=$($sqlDdlRun.Json.data.status) drop=$($sqlDropRun.Json.data.status)")
+
+$sqlMultiPayload = @{
+    sql = "SELECT 1; SELECT 2"
+    parameters = @{}
+    timeoutSeconds = 10
+    allowWrite = $false
+    allowDdl = $false
+} | ConvertTo-Json -Depth 10 -Compress
+$sqlMultiJobResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke SQL Multi $suffix"; cron = "0 0 1 * *"; handler = "sql"; payload = $sqlMultiPayload; status = 1; remark = "smoke sql multi"
+}
+$sqlMultiRun = Invoke-Api -Method POST -Path "/api/system/jobs/$($sqlMultiJobResp.Json.data)/run" -Token $adminToken
+Assert-True ($sqlMultiRun.Status -eq 200 -and $sqlMultiRun.Json.data.status -eq 0 -and $sqlMultiRun.Json.data.error -like "*一次只能执行一条*") "sql multiple statements rejected" ("status=$($sqlMultiRun.Json.data.status) error=$($sqlMultiRun.Json.data.error)")
+
+$httpProbeUrl = $BaseUrl.TrimEnd("/") + "/api/auth/captcha"
+$httpJobPayload = @{
+    method = "GET"
+    url = $httpProbeUrl
+    headers = @{}
+    query = @{}
+    body = ""
+    contentType = "application/json"
+    timeoutSeconds = 10
+    expectStatus = "200"
+} | ConvertTo-Json -Depth 10 -Compress
+$httpJobResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke HTTP Job $suffix"; cron = "0 0 1 * *"; handler = "http-request"; payload = $httpJobPayload; status = 1; remark = "smoke http"
+}
+$httpJobId = $httpJobResp.Json.data
+$httpRun = Invoke-Api -Method POST -Path "/api/system/jobs/$httpJobId/run" -Token $adminToken
+Assert-True ($httpJobResp.Status -eq 200 -and $httpRun.Status -eq 200 -and $httpRun.Json.data.status -eq 1 -and $httpRun.Json.data.result -like "HTTP 200*") "http request job executes" ("status=$($httpRun.Json.data.status) error=$($httpRun.Json.data.error) result=$($httpRun.Json.data.result)")
+
+$jobSecurityConfigs = Invoke-RestMethod -Method Get -Uri "$BaseUrl/api/system/configs?pageIndex=1&pageSize=50" -Headers @{ Authorization = "Bearer $adminToken" }
+$privateNetworkConfig = @($jobSecurityConfigs.data.items) | Where-Object { $_.configKey -eq "job.security.allow-private-network" } | Select-Object -First 1
+$sqlWriteConfig = @($jobSecurityConfigs.data.items) | Where-Object { $_.configKey -eq "job.security.allow-sql-write" } | Select-Object -First 1
+Assert-True ($null -ne $privateNetworkConfig -and $null -ne $sqlWriteConfig) "job security configs seeded"
+if ($null -ne $privateNetworkConfig) {
+    $privateOff = Invoke-Api -Method PUT -Path "/api/system/configs/$($privateNetworkConfig.id)" -Token $adminToken -Body @{
+        name = $privateNetworkConfig.name; configKey = $privateNetworkConfig.configKey; configValue = "false"; groupName = $privateNetworkConfig.groupName; remark = $privateNetworkConfig.remark
+    }
+    $httpBlockedRun = Invoke-Api -Method POST -Path "/api/system/jobs/$httpJobId/run" -Token $adminToken
+    $privateOn = Invoke-Api -Method PUT -Path "/api/system/configs/$($privateNetworkConfig.id)" -Token $adminToken -Body @{
+        name = $privateNetworkConfig.name; configKey = $privateNetworkConfig.configKey; configValue = "true"; groupName = $privateNetworkConfig.groupName; remark = $privateNetworkConfig.remark
+    }
+    Assert-True ($privateOff.Status -eq 200 -and $httpBlockedRun.Json.data.status -eq 0 -and $httpBlockedRun.Json.data.error -like "*禁止访问*" -and $privateOn.Status -eq 200) "http private network blocked by config" ("status=$($httpBlockedRun.Json.data.status) error=$($httpBlockedRun.Json.data.error)")
+}
+if ($null -ne $sqlWriteConfig) {
+    $writeOff = Invoke-Api -Method PUT -Path "/api/system/configs/$($sqlWriteConfig.id)" -Token $adminToken -Body @{
+        name = $sqlWriteConfig.name; configKey = $sqlWriteConfig.configKey; configValue = "false"; groupName = $sqlWriteConfig.groupName; remark = $sqlWriteConfig.remark
+    }
+    $sqlWriteBlockedRun = Invoke-Api -Method POST -Path "/api/system/jobs/$sqlWriteJobId/run" -Token $adminToken
+    $writeOn = Invoke-Api -Method PUT -Path "/api/system/configs/$($sqlWriteConfig.id)" -Token $adminToken -Body @{
+        name = $sqlWriteConfig.name; configKey = $sqlWriteConfig.configKey; configValue = "true"; groupName = $sqlWriteConfig.groupName; remark = $sqlWriteConfig.remark
+    }
+    Assert-True ($writeOff.Status -eq 200 -and $sqlWriteBlockedRun.Json.data.status -eq 0 -and $sqlWriteBlockedRun.Json.data.error -like "*已禁止 SQL 写操作*" -and $writeOn.Status -eq 200) "sql write blocked by system config" ("status=$($sqlWriteBlockedRun.Json.data.status) error=$($sqlWriteBlockedRun.Json.data.error)")
+}
+
+$workflowPayload = @{
+    steps = @(
+        @{ name = "echo"; handler = "noop"; payload = "wf-step" },
+        @{ name = "query"; handler = "sql"; payload = @{ sql = "SELECT 2 AS value"; parameters = @{}; timeoutSeconds = 10; allowWrite = $false; allowDdl = $false }; when = @{ contains = "wf-step" } },
+        @{ name = "skip"; handler = "noop"; payload = "never"; when = @{ contains = "not-exists" } }
+    )
+    stopOnError = $true
+} | ConvertTo-Json -Depth 12 -Compress
+$workflowJobResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke Workflow $suffix"; cron = "0 0 1 * *"; handler = "workflow"; payload = $workflowPayload; status = 1; remark = "smoke workflow"
+}
+$workflowRun = Invoke-Api -Method POST -Path "/api/system/jobs/$($workflowJobResp.Json.data)/run" -Token $adminToken
+Assert-True ($workflowJobResp.Status -eq 200 -and $workflowRun.Status -eq 200 -and $workflowRun.Json.data.status -eq 1 -and $workflowRun.Json.data.result -like "*查询成功*" -and $workflowRun.Json.data.result -like "*[跳过]*") "workflow executes steps and conditions" ("status=$($workflowRun.Json.data.status) error=$($workflowRun.Json.data.error) result=$($workflowRun.Json.data.result)")
+
+# Limited role with job permissions but without system:job:advanced cannot create high-risk handlers
+$jobLimitedRoleResp = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
+    code = "smoke_job_role_$suffix"; name = "Smoke Job Role"; sort = 97; status = 1; dataScope = 1; remark = "smoke limited job role"
+}
+$jobLimitedRoleId = $jobLimitedRoleResp.Json.data
+$jobListMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:job:list" } | Select-Object -First 1
+$jobCreateMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:job:create" } | Select-Object -First 1
+$jobUpdateMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:job:update" } | Select-Object -First 1
+$jobRunMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:job:run" } | Select-Object -First 1
+$jobRoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$jobLimitedRoleId/menus" -Token $adminToken -Body @{
+    menuIds = @([long]$jobListMenu.id, [long]$jobCreateMenu.id, [long]$jobUpdateMenu.id, [long]$jobRunMenu.id)
+}
+$jobLimitedAccount = "smoke_job_user_$suffix"
+$jobLimitedUserResp = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $jobLimitedAccount; password = "Smoke@123456"; name = "Smoke Job User"; gender = 0; status = 1; roleIds = @([long]$jobLimitedRoleId); positionIds = @(); remark = "smoke limited job user"
+}
+$jobLimitedLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $jobLimitedAccount; password = "Smoke@123456" }
+$jobLimitedToken = $jobLimitedLogin.Json.data.accessToken
+$limitedHighCreate = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $jobLimitedToken -Body @{
+    name = "Smoke Limited High $suffix"; cron = "0 0 1 * *"; handler = "sql"; payload = $sqlReadPayload; status = 0; remark = "limited high"
+}
+Assert-True ($jobLimitedRoleResp.Status -eq 200 -and $jobRoleMenus.Status -eq 200 -and $jobLimitedUserResp.Status -eq 200 -and $jobLimitedLogin.Status -eq 200 -and $limitedHighCreate.Status -eq 403) "limited user cannot create high risk job" ("role=$($jobLimitedRoleResp.Status) menu=$($jobRoleMenus.Status) user=$($jobLimitedUserResp.Status) login=$($jobLimitedLogin.Status) high=$($limitedHighCreate.Status)")
+$limitedLowCreate = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $jobLimitedToken -Body @{
+    name = "Smoke Limited Low $suffix"; cron = "0 0 1 * *"; handler = "noop"; payload = "limited-noop"; status = 0; remark = "limited low"
+}
+Assert-True ($limitedLowCreate.Status -eq 200 -and $limitedLowCreate.Json.data -gt 0) "limited user can create noop job" ("status=$($limitedLowCreate.Status) content=$($limitedLowCreate.Content)")
+
 $taskHandlers = Invoke-Api -Method GET -Path "/api/monitor/tasks/handlers" -Token $adminToken
 Assert-True ($taskHandlers.Status -eq 200 -and ($taskHandlers.Json.data | Where-Object { $_.name -eq "cleanup-online-sessions" })) "task handlers available" ("status=$($taskHandlers.Status)")
 $unknownTask = Invoke-Api -Method POST -Path "/api/monitor/tasks" -Token $adminToken -Body @{ taskType = "not-exists"; payload = "x" }
@@ -2135,6 +2323,28 @@ $pkgInstall = Invoke-Api -Method POST -Path "/api/system/plugin-packages/install
 Assert-True ($pkgInstall.Status -eq 200 -and $pkgInstall.Json.data.loaded -eq $true -and $pkgInstall.Json.data.code -eq $pluginCode) "install external plugin package" ("status=$($pkgInstall.Status) content=$($pkgInstall.Content)")
 $pkgInvoke = Invoke-Api -Method POST -Path "/api/system/plugin-packages/$pluginCode/invoke" -Token $adminToken -Body @{ action = "echo"; payload = "hello-plugin" }
 Assert-True ($pkgInvoke.Status -eq 200 -and $pkgInvoke.Json.data.message -eq "sample-plugin echo: hello-plugin") "invoke loaded plugin action" ("status=$($pkgInvoke.Status) content=$($pkgInvoke.Content)")
+# Plugin assembly scans ITaskHandler implementations and registers them as plugin-{code}-{name}
+$pluginTaskHandlerName = "plugin-$pluginCode-echo"
+$pluginTaskHandlers = Invoke-Api -Method GET -Path "/api/system/jobs/handlers" -Token $adminToken
+$pluginTaskHandlerMeta = $pluginTaskHandlers.Json.data | Where-Object { $_.name -eq $pluginTaskHandlerName } | Select-Object -First 1
+Assert-True ($pluginTaskHandlers.Status -eq 200 -and $null -ne $pluginTaskHandlerMeta -and $pluginTaskHandlerMeta.riskLevel -eq "medium" -and @($pluginTaskHandlerMeta.fields).Count -ge 1) "plugin task handler discovered" ("name=$pluginTaskHandlerName status=$($pluginTaskHandlers.Status)")
+$pluginTaskPayload = @{ message = "plugin-task-hi" } | ConvertTo-Json -Compress
+$pluginTaskCreate = Invoke-Api -Method POST -Path "/api/monitor/tasks" -Token $adminToken -Body @{ taskType = $pluginTaskHandlerName; payload = $pluginTaskPayload }
+$pluginTaskId = $pluginTaskCreate.Json.data
+$pluginTaskData = $null
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 200
+    $pluginTaskGet = Invoke-Api -Method GET -Path "/api/monitor/tasks/$pluginTaskId" -Token $adminToken
+    $pluginTaskData = $pluginTaskGet.Json.data
+    if ($pluginTaskData.status -eq 2 -or $pluginTaskData.status -eq 3) { break }
+}
+Assert-True ($pluginTaskCreate.Status -eq 200 -and $null -ne $pluginTaskData -and $pluginTaskData.status -eq 2 -and $pluginTaskData.result -like "*sample plugin task echo: plugin-task-hi*") "plugin task handler executes background task" ("status=$($pluginTaskData.status) result=$($pluginTaskData.result) error=$($pluginTaskData.error)")
+$pluginGenericPayload = @{ code = $pluginCode; action = "echo"; payload = "hello-plugin" } | ConvertTo-Json -Compress
+$pluginJobResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke Plugin Job $suffix"; cron = "0 0 1 * *"; handler = "plugin"; payload = $pluginGenericPayload; status = 1; remark = "smoke plugin job"
+}
+$pluginJobRun = Invoke-Api -Method POST -Path "/api/system/jobs/$($pluginJobResp.Json.data)/run" -Token $adminToken
+Assert-True ($pluginJobResp.Status -eq 200 -and $pluginJobRun.Status -eq 200 -and $pluginJobRun.Json.data.status -eq 1 -and $pluginJobRun.Json.data.result -like "*sample-plugin echo: hello-plugin*") "plugin handler invokes plugin action" ("status=$($pluginJobRun.Json.data.status) error=$($pluginJobRun.Json.data.error) result=$($pluginJobRun.Json.data.result)")
 $pkgLoad = Invoke-Api -Method GET -Path "/api/system/plugin-packages/loaded" -Token $adminToken
 $loadedPlugin = $pkgLoad.Json.data | Where-Object { $_.code -eq $pluginCode } | Select-Object -First 1
 Assert-True ($pkgLoad.Status -eq 200 -and $null -ne $loadedPlugin) "loaded plugin listed"
@@ -2143,12 +2353,18 @@ $pluginRow = $pluginList.Json.data.items | Where-Object { $_.code -eq $pluginCod
 $toggleOff = Invoke-Api -Method POST -Path "/api/system/extensions/plugins/$($pluginRow.id)/toggle" -Token $adminToken -Body @{ enabled = $false }
 $invokeOff = Invoke-Api -Method POST -Path "/api/system/plugin-packages/$pluginCode/invoke" -Token $adminToken -Body @{ action = "echo"; payload = "x" }
 Assert-True ($toggleOff.Status -eq 200 -and $invokeOff.Status -eq 404) "disable plugin unloads runtime" ("toggle=$($toggleOff.Status) invoke=$($invokeOff.Status)")
+$pluginHandlersDisabled = Invoke-Api -Method GET -Path "/api/system/jobs/handlers" -Token $adminToken
+Assert-True ($pluginHandlersDisabled.Status -eq 200 -and $null -eq ($pluginHandlersDisabled.Json.data | Where-Object { $_.name -eq $pluginTaskHandlerName })) "plugin task handler removed on disable" ("name=$pluginTaskHandlerName")
 $toggleOn = Invoke-Api -Method POST -Path "/api/system/extensions/plugins/$($pluginRow.id)/toggle" -Token $adminToken -Body @{ enabled = $true }
 $invokeOn = Invoke-Api -Method POST -Path "/api/system/plugin-packages/$pluginCode/invoke" -Token $adminToken -Body @{ action = "info" }
 Assert-True ($toggleOn.Status -eq 200 -and $invokeOn.Status -eq 200 -and $invokeOn.Json.data.message -like "LunarXanadu Sample Plugin*") "enable plugin reloads runtime" ("toggle=$($toggleOn.Status) invoke=$($invokeOn.Status) content=$($invokeOn.Content)")
+$pluginHandlersEnabled = Invoke-Api -Method GET -Path "/api/system/jobs/handlers" -Token $adminToken
+Assert-True ($pluginHandlersEnabled.Status -eq 200 -and $null -ne ($pluginHandlersEnabled.Json.data | Where-Object { $_.name -eq $pluginTaskHandlerName })) "plugin task handler reloaded on enable" ("name=$pluginTaskHandlerName")
 $pkgUninstall = Invoke-Api -Method DELETE -Path "/api/system/plugin-packages/$pluginCode" -Token $adminToken
 $invokeAfterUninstall = Invoke-Api -Method POST -Path "/api/system/plugin-packages/$pluginCode/invoke" -Token $adminToken -Body @{ action = "echo"; payload = "x" }
 Assert-True ($pkgUninstall.Status -eq 200 -and $invokeAfterUninstall.Status -eq 404) "uninstall external plugin package" ("uninstall=$($pkgUninstall.Status) invoke=$($invokeAfterUninstall.Status)")
+$pluginHandlersUninstalled = Invoke-Api -Method GET -Path "/api/system/jobs/handlers" -Token $adminToken
+Assert-True ($pluginHandlersUninstalled.Status -eq 200 -and $null -eq ($pluginHandlersUninstalled.Json.data | Where-Object { $_.name -eq $pluginTaskHandlerName })) "plugin task handler removed after uninstall" ("name=$pluginTaskHandlerName")
 Remove-Item -Path $pkgDirPath -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path $pkgZipPath -Force -ErrorAction SilentlyContinue
 

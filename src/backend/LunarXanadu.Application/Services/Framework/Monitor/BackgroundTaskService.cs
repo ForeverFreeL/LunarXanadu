@@ -32,37 +32,38 @@ public class BackgroundTaskService
     /// <summary>日志记录器，用于在发布任务完成事件失败时输出告警。</summary>
     private readonly ILogger<BackgroundTaskService> _logger;
 
-    /// <summary>按处理器名称（忽略大小写）建立的已注册 ITaskHandler 字典，用于创建校验与执行路由。</summary>
-    private readonly Dictionary<string, ITaskHandler> _handlers;
+    /// <summary>任务处理器注册表：统一提供内置与插件处理器列表、元数据与实例解析。</summary>
+    private readonly TaskHandlerRegistry _registry;
+
+    /// <summary>任务处理器使用守卫：创建任务时校验处理器存在性、JSON 参数结构与高风险权限。</summary>
+    private readonly TaskHandlerGuardService _guard;
 
     /// <summary>
-    /// 注入数据库客户端、后台任务队列、事件总线、日志器与所有已注册的任务处理器；
-    /// 处理器按 Name 忽略大小写建立字典索引，供创建任务时校验类型与执行时查找实现。
+    /// 注入数据库客户端、后台任务队列、事件总线、日志器、任务处理器注册表与使用守卫；
+    /// 处理器实例与插件目录由注册表统一管理，创建任务前由守卫校验参数与权限。
     /// </summary>
     public BackgroundTaskService(
         ISqlSugarClient db,
         IBackgroundTaskQueue queue,
         IEventBus eventBus,
         ILogger<BackgroundTaskService> logger,
-        IEnumerable<ITaskHandler> handlers)
+        TaskHandlerRegistry registry,
+        TaskHandlerGuardService guard)
     {
         _db = db;
         _queue = queue;
         _eventBus = eventBus;
         _logger = logger;
-        _handlers = handlers.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
+        _registry = registry;
+        _guard = guard;
     }
 
     /// <summary>
-    /// 返回当前已注册的后台任务处理器清单（名称与描述），按名称升序排序，
-    /// 供管理端展示可创建的后台任务类型。
+    /// 返回当前可用的后台任务处理器元数据（内置 + 插件），按名称升序排序，
+    /// 包含分类、风险等级、参数示例与字段定义，供管理端展示与动态渲染任务参数表单。
     /// </summary>
     /// <returns>任务处理器 DTO 列表。</returns>
-    public List<TaskHandlerDto> GetHandlers()
-        => _handlers.Values
-            .OrderBy(x => x.Name)
-            .Select(x => new TaskHandlerDto { Name = x.Name, Description = x.Description })
-            .ToList();
+    public List<TaskHandlerDto> GetHandlers() => _registry.GetHandlers();
 
     /// <summary>
     /// 分页查询未删除的后台任务：支持按任务状态、任务类型精确筛选，以及按任务类型、
@@ -113,12 +114,8 @@ public class BackgroundTaskService
     public async Task<long> CreateAsync(CreateBackgroundTaskRequest request, string account)
     {
         var taskType = request.TaskType.Trim();
-        // 任务类型必须对应已注册的处理器，避免产生永远无法执行的任务记录。
-        if (!_handlers.ContainsKey(taskType))
-        {
-            throw new BusinessException($"不支持的后台任务类型：{taskType}");
-        }
-
+        // 创建前统一校验处理器存在性、JSON 参数结构、高风险权限与 workflow 子步骤，避免产生无法执行或越权的任务。
+        await _guard.EnsureCanUseAsync(taskType, request.Payload);
         var entity = new SysBackgroundTask
         {
             TaskType = taskType,
@@ -259,9 +256,21 @@ public class BackgroundTaskService
             return;
         }
 
-        if (!_handlers.TryGetValue(task.TaskType, out var handler))
+        ITaskHandler? handler;
+        try
         {
-            // 任务类型在创建后可能因部署变更不再注册处理器，按失败终态记录并通知调用方。
+            // 按名称解析内置或插件处理器；插件实例化失败时转为任务失败终态，避免异常穿透导致任务停留在执行中。
+            handler = _registry.Resolve(task.TaskType);
+        }
+        catch (Exception ex)
+        {
+            await MarkFailedAsync(task, ex.Message, startedAt);
+            return;
+        }
+
+        if (handler is null)
+        {
+            // 任务类型在创建后可能因部署变更或插件卸载不再注册处理器，按失败终态记录并通知调用方。
             await MarkFailedAsync(task, $"未找到任务处理器：{task.TaskType}", startedAt);
             return;
         }

@@ -94,8 +94,11 @@ public class SaveJobRequest
     [StringLength(64, ErrorMessage = "任务处理器长度不能超过 64")]
     public string Handler { get; set; } = "noop";
 
-    /// <summary>任务业务参数（如 JSON 文本），可选，最长 1000 字符；空白内容保存为 null。</summary>
-    [StringLength(1000, ErrorMessage = "任务参数长度不能超过 1000")]
+    /// <summary>
+    /// 任务业务参数，推荐 JSON 文本；http-request、sql、workflow、plugin 等配置化处理器使用各自 JSON 结构，
+    /// 可选，最长 8000 字符；空白内容保存为 null。
+    /// </summary>
+    [StringLength(8000, ErrorMessage = "任务参数长度不能超过 8000")]
     public string? Payload { get; set; }
 
     /// <summary>任务状态：0=暂停，1=启用，仅支持这两个值，默认 1；启用时计算下次执行时间。</summary>
@@ -145,6 +148,10 @@ public class JobLogDto
     public string? Result { get; set; }
     /// <summary>执行失败时的异常消息（超过 2000 字符会被截断）；成功时为 null。</summary>
     public string? Error { get; set; }
+    /// <summary>
+    /// 本次执行使用的参数摘要：对 token、密码等敏感字段脱敏并截断到 1000 字符，便于审计排查且不暴露密钥明文。
+    /// </summary>
+    public string? RequestSummary { get; set; }
 }
 
 /// <summary>
@@ -182,11 +189,43 @@ public class TaskHandlerDto
 {
     /// <summary>
     /// 处理器名称（ITaskHandler.Name），即定时任务 Handler / 后台任务 TaskType 需填写的值，
-    /// 如 noop、cleanup-online-sessions、cleanup-finished-tasks、send-email、send-email-template、simulate-error。
+    /// 如 noop、cleanup-online-sessions、http-request、sql、workflow、plugin、send-email 等（插件处理器带 plugin- 前缀）。
     /// </summary>
     public string Name { get; set; } = string.Empty;
     /// <summary>处理器用途说明；需要参数的处理器会在此描述 Payload JSON 字段结构（如 to/subject/body/isHtml/account）。</summary>
     public string Description { get; set; } = string.Empty;
+    /// <summary>处理器分类标签（基础、网络、数据库、编排、扩展等），用于管理端展示与分组。</summary>
+    public string Category { get; set; } = "基础";
+    /// <summary>风险等级：low=低风险、medium=中风险、high=高风险；高风险处理器需要 system:job:advanced 权限。</summary>
+    public string RiskLevel { get; set; } = "low";
+    /// <summary>参数 JSON 示例文本；管理端新建任务时用于预填参数表单字段。</summary>
+    public string? PayloadExample { get; set; }
+    /// <summary>
+    /// 参数字段定义列表；为空时管理端回退为原始文本参数输入框，非空时按字段类型动态渲染参数表单。
+    /// </summary>
+    public List<TaskHandlerFieldDto> Fields { get; set; } = new();
+}
+
+/// <summary>
+/// 配置化任务处理器的参数字段定义 DTO：声明字段键、显示标签、输入类型、是否必填与占位说明，
+/// 供定时任务与后台任务新建弹窗动态渲染参数表单并组装 Payload JSON。
+/// </summary>
+public class TaskHandlerFieldDto
+{
+    /// <summary>字段键名，对应最终 JSON 参数对象的属性名。</summary>
+    public string Key { get; set; } = string.Empty;
+    /// <summary>字段显示标签。</summary>
+    public string Label { get; set; } = string.Empty;
+    /// <summary>字段输入类型：string、textarea、number、boolean、select、json；默认 string。</summary>
+    public string Type { get; set; } = "string";
+    /// <summary>是否必填：前端表单校验与后端创建校验均会检查必填字段。</summary>
+    public bool Required { get; set; }
+    /// <summary>输入框占位提示文本，可为空。</summary>
+    public string? Placeholder { get; set; }
+    /// <summary>选择类型字段的可选项列表；非 select 类型时为空。</summary>
+    public List<string>? Options { get; set; }
+    /// <summary>字段补充说明，展示在输入控件下方帮助用户正确填写。</summary>
+    public string? Help { get; set; }
 }
 
 #endregion
@@ -255,10 +294,10 @@ public class CreateBackgroundTaskRequest
     public string TaskType { get; set; } = string.Empty;
 
     /// <summary>
-    /// 任务负载参数，可选，最长 2000 字符；通常为 JSON 文本，具体字段由处理器约定
-    /// （如 send-email 需要 to/subject/body/isHtml/account）；空白内容保存为 null。
+    /// 任务负载参数，可选，最长 8000 字符；通常为 JSON 文本，具体字段由处理器约定
+    /// （如 send-email 需要 to/subject/body/isHtml/account，http-request/sql/workflow/plugin 使用各自 JSON 配置）；空白内容保存为 null。
     /// </summary>
-    [StringLength(2000, ErrorMessage = "任务参数长度不能超过 2000")]
+    [StringLength(8000, ErrorMessage = "任务参数长度不能超过 8000")]
     public string? Payload { get; set; }
 }
 

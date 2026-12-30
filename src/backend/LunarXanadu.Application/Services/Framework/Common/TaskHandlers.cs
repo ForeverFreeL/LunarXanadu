@@ -1,6 +1,7 @@
 // 后台任务处理器集合：按任务类型名称（Name）分发给 BackgroundTaskWorker 执行队列中的任务，载入内置清理、邮件发送与异常模拟任务。
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
+using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services.Framework.Common;
@@ -90,8 +91,18 @@ public class CleanupFinishedTasksHandler : ITaskHandler
 /// 异步发送邮件任务：解析 JSON 负载中的收件人、主题、正文、是否 HTML 与操作账号，
 /// 调用 EmailService 按当前邮件模式发送并写入邮件日志，返回日志编号与收件人用于任务结果追踪。
 /// </summary>
-public class SendEmailTaskHandler : ITaskHandler
+public class SendEmailTaskHandler : ITaskHandler, ITaskHandlerSchemaProvider
 {
+    /// <summary>邮件发送处理器的动态表单字段定义：收件人、主题、正文、是否 HTML 与操作账号。</summary>
+    private static readonly IReadOnlyList<TaskHandlerFieldDto> SchemaFields = new List<TaskHandlerFieldDto>
+    {
+        new() { Key = "to", Label = "收件人", Type = "string", Required = true, Placeholder = "user@example.com" },
+        new() { Key = "subject", Label = "邮件主题", Type = "string", Required = true, Placeholder = "任务通知" },
+        new() { Key = "body", Label = "邮件正文", Type = "textarea", Placeholder = "邮件正文内容" },
+        new() { Key = "isHtml", Label = "HTML 正文", Type = "boolean", Help = "开启后正文按 HTML 解析" },
+        new() { Key = "account", Label = "操作账号", Type = "string", Placeholder = "task-queue", Help = "记录到邮件发送日志的操作账号，可留空" }
+    };
+
     private readonly EmailService _emailService;
 
     /// <summary>注入邮件服务，负责实际 SMTP/日志/HTTP 发送与邮件发送日志落库。</summary>
@@ -104,6 +115,14 @@ public class SendEmailTaskHandler : ITaskHandler
     public string Name => "send-email";
     /// <summary>任务描述：说明负载 JSON 字段结构（to/subject/body/isHtml/account）。</summary>
     public string Description => "异步发送邮件，参数 JSON：{to,subject,body,isHtml,account?}";
+    /// <summary>处理器分类：通知。</summary>
+    public string Category => "通知";
+    /// <summary>风险等级：低，仅发送站内配置的邮件服务。</summary>
+    public string RiskLevel => "low";
+    /// <summary>参数示例 JSON。</summary>
+    public string PayloadExample => "{\"to\":\"user@example.com\",\"subject\":\"任务通知\",\"body\":\"来自定时任务的内容\",\"isHtml\":false,\"account\":\"task-queue\"}";
+    /// <summary>动态表单字段定义。</summary>
+    public IReadOnlyList<TaskHandlerFieldDto> Fields => SchemaFields;
 
     /// <summary>
     /// 执行邮件发送：校验负载非空并解析 JSON 字段，调用 EmailService.SendAsync 写入发送日志；
@@ -137,8 +156,17 @@ public class SendEmailTaskHandler : ITaskHandler
 /// 按邮件模板异步发送任务：根据负载中的 templateCode 查询启用模板，用 variables 渲染主题和正文后发送，
 /// 模板停用或缺少参数时直接失败，避免使用错误模板发送邮件。
 /// </summary>
-public class SendEmailTemplateTaskHandler : ITaskHandler
+public class SendEmailTemplateTaskHandler : ITaskHandler, ITaskHandlerSchemaProvider
 {
+    /// <summary>模板邮件处理器的动态表单字段定义：收件人、模板编码、模板变量与操作账号。</summary>
+    private static readonly IReadOnlyList<TaskHandlerFieldDto> SchemaFields = new List<TaskHandlerFieldDto>
+    {
+        new() { Key = "to", Label = "收件人", Type = "string", Required = true, Placeholder = "user@example.com" },
+        new() { Key = "templateCode", Label = "模板编码", Type = "string", Required = true, Placeholder = "welcome" },
+        new() { Key = "variables", Label = "模板变量", Type = "json", Placeholder = "{\"name\":\"张三\"}", Help = "JSON 对象，键名对应模板中的 {{占位符}}" },
+        new() { Key = "account", Label = "操作账号", Type = "string", Placeholder = "task-queue", Help = "记录到邮件发送日志的操作账号，可留空" }
+    };
+
     private readonly EmailTemplateService _templateService;
     private readonly EmailService _emailService;
 
@@ -153,6 +181,14 @@ public class SendEmailTemplateTaskHandler : ITaskHandler
     public string Name => "send-email-template";
     /// <summary>任务描述：说明负载 JSON 字段结构（to/templateCode/variables/account）。</summary>
     public string Description => "按模板异步发送邮件，参数 JSON：{to,templateCode,variables:{},account?}";
+    /// <summary>处理器分类：通知。</summary>
+    public string Category => "通知";
+    /// <summary>风险等级：低，仅使用已配置的模板与邮件服务。</summary>
+    public string RiskLevel => "low";
+    /// <summary>参数示例 JSON。</summary>
+    public string PayloadExample => "{\"to\":\"user@example.com\",\"templateCode\":\"welcome\",\"variables\":{},\"account\":\"task-queue\"}";
+    /// <summary>动态表单字段定义。</summary>
+    public IReadOnlyList<TaskHandlerFieldDto> Fields => SchemaFields;
 
     /// <summary>
     /// 执行模板邮件发送：解析并校验 templateCode，读取启用模板，将 variables 中的字符串/非字符串值统一转成字符串后渲染模板，

@@ -140,6 +140,89 @@ public static class DbInitializer
         await EnsureV13SeedAsync(db);
         await EnsureV14SeedAsync(db);
         await EnsureV15SeedAsync(db);
+        await EnsureJobAdvancedSeedAsync(db);
+    }
+
+    /// <summary>
+    /// 配置化任务与高级任务权限增量种子（幂等）：为“定时任务”菜单补充 system:job:advanced 按钮权限并绑定超级管理员角色，
+    /// 同时在系统配置中补齐 SQL 写操作、SQL DDL、内网 HTTP 访问三个默认开启的安全开关配置项；
+    /// 已存在对应权限或配置时跳过，重复启动不会产生重复数据。整体在事务中执行，失败回滚并抛出异常。
+    /// </summary>
+    private static async Task EnsureJobAdvancedSeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            // 为定时任务菜单补充高级任务权限按钮：高风险处理器（HTTP/SQL/workflow）依赖该权限校验。
+            var jobMenu = await db.Queryable<SysMenu>()
+                .Where(x => x.PermissionCode == PermissionCodes.Job.List && !x.IsDeleted)
+                .FirstAsync();
+            if (jobMenu is not null &&
+                !await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Job.Advanced && !x.IsDeleted))
+            {
+                var buttonId = await db.Insertable(new SysMenu
+                {
+                    ParentId = jobMenu.Id,
+                    Name = "高级任务",
+                    Type = 3,
+                    PermissionCode = PermissionCodes.Job.Advanced,
+                    Sort = 5,
+                    Visible = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is not null &&
+                    !await db.Queryable<SysRoleMenu>().AnyAsync(x => x.RoleId == superRole.Id && x.MenuId == buttonId))
+                {
+                    await db.Insertable(new SysRoleMenu
+                    {
+                        RoleId = superRole.Id,
+                        MenuId = buttonId,
+                        CreateTime = now
+                    }).ExecuteCommandAsync();
+                }
+            }
+
+            // 补齐任务安全开关配置：默认 true 以符合“配置驱动、开箱即用”，管理员可在系统配置页面关闭以收紧权限。
+            var configs = new (string Key, string Name, string Value, string Remark)[]
+            {
+                ("job.security.allow-sql-write", "允许 SQL 写操作", "true", "控制 sql 任务处理器是否允许 INSERT/UPDATE/DELETE/REPLACE/WITH 语句"),
+                ("job.security.allow-sql-ddl", "允许 SQL DDL", "true", "控制 sql 任务处理器是否允许 CREATE/DROP/ALTER 语句"),
+                ("job.security.allow-private-network", "允许访问内网地址", "true", "控制 http-request 任务是否允许访问回环与内网地址，关闭后仅允许公网地址")
+            };
+            foreach (var config in configs)
+            {
+                if (await db.Queryable<SysConfig>().AnyAsync(x => x.ConfigKey == config.Key && !x.IsDeleted))
+                {
+                    continue;
+                }
+
+                await db.Insertable(new SysConfig
+                {
+                    Name = config.Name,
+                    ConfigKey = config.Key,
+                    ConfigValue = config.Value,
+                    GroupName = "job",
+                    IsBuiltIn = true,
+                    Remark = config.Remark,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     /// <summary>
@@ -486,6 +569,7 @@ public static class DbInitializer
             await EnsureV13SeedAsync(db);
             await EnsureV14SeedAsync(db);
             await EnsureV15SeedAsync(db);
+            await EnsureJobAdvancedSeedAsync(db);
         }
         finally
         {

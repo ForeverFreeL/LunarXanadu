@@ -261,6 +261,9 @@ builder.Services.AddScoped<ContactsService>();
 builder.Services.AddScoped<DbViewService>();
 builder.Services.AddScoped<ApiJsonService>();
 builder.Services.AddScoped<PdfService>();
+// 插件任务处理器目录为单例：PluginRuntimeService 加载/卸载插件时登记/移除插件任务处理器，
+// 供 TaskHandlerRegistry 合并到定时任务与后台任务的处理器列表。
+builder.Services.AddSingleton<PluginTaskHandlerCatalog>();
 builder.Services.AddSingleton<PluginRuntimeService>();
 builder.Services.AddScoped<DataScopeService>();
 builder.Services.AddScoped<UserService>();
@@ -320,6 +323,16 @@ builder.Services.AddScoped<ITaskHandler, CleanupFinishedTasksHandler>();
 builder.Services.AddScoped<ITaskHandler, SimulateErrorTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, SendEmailTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, SendEmailTemplateTaskHandler>();
+// 配置化通用任务处理器：HTTP 请求、SQL 执行、多步骤编排与插件动作调用，配合字段 Schema 实现无代码配置。
+builder.Services.AddScoped<ITaskHandler, HttpRequestTaskHandler>();
+builder.Services.AddScoped<ITaskHandler, SqlTaskHandler>();
+builder.Services.AddScoped<ITaskHandler, WorkflowTaskHandler>();
+builder.Services.AddScoped<ITaskHandler, PluginTaskHandler>();
+// 任务处理器注册表、权限/参数守卫与运行支撑服务（安全开关、密钥解析）均为 Scoped，跟随请求或任务作用域。
+builder.Services.AddScoped<TaskHandlerRegistry>();
+builder.Services.AddScoped<TaskHandlerGuardService>();
+builder.Services.AddScoped<JobSecuritySettingsService>();
+builder.Services.AddScoped<TaskSecretService>();
 builder.Services.AddScoped<BackgroundTaskService>();
 builder.Services.AddScoped<JobService>();
 // 托管后台服务随应用宿主启动/优雅停止：任务队列消费者、定时任务调度、RabbitMQ 与 MQTT 消费者。
