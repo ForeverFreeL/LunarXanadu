@@ -83,6 +83,7 @@ node scripts/check-code-comments.cjs
 - [ ] 新增接口/表/功能已同步 `docs/03`、`docs/07`、`docs/08`、`docs/10` 等文档
 - [ ] 已执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/full-regression.ps1` 且全部通过
 - [ ] 未提交未授权 `launchSettings.json` 变更
+- [ ] Git 提交信息使用中文描述本次改动内容，禁止使用英文提交信息或英文类型前缀
 
 ## 4. 技术与回归基线
 
