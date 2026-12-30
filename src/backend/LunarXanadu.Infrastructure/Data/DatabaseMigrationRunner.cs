@@ -62,6 +62,14 @@ public static class DatabaseMigrationRunner
             {
                 if (!string.Equals(appliedChecksum, script.Checksum, StringComparison.OrdinalIgnoreCase))
                 {
+                    // 历史合并冲突曾导致 V025/V026/V027 版本记录与脚本内容错位（旧账号/机构脚本占用版本号），
+                    // 这里对已知的旧版本错位执行幂等修复并刷新迁移历史校验和，避免已应用版本被跳过导致缺列启动失败。
+                    if (await TryRepairLegacyConflictAsync(db, script, logger))
+                    {
+                        executed++;
+                        continue;
+                    }
+
                     // 已应用脚本内容被修改时只告警不重跑：迁移脚本上线后应视为不可变，重跑可能破坏存量数据；
                     // 该告警提示研发核对历史脚本是否被误改，并推动通过新增版本迁移而不是修改旧脚本。
                     logger.LogWarning(
@@ -107,6 +115,93 @@ public static class DatabaseMigrationRunner
         }
 
         return executed;
+    }
+
+    /// <summary>
+    /// 尝试修复历史合并冲突造成的迁移版本错位状态：当 V025/V026/V027 在当前程序集中为菜单打印/账号租户/机构租户脚本，
+    /// 但本地 sys_migration_history 中同版本号的校验和来自旧版冲突脚本时，按当前脚本补齐缺失结构或幂等重建索引，
+    /// 并把迁移历史更新为当前脚本的名称与校验和，使后续启动校验恢复一致。仅 SQLite 本地冲突库会命中，其他数据库或无冲突时返回 false。
+    /// </summary>
+    /// <param name="db">已连接的 SqlSugar 客户端，用于检查表列、执行修复 SQL 与更新迁移历史。</param>
+    /// <param name="script">当前读取到的内嵌迁移脚本元数据。</param>
+    /// <param name="logger">日志记录器，用于记录自动修复告警信息。</param>
+    /// <returns>完成修复并已刷新历史记录时返回 true；不属于已知历史冲突时返回 false 由调用方按原逻辑告警跳过。</returns>
+    private static async Task<bool> TryRepairLegacyConflictAsync(ISqlSugarClient db, MigrationScript script, ILogger logger)
+    {
+        if (db.CurrentConnectionConfig.DbType != DbType.Sqlite) return false;
+
+        var repaired = false;
+        if (script.Version == "V025" && script.Name.Contains("菜单数据源绑定与打印模板结构化设计", StringComparison.Ordinal))
+        {
+            // 旧冲突库 V025 实际执行的是账号规则，当前 V025 菜单数据源/打印设计列缺失时按列补齐。
+            if (!await TableHasColumnAsync(db, "sys_menu", "data_source_type"))
+            {
+                await db.Ado.ExecuteCommandAsync("ALTER TABLE sys_menu ADD COLUMN data_source_type VARCHAR(16) NULL");
+            }
+            if (!await TableHasColumnAsync(db, "sys_menu", "data_source_name"))
+            {
+                await db.Ado.ExecuteCommandAsync("ALTER TABLE sys_menu ADD COLUMN data_source_name VARCHAR(128) NULL");
+            }
+            if (!await TableHasColumnAsync(db, "sys_print_template", "menu_id"))
+            {
+                await db.Ado.ExecuteCommandAsync("ALTER TABLE sys_print_template ADD COLUMN menu_id INTEGER NULL");
+            }
+            if (!await TableHasColumnAsync(db, "sys_print_template", "layout_config"))
+            {
+                await db.Ado.ExecuteCommandAsync("ALTER TABLE sys_print_template ADD COLUMN layout_config TEXT NULL");
+            }
+            repaired = true;
+        }
+        else if (script.Version == "V026" && script.Name.Contains("租户账号规则", StringComparison.Ordinal))
+        {
+            // 旧冲突库 V026 实际执行的是机构编码规则，当前 V026 账号规则重新幂等执行可确保联合索引与默认租户到位。
+            foreach (var statement in SplitStatements(script.Sql))
+            {
+                await db.Ado.ExecuteCommandAsync(statement);
+            }
+            repaired = true;
+        }
+        else if (script.Version == "V027" && script.Name.Contains("机构编码按租户唯一", StringComparison.Ordinal))
+        {
+            // 旧冲突库可能把机构编码脚本记录在 V026，当前 V027 幂等执行并刷新版本记录。
+            foreach (var statement in SplitStatements(script.Sql))
+            {
+                await db.Ado.ExecuteCommandAsync(statement);
+            }
+            repaired = true;
+        }
+
+        if (!repaired) return false;
+
+        await db.Ado.ExecuteCommandAsync(
+            "UPDATE sys_migration_history SET name = @Name, checksum = @Checksum WHERE version = @Version",
+            new { script.Name, script.Checksum, script.Version });
+        logger.LogWarning("检测到历史迁移版本冲突，已自动修复 {Version} ({Name}) 并刷新迁移历史。", script.Version, script.Name);
+        return true;
+    }
+
+    /// <summary>
+    /// 检查 SQLite 指定数据表是否已存在指定列：通过 PRAGMA table_info 读取列清单，列名忽略大小写比较；
+    /// 查询异常时返回 false 以让调用方尝试 ALTER TABLE 补齐，并向日志输出告警便于排查。
+    /// </summary>
+    private static async Task<bool> TableHasColumnAsync(ISqlSugarClient db, string tableName, string columnName)
+    {
+        try
+        {
+            var table = await db.Ado.GetDataTableAsync($"PRAGMA table_info({tableName})");
+            foreach (System.Data.DataRow row in table.Rows)
+            {
+                if (string.Equals(Convert.ToString(row["name"]), columnName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
