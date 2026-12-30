@@ -166,6 +166,40 @@ public class MenuCodeRuleService
     }
 
     /// <summary>
+    /// 按数据表与目标字段查询已启用的编码规则配置：用于角色等业务表单在打开弹窗时判断该编码字段是否由规则自动生成，
+    /// 若存在多个页面菜单绑定同一数据表与字段，取主键最小的启用页面菜单作为规则来源。
+    /// </summary>
+    public async Task<CodeRuleConfigDto> GetRuleConfigAsync(string tableName, string fieldName)
+    {
+        var table = tableName?.Trim() ?? string.Empty;
+        var field = fieldName?.Trim() ?? string.Empty;
+        var menu = await FindRuleMenuAsync(table, field);
+        return new CodeRuleConfigDto
+        {
+            Configured = menu is not null,
+            TableName = table,
+            FieldName = field,
+            Rule = menu?.CodeRule ?? string.Empty
+        };
+    }
+
+    /// <summary>
+    /// 按数据表与目标字段查找启用的编码规则并生成编码：业务服务在新增业务数据时调用，
+    /// 未配置对应编码规则时返回 null，由调用方沿用原请求编码或自行校验必填。
+    /// </summary>
+    public async Task<CodeRuleGenerateDto?> GenerateByTableAsync(string tableName, string fieldName, CodeRuleGenerateRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var menu = await FindRuleMenuAsync(tableName?.Trim() ?? string.Empty, fieldName?.Trim() ?? string.Empty);
+        if (menu is null)
+        {
+            return null;
+        }
+
+        return await GenerateForMenuAsync(menu, request);
+    }
+
+    /// <summary>
     /// 按菜单配置的编码规则生成业务数据编码：编辑场景（IsEdit=true）直接原样返回现有编码且不占用流水号；
     /// 新增场景（IsEdit=false）读取菜单绑定的数据表与规则，渲染字段/日期/流水号占位符并原子递增当日流水号。
     /// </summary>
@@ -176,7 +210,34 @@ public class MenuCodeRuleService
             .Where(x => x.Id == menuId && !x.IsDeleted)
             .FirstAsync()
             ?? throw new BusinessException("菜单不存在", 404);
+        return await GenerateForMenuAsync(menu, request);
+    }
 
+    /// <summary>
+    /// 查找数据表与字段对应的启用页面菜单编码规则：仅匹配启用且未删除的页面菜单，
+    /// 按菜单主键升序取第一条，避免同一数据表配置多条规则时行为不确定。
+    /// </summary>
+    private async Task<SysMenu?> FindRuleMenuAsync(string tableName, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(tableName) || string.IsNullOrWhiteSpace(fieldName))
+        {
+            return null;
+        }
+
+        return await _db.Queryable<SysMenu>()
+            .Where(x => !x.IsDeleted && x.Status == 1 && x.Type == 2)
+            .Where(x => x.CodeTable == tableName && x.CodeField == fieldName)
+            .Where(x => x.CodeRule != null && x.CodeRule != "")
+            .OrderBy(x => x.Id, OrderByType.Asc)
+            .FirstAsync();
+    }
+
+    /// <summary>
+    /// 针对指定菜单渲染或保留编码：编辑场景直接返回调用方传入的原编码且不递增流水号；
+    /// 新增场景校验表字段与规则模板，渲染占位符并在存在流水号占位符时原子递增当日流水号后返回新编码。
+    /// </summary>
+    private async Task<CodeRuleGenerateDto> GenerateForMenuAsync(SysMenu menu, CodeRuleGenerateRequest request)
+    {
         if (request.IsEdit)
         {
             // 编辑数据时编码保持不变，不校验模板也不递增流水号，避免修改操作改变已有业务编码
@@ -208,7 +269,7 @@ public class MenuCodeRuleService
         var hasSequence = TokenRegex.Matches(menu.CodeRule)
             .Any(match => TryParseSequenceWidth(match.Groups[1].Value.Trim(), out _));
         var sequence = hasSequence
-            ? await NextSequenceAsync(menuId, now.ToString("yyyyMMdd", CultureInfo.InvariantCulture))
+            ? await NextSequenceAsync(menu.Id, now.ToString("yyyyMMdd", CultureInfo.InvariantCulture))
             : 1;
         var code = RenderRule(menu.CodeRule, columnNames, ToCaseInsensitiveValues(request.FieldValues), now, sequence, string.Empty);
         return new CodeRuleGenerateDto

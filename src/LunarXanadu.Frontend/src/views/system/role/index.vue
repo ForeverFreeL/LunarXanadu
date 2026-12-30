@@ -91,9 +91,24 @@
       destroy-on-close
       @ok="handleSave"
     >
-      <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
+      <a-form ref="formRef" :model="form" :rules="formRules" layout="vertical">
         <a-form-item label="角色编码" name="code">
-          <a-input v-model:value="form.code" :disabled="modal.mode === 'edit' && modal.isSuperAdminRole" placeholder="例如 operator" />
+          <a-input
+            v-model:value="form.code"
+            :disabled="codeRuleConfig.configured || (modal.mode === 'edit' && modal.isSuperAdminRole)"
+            :placeholder="
+              codeRuleConfig.configured
+                ? modal.mode === 'edit'
+                  ? '已配置编码规则，编辑时编码不可修改'
+                  : '保存时按编码规则自动生成'
+                : '例如 operator'
+            "
+            data-testid="role-code-input"
+          />
+          <!-- 已配置编码规则时展示规则说明，帮助用户理解编码由规则生成且编辑时保持不变 -->
+          <div v-if="codeRuleConfig.configured" class="code-rule-tip" data-testid="role-code-rule-tip">
+            编码规则：<code>{{ codeRuleConfig.rule }}</code>；新增角色保存时自动生成，编辑角色时不可修改。
+          </div>
         </a-form-item>
         <a-form-item label="角色名称" name="name">
           <a-input v-model:value="form.name" placeholder="请输入角色名称" />
@@ -164,6 +179,7 @@ import {
   assignRoleMenus,
   createRole,
   deleteRole,
+  getMenuCodeRuleConfig,
   getMenuTree,
   getOrgTree,
   getRole,
@@ -241,14 +257,23 @@ const formRef = ref();
 const emptyForm = () => ({ code: '', name: '', sort: 0, status: 1, dataScope: 1, dataScopeOrgIds: [], remark: '' });
 // 角色新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
-// 校验规则：角色编码必填并限制 2-64 位字母、数字、下划线、冒号或短横线；角色名称必填
-const rules = {
-  code: [
-    //{ required: true, message: '请输入角色编码' },
-    { pattern: /^[a-zA-Z0-9_:-]{2,64}$/, message: '2-64 位字母、数字、下划线、冒号或短横线' },
-  ],
+// 角色编码自动生成配置：configured 为 true 表示 sys_role.code 已配置菜单编码规则，rule 保存规则模板用于界面提示
+const codeRuleConfig = reactive({
+  loaded: false,
+  loading: false,
+  configured: false,
+  rule: '',
+});
+// 表单校验规则：已配置编码规则时角色编码由后端生成无需前端校验；未配置时要求必填并匹配 2-64 位编码格式
+const formRules = computed(() => ({
+  code: codeRuleConfig.configured
+    ? []
+    : [
+        { required: true, message: '请输入角色编码' },
+        { pattern: /^[a-zA-Z0-9_:-]{2,64}$/, message: '2-64 位字母、数字、下划线、冒号或短横线' },
+      ],
   name: [{ required: true, message: '请输入角色名称' }],
-};
+}));
 
 // 分配菜单弹窗状态：open 显隐、loading 菜单树加载遮罩、saving 保存中标记、roleId/roleName 记录目标角色
 const assignModal = reactive({ open: false, loading: false, saving: false, roleId: null, roleName: '' });
@@ -356,8 +381,25 @@ function handleReset() {
   loadData();
 }
 
+// 加载角色编码自动生成配置：仅首次或尚未加载成功时请求后端，失败时按未配置编码规则处理，不影响角色列表
+async function loadCodeRuleConfig() {
+  if (codeRuleConfig.loaded || codeRuleConfig.loading) return;
+  codeRuleConfig.loading = true;
+  try {
+    const config = await getMenuCodeRuleConfig('sys_role', 'code');
+    codeRuleConfig.configured = !!config?.configured;
+    codeRuleConfig.rule = config?.rule || '';
+    codeRuleConfig.loaded = true;
+  } catch {
+    // 错误提示由拦截器处理，配置读取失败时退回手动输入角色编码
+  } finally {
+    codeRuleConfig.loading = false;
+  }
+}
+
 // 以默认空白表单打开新增角色弹窗，并清除超级管理员标记与编辑目标 ID
-function openCreate() {
+async function openCreate() {
+  await loadCodeRuleConfig();
   modal.mode = 'create';
   modal.editingId = null;
   modal.isSuperAdminRole = false;
@@ -367,6 +409,7 @@ function openCreate() {
 
 // 打开编辑角色弹窗：优先请求角色详情回填完整字段，失败时退回列表行数据，并识别 super_admin 以锁定编码
 async function openEdit(record) {
+  await loadCodeRuleConfig();
   let detail = record;
   try {
     // 先按 ID 获取角色详情，确保拿到 dataScopeOrgIds 等列表未返回字段；失败时静默退回列表行数据
@@ -399,9 +442,9 @@ async function handleSave() {
   }
 
   modal.saving = true;
-  // 组装提交数据：仅当数据范围为自定义(5)时提交自定义机构 ID，其余范围清空该数组
+  // 组装提交数据：编码规则启用时新增传空编码由后端生成、编辑保持原编码；未启用时提交手动输入编码
   const payload = {
-    code: form.code.trim(),
+    code: codeRuleConfig.configured ? (modal.mode === 'edit' ? form.code.trim() : '') : form.code.trim(),
     name: form.name.trim(),
     sort: form.sort || 0,
     status: form.status,
@@ -490,9 +533,26 @@ async function handleAssignSave() {
   }
 }
 
-// 页面挂载后先加载机构树（角色自定义数据范围依赖），再加载角色列表
+// 页面挂载后加载角色编码规则配置与机构树（角色自定义数据范围依赖），再加载角色列表
 onMounted(async () => {
+  await loadCodeRuleConfig();
   await loadOrgs();
   await loadData();
 });
 </script>
+
+<style scoped>
+/* 角色编码规则提示：禁用编码输入框时在下方说明规则内容与新增/编辑行为，避免用户疑惑为何不能输入 */
+.code-rule-tip {
+  margin-top: 6px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  font-size: 12px;
+  line-height: 1.5;
+}
+.code-rule-tip code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(22, 119, 255, 0.08);
+  color: #1677ff;
+}
+</style>

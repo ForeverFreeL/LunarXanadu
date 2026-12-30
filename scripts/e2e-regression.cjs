@@ -283,6 +283,96 @@ async function clickRowAction(page, anchorRow, action) {
   await page.goto(`${frontendUrl}/system/role`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
 
+  // 角色编码规则：为角色管理菜单配置 sys_role.code 规则，验证新增时编码输入框禁用并由后端自动生成编码
+  const roleCodeRuleConfigured = await page.evaluate(async ({ baseApi }) => {
+    const token = localStorage.getItem('lunarxanadu_access_token');
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const treeRes = await fetch(`${baseApi}/api/system/menus/tree?includeButtons=false`, { headers }).then((res) => res.json());
+    const findMenu = (nodes) => {
+      for (const node of nodes || []) {
+        if (node.path === '/system/role') return node;
+        const found = findMenu(node.children);
+        if (found) return found;
+      }
+      return null;
+    };
+    const node = findMenu(treeRes?.data || []);
+    if (!node) return false;
+    const res = await fetch(`${baseApi}/api/system/menus/${node.id}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        parentId: node.parentId,
+        name: node.name,
+        type: node.type,
+        path: node.path,
+        component: node.component,
+        permissionCode: node.permissionCode,
+        icon: node.icon,
+        sort: node.sort,
+        visible: node.visible,
+        keepAlive: node.keepAlive,
+        isExternal: node.isExternal,
+        status: node.status,
+        remark: node.remark,
+        codeTable: 'sys_role',
+        codeField: 'code',
+        codeFields: ['code'],
+        codeRule: '{yyyyMMdd}{seq:4}',
+      }),
+    }).then((r) => r.json());
+    return res?.code === 200;
+  }, { baseApi: apiUrl });
+  check(roleCodeRuleConfigured, 'role menu code rule configured');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: /新增角色/ }).first().click();
+  await page.locator('.ant-modal:visible').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(300);
+  const roleCodeInput = page.locator('[data-testid="role-code-input"]');
+  check(
+    await roleCodeInput.isDisabled() && (await page.locator('[data-testid="role-code-rule-tip"]').count()) === 1,
+    'role code input disabled by code rule',
+  );
+  await page.locator('.ant-modal:visible input').nth(1).fill('E2E 自动编码角色');
+  await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+  await page.waitForTimeout(900);
+  const roleRow = page.locator('tbody tr', { hasText: 'E2E 自动编码角色' }).first();
+  const roleRowText = (await roleRow.count()) > 0 ? await roleRow.innerText() : '';
+  const generatedRoleCodeMatch = roleRowText.match(/\d{12}/);
+  check(!!generatedRoleCodeMatch, 'role created with auto generated code');
+  // 编辑角色时编码保持不变：接口传入不同编码后仍应保留原自动生成编码，并在验证后删除临时角色
+  const roleCodeUnchanged = await page.evaluate(async ({ baseApi, roleName, code }) => {
+    const token = localStorage.getItem('lunarxanadu_access_token');
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const listRes = await fetch(
+      `${baseApi}/api/system/roles?pageIndex=1&pageSize=10&keyword=${encodeURIComponent(roleName)}`,
+      { headers },
+    ).then((res) => res.json());
+    const role = (listRes?.data?.items || []).find((item) => item.name === roleName);
+    if (!role) return false;
+    const updateRes = await fetch(`${baseApi}/api/system/roles/${role.id}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        code: 'hacked_code',
+        name: roleName,
+        sort: role.sort,
+        status: 1,
+        dataScope: 1,
+        dataScopeOrgIds: [],
+        remark: null,
+      }),
+    }).then((res) => res.json());
+    if (updateRes?.code !== 200) return false;
+    const detailRes = await fetch(`${baseApi}/api/system/roles/${role.id}`, { headers }).then((res) => res.json());
+    await fetch(`${baseApi}/api/system/roles/${role.id}`, { method: 'DELETE', headers });
+    return detailRes?.data?.code === code;
+  }, { baseApi: apiUrl, roleName: 'E2E 自动编码角色', code: generatedRoleCodeMatch ? generatedRoleCodeMatch[0] : '' });
+  check(roleCodeUnchanged, 'role code unchanged on edit');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+
   // vxe 表格工具栏：验证业务表格统一具备刷新、导入、导出、打印、放大与列设置按钮
   const roleToolbar = page.locator('.app-data-table .vxe-toolbar').first();
   const roleToolTitles = await roleToolbar

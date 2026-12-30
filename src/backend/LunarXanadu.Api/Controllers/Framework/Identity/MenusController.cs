@@ -133,6 +133,14 @@ public class MenusController : ControllerBase
         => ApiResult<List<CodeGenColumnDto>>.Ok(await _codeRuleService.GetColumnsAsync(tableName));
 
     /// <summary>
+    /// 按数据表与目标字段查询编码规则配置：供角色管理等业务表单打开新增/编辑弹窗时判断当前编码字段是否启用自动生成，
+    /// 已配置时新增由后端生成编码、编辑时保持编码不变。所有登录用户可访问。
+    /// </summary>
+    [HttpGet("code-rule/config")]
+    public async Task<ApiResult<CodeRuleConfigDto>> GetCodeRuleConfig([FromQuery] string tableName, [FromQuery] string fieldName)
+        => ApiResult<CodeRuleConfigDto>.Ok(await _codeRuleService.GetRuleConfigAsync(tableName, fieldName));
+
+    /// <summary>
     /// 预览编码规则：校验数据表、规则占位符合法性并渲染编码示例时不占用真实流水号，
     /// 供菜单编辑弹窗“测试生成”按钮实时校验规则格式。要求具备菜单列表查看权限。
     /// </summary>

@@ -135,6 +135,7 @@
 | DELETE | `/{id}` | `system:menu:delete` | 删除菜单（存在下级目录/页面禁止）；页面内嵌按钮随页面级联软删除并清理角色菜单授权 |
 | GET | `/code-rule/tables` | `system:menu:list` | 查询编码规则可选数据表清单（表名、字段数、实体名建议），供菜单编辑弹窗选择绑定数据表 |
 | GET | `/code-rule/columns/{tableName}` | `system:menu:list` | 查询指定数据表字段元数据，供选择目标编码字段与规则参与字段 |
+| GET | `/code-rule/config?tableName=&fieldName=` | 登录 | 查询数据表与目标字段是否配置编码规则及规则模板，供角色等业务表单判断编码字段是否禁用输入并由后端自动生成 |
 | POST | `/code-rule/preview` | `system:menu:list` | 按数据表、规则模板与示例字段值预览编码示例并校验占位符合法性，不占用真实流水号 |
 | POST | `/{id}/code-rule/generate` | 登录 | 按菜单配置编码规则生成业务数据编码：新增时生成并递增每日流水号，`isEdit=true` 时原样返回 `currentCode` 不重新生成 |
 

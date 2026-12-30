@@ -144,6 +144,13 @@ export const getMenuCodeRuleColumns = (tableName) => http.get(`/system/menus/cod
  */
 export const previewMenuCodeRule = (data) => http.post('/system/menus/code-rule/preview', data);
 /**
+ * 查询指定数据表与目标字段是否配置了编码规则，供业务表单判断编码输入是否应禁用并由后端自动生成。
+ * @param {string} tableName 数据表名
+ * @param {string} fieldName 目标编码字段名
+ */
+export const getMenuCodeRuleConfig = (tableName, fieldName) =>
+  http.get('/system/menus/code-rule/config', { params: { tableName, fieldName } });
+/**
  * 按菜单配置的编码规则生成业务数据编码：新增生成并递增流水号，编辑原样返回现有编码。
  * @param {string|number} id 菜单 ID
  * @param {object} data { fieldValues, isEdit, currentCode }

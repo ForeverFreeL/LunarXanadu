@@ -4,6 +4,7 @@
 //           与自定义数据范围机构绑定（SysRoleDataScopeOrg），并保护超级管理员角色不被改名、禁用或删除；
 //           角色或菜单绑定变化后统一清理全部用户的权限缓存。
 // ------------------------------------------------------------
+using System.Text.RegularExpressions;
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Common;
@@ -27,13 +28,20 @@ public class RoleService
     /// <summary>权限服务，用于在角色变更后清理权限缓存（perm:user:* 前缀），保证授权立即生效。</summary>
     private readonly PermissionService _permissionService;
 
+    /// <summary>菜单编码规则服务：用于查询 sys_role.code 是否配置自动编码并在新增时生成角色编码。</summary>
+    private readonly MenuCodeRuleService _menuCodeRuleService;
+
+    /// <summary>角色编码格式正则：仅允许 2-64 位字母、数字、下划线、冒号或短横线。</summary>
+    private static readonly Regex RoleCodeRegex = new("^[a-zA-Z0-9_:-]{2,64}$", RegexOptions.Compiled);
+
     /// <summary>
-    /// 注入数据库访问客户端与权限服务；权限服务仅用于缓存失效，不参与角色数据持久化。
+    /// 注入数据库访问客户端、权限服务与菜单编码规则服务；权限服务用于缓存失效，编码规则服务用于角色编码自动生成。
     /// </summary>
-    public RoleService(ISqlSugarClient db, PermissionService permissionService)
+    public RoleService(ISqlSugarClient db, PermissionService permissionService, MenuCodeRuleService menuCodeRuleService)
     {
         _db = db;
         _permissionService = permissionService;
+        _menuCodeRuleService = menuCodeRuleService;
     }
 
     /// <summary>
@@ -106,7 +114,19 @@ public class RoleService
     /// </summary>
     public async Task<long> CreateAsync(CreateRoleRequest request, string currentAccount)
     {
-        var code = request.Code.Trim();
+        // 角色管理菜单若配置了 sys_role.code 编码规则，则新增时按规则自动生成编码（即使请求携带编码也以规则结果为准）
+        var code = request.Code?.Trim() ?? string.Empty;
+        var generated = await _menuCodeRuleService.GenerateByTableAsync("sys_role", "code", new CodeRuleGenerateRequest
+        {
+            FieldValues = BuildRoleRuleFieldValues(request),
+            IsEdit = false
+        });
+        if (generated is not null)
+        {
+            code = generated.Code.Trim();
+        }
+
+        EnsureRoleCodeValid(code);
         var exists = await _db.Queryable<SysRole>().AnyAsync(x => x.Code == code);
         if (exists)
         {
@@ -147,7 +167,10 @@ public class RoleService
     public async Task UpdateAsync(long id, UpdateRoleRequest request, string currentAccount)
     {
         var role = await GetEntityAsync(id);
-        var code = request.Code.Trim();
+        // 角色管理菜单配置了 sys_role.code 编码规则时，编辑角色不修改编码，直接沿用数据库中的原编码
+        var ruleConfig = await _menuCodeRuleService.GetRuleConfigAsync("sys_role", "code");
+        var code = ruleConfig.Configured ? role.Code : (request.Code?.Trim() ?? string.Empty);
+        EnsureRoleCodeValid(code);
 
         // 超级管理员角色是系统最高权限兜底，禁止通过改名或禁用使其失效
         if (role.Code == RoleCodes.SuperAdmin)
@@ -265,6 +288,40 @@ public class RoleService
         });
 
         await _permissionService.InvalidateAllAsync();
+    }
+
+    /// <summary>
+    /// 构造角色编码规则生成时使用的字段值映射，键使用 sys_role 表真实列名，
+    /// 支持规则模板通过 {name}、{sort}、{status}、{data_scope}、{remark} 等占位符引用新增表单字段。
+    /// </summary>
+    private static Dictionary<string, string?> BuildRoleRuleFieldValues(CreateRoleRequest request)
+    {
+        return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["code"] = request.Code?.Trim(),
+            ["name"] = request.Name?.Trim(),
+            ["sort"] = request.Sort.ToString(),
+            ["status"] = request.Status.ToString(),
+            ["data_scope"] = request.DataScope.ToString(),
+            ["remark"] = request.Remark?.Trim()
+        };
+    }
+
+    /// <summary>
+    /// 校验角色编码非空且符合 2-64 位字母、数字、下划线、冒号或短横线格式；
+    /// 在自动编码生成之后执行，防止自定义规则输出非法或过长编码写入角色表。
+    /// </summary>
+    private static void EnsureRoleCodeValid(string code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            throw new BusinessException("角色编码不能为空");
+        }
+
+        if (!RoleCodeRegex.IsMatch(code))
+        {
+            throw new BusinessException("角色编码需为 2-64 位字母、数字、下划线、冒号或短横线");
+        }
     }
 
     /// <summary>

@@ -365,10 +365,9 @@ public class RoleDto
 public class CreateRoleRequest
 {
     /// <summary>
-    /// 角色编码，必填，需匹配 ^[a-zA-Z0-9_:-]{2,64}$（2-64 位字母、数字、下划线、冒号或短横线），保存时去除首尾空白，全局唯一，重复返回 409。
+    /// 角色编码：未配置编码规则时必填且需匹配 ^[a-zA-Z0-9_:-]{2,64}$（2-64 位字母、数字、下划线、冒号或短横线）；
+    /// 当“角色管理”菜单配置了 sys_role.code 的编码规则时可为空，由角色服务在新增时按规则自动生成，编辑时保持原编码不变。
     /// </summary>
-    [Required(ErrorMessage = "角色编码不能为空")]
-    [RegularExpression("^[a-zA-Z0-9_:-]{2,64}$", ErrorMessage = "角色编码需为 2-64 位字母、数字、下划线、冒号或短横线")]
     public string Code { get; set; } = string.Empty;
 
     /// <summary>
@@ -702,6 +701,30 @@ public class CodeRulePreviewDto
     /// 实际解析的规范化数据表名。
     /// </summary>
     public string TableName { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// 按数据表与字段查询编码规则配置的响应模型（GET api/system/menus/code-rule/config）：
+/// 供业务表单判断当前字段是否启用了自动编码，以决定新增时是否禁用输入并在编辑时保持编码不变。
+/// </summary>
+public class CodeRuleConfigDto
+{
+    /// <summary>
+    /// 是否已配置启用的编码规则：true 表示存在启用页面菜单绑定了该数据表与目标字段。
+    /// </summary>
+    public bool Configured { get; set; }
+    /// <summary>
+    /// 查询的数据表名称。
+    /// </summary>
+    public string TableName { get; set; } = string.Empty;
+    /// <summary>
+    /// 查询的目标编码字段名称。
+    /// </summary>
+    public string FieldName { get; set; } = string.Empty;
+    /// <summary>
+    /// 匹配到的编码规则模板，未配置时为空字符串。
+    /// </summary>
+    public string Rule { get; set; } = string.Empty;
 }
 
 /// <summary>
