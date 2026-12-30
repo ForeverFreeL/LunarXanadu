@@ -424,8 +424,8 @@ function handleTreeExpandChange() {
   align-items: center;
 }
 
-/* 覆盖原 Ant 选中行样式：字典类型与代码生成表列表通过 selected-row 类高亮当前选中行 */
+/* 覆盖原 Ant 选中行样式：使用半透明主题色适配亮暗模式，避免暗色模式下出现亮白色块 */
 .app-data-table :deep(.vxe-body--row.selected-row > td) {
-  background: #e6f4ff !important;
+  background: rgba(22, 119, 255, 0.18) !important;
 }
 </style>

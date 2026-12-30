@@ -813,7 +813,7 @@ onMounted(loadData);
   text-align: center;
   border: 1px dashed var(--lx-border, #d9d9d9);
   border-radius: 6px;
-  background: #fff;
+  background: var(--lx-card-bg, #fff);
   cursor: grab;
   font-size: 13px;
 }
@@ -833,7 +833,7 @@ onMounted(loadData);
   margin-bottom: 8px;
   border: 1px solid var(--lx-border, #d9d9d9);
   border-radius: 6px;
-  background: #fff;
+  background: var(--lx-card-bg, #fff);
   cursor: pointer;
 }
 .canvas-field.active {

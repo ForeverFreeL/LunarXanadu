@@ -3,8 +3,8 @@
   模块职责：后台管理系统的基础布局壳，承载侧边栏菜单、顶部工具栏、页面内容区以及全局交互弹层。
   主要功能：
   - 左侧可折叠侧边栏：Logo 返回工作台、SideMenu 渲染后端菜单、点击菜单路由跳转、响应式断点自动收起；
-  - 顶部栏：面包屑、消息中心铃铛（未读数角标 + 消息抽屉）、中英文切换、亮暗主题切换、
-    主题设置面板（主色/侧边栏背景色与文字色/紧凑模式/恢复默认）、超级管理员租户切换、用户菜单（改密/关于/退出）；
+  - 顶部栏：历史打开页面标签栏、顶部菜单搜索、消息中心铃铛（未读数角标 + 消息抽屉）、中英文切换、
+    主题设置面板（暗色模式/主色/侧边栏背景色与文字色/紧凑模式/恢复默认）、超级管理员租户切换、用户菜单（改密/关于/退出）；
   - 内容区 router-view 渲染业务页面；支持按用户配置叠加防截屏水印层；
   - 修改密码弹窗：校验原密码/新密码/确认密码，成功后强制退出重新登录；
   - 消息抽屉：拉取最近 10 条站内消息，支持单条已读、全部已读、跳转消息中心；
@@ -18,7 +18,7 @@
       :trigger="null"
       collapsible
       :width="232"
-      theme="light"
+      :theme="themeStore.isDark ? 'dark' : 'light'"
       class="sider"
       breakpoint="md"
       @breakpoint="onSiderBreakpoint"
@@ -28,7 +28,7 @@
         <span v-if="!collapsed" class="logo-text">LunarXanadu</span>
       </div>
       <a-menu
-        theme="light"
+        :theme="themeStore.isDark ? 'dark' : 'light'"
         mode="inline"
         class="sider-menu"
         :selected-keys="[route.path]"
@@ -47,12 +47,61 @@
             <MenuUnfoldOutlined v-if="collapsed" />
             <MenuFoldOutlined v-else />
           </a-button>
-          <a-breadcrumb>
-            <a-breadcrumb-item>LunarXanadu</a-breadcrumb-item>
-            <a-breadcrumb-item>{{ breadcrumbTitle }}</a-breadcrumb-item>
-          </a-breadcrumb>
+          <!-- 历史打开记录标签栏：记录访问过的页面，支持点击切换与关闭，持久化到本地存储 -->
+          <div class="history-tabs" data-testid="route-history-tabs">
+            <div
+              v-for="tab in historyTabs"
+              :key="tab.path"
+              class="history-tab"
+              :class="{ 'is-active': route.path === tab.path }"
+              :data-testid="`route-history-tab-${tab.path}`"
+              :title="getHistoryTabTitle(tab)"
+              @click="goHistoryTab(tab)"
+            >
+              <span class="history-tab-title">{{ getHistoryTabTitle(tab) }}</span>
+              <CloseOutlined
+                v-if="tab.path !== '/dashboard'"
+                class="history-tab-close"
+                @click.stop="closeHistoryTab(tab)"
+              />
+            </div>
+          </div>
         </div>
         <div class="header-right">
+          <!-- 菜单搜索：输入关键字匹配当前用户可访问的页面菜单，下拉结果点击后在当前页面跳转 -->
+          <div ref="menuSearchBoxRef" class="header-menu-search" data-testid="menu-search-box">
+            <a-input
+              v-model:value="menuSearchKeyword"
+              allow-clear
+              size="small"
+              placeholder="搜索菜单"
+              data-testid="menu-search-input"
+              @focus="menuSearchOpen = true"
+              @input="menuSearchOpen = true"
+            >
+              <template #prefix><SearchOutlined /></template>
+            </a-input>
+            <div
+              v-if="menuSearchOpen && menuSearchKeyword.trim()"
+              class="menu-search-dropdown"
+              data-testid="menu-search-dropdown"
+            >
+              <div v-if="!menuSearchResults.length" class="menu-search-empty">未找到匹配菜单</div>
+              <button
+                v-for="item in menuSearchResults"
+                :key="item.path"
+                type="button"
+                class="menu-search-item"
+                :data-testid="`menu-search-item-${item.path}`"
+                @mousedown.prevent="goMenuSearchResult(item)"
+              >
+                <component :is="resolveIcon(item.icon)" class="menu-search-item-icon" />
+                <span class="menu-search-item-name">{{ getMenuSearchTitle(item) }}</span>
+                <span class="menu-search-item-path">{{ item.path }}</span>
+              </button>
+            </div>
+          </div>
+
           <a-tooltip :title="t('layout.messageCenter', '消息中心')">
             <a-badge
               :count="notificationStore.unreadCount"
@@ -78,13 +127,6 @@
               </a-menu>
             </template>
           </a-dropdown>
-
-          <a-tooltip :title="t('layout.toggleTheme')">
-            <a-button type="text" class="header-icon-btn" data-testid="theme-toggle" @click="themeStore.toggleMode()">
-              <BulbFilled v-if="themeStore.isDark" />
-              <BulbOutlined v-else />
-            </a-button>
-          </a-tooltip>
 
           <a-popover trigger="click" placement="bottomRight">
             <template #content>
@@ -321,20 +363,20 @@
 
 <script setup>
 // 脚本逻辑区：布局壳的响应式状态、权限/租户加载、消息抽屉、主题与语言切换、用户菜单与改密流程。
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import {
   BellOutlined,
   BgColorsOutlined,
-  BulbFilled,
-  BulbOutlined,
+  CloseOutlined,
   GlobalOutlined,
   InfoCircleOutlined,
   KeyOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  SearchOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue';
 import SideMenu from './SideMenu.vue';
@@ -347,6 +389,7 @@ import { TENANT_ID_KEY } from '../api/http';
 import { getTenants } from '../api/operations';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
 import { formatTime } from '../utils/format';
+import { resolveIcon } from '../utils/icons';
 
 // 当前路由对象：用于读取路由 meta 标题与同步菜单选中状态。
 const route = useRoute();
@@ -523,11 +566,12 @@ function stopOnlineHeartbeat() {
   }
 }
 
-// 布局挂载：建立实时通知连接、启动在线心跳、加载租户选项，并检查是否需要强制弹出修改密码框。
+// 布局挂载：建立实时通知连接、启动在线心跳、加载租户选项，并绑定菜单搜索框外部点击关闭监听。
 onMounted(() => {
   notificationStore.connect();
   startOnlineHeartbeat();
   loadTenants();
+  document.addEventListener('click', handleDocumentClick);
   // 登录接口在密码过期/首次登录等场景会写入该标记，这里读取后立即清除，防止刷新后重复弹窗。
   if (localStorage.getItem('lunarxanadu_force_password_change') === '1') {
     localStorage.removeItem('lunarxanadu_force_password_change');
@@ -535,17 +579,186 @@ onMounted(() => {
   }
 });
 
-// 布局卸载：停止在线心跳、断开实时通知长连接，释放网络与重试定时器资源。
+// 布局卸载：停止在线心跳、断开实时通知长连接、移除全局监听，释放网络与重试定时器资源。
 onUnmounted(() => {
   stopOnlineHeartbeat();
   notificationStore.disconnect();
+  document.removeEventListener('click', handleDocumentClick);
 });
 
-// 顶栏面包屑标题：优先按 menu.<当前路径> 国际化翻译，找不到时回退路由 meta.title 或“工作台”。
-const breadcrumbTitle = computed(() => {
-  const fallback = route.meta.title || t('layout.workbench');
-  return localeStore.t(`menu.${route.path}`, fallback);
+// 历史打开页面标签的本地存储键名，刷新或重新进入系统后仍可展示最近访问过的功能页面
+const HISTORY_STORAGE_KEY = 'lunarxanadu_route_history';
+// 历史打开页面标签列表：每项保存 path 与访问时标题，当前激活项由 route.path 计算
+const historyTabs = ref([]);
+// 菜单搜索输入关键字
+const menuSearchKeyword = ref('');
+// 菜单搜索下拉面板是否展开
+const menuSearchOpen = ref(false);
+// 菜单搜索框 DOM 引用：用于判断点击是否发生在搜索框外部以关闭下拉面板
+const menuSearchBoxRef = ref(null);
+
+// 从 localStorage 读取历史打开页面记录，过滤非法结构；存储损坏时安全降级为空数组
+function loadHistoryTabs() {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.path === 'string' && item.path.startsWith('/'))
+      .map((item) => ({ path: item.path, title: typeof item.title === 'string' ? item.title : item.path }))
+      .slice(-20);
+  } catch {
+    return [];
+  }
+}
+
+// 持久化历史打开页面标签列表，限制最多保留最近 20 条
+function saveHistoryTabs() {
+  try {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(historyTabs.value.slice(-20)));
+  } catch {
+    // 隐私模式或配额不足时忽略写入异常
+  }
+}
+
+// 递归按路径查找菜单节点，用于历史标签与菜单搜索展示当前权限下的最新菜单名称与图标
+function findMenuNodeByPath(menus, path) {
+  for (const menu of menus || []) {
+    if (menu.path === path) {
+      return menu;
+    }
+    if (menu.children?.length) {
+      const found = findMenuNodeByPath(menu.children, path);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+// 收集当前用户可访问的页面菜单路径集合，用于过滤历史记录中已无权限的旧标签
+function collectAccessiblePagePaths(menus, result = new Set()) {
+  for (const menu of menus || []) {
+    if (menu.type === 2 && menu.path) {
+      result.add(menu.path);
+    }
+    if (menu.children?.length) {
+      collectAccessiblePagePaths(menu.children, result);
+    }
+  }
+  return result;
+}
+
+// 初始化历史标签：仅保留当前用户仍有权限访问的页面记录，并写入当前路由
+historyTabs.value = loadHistoryTabs().filter((tab) =>
+  collectAccessiblePagePaths(userStore.menus).has(tab.path),
+);
+
+// 根据标签路径计算展示名称：优先按菜单国际化 key 翻译，其次使用菜单原始名称或记录标题
+function getHistoryTabTitle(tab) {
+  const menu = findMenuNodeByPath(userStore.menus, tab.path);
+  const fallback = menu?.name || tab.title || tab.path;
+  return localeStore.t(`menu.${tab.path}`, fallback);
+}
+
+// 记录当前打开页面的历史标签：已存在则更新标题并保留原位，不存在则追加到末尾并持久化
+function addHistoryTab(path) {
+  if (!path || path === '/login' || path === '/404') return;
+  const title = route.meta?.title || path;
+  const existing = historyTabs.value.find((tab) => tab.path === path);
+  if (existing) {
+    existing.title = title;
+  } else {
+    historyTabs.value.push({ path, title });
+    if (historyTabs.value.length > 20) {
+      historyTabs.value = historyTabs.value.slice(-20);
+    }
+  }
+  saveHistoryTabs();
+}
+
+// 点击历史标签在当前页面跳转到对应功能页面
+function goHistoryTab(tab) {
+  if (route.path !== tab.path) {
+    router.push(tab.path);
+  }
+}
+
+// 关闭历史标签：若关闭的是当前页则跳转到相邻标签，全部关闭后回到工作台
+function closeHistoryTab(tab) {
+  const index = historyTabs.value.findIndex((item) => item.path === tab.path);
+  if (index < 0) return;
+  historyTabs.value.splice(index, 1);
+  saveHistoryTabs();
+  if (route.path === tab.path) {
+    const nextTab = historyTabs.value[index] || historyTabs.value[index - 1];
+    router.push(nextTab ? nextTab.path : '/dashboard');
+  }
+}
+
+// 菜单搜索候选列表：拍平当前用户可访问的页面菜单，同时记录祖先目录名称支持按目录名检索
+const searchableMenus = computed(() => {
+  const result = [];
+  const walk = (nodes, ancestors = []) => {
+    for (const node of nodes || []) {
+      if (node.type === 2 && node.path) {
+        result.push({
+          id: node.id,
+          name: node.name,
+          path: node.path,
+          icon: node.icon,
+          ancestors: ancestors.join(' '),
+        });
+      }
+      if (node.children?.length) {
+        walk(node.children, [...ancestors, node.name]);
+      }
+    }
+  };
+  walk(userStore.menus);
+  return result;
 });
+
+// 根据搜索关键字实时过滤匹配菜单：匹配菜单名、路由路径或所属目录名称，最多展示 30 条
+const menuSearchResults = computed(() => {
+  const keyword = menuSearchKeyword.value.trim().toLowerCase();
+  if (!keyword) return [];
+  return searchableMenus.value
+    .filter((item) =>
+      [item.name, item.path, item.ancestors].some((text) => String(text || '').toLowerCase().includes(keyword)),
+    )
+    .slice(0, 30);
+});
+
+// 菜单搜索结果显示名称：优先使用国际化翻译后的菜单名
+function getMenuSearchTitle(item) {
+  return localeStore.t(`menu.${item.path}`, item.name);
+}
+
+// 点击菜单搜索结果：清空搜索关键字并关闭下拉，在当前页面跳转到目标功能路由
+function goMenuSearchResult(item) {
+  menuSearchKeyword.value = '';
+  menuSearchOpen.value = false;
+  router.push(item.path);
+}
+
+// 全局点击监听：点击菜单搜索框以外的区域时收起下拉匹配面板
+function handleDocumentClick(event) {
+  if (menuSearchBoxRef.value && !menuSearchBoxRef.value.contains(event.target)) {
+    menuSearchOpen.value = false;
+  }
+}
+
+// 监听路由变化：将新访问页面追加到历史标签并关闭菜单搜索下拉
+watch(
+  () => route.path,
+  (path) => {
+    addHistoryTab(path);
+    menuSearchOpen.value = false;
+  },
+  { immediate: true },
+);
 
 // 是否启用页面水印：由当前用户资料中的 watermarkEnabled 配置决定。
 const watermarkEnabled = computed(() => !!userStore.userInfo?.watermarkEnabled);
@@ -846,11 +1059,132 @@ async function handleChangePasswordOk() {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1;
+  min-width: 0;
 }
 .header-right {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
+}
+
+/* 历史打开记录标签栏：横向滚动展示已访问页面，隐藏滚动条保持顶部整洁 */
+.history-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding: 0 4px;
+}
+.history-tabs::-webkit-scrollbar {
+  display: none;
+}
+.history-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.65));
+  font-size: 13px;
+  line-height: 30px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+  flex-shrink: 0;
+}
+.history-tab:hover {
+  border-color: rgba(22, 119, 255, 0.4);
+  color: var(--lx-primary);
+}
+.history-tab.is-active {
+  border-color: rgba(22, 119, 255, 0.45);
+  background: rgba(22, 119, 255, 0.12);
+  color: var(--lx-primary);
+  font-weight: 600;
+}
+.history-tab-close {
+  font-size: 11px;
+  border-radius: 50%;
+  padding: 2px;
+  color: inherit;
+  opacity: 0.65;
+}
+.history-tab-close:hover {
+  background: rgba(128, 128, 128, 0.22);
+  opacity: 1;
+}
+
+/* 顶部菜单搜索：输入框相对定位，下拉匹配面板悬浮显示并可滚动 */
+.header-menu-search {
+  position: relative;
+  width: 190px;
+}
+.menu-search-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1200;
+  width: 320px;
+  max-width: 80vw;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+  background: var(--lx-bg-container, #ffffff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+.menu-search-empty {
+  padding: 18px 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  font-size: 13px;
+  text-align: center;
+}
+.menu-search-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-search-item:hover {
+  background: rgba(22, 119, 255, 0.1);
+  color: var(--lx-primary);
+}
+.menu-search-item-icon {
+  flex-shrink: 0;
+  font-size: 15px;
+}
+.menu-search-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-search-item-path {
+  flex-shrink: 0;
+  max-width: 140px;
+  overflow: hidden;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .header-icon-btn {
   color: var(--lx-text);
@@ -963,6 +1297,9 @@ async function handleChangePasswordOk() {
   }
   .header :deep(.ant-tag) {
     display: none;
+  }
+  .header-menu-search {
+    width: 130px;
   }
   .logo {
     padding: 0 12px;

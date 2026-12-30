@@ -269,10 +269,10 @@ function clearIcon() {
   width: 100%;
   min-height: 32px;
   padding: 4px 11px;
-  border: 1px solid #d9d9d9;
+  border: 1px solid var(--lx-border, #d9d9d9);
   border-radius: 6px;
-  background: #ffffff;
-  color: rgba(0, 0, 0, 0.88);
+  background: var(--lx-bg-container, #ffffff);
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
   cursor: pointer;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
@@ -286,8 +286,8 @@ function clearIcon() {
 
 /* 禁用状态降低视觉权重并禁止点击 */
 .icon-picker-trigger.is-disabled {
-  background: rgba(0, 0, 0, 0.04);
-  color: rgba(0, 0, 0, 0.25);
+  background: rgba(128, 128, 128, 0.12);
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.25));
   cursor: not-allowed;
 }
 
@@ -312,19 +312,19 @@ function clearIcon() {
 }
 
 .icon-picker-placeholder {
-  color: rgba(0, 0, 0, 0.25);
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.25));
 }
 
 .icon-picker-suffix {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
   flex-shrink: 0;
 }
 
 .icon-picker-clear {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
 }
 
 .icon-picker-arrow {
@@ -360,7 +360,7 @@ function clearIcon() {
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: rgba(0, 0, 0, 0.75);
+  color: var(--lx-text, rgba(0, 0, 0, 0.75));
   cursor: pointer;
   transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }

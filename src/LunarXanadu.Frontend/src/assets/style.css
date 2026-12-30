@@ -2,6 +2,8 @@
   --lx-primary: #1677ff;
   --lx-bg-layout: #f0f2f5;
   --lx-bg-container: #ffffff;
+  --lx-canvas-bg: #fafafa;
+  --lx-card-bg: #ffffff;
   --lx-text: rgba(0, 0, 0, 0.88);
   --lx-text-secondary: rgba(0, 0, 0, 0.45);
   --lx-border: #f0f0f0;
@@ -13,10 +15,14 @@
 html[data-theme='dark'] {
   --lx-bg-layout: #000000;
   --lx-bg-container: #141414;
+  --lx-canvas-bg: #1f1f1f;
+  --lx-card-bg: #141414;
   --lx-text: rgba(255, 255, 255, 0.85);
-  --lx-text-secondary: rgba(255, 255, 255, 0.45);
+  --lx-text-secondary: rgba(255, 255, 255, 0.55);
   --lx-border: #303030;
   --lx-header-bg: #141414;
+  --lx-sider-bg: #141414;
+  --lx-sider-text: #e6e6e6;
 }
 
 html,

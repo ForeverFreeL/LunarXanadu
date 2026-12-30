@@ -40,6 +40,6 @@ async function handleLogout() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #fff;
+  background: var(--lx-bg-layout, #f0f2f5);
 }
 </style>

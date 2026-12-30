@@ -10,6 +10,7 @@
  */
 import { defineStore } from 'pinia';
 import { theme } from 'ant-design-vue';
+import { VxeUI } from '@vxe-ui/core';
 
 // localStorage 中保存主题偏好 JSON 的键名。
 export const THEME_STORAGE_KEY = 'lunarxanadu_theme_prefs';
@@ -72,6 +73,35 @@ function isValidColor(value) {
 }
 
 /**
+ * 判断十六进制颜色是否属于浅色（按亮度加权值大于 150 判定）。
+ * 用于暗色模式下自动纠正过亮的侧边栏背景或过暗的侧边栏文字，避免出现白底与黑字混杂的割裂界面。
+ * @param {string} value 十六进制颜色值
+ * @returns {boolean} 是否为浅色
+ */
+function isLightColor(value) {
+  if (!isValidColor(value)) {
+    return false;
+  }
+  let hex = value.replace('#', '');
+  if (hex.length === 3) {
+    hex = hex
+      .split('')
+      .map((item) => item + item)
+      .join('');
+  }
+  if (hex.length >= 6) {
+    hex = hex.slice(0, 6);
+  }
+  if (hex.length !== 6) {
+    return false;
+  }
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150;
+}
+
+/**
  * 从 localStorage 读取主题偏好 JSON。
  * 解析失败、非对象或不存在时返回空对象，由后续初始化逻辑回退到默认主题。
  * @returns {object} 主题偏好对象
@@ -92,10 +122,19 @@ const initialMode = initial.mode === 'dark' ? 'dark' : 'light';
 const initialColor = themePresets.some((item) => item.value === initial.color)
   ? initial.color
   : themePresets[0].value;
-const initialSiderColor = isValidColor(initial.siderColor) ? initial.siderColor : DEFAULT_SIDER_COLOR;
-const initialSiderTextColor = isValidColor(initial.siderTextColor)
+let initialSiderColor = isValidColor(initial.siderColor) ? initial.siderColor : DEFAULT_SIDER_COLOR;
+let initialSiderTextColor = isValidColor(initial.siderTextColor)
   ? initial.siderTextColor
   : DEFAULT_SIDER_TEXT_COLOR;
+// 暗色模式启动时纠正历史遗留的浅色侧边栏/深色文字，保证整体暗色界面颜色统一
+if (initialMode === 'dark') {
+  if (isLightColor(initialSiderColor)) {
+    initialSiderColor = '#141414';
+  }
+  if (!isLightColor(initialSiderTextColor)) {
+    initialSiderTextColor = '#e6e6e6';
+  }
+}
 
 export const useThemeStore = defineStore('theme', {
   state: () => ({
@@ -111,7 +150,7 @@ export const useThemeStore = defineStore('theme', {
     compact: initial.compact === true,
   }),
   getters: {
-    // 当前是否处于暗色模式，用于页头主题图标与开关状态展示。
+    // 当前是否处于暗色模式，用于主题设置开关、侧边栏主题与暗色配色联动。
     isDark: (state) => state.mode === 'dark',
     /**
      * 生成传给 a-config-provider 的 Ant Design 主题配置。
@@ -164,14 +203,25 @@ export const useThemeStore = defineStore('theme', {
       document.documentElement.style.setProperty('--lx-sider-bg', this.siderColor);
       document.documentElement.style.setProperty('--lx-sider-text', this.siderTextColor);
       document.documentElement.style.colorScheme = this.mode;
+      // vxe-table 内置暗色主题变量随应用暗色模式同步切换，避免表格、导出导入弹窗等保留亮色白底
+      VxeUI.setTheme(this.mode === 'dark' ? 'dark' : 'light');
       this.persist();
     },
     /**
-     * 设置亮/暗模式，非 'dark' 的入参统一归一化为 'light'，随后立即应用并持久化。
+     * 设置亮/暗模式，非 'dark' 的入参统一归一化为 'light'，随后立即应用并持久化；
+     * 切换到暗色时自动把过亮的侧边栏背景纠正为深色、把过暗的侧边栏文字纠正为浅色，保证整体暗色统一。
      * @param {string} mode 目标模式
      */
     setMode(mode) {
       this.mode = mode === 'dark' ? 'dark' : 'light';
+      if (this.mode === 'dark') {
+        if (isLightColor(this.siderColor)) {
+          this.siderColor = '#141414';
+        }
+        if (!isLightColor(this.siderTextColor)) {
+          this.siderTextColor = '#e6e6e6';
+        }
+      }
       this.apply();
     },
     /**
@@ -199,6 +249,10 @@ export const useThemeStore = defineStore('theme', {
       if (!isValidColor(color)) {
         return;
       }
+      // 暗色模式下禁止把侧边栏改为浅色背景，防止出现白一块黑一块的割裂配色
+      if (this.mode === 'dark' && isLightColor(color)) {
+        return;
+      }
       this.siderColor = color;
       this.apply();
     },
@@ -208,6 +262,10 @@ export const useThemeStore = defineStore('theme', {
      */
     setSiderTextColor(color) {
       if (!isValidColor(color)) {
+        return;
+      }
+      // 暗色模式下侧边栏文字必须保持浅色，确保在深色背景上有足够对比度
+      if (this.mode === 'dark' && !isLightColor(color)) {
         return;
       }
       this.siderTextColor = color;

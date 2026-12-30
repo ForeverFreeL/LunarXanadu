@@ -227,6 +227,22 @@ async function clickRowAction(page, anchorRow, action) {
     check(text.includes(title) && !page.url().endsWith('/404'), `route ${route}`);
   }
 
+  // 顶部历史打开记录标签栏：展示已访问页面记录
+  check(
+    (await page.locator('[data-testid="route-history-tabs"] .history-tab').count()) > 1,
+    'route history tabs show opened pages',
+  );
+  // 顶部菜单搜索：输入关键字显示匹配菜单下拉项，点击后在当前页面跳转
+  await page.locator('[data-testid="menu-search-input"]').fill('用户管理');
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator('[data-testid="menu-search-item-/system/user"]').count()) === 1,
+    'menu search shows matched menu',
+  );
+  await page.locator('[data-testid="menu-search-item-/system/user"]').click();
+  await page.waitForURL('**/system/user', { timeout: 5000 });
+  check(page.url().includes('/system/user'), 'menu search navigates in current page');
+
   await page.goto(`${frontendUrl}/system/position`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
   const positionText = await page.locator('body').innerText();
@@ -577,15 +593,27 @@ async function clickRowAction(page, anchorRow, action) {
   await page.goto(`${frontendUrl}/dashboard`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
   const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  await page.locator('[data-testid="theme-toggle"]').click();
+  await page.locator('[data-testid="theme-settings"]').click();
+  await page.waitForTimeout(350);
+  check((await page.locator('[data-testid="theme-panel"]').count()) === 1, 'theme settings panel opens');
+  await page.locator('[data-testid="theme-dark-switch"]').click();
   await page.waitForTimeout(400);
   const darkMode = await page.evaluate(() => document.documentElement.dataset.theme);
   const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   check(darkMode === 'dark' && darkBg !== lightBg, 'dark mode toggle applies dark theme', `${lightBg} -> ${darkBg}`);
-
-  await page.locator('[data-testid="theme-settings"]').click();
-  await page.waitForTimeout(350);
-  check((await page.locator('[data-testid="theme-panel"]').count()) === 1, 'theme settings panel opens');
+  // 顶部独立亮暗切换图标已移除；暗色模式同步切换 vxe 暗色变量且侧边栏保持深色
+  const darkThemeConsistency = await page.evaluate(() => ({
+    headerToggleCount: document.querySelectorAll('[data-testid="theme-toggle"]').length,
+    vxeTheme: document.documentElement.getAttribute('data-vxe-ui-theme'),
+  }));
+  const darkSiderBg = await page.locator('.sider').evaluate((el) => getComputedStyle(el).backgroundColor);
+  check(
+    darkThemeConsistency.headerToggleCount === 0 &&
+      darkThemeConsistency.vxeTheme === 'dark' &&
+      darkSiderBg !== 'rgb(255, 255, 255)',
+    'dark mode applies dark sidebar and vxe theme',
+    `${darkThemeConsistency.headerToggleCount}/${darkThemeConsistency.vxeTheme}/${darkSiderBg}`,
+  );
   check(
     (await page.locator('[data-testid^="theme-color-"]').count()) >= 12,
     'theme preset palette expanded',
