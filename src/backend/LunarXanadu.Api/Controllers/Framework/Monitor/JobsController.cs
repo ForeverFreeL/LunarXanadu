@@ -56,8 +56,8 @@ public class JobsController : ControllerBase
     /// </summary>
     [HttpGet("handlers")]
     [Permission(PermissionCodes.Job.List)]
-    public ApiResult<List<TaskHandlerDto>> GetHandlers()
-        => ApiResult<List<TaskHandlerDto>>.Ok(_jobService.GetHandlers());
+    public async Task<ApiResult<List<TaskHandlerDto>>> GetHandlers()
+        => ApiResult<List<TaskHandlerDto>>.Ok(await _jobService.GetHandlersAsync());
 
     /// <summary>
     /// 校验 Cron 表达式并预览未来执行时间。request.Cron 为待验证的 Cron 表达式；

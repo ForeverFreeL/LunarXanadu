@@ -50,6 +50,10 @@
             <template #icon><PlusOutlined /></template>
             新增任务
           </a-button>
+          <a-button v-if="can('system:job:list')" data-testid="job-handler-manage" @click="openHandlerManager">
+            <template #icon><SettingOutlined /></template>
+            处理器管理
+          </a-button>
         </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
@@ -95,7 +99,9 @@
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增定时任务' : '编辑定时任务'"
       :confirm-loading="modal.saving"
-      :width="700"
+      :width="980"
+      centered
+      :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
       destroy-on-close
       @ok="handleSave"
     >
@@ -108,10 +114,18 @@
           </a-col>
           <a-col :span="12">
             <a-form-item label="任务处理器" name="handler">
-              <a-select v-model:value="form.handler" :options="handlerOptions" data-testid="job-handler" @change="handleHandlerChange" />
+              <a-select
+                v-model:value="form.handler"
+                show-search
+                option-filter-prop="label"
+                :options="handlerOptions"
+                data-testid="job-handler"
+                @change="handleHandlerChange"
+              />
               <!-- 展示当前处理器的分类与风险等级提示，高风险处理器需要高级任务权限 -->
               <div v-if="currentHandler" class="handler-meta">
                 <a-tag color="blue">{{ currentHandler.category || '基础' }}</a-tag>
+                <a-tag v-if="currentHandler.isCustom" color="purple">自定义</a-tag>
                 <a-tag v-if="currentHandler.riskLevel === 'high'" color="red">高风险</a-tag>
                 <a-tag v-else-if="currentHandler.riskLevel === 'medium'" color="orange">中风险</a-tag>
                 <a-tag v-else color="default">低风险</a-tag>
@@ -145,16 +159,229 @@
             </a-form-item>
           </a-col>
           <a-col :span="24">
-            <!-- 配置化处理器按字段元数据动态渲染参数表单，未声明字段的旧处理器回退为原始文本输入框 -->
-            <task-payload-fields
-              v-if="hasHandlerFields"
-              ref="payloadFieldsRef"
-              v-model="form.payload"
-              :handler="currentHandler"
-              testid-prefix="job"
-            />
+            <!-- 配置化处理器按字段元数据动态渲染两列参数表单，未声明字段的旧处理器回退为原始文本输入框 -->
+            <template v-if="hasHandlerFields">
+              <div class="task-payload-header">
+                <span class="task-payload-title">执行参数</span>
+                <span class="task-payload-hint">根据所选处理器的字段定义自动生成，填写后直接映射到执行器</span>
+              </div>
+              <task-payload-fields
+                ref="payloadFieldsRef"
+                v-model="form.payload"
+                :handler="currentHandler"
+                testid-prefix="job"
+              />
+            </template>
             <a-form-item v-else label="任务参数" name="payload">
               <a-textarea v-model:value="form.payload" :rows="3" :maxlength="8000" placeholder="传递给处理器的文本参数（选填）" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+      </a-form>
+    </a-modal>
+
+    <!-- 任务处理器管理弹窗：查看、配置与删除管理员自定义的任务处理器模板 -->
+    <a-modal
+      v-model:open="handlerModal.open"
+      title="任务处理器管理"
+      :width="1060"
+      centered
+      :footer="null"
+      destroy-on-close
+    >
+      <div class="handler-manager-header">
+        <div class="handler-manager-tip">
+          自定义处理器把内置/插件基础执行器（HTTP 请求、SQL、多步骤编排、插件动作、本地命令等）封装成带字段表单的任务类型，
+          配置后可在新建任务时直接选择，无需修改代码；高风险基础执行器需要高级任务权限。
+        </div>
+        <a-button v-if="can('system:job:create')" type="primary" data-testid="custom-handler-create" @click="openCustomHandlerCreate">
+          <template #icon><PlusOutlined /></template>
+          新增处理器
+        </a-button>
+      </div>
+      <app-data-table
+        :columns="customHandlerColumns"
+        :data-source="customHandlers"
+        :loading="customHandlerLoading"
+        :pagination="false"
+        :show-toolbar="false"
+        row-key="id"
+        size="small"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'">
+            <div class="handler-name-cell">
+              <span class="handler-display-name">{{ record.name }}</span>
+              <span class="handler-code">{{ record.code }}</span>
+            </div>
+          </template>
+          <template v-else-if="column.key === 'baseHandler'">
+            {{ handlerLabel(record.baseHandler) }}
+          </template>
+          <template v-else-if="column.key === 'risk'">
+            <a-tag :color="riskColor(record.riskLevel)">{{ riskLabel(record.riskLevel) }}</a-tag>
+          </template>
+          <template v-else-if="column.key === 'fields'">
+            {{ (record.fields || []).length }} 个字段
+          </template>
+          <template v-else-if="column.key === 'status'">
+            <a-tag :color="record.status === 1 ? 'green' : 'default'">
+              {{ record.status === 1 ? '启用' : '停用' }}
+            </a-tag>
+          </template>
+          <template v-else-if="column.key === 'actions'">
+            <div class="table-actions">
+              <a-button v-if="can('system:job:update')" type="link" size="small" @click="openCustomHandlerEdit(record)">
+                编辑
+              </a-button>
+              <a-button v-if="can('system:job:delete')" type="link" size="small" danger @click="handleCustomHandlerDelete(record)">
+                删除
+              </a-button>
+            </div>
+          </template>
+        </template>
+      </app-data-table>
+    </a-modal>
+
+    <!-- 自定义任务处理器编辑弹窗：配置编码、基础执行器、参数字段定义与参数映射模板 -->
+    <a-modal
+      v-model:open="customModal.open"
+      :title="customModal.mode === 'create' ? '新增自定义任务处理器' : '编辑自定义任务处理器'"
+      :width="960"
+      centered
+      :confirm-loading="customModal.saving"
+      :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
+      destroy-on-close
+      @ok="handleCustomHandlerSave"
+    >
+      <a-form ref="customFormRef" :model="customForm" :rules="customRules" layout="vertical">
+        <a-row :gutter="16">
+          <a-col :span="12">
+            <a-form-item label="处理器编码" name="code">
+              <a-input
+                v-model:value="customForm.code"
+                :disabled="customModal.mode === 'edit'"
+                :maxlength="64"
+                placeholder="小写字母开头，如 daily-cleanup"
+                data-testid="custom-handler-code"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="显示名称" name="name">
+              <a-input
+                v-model:value="customForm.name"
+                :maxlength="64"
+                placeholder="例如 每日清理过期数据"
+                data-testid="custom-handler-name"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="基础执行器" name="baseHandler">
+              <a-select
+                v-model:value="customForm.baseHandler"
+                show-search
+                option-filter-prop="label"
+                :options="baseHandlerOptions"
+                data-testid="custom-handler-base"
+                @change="handleCustomBaseChange"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :span="6">
+            <a-form-item label="分类" name="category">
+              <a-input v-model:value="customForm.category" :maxlength="32" placeholder="自定义" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="6">
+            <a-form-item label="状态" name="status">
+              <a-select v-model:value="customForm.status" :options="customStatusOptions" data-testid="custom-handler-status" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="用途说明" name="description">
+              <a-input
+                v-model:value="customForm.description"
+                :maxlength="256"
+                placeholder="展示在任务处理器下拉列表中的用途说明（选填）"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="参数模板（JSON）" name="payloadTemplate">
+              <a-textarea
+                v-model:value="customForm.payloadTemplate"
+                :rows="5"
+                class="handler-template-json"
+                placeholder='例如 {"sql":"DELETE FROM sys_log WHERE create_time < {{before}}","parameters":{},"allowWrite":true}'
+                data-testid="custom-handler-template"
+              />
+              <div class="handler-template-help">
+                基础执行器最终收到的参数模板，支持 <code>{&#123;字段键&#125;}</code> 占位符：整值占位保留数字、布尔与对象/数组类型，
+                字符串内嵌占位替换为字段文本；留空时直接把任务参数原样传给基础执行器。
+                <span v-if="customBaseMeta" class="handler-base-meta">
+                  基础执行器风险：
+                  <a-tag :color="riskColor(customBaseMeta.riskLevel)">{{ riskLabel(customBaseMeta.riskLevel) }}</a-tag>
+                </span>
+              </div>
+              <div class="handler-template-tools">
+                <a-button size="small" type="link" data-testid="custom-handler-fill-example" @click="fillCustomTemplateExample">
+                  填入基础执行器参数示例
+                </a-button>
+              </div>
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="任务参数字段">
+              <div class="handler-field-list" data-testid="custom-handler-fields">
+                <div v-for="(field, index) in customForm.fields" :key="index" class="handler-field-row">
+                  <a-row :gutter="8">
+                    <a-col :span="5">
+                      <a-input
+                        v-model:value="field.key"
+                        placeholder="字段键，如 before"
+                        :data-testid="`custom-handler-field-key-${index}`"
+                      />
+                    </a-col>
+                    <a-col :span="5">
+                      <a-input
+                        v-model:value="field.label"
+                        placeholder="显示名称"
+                        :data-testid="`custom-handler-field-label-${index}`"
+                      />
+                    </a-col>
+                    <a-col :span="4">
+                      <a-select v-model:value="field.type" :options="fieldTypeOptions" />
+                    </a-col>
+                    <a-col :span="3">
+                      <a-switch v-model:checked="field.required" checked-children="必填" un-checked-children="选填" />
+                    </a-col>
+                    <a-col :span="6">
+                      <a-input v-model:value="field.placeholder" placeholder="占位提示（选填）" />
+                    </a-col>
+                    <a-col :span="1">
+                      <a-button type="text" danger size="small" @click="removeCustomField(index)">
+                        <template #icon><MinusCircleOutlined /></template>
+                      </a-button>
+                    </a-col>
+                  </a-row>
+                  <a-row v-if="field.type === 'select'" :gutter="8" class="handler-field-subrow">
+                    <a-col :span="24">
+                      <a-input v-model:value="field.optionsText" placeholder="下拉选项，用英文逗号分隔，例如 temp,longterm" />
+                    </a-col>
+                  </a-row>
+                </div>
+                <a-button
+                  size="small"
+                  :disabled="customForm.fields.length >= 20"
+                  data-testid="custom-handler-add-field"
+                  @click="addCustomField"
+                >
+                  <template #icon><PlusOutlined /></template>
+                  添加字段（{{ customForm.fields.length }}/20）
+                </a-button>
+              </div>
             </a-form-item>
           </a-col>
         </a-row>
@@ -191,11 +418,14 @@
 // ===== 脚本逻辑：定时任务调度配置、Cron 预览与执行日志查询 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
-import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
+import { MinusCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons-vue';
 import TaskPayloadFields from '../../../components/TaskPayloadFields.vue';
 import {
+  createCustomJobHandler,
   createJob,
+  deleteCustomJobHandler,
   deleteJob,
+  getCustomJobHandlers,
   getJobHandlers,
   getJobLogs,
   getJobs,
@@ -203,6 +433,7 @@ import {
   previewJobCron,
   resumeJob,
   runJob,
+  updateCustomJobHandler,
   updateJob,
 } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
@@ -488,6 +719,270 @@ function handleDelete(record) {
   });
 }
 
+// ===== 自定义任务处理器管理：页面配置处理器模板，无需修改代码即可新增任务类型 =====
+// 处理器管理弹窗显隐状态
+const handlerModal = reactive({ open: false });
+// 自定义任务处理器配置列表与加载标记
+const customHandlers = ref([]);
+const customHandlerLoading = ref(false);
+// 自定义处理器管理表格列：名称/编码、基础执行器、分类、风险等级、字段数、状态与操作
+const customHandlerColumns = [
+  { title: '名称 / 编码', key: 'name', width: 230, ellipsis: true },
+  { title: '基础执行器', dataIndex: 'baseHandler', key: 'baseHandler', width: 220, ellipsis: true },
+  { title: '分类', dataIndex: 'category', key: 'category', width: 100 },
+  { title: '风险等级', key: 'risk', width: 100 },
+  { title: '参数字段', key: 'fields', width: 100 },
+  { title: '状态', key: 'status', width: 80 },
+  { title: '操作', key: 'actions', width: 120 },
+];
+// 基础执行器下拉选项：只列出内置/插件处理器，禁止自定义处理器嵌套引用自定义处理器
+const baseHandlerOptions = computed(() =>
+  handlers.value
+    .filter((item) => !item.isCustom)
+    .map((item) => ({ value: item.name, label: `${item.name} - ${item.description}` })),
+);
+// 风险等级中文标签与颜色映射，与主列表处理器风险展示保持一致
+const riskLabel = (risk) => ({ low: '低风险', medium: '中风险', high: '高风险' }[risk] || '低风险');
+const riskColor = (risk) => ({ low: 'default', medium: 'orange', high: 'red' }[risk] || 'default');
+// 自定义字段可选类型：决定新建任务时的输入控件形态
+const fieldTypeOptions = [
+  { value: 'string', label: '单行文本' },
+  { value: 'textarea', label: '多行文本' },
+  { value: 'number', label: '数字' },
+  { value: 'boolean', label: '布尔开关' },
+  { value: 'select', label: '下拉选择' },
+  { value: 'json', label: 'JSON 对象' },
+];
+// 自定义处理器启用状态选项
+const customStatusOptions = [
+  { value: 1, label: '启用' },
+  { value: 0, label: '停用' },
+];
+// 自定义处理器编辑弹窗状态、表单实例与表单数据
+const customModal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+const customFormRef = ref();
+// 空表单工厂：默认绑定第一个可用基础执行器，状态启用，提供空的模板与字段列表
+const emptyCustomForm = () => ({
+  code: '',
+  name: '',
+  baseHandler: baseHandlerOptions.value[0]?.value || '',
+  category: '自定义',
+  status: 1,
+  description: '',
+  payloadTemplate: '',
+  fields: [],
+  sort: 0,
+});
+const customForm = reactive(emptyCustomForm());
+// 当前选中基础执行器的元数据（语言风险等级展示与示例模板填充）
+const customBaseMeta = computed(() => handlers.value.find((item) => item.name === customForm.baseHandler) || null);
+// 自定义处理器表单校验规则：编码格式、显示名称与基础执行器必填
+const customRules = {
+  code: [
+    { required: true, message: '请输入处理器编码', trigger: 'blur' },
+    {
+      pattern: /^[a-z][a-z0-9_-]{1,63}$/,
+      message: '小写字母开头，仅允许小写字母、数字、下划线和短横线（2-64 位）',
+      trigger: 'blur',
+    },
+  ],
+  name: [{ required: true, message: '请输入显示名称', trigger: 'blur' }],
+  baseHandler: [{ required: true, message: '请选择基础执行器', trigger: 'change' }],
+};
+
+// 打开处理器管理弹窗并加载自定义处理器列表
+function openHandlerManager() {
+  handlerModal.open = true;
+  loadCustomHandlers();
+}
+
+// 加载全部未删除自定义任务处理器配置，失败时保持原列表并交由拦截器提示
+async function loadCustomHandlers() {
+  customHandlerLoading.value = true;
+  try {
+    customHandlers.value = (await getCustomJobHandlers()) || [];
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    customHandlerLoading.value = false;
+  }
+}
+
+// 填入当前基础执行器的参数示例模板，便于用户在此基础上加入 {{字段名}} 占位符
+function fillCustomTemplateExample() {
+  const meta = customBaseMeta.value;
+  if (!meta) {
+    message.warning('请先选择基础执行器');
+    return;
+  }
+  customForm.payloadTemplate = meta.payloadExample || '{}';
+}
+
+// 切换基础执行器时同步更新风险提示并用新执行器的示例模板初始化参数模板
+function handleCustomBaseChange() {
+  const meta = customBaseMeta.value;
+  customForm.payloadTemplate = meta?.payloadExample || '{}';
+}
+
+// 打开新增自定义处理器弹窗：重置表单并预填默认基础执行器的示例模板
+function openCustomHandlerCreate() {
+  customModal.mode = 'create';
+  customModal.editingId = null;
+  Object.assign(customForm, emptyCustomForm());
+  customForm.payloadTemplate = customBaseMeta.value?.payloadExample || '';
+  customModal.open = true;
+}
+
+// 打开编辑自定义处理器弹窗：回填基础配置并把字段选项数组还原为逗号分隔文本
+function openCustomHandlerEdit(record) {
+  customModal.mode = 'edit';
+  customModal.editingId = record.id;
+  Object.assign(customForm, {
+    code: record.code,
+    name: record.name,
+    baseHandler: record.baseHandler,
+    category: record.category || '自定义',
+    status: record.status,
+    description: record.description || '',
+    payloadTemplate: record.payloadTemplate || '',
+    sort: record.sort || 0,
+    fields: (record.fields || []).map((field) => ({
+      key: field.key || '',
+      label: field.label || '',
+      type: field.type || 'string',
+      required: !!field.required,
+      placeholder: field.placeholder || '',
+      optionsText: (field.options || []).join(','),
+      help: field.help || '',
+    })),
+  });
+  customModal.open = true;
+}
+
+// 添加一个空参数字段行，最多允许 20 个字段
+function addCustomField() {
+  if (customForm.fields.length >= 20) {
+    return;
+  }
+  customForm.fields.push({ key: '', label: '', type: 'string', required: false, placeholder: '', optionsText: '', help: '' });
+}
+
+// 删除指定索引的参数字段行
+function removeCustomField(index) {
+  customForm.fields.splice(index, 1);
+}
+
+// 保存自定义处理器：校验模板 JSON 与字段定义后调用新增/编辑接口，成功后刷新处理器列表与任务下拉选项
+async function handleCustomHandlerSave() {
+  try {
+    await customFormRef.value.validate();
+  } catch {
+    return;
+  }
+  const templateText = (customForm.payloadTemplate || '').trim();
+  if (templateText) {
+    try {
+      const parsed = JSON.parse(templateText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('not object');
+      }
+    } catch {
+      message.warning('参数模板必须是合法 JSON 对象');
+      return;
+    }
+  }
+  const seenKeys = new Set();
+  const fields = [];
+  for (let index = 0; index < customForm.fields.length; index += 1) {
+    const field = customForm.fields[index];
+    const key = (field.key || '').trim();
+    const label = (field.label || '').trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+      message.warning(`第 ${index + 1} 个字段键名不合法：需以字母或下划线开头，仅含字母、数字和下划线`);
+      return;
+    }
+    if (seenKeys.has(key.toLowerCase())) {
+      message.warning(`字段键名重复：${key}`);
+      return;
+    }
+    seenKeys.add(key.toLowerCase());
+    if (!label) {
+      message.warning(`第 ${index + 1} 个字段缺少显示名称`);
+      return;
+    }
+    const type = field.type || 'string';
+    let options;
+    if (type === 'select') {
+      options = (field.optionsText || '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+      if (!options.length) {
+        message.warning(`下拉字段「${label}」至少填写一个选项`);
+        return;
+      }
+    }
+    fields.push({
+      key,
+      label,
+      type,
+      required: !!field.required,
+      placeholder: (field.placeholder || '').trim() || undefined,
+      options,
+      help: field.help || undefined,
+    });
+  }
+  const payload = {
+    code: (customForm.code || '').trim(),
+    name: (customForm.name || '').trim(),
+    description: (customForm.description || '').trim() || undefined,
+    category: (customForm.category || '').trim() || '自定义',
+    baseHandler: customForm.baseHandler,
+    payloadTemplate: templateText || undefined,
+    fields,
+    status: customForm.status === 1 ? 1 : 0,
+    sort: customForm.sort || 0,
+  };
+  customModal.saving = true;
+  try {
+    if (customModal.mode === 'create') {
+      await createCustomJobHandler(payload);
+      message.success('创建成功');
+    } else {
+      await updateCustomJobHandler(customModal.editingId, payload);
+      message.success('修改成功');
+    }
+    customModal.open = false;
+    await loadCustomHandlers();
+    await loadHandlers();
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    customModal.saving = false;
+  }
+}
+
+// 删除自定义处理器：二次确认后调用删除接口并刷新处理器列表与任务下拉选项
+function handleCustomHandlerDelete(record) {
+  Modal.confirm({
+    title: `确认删除自定义处理器「${record.name}」？`,
+    content: '删除后使用该处理器的已有定时任务将无法继续执行，请先调整相关任务。',
+    okText: '删除',
+    okType: 'danger',
+    cancelText: '取消',
+    onOk: async () => {
+      try {
+        await deleteCustomJobHandler(record.id);
+        message.success('删除成功');
+        await loadCustomHandlers();
+        await loadHandlers();
+      } catch {
+        return Promise.reject(new Error('删除失败'));
+      }
+    },
+  });
+}
+
 // 任务日志弹窗状态：open 显隐、loading 加载中、items 日志列表、jobId/jobName 记录查看目标
 const logModal = reactive({ open: false, loading: false, items: [], jobId: null, jobName: '' });
 // 日志弹窗分页配置：固定每页条数不支持切换，total 为接口返回的总日志数
@@ -571,5 +1066,80 @@ onMounted(async () => {
 .handler-risk-tip {
   font-size: 12px;
   color: var(--lx-text-secondary);
+}
+.task-payload-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 2px 0 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lx-border-secondary, rgba(128, 128, 128, 0.18));
+}
+.task-payload-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lx-text);
+}
+.task-payload-hint {
+  font-size: 12px;
+  color: var(--lx-text-secondary);
+}
+.handler-manager-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.handler-manager-tip {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--lx-text-secondary);
+}
+.handler-name-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.handler-display-name {
+  color: var(--lx-text);
+}
+.handler-code {
+  font-size: 12px;
+  color: var(--lx-text-secondary);
+}
+.handler-template-json {
+  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-size: 12px;
+}
+.handler-template-help {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--lx-text-secondary);
+}
+.handler-base-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+}
+.handler-template-tools {
+  margin-top: 2px;
+}
+.handler-field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.handler-field-row {
+  padding: 8px;
+  border: 1px dashed var(--lx-border-secondary, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  background: var(--lx-bg-subtle, transparent);
+}
+.handler-field-subrow {
+  margin-top: 8px;
 }
 </style>

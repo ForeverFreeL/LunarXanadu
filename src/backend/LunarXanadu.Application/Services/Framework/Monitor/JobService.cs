@@ -37,30 +37,49 @@ public class JobService
     /// <summary>任务处理器使用守卫：统一校验处理器存在性、JSON 参数结构、高风险权限与 workflow 子步骤权限。</summary>
     private readonly TaskHandlerGuardService _guard;
 
+    /// <summary>自定义任务处理器服务：合并页面配置的处理器到列表，并在执行时按参数模板渲染后委托基础执行器。</summary>
+    private readonly CustomJobHandlerService _customHandlers;
+
     /// <summary>
-    /// 注入数据库客户端、事件总线、日志器、任务处理器注册表与使用守卫；
-    /// 处理器实例与插件处理器目录由注册表统一解析，校验失败时抛出业务异常。
+    /// 注入数据库客户端、事件总线、日志器、任务处理器注册表、使用守卫与自定义任务处理器服务；
+    /// 处理器实例、插件目录与页面自定义处理器由注册表及自定义服务统一解析，校验失败时抛出业务异常。
     /// </summary>
     public JobService(
         ISqlSugarClient db,
         IEventBus eventBus,
         ILogger<JobService> logger,
         TaskHandlerRegistry registry,
-        TaskHandlerGuardService guard)
+        TaskHandlerGuardService guard,
+        CustomJobHandlerService customHandlers)
     {
         _db = db;
         _eventBus = eventBus;
         _logger = logger;
         _registry = registry;
         _guard = guard;
+        _customHandlers = customHandlers;
     }
 
     /// <summary>
-    /// 返回所有可用的定时任务处理器元数据（内置 + 插件），按名称升序排序，
+    /// 返回所有可用的定时任务处理器元数据（内置 + 插件 + 页面配置的自定义处理器），按名称升序排序，
     /// 包含分类、风险等级、参数示例与动态表单字段定义，供管理端配置定时任务。
     /// </summary>
     /// <returns>任务处理器 DTO 列表。</returns>
-    public List<TaskHandlerDto> GetHandlers() => _registry.GetHandlers();
+    public async Task<List<TaskHandlerDto>> GetHandlersAsync()
+    {
+        var result = _registry.GetHandlers();
+        var names = result.Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var custom in await _customHandlers.GetEnabledHandlersAsync())
+        {
+            // 若插件后安装导致名称冲突，以内置/插件处理器为准，避免同一名称出现两个不同执行逻辑。
+            if (names.Add(custom.Name))
+            {
+                result.Add(custom);
+            }
+        }
+
+        return result.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
 
     /// <summary>
     /// 校验并预览 Cron 表达式：使用 5 段 Cron 解析器校验表达式合法性（格式错误会抛出业务异常），
@@ -342,10 +361,11 @@ public class JobService
         string? error = null;
         try
         {
-            // 调度执行不重复校验用户权限（创建与手动执行已校验），只按名称解析内置或插件处理器。
-            var handler = _registry.Resolve(job.Handler)
-                ?? throw new BusinessException($"未找到任务处理器：{job.Handler}");
-            result = await handler.ExecuteAsync(job.Payload, cancellationToken);
+            // 调度执行不重复校验用户权限（创建与手动执行已校验），按名称依次解析内置/插件处理器或自定义处理器。
+            var handler = _registry.Resolve(job.Handler);
+            result = handler is not null
+                ? await handler.ExecuteAsync(job.Payload, cancellationToken)
+                : await _customHandlers.ExecuteAsync(job.Handler, job.Payload, cancellationToken);
         }
         catch (Exception ex)
         {

@@ -204,6 +204,8 @@ public class TaskHandlerDto
     /// 参数字段定义列表；为空时管理端回退为原始文本参数输入框，非空时按字段类型动态渲染参数表单。
     /// </summary>
     public List<TaskHandlerFieldDto> Fields { get; set; } = new();
+    /// <summary>是否为管理员在页面配置的自定义任务处理器：true 时来自 sys_job_handler，不能作为另一个自定义处理器的基础执行器。</summary>
+    public bool IsCustom { get; set; }
 }
 
 /// <summary>
@@ -226,6 +228,82 @@ public class TaskHandlerFieldDto
     public List<string>? Options { get; set; }
     /// <summary>字段补充说明，展示在输入控件下方帮助用户正确填写。</summary>
     public string? Help { get; set; }
+}
+
+/// <summary>
+/// 自定义任务处理器响应 DTO（SysJobHandler）：返回编码、名称、基础执行器、继承的风险等级、参数模板与字段定义，
+/// 供定时任务页“处理器管理”列表与编辑弹窗使用。
+/// </summary>
+public class CustomJobHandlerDto
+{
+    /// <summary>自定义任务处理器主键编号。</summary>
+    public long Id { get; set; }
+    /// <summary>处理器编码，创建定时任务时写入 Handler 字段。</summary>
+    public string Code { get; set; } = string.Empty;
+    /// <summary>处理器显示名称。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>处理器用途说明。</summary>
+    public string? Description { get; set; }
+    /// <summary>处理器分类标签。</summary>
+    public string Category { get; set; } = "自定义";
+    /// <summary>基础执行器名称（内置或插件任务处理器）。</summary>
+    public string BaseHandler { get; set; } = string.Empty;
+    /// <summary>继承自基础执行器的风险等级：low/medium/high。</summary>
+    public string RiskLevel { get; set; } = "low";
+    /// <summary>基础执行器参数模板 JSON 文本，支持 {{字段名}} 占位符。</summary>
+    public string? PayloadTemplate { get; set; }
+    /// <summary>任务参数字段定义列表，用于动态渲染新建任务弹窗的表单。</summary>
+    public List<TaskHandlerFieldDto> Fields { get; set; } = new();
+    /// <summary>启用状态：1 启用、0 停用。</summary>
+    public int Status { get; set; }
+    /// <summary>展示排序值。</summary>
+    public int Sort { get; set; }
+    /// <summary>备注说明。</summary>
+    public string? Remark { get; set; }
+    /// <summary>创建时间。</summary>
+    public DateTime CreateTime { get; set; }
+    /// <summary>最后更新时间。</summary>
+    public DateTime? UpdateTime { get; set; }
+}
+
+/// <summary>
+/// 新增或编辑自定义任务处理器请求体：编码仅在新增时可设置且不可与内置/插件处理器重复，
+/// 基础执行器必须存在，参数模板与字段定义保存前校验格式；高风险基础执行器需要高级任务权限。
+/// </summary>
+public class CustomJobHandlerSaveRequest
+{
+    /// <summary>处理器编码：小写字母开头，仅允许小写字母、数字、下划线和短横线，长度 2-64。</summary>
+    [Required(ErrorMessage = "处理器编码不能为空")]
+    [StringLength(64, ErrorMessage = "处理器编码长度不能超过 64")]
+    [RegularExpression("^[a-z][a-z0-9_-]{1,63}$", ErrorMessage = "处理器编码需以小写字母开头，仅允许小写字母、数字、下划线和短横线")]
+    public string Code { get; set; } = string.Empty;
+    /// <summary>处理器显示名称，必填，最长 64 字符。</summary>
+    [Required(ErrorMessage = "处理器名称不能为空")]
+    [StringLength(64, ErrorMessage = "处理器名称长度不能超过 64")]
+    public string Name { get; set; } = string.Empty;
+    /// <summary>处理器用途说明，可选，最长 256 字符。</summary>
+    [StringLength(256, ErrorMessage = "处理器说明长度不能超过 256")]
+    public string? Description { get; set; }
+    /// <summary>处理器分类标签，可选，最长 32 字符，默认“自定义”。</summary>
+    [StringLength(32, ErrorMessage = "分类长度不能超过 32")]
+    public string? Category { get; set; }
+    /// <summary>基础执行器名称，必填，必须指向内置或插件任务处理器。</summary>
+    [Required(ErrorMessage = "基础执行器不能为空")]
+    [StringLength(64, ErrorMessage = "基础执行器长度不能超过 64")]
+    public string BaseHandler { get; set; } = string.Empty;
+    /// <summary>基础执行器参数模板 JSON 文本，可选，支持 {{字段名}} 占位符；留空则直接传递任务参数。</summary>
+    [StringLength(12000, ErrorMessage = "参数模板长度不能超过 12000")]
+    public string? PayloadTemplate { get; set; }
+    /// <summary>任务参数字段定义列表，最多 30 个字段。</summary>
+    public List<TaskHandlerFieldDto>? Fields { get; set; }
+    /// <summary>启用状态：1 启用、0 停用，默认启用。</summary>
+    [Range(0, 1, ErrorMessage = "状态仅支持 0（停用）或 1（启用）")]
+    public int Status { get; set; } = 1;
+    /// <summary>展示排序值，数值越小越靠前，默认 0。</summary>
+    public int Sort { get; set; }
+    /// <summary>备注说明，可选，最长 256 字符。</summary>
+    [StringLength(256, ErrorMessage = "备注长度不能超过 256")]
+    public string? Remark { get; set; }
 }
 
 #endregion

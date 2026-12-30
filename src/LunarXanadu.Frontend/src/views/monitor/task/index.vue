@@ -94,30 +94,45 @@
       v-model:open="modal.open"
       title="新建后台任务"
       :confirm-loading="modal.saving"
-      :width="660"
+      :width="900"
+      centered
+      :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
       destroy-on-close
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-form-item label="任务类型" name="taskType">
-          <a-select v-model:value="form.taskType" :options="handlerOptions" data-testid="task-type" @change="handleHandlerChange" />
+          <a-select
+            v-model:value="form.taskType"
+            show-search
+            option-filter-prop="label"
+            :options="handlerOptions"
+            data-testid="task-type"
+            @change="handleHandlerChange"
+          />
           <!-- 展示当前处理器的分类与风险等级，高风险处理器需要高级任务权限 -->
           <div v-if="currentHandler" class="handler-meta">
             <a-tag color="blue">{{ currentHandler.category || '基础' }}</a-tag>
+            <a-tag v-if="currentHandler.isCustom" color="purple">自定义</a-tag>
             <a-tag v-if="currentHandler.riskLevel === 'high'" color="red">高风险</a-tag>
             <a-tag v-else-if="currentHandler.riskLevel === 'medium'" color="orange">中风险</a-tag>
             <a-tag v-else color="default">低风险</a-tag>
             <span v-if="currentHandler.riskLevel === 'high'" class="handler-risk-tip">需要高级任务权限（system:job:advanced）</span>
           </div>
         </a-form-item>
-        <!-- 配置化处理器按字段元数据动态渲染参数表单，旧处理器仍使用文本参数输入框 -->
-        <task-payload-fields
-          v-if="hasHandlerFields"
-          ref="payloadFieldsRef"
-          v-model="form.payload"
-          :handler="currentHandler"
-          testid-prefix="task"
-        />
+        <!-- 配置化处理器按字段元数据动态渲染两列参数表单，旧处理器仍使用文本参数输入框 -->
+        <template v-if="hasHandlerFields">
+          <div class="task-payload-header">
+            <span class="task-payload-title">执行参数</span>
+            <span class="task-payload-hint">根据所选处理器的字段定义自动生成，填写后直接映射到执行器</span>
+          </div>
+          <task-payload-fields
+            ref="payloadFieldsRef"
+            v-model="form.payload"
+            :handler="currentHandler"
+            testid-prefix="task"
+          />
+        </template>
         <a-form-item v-else label="任务参数" name="payload">
           <a-textarea v-model:value="form.payload" :rows="4" :maxlength="8000" placeholder="传递给处理器的文本参数（选填）" data-testid="task-payload" />
         </a-form-item>
@@ -387,6 +402,24 @@ onUnmounted(() => {
   margin-top: 6px;
 }
 .handler-risk-tip {
+  font-size: 12px;
+  color: var(--lx-text-secondary);
+}
+.task-payload-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 2px 0 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lx-border-secondary, rgba(128, 128, 128, 0.18));
+}
+.task-payload-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lx-text);
+}
+.task-payload-hint {
   font-size: 12px;
   color: var(--lx-text-secondary);
 }

@@ -293,7 +293,7 @@
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `` | `system:job:list` | 任务分页，支持 `keyword`、`status` 筛选 |
-| GET | `/handlers` | `system:job:list` | 查询可用任务处理器元数据（内置+插件），含分类、风险等级、参数示例与动态表单字段定义 |
+| GET | `/handlers` | `system:job:list` | 查询可用任务处理器元数据（内置+插件+页面自定义），含分类、风险等级、参数示例、动态表单字段定义与 `isCustom` 标记 |
 | POST | `/cron/preview` | `system:job:list` | 校验 Cron 表达式并返回未来 5 次执行时间 |
 | GET | `/logs` | `system:job:list` | 执行日志分页，支持 `jobId`、`status`、`keyword` |
 | GET | `/{id}` | `system:job:list` | 任务详情 |
@@ -304,6 +304,16 @@
 | POST | `/{id}/pause` | `system:job:update` | 暂停任务，清空下次执行时间 |
 | POST | `/{id}/resume` | `system:job:update` | 恢复任务并重新计算下次执行时间 |
 
+自定义任务处理器 `/api/system/jobs/custom-handlers`（页面“处理器管理”，零代码配置任务类型）：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:job:list` | 查询全部未删除自定义处理器配置，支持 `keyword` 过滤 |
+| GET | `/{id}` | `system:job:list` | 查询自定义处理器详情 |
+| POST | `` | `system:job:create` | 新增自定义处理器：校验编码唯一、基础执行器存在、字段与 JSON 模板合法；高风险基础执行器需 `system:job:advanced` |
+| PUT | `/{id}` | `system:job:update` | 编辑自定义处理器（编码不可修改），重新校验基础执行器、字段与模板 |
+| DELETE | `/{id}` | `system:job:delete` | 删除自定义处理器配置（物理删除以释放编码） |
+
 后台 `JobSchedulerHostedService` 每 5 秒扫描到期任务，串行执行并写入 `sys_job_log`，同时更新 `last_run_time`、`run_count` 与 `next_run_time`。
 
 配置化任务处理器（定时任务与后台任务共用，前端按处理器 `fields` 元数据动态渲染参数表单）：
@@ -312,6 +322,8 @@
 - `sql`（高风险）：参数 JSON `{sql,parameters,timeoutSeconds,allowWrite,allowDdl}`，一次只能执行一条 SQL，参数通过 `@名称` 绑定；仅 SELECT 默认可用，写语句需 `allowWrite=true` 且 `job.security.allow-sql-write=true`，DDL 需 `allowDdl=true` 且 `job.security.allow-sql-ddl=true`，禁止 ATTACH/PRAGMA 等多语句或危险语句；SQL 在任务执行时的当前租户上下文数据库上执行，后台调度默认租户 1，独立租户数据库如需定时执行需按租户扩展任务定义。
 - `workflow`（高风险）：参数 JSON `{steps,stopOnError}`，最多 20 步顺序执行其他处理器（禁止嵌套 workflow），每步支持 `name`、`handler`、`payload`、`when(contains/notContains/equals)` 条件与 `continueOnError`，返回各步骤结果汇总。
 - `plugin`（中风险）：参数 JSON `{code,action,payload}`，调用已加载外部插件的 `ILunarPlugin.Execute(action, payload)`；插件程序集中实现 `ITaskHandler` 且带公共无参构造函数的类型会自动注册为 `plugin-{插件编码}-{处理器名称}`，停用、升级或卸载插件时自动移除。
+- `shell-command`（高风险）：参数 JSON `{executable,arguments,workingDirectory,timeoutSeconds}`，启动本机程序或脚本并收集标准输出/错误；超时终止整个进程树，输出截断展示；受系统配置 `job.security.allow-shell-command` 与 `system:job:advanced` 权限控制。
+- 自定义任务处理器（`sys_job_handler`）：`code` 作为任务处理器名，配置 `baseHandler`（必须是内置或插件处理器，禁止自定义互相嵌套）、`payloadTemplate`（JSON 对象，支持 `{{字段名}}` 占位符：整值占位保留数字/布尔/对象/数组类型，字符串内嵌占位替换为字段文本；留空时直接把任务参数原样传给基础执行器）与 `fields`（字段键、显示名称、类型 `string/textarea/number/boolean/select/json`、是否必填、占位提示、下拉选项）。新建任务时按字段动态渲染表单与校验必填项，执行时渲染模板后调用基础处理器；风险等级继承基础执行器，`workflow` 步骤不允许引用自定义处理器。
 - 高风险处理器使用及手动执行需要 `system:job:advanced` 权限；`workflow` 子步骤在创建、编辑、手动执行时递归校验权限；执行日志的 `requestSummary` 记录脱敏参数摘要；`send-email`、`send-email-template` 也已声明动态表单字段。
 
 ## 19. 后台任务 `/api/monitor/tasks`
@@ -319,7 +331,7 @@
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `` | `monitor:task:list` | 任务分页，支持 `keyword`、`status`、`taskType` 筛选 |
-| GET | `/handlers` | `monitor:task:list` | 查询可用任务处理器元数据（内置 `noop`、`cleanup-online-sessions`、`cleanup-finished-tasks`、`simulate-error`、`send-email`、`send-email-template`、`http-request`、`sql`、`workflow`、`plugin` 及插件动态登记处理器），含风险等级与字段定义 |
+| GET | `/handlers` | `monitor:task:list` | 查询可用任务处理器元数据（内置 `noop`、`cleanup-online-sessions`、`cleanup-finished-tasks`、`simulate-error`、`send-email`、`send-email-template`、`http-request`、`sql`、`workflow`、`plugin`、`shell-command`、插件动态登记处理器及页面自定义处理器），含风险等级与字段定义 |
 | GET | `/{id}` | `monitor:task:list` | 任务详情 |
 | POST | `` | `monitor:task:create` | 创建任务并写入内存队列；未知任务类型返回 400 |
 | POST | `/{id}/cancel` | `monitor:task:cancel` | 取消排队中的任务；执行中或已结束返回 400 |

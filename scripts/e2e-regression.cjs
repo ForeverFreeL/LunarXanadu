@@ -1214,6 +1214,70 @@ async function clickRowAction(page, anchorRow, action) {
     fail('configured job handler UI scenario', error.message);
   }
 
+  // 自定义任务处理器：页面配置基础执行器 SQL、字段与模板，并在新建定时任务时选择执行
+  const e2eCustomCode = `e2e-custom-${Date.now()}`;
+  const e2eCustomJobName = `E2E Custom Job ${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/system/job`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="job-handler-manage"]').click();
+    await page.locator('[data-testid="custom-handler-create"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="custom-handler-create"]').click();
+    await page.locator('[data-testid="custom-handler-code"]').fill(e2eCustomCode);
+    await page.locator('[data-testid="custom-handler-name"]').fill('E2E 自定义处理器');
+    await page.locator('[data-testid="custom-handler-base"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: 'sql -' })
+      .first()
+      .click();
+    await page
+      .locator('[data-testid="custom-handler-template"]')
+      .fill('{"sql":"SELECT {{value}} AS custom_value","parameters":{},"timeoutSeconds":10,"allowWrite":false,"allowDdl":false}');
+    await page.locator('[data-testid="custom-handler-add-field"]').click();
+    await page.locator('[data-testid="custom-handler-field-key-0"]').fill('value');
+    await page.locator('[data-testid="custom-handler-field-label-0"]').fill('查询值');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').last().click();
+    check(await waitToast('创建成功'), 'custom handler created via UI');
+    await page.waitForTimeout(500);
+    // 关闭处理器管理弹窗，继续验证新建任务时可直接选择自定义处理器并动态渲染字段表单
+    await page.locator('.ant-modal:visible .ant-modal-close').first().click();
+    await page.waitForTimeout(500);
+    await page.locator('[data-testid="job-create"]').click();
+    await page.locator('[data-testid="job-name"]').fill(e2eCustomJobName);
+    await page.locator('[data-testid="job-cron"]').fill('0 0 1 * *');
+    await page.locator('[data-testid="job-handler"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: e2eCustomCode })
+      .first()
+      .click();
+    await page.locator('[data-testid="job-field-value"]').waitFor({ state: 'visible', timeout: 5000 });
+    check(
+      (await page.locator('[data-testid="job-field-value"]').count()) === 1,
+      'custom job handler schema renders dynamic form',
+    );
+    await page.locator('[data-testid="job-field-value"]').fill('9');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').last().click();
+    const customJobRow = page.locator('tbody tr', { hasText: e2eCustomJobName }).first();
+    await customJobRow.waitFor({ state: 'visible', timeout: 8000 });
+    await clickRowAction(page, customJobRow, /立即执行/);
+    check(await waitToast('执行成功'), 'custom job run via UI');
+    await page.waitForTimeout(800);
+    await clickRowAction(page, page.locator('tbody tr', { hasText: e2eCustomJobName }).first(), '日志');
+    const customLogModal = page.locator('.ant-modal:visible', { hasText: '任务日志' }).last();
+    await customLogModal.waitFor({ state: 'visible', timeout: 6000 });
+    await page.waitForTimeout(500);
+    const customLogText = await customLogModal.innerText();
+    check(
+      customLogText.includes('custom_value') && customLogText.includes('9'),
+      'custom job log shows rendered sql result',
+      customLogText.slice(0, 200),
+    );
+  } catch (error) {
+    fail('custom job handler UI scenario', error.message);
+  }
+
   const e2eTaskPayload = `e2e-task-${Date.now()}`;
   try {
     await page.goto(`${frontendUrl}/monitor/task`, { waitUntil: 'networkidle' });
@@ -1246,6 +1310,9 @@ async function clickRowAction(page, anchorRow, action) {
     await page.waitForTimeout(600);
     await page.locator('[data-testid="task-create"]').click();
     await page.locator('[data-testid="task-type"]').click();
+    // 处理器数量随自定义处理器增长，使用下拉搜索过滤确保目标项进入虚拟列表可见区域
+    await page.keyboard.type('sql');
+    await page.waitForTimeout(300);
     await page
       .locator('.ant-select-dropdown:visible .ant-select-item-option')
       .filter({ hasText: 'sql -' })

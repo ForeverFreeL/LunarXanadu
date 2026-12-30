@@ -38,9 +38,12 @@ public class BackgroundTaskService
     /// <summary>任务处理器使用守卫：创建任务时校验处理器存在性、JSON 参数结构与高风险权限。</summary>
     private readonly TaskHandlerGuardService _guard;
 
+    /// <summary>自定义任务处理器服务：合并页面配置的处理器到列表，并在执行时按参数模板渲染后委托基础执行器。</summary>
+    private readonly CustomJobHandlerService _customHandlers;
+
     /// <summary>
-    /// 注入数据库客户端、后台任务队列、事件总线、日志器、任务处理器注册表与使用守卫；
-    /// 处理器实例与插件目录由注册表统一管理，创建任务前由守卫校验参数与权限。
+    /// 注入数据库客户端、后台任务队列、事件总线、日志器、任务处理器注册表、使用守卫与自定义任务处理器服务；
+    /// 处理器实例、插件目录与页面自定义处理器由注册表及自定义服务统一管理，创建任务前由守卫校验参数与权限。
     /// </summary>
     public BackgroundTaskService(
         ISqlSugarClient db,
@@ -48,7 +51,8 @@ public class BackgroundTaskService
         IEventBus eventBus,
         ILogger<BackgroundTaskService> logger,
         TaskHandlerRegistry registry,
-        TaskHandlerGuardService guard)
+        TaskHandlerGuardService guard,
+        CustomJobHandlerService customHandlers)
     {
         _db = db;
         _queue = queue;
@@ -56,14 +60,28 @@ public class BackgroundTaskService
         _logger = logger;
         _registry = registry;
         _guard = guard;
+        _customHandlers = customHandlers;
     }
 
     /// <summary>
-    /// 返回当前可用的后台任务处理器元数据（内置 + 插件），按名称升序排序，
+    /// 返回当前可用的后台任务处理器元数据（内置 + 插件 + 页面配置的自定义处理器），按名称升序排序，
     /// 包含分类、风险等级、参数示例与字段定义，供管理端展示与动态渲染任务参数表单。
     /// </summary>
     /// <returns>任务处理器 DTO 列表。</returns>
-    public List<TaskHandlerDto> GetHandlers() => _registry.GetHandlers();
+    public async Task<List<TaskHandlerDto>> GetHandlersAsync()
+    {
+        var result = _registry.GetHandlers();
+        var names = result.Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var custom in await _customHandlers.GetEnabledHandlersAsync())
+        {
+            if (names.Add(custom.Name))
+            {
+                result.Add(custom);
+            }
+        }
+
+        return result.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
 
     /// <summary>
     /// 分页查询未删除的后台任务：支持按任务状态、任务类型精确筛选，以及按任务类型、
@@ -256,28 +274,14 @@ public class BackgroundTaskService
             return;
         }
 
-        ITaskHandler? handler;
         try
         {
-            // 按名称解析内置或插件处理器；插件实例化失败时转为任务失败终态，避免异常穿透导致任务停留在执行中。
-            handler = _registry.Resolve(task.TaskType);
-        }
-        catch (Exception ex)
-        {
-            await MarkFailedAsync(task, ex.Message, startedAt);
-            return;
-        }
-
-        if (handler is null)
-        {
-            // 任务类型在创建后可能因部署变更或插件卸载不再注册处理器，按失败终态记录并通知调用方。
-            await MarkFailedAsync(task, $"未找到任务处理器：{task.TaskType}", startedAt);
-            return;
-        }
-
-        try
-        {
-            var result = await handler.ExecuteAsync(task.Payload, cancellationToken);
+            // 按名称解析内置/插件处理器；未命中时交给自定义任务处理器按参数模板渲染后执行基础执行器，
+            // 处理器缺失、插件卸载或模板异常均统一转为任务失败终态，避免异常穿透导致任务停留在执行中。
+            var handler = _registry.Resolve(task.TaskType);
+            var result = handler is not null
+                ? await handler.ExecuteAsync(task.Payload, cancellationToken)
+                : await _customHandlers.ExecuteAsync(task.TaskType, task.Payload, cancellationToken);
             var finishedAt = DateTime.Now;
             // 执行成功：记录状态 2（成功）、截断后的结果文本，并清空历史错误信息。
             await _db.Updateable<SysBackgroundTask>()

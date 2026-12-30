@@ -32,6 +32,8 @@ public class JobSecuritySettingsService
     public const string SqlDdlKey = "job.security.allow-sql-ddl";
     /// <summary>允许 HTTP 请求访问回环/内网地址的配置键，缺省为 true，便于调用本系统或内网服务。</summary>
     public const string PrivateNetworkKey = "job.security.allow-private-network";
+    /// <summary>允许本地命令任务（shell-command）执行外部进程与脚本的配置键，缺省为 true。</summary>
+    public const string ShellCommandKey = "job.security.allow-shell-command";
 
     /// <summary>SqlSugar 数据库客户端，用于读取 sys_config 配置表。</summary>
     private readonly ISqlSugarClient _db;
@@ -52,6 +54,9 @@ public class JobSecuritySettingsService
 
     /// <summary>判断 HTTP 任务是否允许访问回环与内网地址，配置缺失或非法时按默认 true 处理。</summary>
     public Task<bool> IsPrivateNetworkAllowedAsync() => GetBoolAsync(PrivateNetworkKey, true);
+
+    /// <summary>判断本地命令任务是否允许执行外部进程与脚本，配置缺失或非法时按默认 true 处理。</summary>
+    public Task<bool> IsShellCommandAllowedAsync() => GetBoolAsync(ShellCommandKey, true);
 
     /// <summary>
     /// 读取指定布尔配置键：查询未删除的 sys_config 记录并把 "true"/"1" 视为真，"false"/"0" 视为假，

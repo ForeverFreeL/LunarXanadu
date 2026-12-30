@@ -5,6 +5,7 @@
 //           ITaskHandlerSchemaProvider 声明参数字段、风险等级与示例，使管理端无需改代码即可配置任务。
 // 安全说明：http 与 sql 处理器会读取系统安全开关并校验高风险权限、参数化绑定、单语句限制与结果截断。
 // ------------------------------------------------------------
+using System.ComponentModel;
 using System.Data;
 using System.Diagnostics;
 using System.Net;
@@ -913,4 +914,151 @@ public class PluginTaskHandler : ITaskHandler, ITaskHandlerSchemaProvider
             ? $"插件 {code} 动作 {action} 执行完成"
             : result.Message;
     }
+}
+
+/// <summary>
+/// 本地命令任务处理器（处理器名称 shell-command）：按 JSON 参数启动外部可执行程序或脚本，
+/// 支持命令行参数、工作目录与超时控制，收集标准输出与标准错误并返回执行摘要；
+/// 属于高风险能力（需要 system:job:advanced 权限），并受系统配置 job.security.allow-shell-command 开关控制。
+/// </summary>
+public class ShellCommandTaskHandler : ITaskHandler, ITaskHandlerSchemaProvider
+{
+    /// <summary>命令处理器的字段定义。</summary>
+    private static readonly IReadOnlyList<TaskHandlerFieldDto> SchemaFields = new List<TaskHandlerFieldDto>
+    {
+        new() { Key = "executable", Label = "可执行程序", Type = "string", Required = true, Placeholder = "powershell 或 /bin/sh", Help = "要启动的程序名或完整路径，例如 powershell、node、python" },
+        new() { Key = "arguments", Label = "命令行参数", Type = "textarea", Placeholder = "-NoProfile -Command \"Write-Output hello\"", Help = "传递给可执行程序的参数字符串，支持通过自定义处理器 {{字段名}} 模板注入" },
+        new() { Key = "workingDirectory", Label = "工作目录", Type = "string", Placeholder = "留空使用应用运行目录", Help = "可选，必须为已存在的目录路径" },
+        new() { Key = "timeoutSeconds", Label = "超时（秒）", Type = "number", Placeholder = "60", Help = "1-300 秒，默认 60 秒；超时会终止整个进程树" }
+    };
+
+    /// <summary>任务安全开关服务，用于读取是否允许执行本地命令的配置。</summary>
+    private readonly JobSecuritySettingsService _settings;
+
+    /// <summary>注入任务安全开关服务。</summary>
+    public ShellCommandTaskHandler(JobSecuritySettingsService settings)
+    {
+        _settings = settings;
+    }
+
+    /// <summary>处理器唯一名称：shell-command。</summary>
+    public string Name => "shell-command";
+    /// <summary>处理器用途说明。</summary>
+    public string Description => "执行本机命令或脚本（可配置程序、参数、工作目录与超时）";
+    /// <summary>处理器分类：系统。</summary>
+    public string Category => "系统";
+    /// <summary>风险等级：高，需要 system:job:advanced 权限与本地命令开关。</summary>
+    public string RiskLevel => "high";
+    /// <summary>参数示例 JSON：使用 PowerShell 输出一行文本。</summary>
+    public string PayloadExample => "{\"executable\":\"powershell\",\"arguments\":\"-NoProfile -Command \\\"Write-Output hello\\\"\",\"workingDirectory\":\"\",\"timeoutSeconds\":60}";
+    /// <summary>动态表单字段定义。</summary>
+    public IReadOnlyList<TaskHandlerFieldDto> Fields => SchemaFields;
+
+    /// <summary>
+    /// 执行本地命令：校验参数与系统开关，启动重定向标准输出/错误且不弹出窗口的进程，
+    /// 在超时时间内等待退出；超时终止整个进程树并返回业务异常；非零退出码附带错误输出抛出失败；
+    /// 成功时返回退出码与截断后的标准输出摘要。
+    /// </summary>
+    public async Task<string?> ExecuteAsync(string? payload, CancellationToken cancellationToken = default)
+    {
+        using var document = TaskPayloadJson.ParseObject(payload, Name);
+        var root = document.RootElement;
+        var executable = root.GetString("executable").Trim();
+        if (string.IsNullOrWhiteSpace(executable))
+        {
+            throw new BusinessException("shell-command 缺少可执行程序 executable");
+        }
+
+        var arguments = root.GetString("arguments", "");
+        var workingDirectory = root.GetString("workingDirectory", "").Trim();
+        var timeoutSeconds = Math.Clamp(root.GetInt("timeoutSeconds", 60), 1, 300);
+        if (!await _settings.IsShellCommandAllowedAsync())
+        {
+            throw new BusinessException("系统配置已禁止执行本地命令（job.security.allow-shell-command）");
+        }
+
+        if (!string.IsNullOrEmpty(workingDirectory) && !Directory.Exists(workingDirectory))
+        {
+            throw new BusinessException($"shell-command 工作目录不存在：{workingDirectory}");
+        }
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executable,
+            Arguments = arguments,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        if (!string.IsNullOrEmpty(workingDirectory))
+        {
+            startInfo.WorkingDirectory = workingDirectory;
+        }
+
+        using var process = new Process { StartInfo = startInfo };
+        try
+        {
+            if (!process.Start())
+            {
+                throw new BusinessException($"shell-command 启动进程失败：{executable}");
+            }
+        }
+        catch (Win32Exception ex)
+        {
+            throw new BusinessException($"shell-command 无法启动程序 {executable}：{ex.Message}");
+        }
+
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+        try
+        {
+            await process.WaitForExitAsync(timeoutCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                // 进程可能已经退出，忽略终止异常继续按超时或取消处理。
+            }
+
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask);
+            }
+            catch
+            {
+                // 进程被终止时读取任务可能异常结束，忽略即可。
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            throw new BusinessException($"shell-command 执行超时（{timeoutSeconds} 秒）：{executable}");
+        }
+
+        var stdout = await stdoutTask;
+        var stderr = await stderrTask;
+        if (process.ExitCode != 0)
+        {
+            throw new BusinessException(
+                $"shell-command 执行失败，退出码 {process.ExitCode}：{Truncate(string.IsNullOrWhiteSpace(stderr) ? stdout : stderr, 600)}");
+        }
+
+        return $"命令执行成功，退出码 0：{Truncate(stdout.Trim(), 1500)}";
+    }
+
+    /// <summary>截断命令输出并附加省略号，避免日志结果过长。</summary>
+    private static string Truncate(string value, int maxLength)
+        => value.Length <= maxLength ? value : value[..maxLength] + "...";
 }

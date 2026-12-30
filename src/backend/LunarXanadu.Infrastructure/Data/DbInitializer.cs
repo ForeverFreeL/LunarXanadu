@@ -79,6 +79,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysOnlineSession>();
             db.CodeFirst.InitTables<SysJob>();
             db.CodeFirst.InitTables<SysJobLog>();
+            db.CodeFirst.InitTables<SysJobHandler>();
             db.CodeFirst.InitTables<SysBackgroundTask>();
             db.CodeFirst.InitTables<SysSensitiveWord>();
             db.CodeFirst.InitTables<SysDomainEvent>();
@@ -194,7 +195,8 @@ public static class DbInitializer
             {
                 ("job.security.allow-sql-write", "允许 SQL 写操作", "true", "控制 sql 任务处理器是否允许 INSERT/UPDATE/DELETE/REPLACE/WITH 语句"),
                 ("job.security.allow-sql-ddl", "允许 SQL DDL", "true", "控制 sql 任务处理器是否允许 CREATE/DROP/ALTER 语句"),
-                ("job.security.allow-private-network", "允许访问内网地址", "true", "控制 http-request 任务是否允许访问回环与内网地址，关闭后仅允许公网地址")
+                ("job.security.allow-private-network", "允许访问内网地址", "true", "控制 http-request 任务是否允许访问回环与内网地址，关闭后仅允许公网地址"),
+                ("job.security.allow-shell-command", "允许执行本地命令", "true", "控制 shell-command 任务处理器是否允许执行本机命令与脚本，关闭后所有 shell 任务失败")
             };
             foreach (var config in configs)
             {

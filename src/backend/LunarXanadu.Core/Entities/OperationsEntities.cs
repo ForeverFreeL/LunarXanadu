@@ -194,6 +194,56 @@ public class SysBackgroundTask : EntityBase
 }
 
 /// <summary>
+/// 自定义任务处理器（sys_job_handler）：管理员在页面配置的任务类型模板，绑定一个内置/插件基础执行器
+/// （如 http-request、sql、workflow、plugin、shell-command），通过字段定义生成任务参数表单，
+/// 通过 payload_template 中的 {{字段名}} 占位符把表单参数映射为基础执行器的最终参数，无需改代码即可新增定时/后台任务类型。
+/// </summary>
+[SugarTable("sys_job_handler")]
+[SugarIndex("ux_sys_job_handler_code", nameof(TenantId), OrderByType.Asc, nameof(Code), OrderByType.Asc, true)]
+public class SysJobHandler : EntityBase
+{
+    /// <summary>自定义处理器编码：小写字母开头，仅允许小写字母、数字、下划线与短横线，创建任务时写入 SysJob.Handler / 后台任务 TaskType，全局唯一。</summary>
+    [SugarColumn(ColumnName = "code", Length = 64, IsNullable = false)]
+    public string Code { get; set; } = string.Empty;
+
+    /// <summary>自定义处理器显示名称，用于任务处理器下拉与列表展示，最长 64 字符。</summary>
+    [SugarColumn(ColumnName = "name", Length = 64, IsNullable = false)]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>自定义处理器用途说明，展示在任务处理器下拉与新建任务选择提示中，可为空，最长 256 字符。</summary>
+    [SugarColumn(ColumnName = "description", Length = 256, IsNullable = true)]
+    public string? Description { get; set; }
+
+    /// <summary>处理器分类标签（默认“自定义”），用于管理端展示与分组，最长 32 字符。</summary>
+    [SugarColumn(ColumnName = "category", Length = 32, IsNullable = false)]
+    public string Category { get; set; } = "自定义";
+
+    /// <summary>基础执行器名称：必须指向内置或插件任务处理器（如 http-request、sql、workflow、plugin、shell-command），禁止指向自定义处理器避免递归。</summary>
+    [SugarColumn(ColumnName = "base_handler", Length = 64, IsNullable = false)]
+    public string BaseHandler { get; set; } = string.Empty;
+
+    /// <summary>基础执行器参数模板 JSON：支持 {{字段名}} 占位符，整值占位时保留字段类型，留空则把任务参数原样传给基础执行器。</summary>
+    [SugarColumn(ColumnName = "payload_template", IsNullable = true, ColumnDataType = "TEXT")]
+    public string? PayloadTemplate { get; set; }
+
+    /// <summary>任务参数表单字段定义 JSON 数组（TaskHandlerFieldDto 列表），管理端据此动态渲染新建任务表单并校验必填项。</summary>
+    [SugarColumn(ColumnName = "fields_json", IsNullable = true, ColumnDataType = "TEXT")]
+    public string? FieldsJson { get; set; }
+
+    /// <summary>启用状态：1 启用并出现在任务处理器列表，0 停用（已有任务执行失败，不能用于新建任务）。</summary>
+    [SugarColumn(ColumnName = "status", IsNullable = false)]
+    public int Status { get; set; } = 1;
+
+    /// <summary>展示排序值，数值越小越靠前，仅影响处理器列表与下拉选项展示顺序。</summary>
+    [SugarColumn(ColumnName = "sort", IsNullable = false)]
+    public int Sort { get; set; }
+
+    /// <summary>备注说明，可选，最长 256 字符。</summary>
+    [SugarColumn(ColumnName = "remark", Length = 256, IsNullable = true)]
+    public string? Remark { get; set; }
+}
+
+/// <summary>
 /// 敏感词词库（sys_sensitive_word）。用于公告标题/正文、站内消息等文本的敏感词检测与替换（命中词替换为 ***）；Word 在未删除记录中唯一，仅启用词条参与检查，匹配时忽略大小写。
 /// </summary>
 [SugarTable("sys_sensitive_word")]

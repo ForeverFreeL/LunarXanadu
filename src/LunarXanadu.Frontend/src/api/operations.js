@@ -59,6 +59,27 @@ export const resumeJob = (id) => http.post(`/system/jobs/${id}/resume`);
  * @param {object} [params] 任务 ID、执行状态、时间范围等筛选参数
  */
 export const getJobLogs = (params) => http.get('/system/jobs/logs', { params });
+/**
+ * 查询页面配置的自定义任务处理器列表。
+ * @param {string} [keyword] 编码/名称/基础执行器/说明关键字
+ */
+export const getCustomJobHandlers = (keyword) => http.get('/system/jobs/custom-handlers', { params: keyword ? { keyword } : {} });
+/**
+ * 新增自定义任务处理器（基础执行器 + 参数字段 + 参数模板）。
+ * @param {object} data 自定义处理器保存请求
+ */
+export const createCustomJobHandler = (data) => http.post('/system/jobs/custom-handlers', data);
+/**
+ * 编辑指定自定义任务处理器配置。
+ * @param {string|number} id 处理器 ID
+ * @param {object} data 自定义处理器保存请求
+ */
+export const updateCustomJobHandler = (id, data) => http.put(`/system/jobs/custom-handlers/${id}`, data);
+/**
+ * 删除指定自定义任务处理器配置。
+ * @param {string|number} id 处理器 ID
+ */
+export const deleteCustomJobHandler = (id) => http.delete(`/system/jobs/custom-handlers/${id}`);
 
 // 后台任务：分页查询异步后台任务（导入导出、批处理等）执行记录。
 export const getBackgroundTasks = (params) => http.get('/monitor/tasks', { params });

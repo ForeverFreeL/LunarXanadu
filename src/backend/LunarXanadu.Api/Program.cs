@@ -323,13 +323,15 @@ builder.Services.AddScoped<ITaskHandler, CleanupFinishedTasksHandler>();
 builder.Services.AddScoped<ITaskHandler, SimulateErrorTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, SendEmailTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, SendEmailTemplateTaskHandler>();
-// 配置化通用任务处理器：HTTP 请求、SQL 执行、多步骤编排与插件动作调用，配合字段 Schema 实现无代码配置。
+// 配置化通用任务处理器：HTTP 请求、SQL 执行、多步骤编排、插件动作调用与本地命令执行，配合字段 Schema 实现无代码配置。
 builder.Services.AddScoped<ITaskHandler, HttpRequestTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, SqlTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, WorkflowTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, PluginTaskHandler>();
-// 任务处理器注册表、权限/参数守卫与运行支撑服务（安全开关、密钥解析）均为 Scoped，跟随请求或任务作用域。
+builder.Services.AddScoped<ITaskHandler, ShellCommandTaskHandler>();
+// 任务处理器注册表、权限/参数守卫、自定义处理器服务与运行支撑服务（安全开关、密钥解析）均为 Scoped，跟随请求或任务作用域。
 builder.Services.AddScoped<TaskHandlerRegistry>();
+builder.Services.AddScoped<CustomJobHandlerService>();
 builder.Services.AddScoped<TaskHandlerGuardService>();
 builder.Services.AddScoped<JobSecuritySettingsService>();
 builder.Services.AddScoped<TaskSecretService>();

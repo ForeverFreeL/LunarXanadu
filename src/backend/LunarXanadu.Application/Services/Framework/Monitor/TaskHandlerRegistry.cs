@@ -379,8 +379,10 @@ public class TaskHandlerRegistry
 /// </summary>
 public class TaskHandlerGuardService
 {
-    /// <summary>任务处理器注册表，用于查询处理器元数据与判断是否存在。</summary>
+    /// <summary>任务处理器注册表，用于查询内置与插件处理器元数据。</summary>
     private readonly TaskHandlerRegistry _registry;
+    /// <summary>自定义任务处理器服务，用于查询页面配置的处理器元数据（字段、基础执行器风险等级）。</summary>
+    private readonly CustomJobHandlerService _customHandlers;
     /// <summary>当前登录用户信息，用于判断超级管理员与用户编号。</summary>
     private readonly ICurrentUser _currentUser;
     /// <summary>权限服务，用于校验普通管理员是否拥有 system:job:advanced 权限。</summary>
@@ -388,28 +390,41 @@ public class TaskHandlerGuardService
     /// <summary>结构化日志记录器，记录高风险处理器使用审计信息。</summary>
     private readonly ILogger<TaskHandlerGuardService> _logger;
 
-    /// <summary>注入处理器注册表、当前用户、权限服务与日志记录器。</summary>
+    /// <summary>注入处理器注册表、自定义处理器服务、当前用户、权限服务与日志记录器。</summary>
     public TaskHandlerGuardService(
         TaskHandlerRegistry registry,
+        CustomJobHandlerService customHandlers,
         ICurrentUser currentUser,
         PermissionService permissionService,
         ILogger<TaskHandlerGuardService> logger)
     {
         _registry = registry;
+        _customHandlers = customHandlers;
         _currentUser = currentUser;
         _permissionService = permissionService;
         _logger = logger;
     }
 
     /// <summary>
-    /// 校验当前上下文是否可以使用指定处理器与参数：首先确认处理器存在并校验 JSON 参数与必填字段，
+    /// 校验当前上下文是否可以使用指定处理器与参数：首先在内置/插件处理器与自定义处理器中解析元数据并校验 JSON 参数与必填字段，
     /// 再校验高风险权限，若处理器为 workflow 则进一步解析 steps 并对每个子处理器递归校验；
     /// 校验失败抛出业务异常（不存在返回 400，缺少高级权限返回 403）。
     /// </summary>
     public async Task EnsureCanUseAsync(string handlerName, string? payload)
     {
         var name = handlerName?.Trim() ?? string.Empty;
-        if (!_registry.TryGetMeta(name, out var meta))
+        TaskHandlerMeta? meta;
+        if (_registry.TryGetMeta(name, out var builtInMeta))
+        {
+            meta = builtInMeta;
+        }
+        else
+        {
+            // 内置与插件处理器未命中时查询页面配置的自定义任务处理器，停用或删除的处理器返回 null。
+            meta = await _customHandlers.GetMetaAsync(name);
+        }
+
+        if (meta is null)
         {
             throw new BusinessException($"不支持的任务处理器：{name}");
         }
@@ -574,6 +589,12 @@ public class TaskHandlerGuardService
 
             if (!_registry.TryGetMeta(childHandler, out var childMeta))
             {
+                // workflow 运行期只解析内置与插件处理器，自定义处理器仅允许作为顶层任务处理器使用。
+                if (await _customHandlers.GetMetaAsync(childHandler) is not null)
+                {
+                    throw new BusinessException($"workflow 第 {index} 步不支持引用自定义处理器：{childHandler}");
+                }
+
                 throw new BusinessException($"workflow 第 {index} 步引用了不存在的处理器：{childHandler}");
             }
 

@@ -53,8 +53,8 @@ public class BackgroundTasksController : ControllerBase
     /// <returns>任务处理器列表，包含处理器名称与描述。</returns>
     [HttpGet("handlers")]
     [Permission(PermissionCodes.TaskQueue.List)]
-    public ApiResult<List<TaskHandlerDto>> GetHandlers()
-        => ApiResult<List<TaskHandlerDto>>.Ok(_taskService.GetHandlers());
+    public async Task<ApiResult<List<TaskHandlerDto>>> GetHandlers()
+        => ApiResult<List<TaskHandlerDto>>.Ok(await _taskService.GetHandlersAsync());
 
     /// <summary>
     /// 查询单个后台任务的执行详情：根据任务编号返回任务类型、负载、状态、重试次数、执行结果、错误信息及开始/结束时间；
