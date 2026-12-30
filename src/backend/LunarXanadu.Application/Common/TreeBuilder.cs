@@ -76,6 +76,7 @@ public static class TreeBuilder
         Id = o.Id,
         ParentId = o.ParentId,
         TenantId = o.TenantId,
+        RowKey = $"{o.TenantId}:{o.Id}",
         Name = o.Name,
         Code = o.Code,
         Sort = o.Sort,

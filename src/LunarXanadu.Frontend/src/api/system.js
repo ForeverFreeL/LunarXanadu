@@ -179,8 +179,17 @@ export const getMenuCodeRuleConfig = (tableName, fieldName) =>
  */
 export const generateMenuCode = (id, data) => http.post(`/system/menus/${id}/code-rule/generate`, data);
 
-// 机构管理：获取组织机构树；超级管理员可传 tenantId 加载指定租户的机构树。
-export const getOrgTree = (tenantId) => http.get('/system/orgs/tree', tenantRequestConfig(tenantId));
+/**
+ * 获取组织机构树；超级管理员可传 tenantId 指定租户上下文，传 allTenants=true 时返回全部租户机构（机构管理页使用），
+ * 用户管理弹窗等只传默认参数获取当前租户机构供选择。
+ * @param {string|number} [tenantId] 超级管理员指定租户 ID
+ * @param {boolean} [allTenants] 是否返回全部租户机构（仅超级管理员生效）
+ */
+export const getOrgTree = (tenantId, allTenants = false) =>
+  http.get('/system/orgs/tree', {
+    ...tenantRequestConfig(tenantId),
+    ...(allTenants ? { params: { allTenants: true } } : {}),
+  });
 /**
  * 查询单个机构详情。
  * @param {string|number} id 机构 ID
@@ -196,13 +205,15 @@ export const createOrg = (data, tenantId) => http.post('/system/orgs', data, ten
  * 更新指定机构信息。
  * @param {string|number} id 机构 ID
  * @param {object} data 机构配置（所属租户创建后不可修改）
+ * @param {string|number} [tenantId] 超级管理员编辑其他租户机构时的目标租户 ID（作为 X-Tenant-Id 请求头）
  */
-export const updateOrg = (id, data) => http.put(`/system/orgs/${id}`, data);
+export const updateOrg = (id, data, tenantId) => http.put(`/system/orgs/${id}`, data, tenantRequestConfig(tenantId));
 /**
  * 删除指定机构。
  * @param {string|number} id 机构 ID
+ * @param {string|number} [tenantId] 超级管理员删除其他租户机构时的目标租户 ID（作为 X-Tenant-Id 请求头）
  */
-export const deleteOrg = (id) => http.delete(`/system/orgs/${id}`);
+export const deleteOrg = (id, tenantId) => http.delete(`/system/orgs/${id}`, tenantRequestConfig(tenantId));
 
 // 职位管理：分页查询职位列表。
 export const getPositions = (params) => http.get('/system/positions', { params });

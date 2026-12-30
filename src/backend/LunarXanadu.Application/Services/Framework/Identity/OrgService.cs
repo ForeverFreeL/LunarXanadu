@@ -1,8 +1,10 @@
 // ------------------------------------------------------------
 // 文件说明：src/backend/LunarXanadu.Application/Services/Framework/Identity/OrgService.cs
 // 主要职责：负责组织机构的树形查询、详情、新增、修改与软删除，并维护机构层级合法性
-//           （禁止父子成环、编码唯一）与删除保护（存在下级机构或在职用户时禁止删除）。
+//           （禁止父子成环、租户内编码唯一、根机构选择租户、子机构继承上级租户）与删除保护（存在下级机构或在职用户时禁止删除）。
+// 查询规则：超级管理员机构树合并展示全部租户机构，普通用户仅查询当前租户并按数据范围过滤。
 // ------------------------------------------------------------
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Application.Common;
@@ -28,25 +30,41 @@ public class OrgService
     private readonly ICurrentUser _currentUser;
     /// <summary>租户目录：校验机构所属租户存在、启用且未过期，并回填机构列表中的租户名称。</summary>
     private readonly ITenantDirectory _tenantDirectory;
+    /// <summary>日志记录器：记录超级管理员全租户机构树加载时跳过异常独立库的告警。</summary>
+    private readonly ILogger<OrgService> _logger;
 
     /// <summary>
-    /// 注入数据库访问客户端、数据权限服务、当前用户上下文与租户目录；构造时不查询机构数据。
+    /// 注入数据库访问客户端、数据权限服务、当前用户上下文、租户目录与日志记录器；构造时不查询机构数据。
     /// </summary>
-    public OrgService(ISqlSugarClient db, DataScopeService dataScopeService, ICurrentUser currentUser, ITenantDirectory tenantDirectory)
+    public OrgService(
+        ISqlSugarClient db,
+        DataScopeService dataScopeService,
+        ICurrentUser currentUser,
+        ITenantDirectory tenantDirectory,
+        ILogger<OrgService> logger)
     {
         _db = db;
         _dataScopeService = dataScopeService;
         _currentUser = currentUser;
         _tenantDirectory = tenantDirectory;
+        _logger = logger;
     }
 
     /// <summary>
-    /// 查询未删除机构并组装为层级树：先按 Sort 升序、Id 升序加载平铺数据，
-    /// 再按当前用户在接口 system:org:list 上的数据范围过滤可见机构（超级管理员或全部范围不过滤；
-    /// 其他范围保留范围机构以及仅本人口径下当前用户所属机构），最后交给 TreeBuilder 组装层级。
+    /// 查询未删除机构并组装为层级树：
+    /// 超级管理员（平台级账号）需要查看所有租户的机构：从主库查询默认/共享租户机构（ClearFilter 取消当前租户过滤），
+    /// 再逐个打开已启用独立库租户数据库查询各自机构，按租户分组分别建树后合并为多租户根节点列表，并回填租户名称；
+    /// 普通用户仅在当前租户内（全局租户过滤器）查询，再按接口 system:org:list 数据范围过滤可见机构
+    /// （全部范围不过滤；其他范围保留范围机构以及仅本人口径下当前用户所属机构），最后交给 TreeBuilder 组装层级。
     /// </summary>
-    public async Task<List<OrgDto>> GetTreeAsync()
+    /// <param name="allTenants">是否返回全部租户机构：仅平台超级管理员传 true 时合并展示全部租户机构；其余情况只查询当前租户机构。</param>
+    public async Task<List<OrgDto>> GetTreeAsync(bool allTenants = false)
     {
+        if (allTenants && _currentUser.IsSuperAdmin)
+        {
+            return await GetAllTenantsOrgTreeAsync();
+        }
+
         var orgs = await _db.Queryable<SysOrg>()
             .Where(x => !x.IsDeleted)
             .OrderBy(x => x.Sort, OrderByType.Asc)
@@ -81,6 +99,76 @@ public class OrgService
         // 批量回填租户名称，供机构列表展示每个根/子机构实际绑定的租户。
         await FillTenantNamesAsync(tree);
         return tree;
+    }
+
+    /// <summary>
+    /// 超级管理员全租户机构树：读取平台默认租户与共享库租户在主库中的全部未删除机构，再遍历启用中的独立库租户，
+    /// 通过 ITenantDirectory 创建各自数据库连接并 ClearFilter 查询其归属租户的机构；单个独立库打开失败时记录告警并跳过。
+    /// 结果按租户编号分组，每组单独调用 TreeBuilder 建树，避免不同独立库的自增主键重复导致跨租户节点被错误挂接；
+    /// 最后合并为根节点列表并回填每个节点的租户名称，供机构管理页超级管理员一次查看全部租户机构。
+    /// </summary>
+    private async Task<List<OrgDto>> GetAllTenantsOrgTreeAsync()
+    {
+        var tenants = await _tenantDirectory.GetAllTenantsAsync();
+        var tenantMap = tenants.ToDictionary(x => x.Id);
+        var allOrgs = new List<SysOrg>();
+
+        // 主库：显式按默认租户 1 创建主库连接，避免当前请求上下文处于独立库租户时误连独立库。
+        using (var mainClient = await _tenantDirectory.CreateClientAsync(1))
+        {
+            var mainOrgs = await mainClient.Queryable<SysOrg>()
+                .ClearFilter()
+                .Where(x => !x.IsDeleted)
+                .ToListAsync();
+            foreach (var org in mainOrgs)
+            {
+                // 只纳入默认租户与共享库租户的机构；独立库租户以各自数据库查询结果为准，避免重复或历史残留行。
+                if (tenantMap.TryGetValue(org.TenantId, out var tenant) && !tenant.IndependentDatabase)
+                {
+                    allOrgs.Add(org);
+                }
+            }
+        }
+
+        // 独立库租户：逐个连接并仅取 TenantId 等于该租户的机构，坏库跳过不阻断其他租户机构展示。
+        foreach (var tenant in tenants.Where(x => x.IndependentDatabase && x.Status == 1))
+        {
+            try
+            {
+                using var client = await _tenantDirectory.CreateClientAsync(tenant.Id);
+                var tenantOrgs = await client.Queryable<SysOrg>()
+                    .ClearFilter()
+                    .Where(x => x.TenantId == tenant.Id && !x.IsDeleted)
+                    .ToListAsync();
+                allOrgs.AddRange(tenantOrgs);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "加载独立库租户 {TenantId} 机构树失败，已跳过该租户", tenant.Id);
+            }
+        }
+
+        var result = new List<OrgDto>();
+        foreach (var group in allOrgs.GroupBy(x => x.TenantId).OrderBy(g => g.Key))
+        {
+            var tenantName = tenantMap.TryGetValue(group.Key, out var tenantInfo) ? tenantInfo.Name : null;
+            var tree = TreeBuilder.BuildOrgTree(group.OrderBy(x => x.Sort).ThenBy(x => x.Id));
+            FillTenantName(tree, tenantName);
+            result.AddRange(tree);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 递归为指定机构树节点集合写入租户名称，供超级管理员全租户机构树直接按分组填充展示。
+    /// </summary>
+    private static void FillTenantName(IEnumerable<OrgDto> nodes, string? tenantName)
+    {
+        foreach (var node in nodes)
+        {
+            node.TenantName = tenantName;
+            if (node.Children.Count > 0) FillTenantName(node.Children, tenantName);
+        }
     }
 
     /// <summary>

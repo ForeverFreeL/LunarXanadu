@@ -155,11 +155,11 @@
 
 ## 6. 机构管理 `/api/system/orgs`
 
-机构租户绑定说明：根机构创建时必须选择所属租户（普通管理员仅当前租户，超级管理员通过 `X-Tenant-Id` 切换到目标租户后指定）；子机构默认继承上级机构 `tenantId` 且不可修改；机构编辑不能修改所属租户；用户创建/编辑必须选择当前租户下的机构，用户所属租户由所选机构 `tenantId` 自动确定。
+机构租户绑定说明：根机构创建时必须选择所属租户（普通管理员仅当前租户，超级管理员通过 `X-Tenant-Id` 切换到目标租户后指定）；子机构默认继承上级机构 `tenantId` 且不可修改；机构编辑不能修改所属租户；用户创建/编辑必须选择当前租户下的机构，用户所属租户由所选机构 `tenantId` 自动确定。超级管理员在机构管理页通过 `GET /api/system/orgs/tree?allTenants=true` 一次查看全部租户机构（含独立库租户），跨租户编辑/删除机构需在请求头携带目标租户 `X-Tenant-Id`。
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/tree` | `system:org:list` | 机构树（返回租户绑定字段 `tenantId`/`tenantName`） |
+| GET | `/tree` | `system:org:list` | 机构树（返回租户绑定字段 `tenantId`/`tenantName`/`rowKey=tenantId:id`）；超级管理员传 `allTenants=true` 时合并返回全部租户机构（共享库 + 独立库，按租户分组建树），普通用户仅返回当前租户且经数据范围过滤的机构 |
 | GET | `/{id}` | `system:org:list` | 详情 |
 | POST | `` | `system:org:create` | 新增机构：根机构 `parentId=0` 必须提交 `tenantId`（超级管理员可指定目标租户，普通管理员只能当前租户）；子机构强制继承父机构租户且不可修改，不同租户可使用相同机构编码 |
 | PUT | `/{id}` | `system:org:update` | 修改机构：所属租户创建后不可修改；根机构需回传 `tenantId`，子机构新父机构必须属于同一租户 |

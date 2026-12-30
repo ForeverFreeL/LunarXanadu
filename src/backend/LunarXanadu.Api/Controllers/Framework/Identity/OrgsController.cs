@@ -46,14 +46,14 @@ public class OrgsController : ControllerBase
 
     /// <summary>
     /// 查询完整的组织机构树。
-    /// 读取全部未删除机构，按 Sort 升序、Id 升序排列后组装为带 Children 的嵌套树结构，
-    /// 供机构管理页面展示层级关系以及用户归属机构选择使用。
+    /// 超级管理员传 allTenants=true 时返回全部租户机构（机构管理页跨租户展示）；否则读取当前租户下全部未删除机构，
+    /// 按 Sort 升序、Id 升序排列后组装为带 Children 的嵌套树结构，供机构管理页面展示层级关系以及用户归属机构选择使用。
     /// </summary>
     /// <returns>根节点列表，每个节点包含自身信息与下级机构 Children。</returns>
     [HttpGet("tree")]
     [Permission(PermissionCodes.Org.List)]
-    public async Task<ApiResult<List<OrgDto>>> GetTree()
-        => ApiResult<List<OrgDto>>.Ok(await _orgService.GetTreeAsync());
+    public async Task<ApiResult<List<OrgDto>>> GetTree([FromQuery] bool allTenants = false)
+        => ApiResult<List<OrgDto>>.Ok(await _orgService.GetTreeAsync(allTenants));
 
     /// <summary>
     /// 按机构主键查询单个未删除机构的详细信息，包括父机构、名称、编码、排序、负责人、联系方式、状态与备注。

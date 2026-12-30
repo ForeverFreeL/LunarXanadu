@@ -862,6 +862,11 @@ public class OrgDto
     /// </summary>
     public string? TenantName { get; set; }
     /// <summary>
+    /// 跨租户场景下的前端行唯一键（格式为 tenantId:id）：不同独立库租户的机构自增主键可能重复，
+    /// 供机构树表格、展开行键与上级机构选择使用；同一租户内仍可与 Id 一一对应。
+    /// </summary>
+    public string RowKey { get; set; } = string.Empty;
+    /// <summary>
     /// 机构名称，最长 64 个字符。
     /// </summary>
     public string Name { get; set; } = string.Empty;

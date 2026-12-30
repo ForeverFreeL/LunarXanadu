@@ -15,9 +15,9 @@
         </div>
       </div>
 
-      <!-- 机构树形表格：展示机构名称、编码、排序、负责人、电话、邮箱、状态与创建时间，操作列按权限控制 -->
+      <!-- 机构树形表格：展示所属租户、机构名称、编码、排序、负责人、电话、邮箱、状态与创建时间；跨租户使用 tenantId:id 组合 rowKey 避免主键重复 -->
       <app-data-table @refresh="loadData"
-        row-key="id"
+        row-key="rowKey"
         :columns="columns"
         :data-source="rows"
         :loading="loading"
@@ -65,7 +65,7 @@
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-form-item label="上级机构" name="parentId">
           <a-tree-select
-            v-model:value="form.parentId"
+            v-model:value="form.parentKey"
             :tree-data="orgTreeSelect"
             placeholder="不选则为根机构"
             tree-default-expand-all
@@ -194,23 +194,27 @@ const columns = [
   { title: '操作', key: 'actions', width: 230, fixed: 'right' },
 ];
 
-// 递归把机构树转换为 TreeSelect 结构：节点名称映射为 title、ID 映射为 value，并保留 children 层级
+// 递归把机构树转换为 TreeSelect 结构：节点 value 使用 tenantId:id 组合 rowKey（不同独立库租户机构 Id 可能重复），
+// 超级管理员在跨租户机构树中会附带所属租户名称便于区分，并保留 children 层级
 function mapNodes(nodes) {
-  return (nodes || []).map((node) => ({
-    title: node.name,
-    value: node.id,
-    ...(node.children?.length ? { children: mapNodes(node.children) } : {}),
-  }));
+  return (nodes || []).map((node) => {
+    const tenantSuffix = userStore.isSuperAdmin && (node.tenantName || node.tenantId) ? `（${node.tenantName || `租户 ${node.tenantId}`}）` : '';
+    return {
+      title: `${node.name}${tenantSuffix}`,
+      value: node.rowKey,
+      ...(node.children?.length ? { children: mapNodes(node.children) } : {}),
+    };
+  });
 }
 // 上级机构树选择数据：顶层补充“根机构”（value=0），children 为后端返回的机构树
 const orgTreeSelect = computed(() => [
   { title: '根机构', value: 0, children: mapNodes(rows.value) },
 ]);
 
-// 递归收集全部机构 ID，用于加载后默认展开整棵机构树
+// 递归收集全部机构 RowKey（tenantId:id），用于加载后默认展开整棵多租户机构树
 function collectAllKeys(nodes, result = []) {
   for (const node of nodes || []) {
-    result.push(node.id);
+    result.push(node.rowKey);
     if (node.children?.length) {
       collectAllKeys(node.children, result);
     }
@@ -218,12 +222,12 @@ function collectAllKeys(nodes, result = []) {
   return result;
 }
 
-// 递归在机构树中查找指定 Id 的节点，用于父机构变化时读取上级机构绑定的租户
-function findOrgNode(nodes, id) {
+// 递归在机构树中按 RowKey（tenantId:id）查找节点，用于父机构变化时读取上级机构绑定的租户与数字 Id
+function findOrgNodeByKey(nodes, rowKey) {
   for (const node of nodes || []) {
-    if (node.id === id) return node;
+    if (String(node.rowKey) === String(rowKey)) return node;
     if (node.children?.length) {
-      const found = findOrgNode(node.children, id);
+      const found = findOrgNodeByKey(node.children, rowKey);
       if (found) return found;
     }
   }
@@ -234,8 +238,10 @@ function findOrgNode(nodes, id) {
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
 // 机构表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 生成默认机构表单：父级为根机构(0)、状态启用，tenantId 在打开表单时按根机构/父机构规则填充
+// 生成默认机构表单：parentKey 为上级机构树选择值（0 表示根机构），parentId 为提交后端的数字父机构 ID，
+// status 默认启用，tenantId 在打开表单时按根机构/父机构规则填充
 const emptyForm = () => ({
+  parentKey: 0,
   parentId: 0,
   tenantId: undefined,
   name: '',
@@ -273,23 +279,29 @@ async function loadTenants() {
   }
 }
 
-// 上级机构变化时同步所属租户：选择非根父机构则继承父机构 TenantId 不可修改；新增时切回根机构则清空由超级管理员选择或普通管理员默认当前租户
+// 上级机构变化时同步父机构数字 ID 与所属租户：选择非根父机构则继承父机构 TenantId 不可修改；
+// 新增时切回根机构则清空由超级管理员选择或普通管理员默认当前租户
 function handleParentChange(value) {
   if (value) {
-    const parentNode = findOrgNode(rows.value, value);
-    if (parentNode) form.tenantId = parentNode.tenantId;
+    const parentNode = findOrgNodeByKey(rows.value, value);
+    if (parentNode) {
+      form.parentId = parentNode.id;
+      form.tenantId = parentNode.tenantId;
+    }
     return;
   }
+  form.parentId = 0;
   if (modal.mode === 'create') {
     form.tenantId = userStore.isSuperAdmin ? undefined : currentViewTenantId();
   }
 }
 
-// 加载完整机构树：更新表格数据后自动展开所有节点，异常由拦截器提示
+// 加载机构树：超级管理员传 allTenants=true 合并展示全部租户机构（不同租户用 tenantName 区分、rowKey 使用 tenantId:id 防主键冲突）；
+// 普通用户只返回自己所属租户且受数据范围过滤的机构；更新表格数据后自动展开所有节点，异常由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
-    const data = await getOrgTree();
+    const data = await getOrgTree(undefined, true);
     rows.value = data || [];
     // 每次重新加载后展开全部节点，方便一次查看组织架构
     expandedKeys.value = collectAllKeys(rows.value);
@@ -306,9 +318,11 @@ function openCreate(parent) {
   modal.editingId = null;
   Object.assign(form, emptyForm());
   if (parent) {
+    form.parentKey = parent.rowKey;
     form.parentId = parent.id;
     form.tenantId = parent.tenantId;
   } else {
+    form.parentKey = 0;
     form.parentId = 0;
     form.tenantId = userStore.isSuperAdmin ? undefined : currentViewTenantId();
   }
@@ -320,6 +334,7 @@ function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
   Object.assign(form, {
+    parentKey: record.parentId ? `${record.tenantId}:${record.parentId}` : 0,
     parentId: record.parentId ?? 0,
     tenantId: record.tenantId,
     name: record.name || '',
@@ -335,7 +350,7 @@ function openEdit(record) {
 }
 
 // 保存机构：校验通过后按创建/编辑模式提交，成功后关闭弹窗并刷新机构树；
-// 超级管理员新增根机构时通过 X-Tenant-Id 请求头把请求路由到所选目标租户（独立库租户也可正常创建）
+// 超级管理员跨租户维护机构时通过 X-Tenant-Id 请求头路由到目标租户（独立库租户也可正常创建/编辑）
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -344,7 +359,7 @@ async function handleSave() {
   }
 
   modal.saving = true;
-  // 组装提交数据：必填文本 trim，选填联系信息为空时传 null，parentId 缺省归到根机构，tenantId 为所属租户绑定值
+  // 组装提交数据：必填文本 trim，选填联系信息为空时传 null，parentId 为数字父机构 ID，tenantId 为所属租户绑定值
   const payload = {
     parentId: form.parentId ?? 0,
     tenantId: form.tenantId,
@@ -358,13 +373,14 @@ async function handleSave() {
     remark: form.remark?.trim() || null,
   };
   try {
-    // 按弹窗模式调用创建或更新接口，成功后关闭弹窗并刷新树
+    // 按弹窗模式调用创建或更新接口，成功后关闭弹窗并刷新树；
+    // 超级管理员新增根机构/子机构或编辑其他租户机构时，都按表单所属租户覆盖 X-Tenant-Id，避免操作落到当前顶栏租户上
+    const targetTenantId = userStore.isSuperAdmin ? form.tenantId : undefined;
     if (modal.mode === 'create') {
-      const targetTenantId = userStore.isSuperAdmin && form.parentId === 0 ? form.tenantId : undefined;
       await createOrg(payload, targetTenantId);
       message.success('新增成功');
     } else {
-      await updateOrg(modal.editingId, payload);
+      await updateOrg(modal.editingId, payload, targetTenantId);
       message.success('修改成功');
     }
     modal.open = false;
@@ -386,7 +402,8 @@ function handleDelete(record) {
     cancelText: '取消',
     onOk: async () => {
       try {
-        await deleteOrg(record.id);
+        // 超级管理员可删除任意租户的机构，通过该机构所属租户覆盖 X-Tenant-Id 路由到目标租户数据库
+        await deleteOrg(record.id, userStore.isSuperAdmin ? record.tenantId : undefined);
         message.success('删除成功');
         loadData();
       } catch {
