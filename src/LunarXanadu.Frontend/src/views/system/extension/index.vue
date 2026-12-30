@@ -268,6 +268,7 @@ import {
 } from '../../../api/operations';
 import { getMenuTree } from '../../../api/system';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 // 递归将后端菜单树转换为 a-tree-select 需要的 { value,title,children } 结构
 function toTreeOptions(nodes) {
@@ -283,13 +284,15 @@ const activeKey = ref('tenant');
 // 租户与集成列表加载中标志，用于对应表格 loading
 const loading = ref(false);
 // 启用/禁用状态下拉选项，供租户、套餐、集成配置表单与筛选共用
-const statusOptions = [{ value: 1, label: '启用' }, { value: 0, label: '禁用' }];
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [{ value: 1, label: '启用' }, { value: 0, label: '禁用' }], { valueType: 'number' });
 // 集成配置分类选项：对象存储、消息队列、Elasticsearch 日志
-const categoryOptions = [
+// 选项由公共字典 integration_category 动态加载，数组内容为接口失败时的兜底选项
+const categoryOptions = useDictOptions('integration_category', [
   { value: 'storage', label: '对象存储' },
   { value: 'mq', label: '消息队列' },
   { value: 'elasticsearch', label: 'Elasticsearch 日志' },
-];
+], { valueType: 'string' });
 // 将集成分类编码翻译为中文标签，未匹配到时回退显示原值
 const categoryLabel = (value) => categoryOptions.find((x) => x.value === value)?.label || value;
 

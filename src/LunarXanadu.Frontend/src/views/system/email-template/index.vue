@@ -174,6 +174,7 @@ import {
 } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断工具：模板增删改校验 system:email-template:create/update/delete，发送测试校验 system:email:send
@@ -195,10 +196,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 邮件模板启用状态选项：1 启用、0 禁用
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
-];
+], { valueType: 'number' });
 // 模板列表表头定义：操作列包含编辑、发送测试、删除
 const columns = [
   { title: '模板编码', dataIndex: 'code', key: 'code', width: 170 },

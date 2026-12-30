@@ -261,6 +261,7 @@ import {
 } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
@@ -285,19 +286,21 @@ const pagination = reactive({
 });
 
 // 角色状态下拉选项：1=启用、0=禁用
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
-];
+], { valueType: 'number' });
 // 数据范围选项：1 全部数据、2 本机构及下级、3 本机构、4 仅本人、5 自定义机构；dataScopeLabels 供表格回显
-const dataScopeOptions = [
+// 选项由公共字典 data_scope 动态加载，数组内容为接口失败时的兜底选项
+const dataScopeOptions = useDictOptions('data_scope', [
   { value: 1, label: '全部数据' },
   { value: 2, label: '本机构及下级' },
   { value: 3, label: '本机构' },
   { value: 4, label: '仅本人' },
   { value: 5, label: '自定义' },
-];
-const dataScopeLabels = Object.fromEntries(dataScopeOptions.map((item) => [item.value, item.label]));
+], { valueType: 'number' });
+const dataScopeLabels = computed(() => Object.fromEntries(dataScopeOptions.map((item) => [item.value, item.label])));
 // 接口数据范围下拉选项：0 表示继承角色基础范围，其余值复用角色数据范围枚举
 const apiScopeOptions = [
   { value: 0, label: '继承角色数据范围' },

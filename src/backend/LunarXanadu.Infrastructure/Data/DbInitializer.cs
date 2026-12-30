@@ -152,6 +152,113 @@ public static class DbInitializer
         await EnsureV14SeedAsync(db);
         await EnsureV15SeedAsync(db);
         await EnsureJobAdvancedSeedAsync(db);
+        await EnsureCommonDictSeedAsync(db);
+    }
+
+    /// <summary>
+    /// 公共下拉字典增量种子（幂等）：每次启动检查公共枚举字典类型及字典项是否存在，缺失时补建，
+    /// 已存在时保留管理员在字典管理页面修改过的标签、排序、状态与样式，不覆盖既有配置。
+    /// 涵盖启停状态、用户状态/性别、菜单类型、数据范围、公告类型/状态、后台任务状态、审批状态、
+    /// 定时任务状态、操作/日志结果、消息阅读状态、支付渠道/订单状态、集成分类、数据源类型与日志归档类型，
+    /// 供前端公共下拉框通过字典接口统一加载；整体在事务中执行，失败回滚并抛出异常。
+    /// </summary>
+    private static async Task EnsureCommonDictSeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        // 每个字典类型包含编码、名称、说明与按顺序排列的字典项（标签、值、样式类名）
+        var dictionaries = new (string Code, string Name, string Remark, (string Label, string Value, string CssClass)[] Items)[]
+        {
+            ("user_status", "用户状态", "用户启用与禁用状态公共字典",
+                [("启用", "1", "success"), ("禁用", "0", "default")]),
+            ("gender", "性别", "用户未知/男/女性别公共字典",
+                [("未知", "0", "default"), ("男", "1", "blue"), ("女", "2", "pink")]),
+            ("menu_type", "菜单类型", "目录/菜单/按钮菜单类型公共字典",
+                [("目录", "1", "blue"), ("菜单", "2", "green"), ("按钮", "3", "orange")]),
+            ("data_scope", "数据范围", "角色数据权限范围公共字典",
+                [("全部数据", "1", "success"), ("本机构及下级", "2", "blue"), ("本机构", "3", "cyan"), ("仅本人", "4", "orange"), ("自定义", "5", "purple")]),
+            ("enable_status", "启停状态", "各业务模块通用启用/禁用状态字典",
+                [("启用", "1", "success"), ("禁用", "0", "default")]),
+            ("notice_type", "公告消息类型", "公告与站内消息共用的通知/公告类型字典",
+                [("通知", "1", "blue"), ("公告", "2", "orange")]),
+            ("notice_status", "公告发布状态", "公告草稿/已发布/已关闭状态字典",
+                [("草稿", "0", "default"), ("已发布", "1", "success"), ("已关闭", "2", "red")]),
+            ("task_status", "后台任务状态", "后台任务排队/执行/成功/失败/已取消状态字典",
+                [("排队中", "0", "blue"), ("执行中", "1", "orange"), ("成功", "2", "green"), ("失败", "3", "red"), ("已取消", "4", "default")]),
+            ("approval_instance_status", "审批实例状态", "审批申请进行中/已通过/已驳回/已撤回状态字典",
+                [("进行中", "0", "processing"), ("已通过", "1", "success"), ("已驳回", "2", "error"), ("已撤回", "3", "default")]),
+            ("approval_flow_status", "审批流程状态", "审批流程启用/停用状态字典",
+                [("启用", "1", "success"), ("停用", "0", "default")]),
+            ("job_status", "定时任务状态", "定时任务启用/暂停状态字典",
+                [("启用", "1", "success"), ("暂停", "0", "default")]),
+            ("success_status", "操作结果", "事件与邮件等执行成功/失败结果字典",
+                [("成功", "1", "success"), ("失败", "0", "error")]),
+            ("log_success", "日志结果", "登录与操作日志成功/失败布尔结果字典",
+                [("成功", "true", "success"), ("失败", "false", "error")]),
+            ("message_read_status", "消息阅读状态", "站内消息未读/已读状态字典",
+                [("未读", "false", "orange"), ("已读", "true", "success")]),
+            ("pay_channel", "支付渠道", "支付订单支持的微信/支付宝渠道字典",
+                [("微信支付", "wechat", "green"), ("支付宝", "alipay", "blue")]),
+            ("pay_order_status", "支付订单状态", "支付订单待支付/已支付/已退款/已关闭状态字典",
+                [("待支付", "0", "orange"), ("已支付", "1", "success"), ("已退款", "2", "blue"), ("已关闭", "3", "default")]),
+            ("integration_category", "集成配置分类", "系统扩展集成配置对象存储/消息队列/日志分类字典",
+                [("对象存储", "storage", "blue"), ("消息队列", "mq", "orange"), ("Elasticsearch 日志", "elasticsearch", "purple")]),
+            ("data_source_type", "菜单数据源类型", "菜单数据绑定可选数据表/数据库视图类型字典",
+                [("数据表", "table", "blue"), ("数据库视图", "view", "purple")]),
+            ("log_type", "日志归档类型", "日志归档可选登录日志/操作日志类型字典",
+                [("登录日志", "login", "blue"), ("操作日志", "operation", "orange")])
+        };
+
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            foreach (var dictionary in dictionaries)
+            {
+                // 字典类型按未删除编码判重：已存在时不修改名称等人工配置，仅补齐缺失的字典项
+                if (!await db.Queryable<SysDictType>().AnyAsync(x => x.Code == dictionary.Code && !x.IsDeleted))
+                {
+                    await db.Insertable(new SysDictType
+                    {
+                        Code = dictionary.Code,
+                        Name = dictionary.Name,
+                        Status = 1,
+                        Remark = dictionary.Remark,
+                        CreateBy = "system",
+                        CreateTime = now
+                    }).ExecuteReturnBigIdentityAsync();
+                }
+
+                for (var i = 0; i < dictionary.Items.Length; i++)
+                {
+                    var item = dictionary.Items[i];
+                    // 同一类型下按值判重，保留已有项（含已修改的标签和启停状态），避免重复写入冲突
+                    if (await db.Queryable<SysDictData>().AnyAsync(x => x.TypeCode == dictionary.Code && x.Value == item.Value && !x.IsDeleted))
+                    {
+                        continue;
+                    }
+
+                    await db.Insertable(new SysDictData
+                    {
+                        TypeCode = dictionary.Code,
+                        Label = item.Label,
+                        Value = item.Value,
+                        Sort = i + 1,
+                        Status = 1,
+                        IsDefault = i == 0,
+                        CssClass = item.CssClass,
+                        Remark = dictionary.Remark,
+                        CreateBy = "system",
+                        CreateTime = now
+                    }).ExecuteCommandAsync();
+                }
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     /// <summary>

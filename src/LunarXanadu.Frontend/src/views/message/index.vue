@@ -182,6 +182,7 @@ import {
 import { useNotificationStore } from '../../stores/notification';
 import { useUserStore } from '../../stores/user';
 import { formatTime } from '../../utils/format';
+import { useDictOptions } from '../../composables/useDictOptions.js';
 
 // 用户 store 提供权限码校验，控制发送与重发按钮是否可见。
 const userStore = useUserStore();
@@ -207,15 +208,17 @@ const pagination = reactive({
 });
 
 // 阅读状态下拉选项：true 已读、false 未读。
-const readOptions = [
+// 选项由公共字典 message_read_status 动态加载，数组内容为接口失败时的兜底选项
+const readOptions = useDictOptions('message_read_status', [
   { value: false, label: '未读' },
   { value: true, label: '已读' },
-];
+], { valueType: 'boolean' });
 // 消息类型下拉选项：1 通知、2 公告，同时复用于筛选与发送表单。
-const typeOptions = [
+// 选项由公共字典 notice_type 动态加载，数组内容为接口失败时的兜底选项
+const typeOptions = useDictOptions('notice_type', [
   { value: 1, label: '通知' },
   { value: 2, label: '公告' },
-];
+], { valueType: 'number' });
 
 // 消息表格列定义：标题、类型、内容、发送人、阅读状态、发送/阅读时间与右侧固定操作列。
 const columns = [

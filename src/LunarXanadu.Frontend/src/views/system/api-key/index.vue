@@ -153,6 +153,7 @@ import {
 } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断工具：按权限码检查当前登录用户是否拥有操作资格（新增/编辑/重置密钥/删除均用 system:apikey:manage）
@@ -173,10 +174,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 启用状态下拉/单选选项，与后端 status 字段枚举（1 启用、0 停用）对应
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
-];
+], { valueType: 'number' });
 // 列表表头定义：SecretKey 列仅展示后端返回的脱敏值 secretKeyMasked，不展示明文
 const columns = [
   { title: '名称', dataIndex: 'name', key: 'name', width: 150 },

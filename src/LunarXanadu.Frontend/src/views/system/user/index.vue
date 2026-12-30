@@ -291,6 +291,7 @@ import { getTenants } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
 import { useLocaleStore } from '../../../stores/locale';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 const localeStore = useLocaleStore();
@@ -338,15 +339,17 @@ const pagination = reactive({
 });
 
 // 状态与性别选项：状态 1=启用、0=禁用；性别 0=未知、1=男、2=女
-const statusOptions = [
+// 选项由公共字典 user_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('user_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
-];
-const genderOptions = [
+], { valueType: 'number' });
+// 选项由公共字典 gender 动态加载，数组内容为接口失败时的兜底选项
+const genderOptions = useDictOptions('gender', [
   { value: 0, label: '未知' },
   { value: 1, label: '男' },
   { value: 2, label: '女' },
-];
+], { valueType: 'number' });
 // 分配角色弹窗的角色下拉选项：由当前租户角色列表计算为 { value: 角色 ID, label: 角色名称(编码) }
 const roleOptions = computed(() => roles.value.map((role) => ({ value: role.id, label: `${role.name} (${role.code})` })));
 // 超级管理员新增用户时可选择的租户选项：仅展示启用租户，标签附带租户编码便于区分同名租户

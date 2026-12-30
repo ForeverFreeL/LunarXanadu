@@ -315,6 +315,7 @@ import {
 import { getUsers } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 // 用户 store：用于校验发起申请、撤回审批与审批操作按钮的权限码。
 const userStore = useUserStore();
@@ -324,12 +325,13 @@ const can = (code) => userStore.hasPermission(code);
 // 当前激活的标签页：mine 我的申请（默认）或 todo 待办审批。
 const activeTab = ref('mine');
 // 申请状态筛选项：0 进行中、1 已通过、2 已驳回、3 已撤回。
-const statusOptions = [
+// 选项由公共字典 approval_instance_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('approval_instance_status', [
   { value: 0, label: '进行中' },
   { value: 1, label: '已通过' },
   { value: 2, label: '已驳回' },
   { value: 3, label: '已撤回' },
-];
+], { valueType: 'number' });
 // 申请实例状态枚举到标签文本与颜色的映射，用于表格与详情抽屉的状态标签展示。
 const statusMap = {
   0: { label: '进行中', color: 'processing' },

@@ -86,12 +86,14 @@ import { message } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import { archiveLogs, downloadLogArchive, getLogArchives } from '../../../api/operations';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 // 日志类型选项：login=登录日志、operation=操作日志，新增归档与列表筛选共用
-const logTypeOptions = [
+// 选项由公共字典 log_type 动态加载，数组内容为接口失败时的兜底选项
+const logTypeOptions = useDictOptions('log_type', [
   { value: 'login', label: '登录日志' },
   { value: 'operation', label: '操作日志' },
-];
+], { valueType: 'string' });
 
 // 新增归档表单：默认归档登录日志、归档 0 天前（即当前时间之前）的日志
 const form = reactive({ logType: 'login', beforeDays: 0 });

@@ -83,6 +83,7 @@ import { DeleteOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined } from
 import { clearOperationLogs, exportOperationLogs, getOperationLogs } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制导出/清空按钮显隐
@@ -105,10 +106,11 @@ const pagination = reactive({
 });
 
 // 执行结果筛选选项：true=成功、false=失败
-const successOptions = [
+// 选项由公共字典 log_success 动态加载，数组内容为接口失败时的兜底选项
+const successOptions = useDictOptions('log_success', [
   { value: true, label: '成功' },
   { value: false, label: '失败' },
-];
+], { valueType: 'boolean' });
 // 操作日志列定义：账号、模块、动作、方法、路径、结果、状态码、耗时、IP、错误信息、操作时间与 TraceId
 const columns = [
   { title: '账号', dataIndex: 'account', key: 'account', width: 110 },

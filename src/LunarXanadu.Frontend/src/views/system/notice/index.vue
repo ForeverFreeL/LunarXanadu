@@ -70,7 +70,7 @@
           </template>
           <template v-else-if="column.key === 'type'">
             <a-tag :color="record.type === 2 ? 'purple' : 'blue'">
-              {{ record.type === 2 ? '公告' : '通知' }}
+              {{ typeLabel(record.type) }}
             </a-tag>
           </template>
           <template v-else-if="column.key === 'status'">
@@ -183,6 +183,7 @@ import {
 } from '../../../api/realtime';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
@@ -205,20 +206,26 @@ const pagination = reactive({
 });
 
 // 公告类型选项：1=通知、2=公告
-const typeOptions = [
+// 选项由公共字典 notice_type 动态加载，数组内容为接口失败时的兜底选项
+const typeOptions = useDictOptions('notice_type', [
   { value: 1, label: '通知' },
   { value: 2, label: '公告' },
-];
+], { valueType: 'number' });
 // 发布状态选项：0=草稿、1=已发布、2=已关闭
-const statusOptions = [
+// 选项由公共字典 notice_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('notice_status', [
   { value: 0, label: '草稿' },
   { value: 1, label: '已发布' },
   { value: 2, label: '已关闭' },
-];
+], { valueType: 'number' });
 
-// 将发布状态码翻译为中文标签（草稿/已发布/已关闭），未知状态回退为“未知”
+// 将公告类型码翻译为字典标签（通知/公告），字典未加载或未匹配时回退为内置文案
+function typeLabel(type) {
+  return typeOptions.find((item) => item.value === Number(type))?.label || (Number(type) === 2 ? '公告' : '通知');
+}
+// 将发布状态码翻译为字典标签（草稿/已发布/已关闭），字典未加载或未匹配时回退为内置文案，未知状态返回“未知”
 function statusLabel(status) {
-  return { 0: '草稿', 1: '已发布', 2: '已关闭' }[status] || '未知';
+  return statusOptions.find((item) => item.value === Number(status))?.label || { 0: '草稿', 1: '已发布', 2: '已关闭' }[status] || '未知';
 }
 // 返回发布状态对应的标签颜色：草稿默认灰、已发布绿色、已关闭红色
 function statusColor(status) {

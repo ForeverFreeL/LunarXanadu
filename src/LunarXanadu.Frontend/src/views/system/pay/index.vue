@@ -157,6 +157,7 @@ import {
 } from '../../../api/ecosystem';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制订单操作按钮显隐
@@ -165,17 +166,19 @@ const can = (code) => userStore.hasPermission(code);
 // 支付渠道配置列表（来自 /pay/config）：包含 channel、enabled、mode（Mock/真实）与 configured 标记
 const channels = ref([]);
 // 支付渠道选项：wechat=微信支付、alipay=支付宝，筛选与下单表单共用
-const channelOptions = [
+// 选项由公共字典 pay_channel 动态加载，数组内容为接口失败时的兜底选项
+const channelOptions = useDictOptions('pay_channel', [
   { value: 'wechat', label: '微信支付' },
   { value: 'alipay', label: '支付宝' },
-];
+], { valueType: 'string' });
 // 订单状态选项：0=待支付、1=已支付、2=已退款、3=已关闭
-const statusOptions = [
+// 选项由公共字典 pay_order_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('pay_order_status', [
   { value: 0, label: '待支付' },
   { value: 1, label: '已支付' },
   { value: 2, label: '已退款' },
   { value: 3, label: '已关闭' },
-];
+], { valueType: 'number' });
 // 订单状态展示映射：状态码到中文标签与标签颜色，用于表格状态列
 const statusMap = {
   0: { label: '待支付', color: 'orange' },

@@ -246,6 +246,7 @@ import {
 import { getUsers } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 // 用户 store：用于校验新增/编辑/删除流程按钮的权限码。
 const userStore = useUserStore();
@@ -267,10 +268,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 流程启用状态选项：1 启用、0 停用，同时用于筛选下拉与弹窗单选按钮组。
-const statusOptions = [
+// 选项由公共字典 approval_flow_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('approval_flow_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
-];
+], { valueType: 'number' });
 // 条件分支运算符选项：等于/不等于/大于/大于等于/小于/小于等于/包含/属于。
 const operatorOptions = [
   { value: 'eq', label: '等于 (eq)' },

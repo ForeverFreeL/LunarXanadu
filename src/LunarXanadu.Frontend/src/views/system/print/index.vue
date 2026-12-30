@@ -336,6 +336,7 @@ import {
   updatePrintTemplate,
 } from '../../../api/ecosystem';
 import { useUserStore } from '../../../stores/user';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
@@ -356,11 +357,11 @@ const pagination = reactive({
   showSizeChanger: true,
   showTotal: (total) => `共 ${total} 条`,
 });
-// 模板状态选项：1=启用、0=停用
-const statusOptions = [
+// 模板状态选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
-];
+], { valueType: 'number' });
 // 纸张大小与方向、对齐方式选项
 const paperOptions = [
   { value: 'A4', label: 'A4（210 × 297 毫米）' },

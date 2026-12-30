@@ -85,6 +85,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import { getDomainEvents, getElasticsearchStatus, searchElasticsearch } from '../../../api/operations';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 // 领域事件列表加载中的标记，控制事件表格 loading。
 const loading = ref(false);
@@ -102,10 +103,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 处理结果筛选选项：1 成功、0 失败。
-const statusOptions = [
+// 选项由公共字典 success_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('success_status', [
   { value: 1, label: '成功' },
   { value: 0, label: '失败' },
-];
+], { valueType: 'number' });
 // 领域事件表格列定义：ID、事件名、结果、负载、错误信息、发生时间与创建时间。
 const columns = [
   { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },

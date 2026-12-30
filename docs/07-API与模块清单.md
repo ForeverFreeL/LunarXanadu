@@ -194,7 +194,7 @@
 | PUT | `/data/{id}` | `system:dict:update` | 修改数据 |
 | DELETE | `/data/{id}` | `system:dict:delete` | 删除数据 |
 
-说明：`GET /api/system/dicts/data?typeCode=xxx` 允许登录用户访问，用于业务页面读取字典；其他管理接口需要 `system:dict:*` 权限。
+说明：`GET /api/system/dicts/data?typeCode=xxx` 允许登录用户访问，用于业务页面读取字典；其他管理接口需要 `system:dict:*` 权限。前端公共下拉统一通过 `src/composables/useDictOptions.js` 按 `typeCode` 加载启用字典项，支持数字/布尔值转换、兜底选项、同编码请求缓存与字典修改后的缓存失效刷新，覆盖启停状态、性别、菜单类型、数据范围、公告类型/状态、任务状态、审批状态、支付渠道/状态、日志结果、消息阅读状态等公共枚举。
 
 ## 8. 系统配置 `/api/system/configs`
 

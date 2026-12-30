@@ -495,6 +495,7 @@ import {
 } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { resolveIcon } from '../../../utils/icons';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 路由实例：用于把菜单路由路径解析为完整前端 URL，供路由路径列链接直接打开对应功能页面
@@ -512,15 +513,17 @@ const expandedKeys = ref([]);
 // 菜单类型元数据：1=目录、2=菜单（按钮权限作为页面的内嵌子项维护，不再作为独立菜单类型在主表单中选择）
 const typeLabels = { 1: '目录', 2: '菜单' };
 const typeColors = { 1: 'blue', 2: 'green' };
-const typeOptions = [
+// 选项由公共字典 menu_type 动态加载，数组内容为接口失败时的兜底选项
+const typeOptions = useDictOptions('menu_type', [
   { value: 1, label: '目录' },
   { value: 2, label: '菜单' },
-];
+], { valueType: 'number', filter: (item) => item.value !== 3 });
 // 状态选项：1=启用、0=禁用
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
-];
+], { valueType: 'number' });
 
 // 表格列定义：名称（左侧固定）、类型、路由路径、组件路径、权限码、排序、显示、状态与右侧固定操作列
 const columns = [
@@ -574,10 +577,11 @@ const dataSourceState = reactive({
   fieldsLoading: false,
 });
 // 数据绑定类型选项：table 数据表、view 数据库视图
-const dataSourceTypeOptions = [
+// 选项由公共字典 data_source_type 动态加载，数组内容为接口失败时的兜底选项
+const dataSourceTypeOptions = useDictOptions('data_source_type', [
   { value: 'table', label: '数据表' },
   { value: 'view', label: '数据库视图' },
-];
+], { valueType: 'string' });
 // 数据绑定对象下拉选项：展示对象名与字段数量
 const dataSourceObjectOptions = computed(() =>
   dataSourceState.objects.map((item) => ({

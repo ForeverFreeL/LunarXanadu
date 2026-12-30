@@ -134,6 +134,7 @@ import {
 } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断工具：按权限码判断当前用户能否新增/编辑/删除（manage）或预览执行（execute）
@@ -154,10 +155,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 视图启用状态选项，对应后端 status 字段
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
-];
+], { valueType: 'number' });
 // 视图列表表头定义：SQL 定义列以等宽代码样式省略展示
 const columns = [
   { title: '视图名称', dataIndex: 'name', key: 'name', width: 160 },

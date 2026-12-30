@@ -141,6 +141,7 @@ import {
 } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮与检测区显隐
@@ -162,10 +163,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 状态选项与表格列定义：1=启用、0=禁用；表格展示敏感词、分类、状态、备注、创建时间与操作列
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
-];
+], { valueType: 'number' });
 const columns = [
   { title: '敏感词', dataIndex: 'word', key: 'word', width: 180 },
   { title: '分类', dataIndex: 'category', key: 'category', width: 130 },

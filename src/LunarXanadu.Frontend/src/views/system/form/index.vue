@@ -342,6 +342,7 @@ import {
 } from '../../../api/forms';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断工具：表单创建/填写/数据/编辑/删除分别校验 system:form:create/submit/data/update/delete
@@ -362,10 +363,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 表单启用状态选项：1 启用、0 停用
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
-];
+], { valueType: 'number' });
 // 表单设计器支持的字段类型：作为组件库列表、字段类型下拉与画布类型文案的数据源
 const fieldTypes = [
   { value: 'text', label: '单行文本' },

@@ -157,6 +157,7 @@ import {
 } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 // 用户 store：用于校验新建、重试、取消后台任务所需的权限码。
 const userStore = useUserStore();
@@ -181,15 +182,16 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 任务状态筛选选项：0 排队中、1 执行中、2 成功、3 失败、4 已取消。
-const statusOptions = [
+// 选项由公共字典 task_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('task_status', [
   { value: 0, label: '排队中' },
   { value: 1, label: '执行中' },
   { value: 2, label: '成功' },
   { value: 3, label: '失败' },
   { value: 4, label: '已取消' },
-];
+], { valueType: 'number' });
 // 将任务状态枚举转换为中文标签，未知状态回退为“未知”。
-const statusLabel = (status) => ({ 0: '排队中', 1: '执行中', 2: '成功', 3: '失败', 4: '已取消' }[status] || '未知');
+const statusLabel = (status) => statusOptions.find((item) => item.value === Number(status))?.label || ({ 0: '排队中', 1: '执行中', 2: '成功', 3: '失败', 4: '已取消' }[status] || '未知');
 // 将任务状态枚举映射为 Ant Design Tag 颜色：排队蓝、执行橙、成功绿、失败红、取消灰。
 const statusColor = (status) => ({ 0: 'blue', 1: 'orange', 2: 'green', 3: 'red', 4: 'default' }[status] || 'default');
 // 新建任务弹窗的任务类型下拉选项：展示处理器名称与描述。

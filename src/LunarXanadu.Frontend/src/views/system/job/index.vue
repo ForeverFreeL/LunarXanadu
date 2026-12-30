@@ -476,6 +476,7 @@ import {
 import { useUserStore } from '../../../stores/user';
 import { useLocaleStore } from '../../../stores/locale';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 国际化状态与当前语言（定时任务模块核心标签已接入多语言词条）
@@ -502,10 +503,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 任务状态选项：1=启用（正常调度）、0=暂停
-const statusOptions = [
+// 选项由公共字典 job_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('job_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '暂停' },
-];
+], { valueType: 'number' });
 // 处理器下拉选项：将后端处理器列表转换为 { value: name, label: name - description }
 const handlerOptions = computed(() =>
   handlers.value.map((item) => ({ value: item.name, label: `${item.name} - ${item.description}` })),
@@ -847,10 +849,11 @@ const fieldTypeOptions = [
   { value: 'json', label: 'JSON 对象' },
 ];
 // 自定义处理器启用状态选项
-const customStatusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const customStatusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
-];
+], { valueType: 'number' });
 // 自定义处理器编辑弹窗状态、表单实例与表单数据
 const customModal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
 const customFormRef = ref();

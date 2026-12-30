@@ -146,6 +146,7 @@ import { getTenants } from '../../../api/operations';
 import { TENANT_ID_KEY } from '../../../api/http';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
@@ -182,10 +183,11 @@ const currentOrgTenantDisplay = computed(() => {
 });
 
 // 状态选项与表格列定义：状态 1=启用、0=禁用；表格覆盖机构基本信息、所属租户、负责人、联系方式和创建时间
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
-];
+], { valueType: 'number' });
 const columns = [
   { title: '机构名称', dataIndex: 'name', key: 'name', width: 220 },
   { title: '所属租户', dataIndex: 'tenantName', key: 'tenantName', width: 140 },

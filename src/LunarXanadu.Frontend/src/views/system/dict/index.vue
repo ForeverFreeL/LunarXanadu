@@ -238,16 +238,18 @@ import {
   updateDictType,
 } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
+import { invalidateDictOptions, useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断工具：字典类型/数据的增删改分别校验 system:dict:create/update/delete 权限
 const can = (code) => userStore.hasPermission(code);
 
 // 字典状态选项：1 启用、0 禁用，用于类型/数据筛选及弹窗下拉
-const statusOptions = [
+// 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
-];
+], { valueType: 'number' });
 
 // 左侧字典类型列表加载中标志（兼作右侧数据表格 loading 由 loadDataList 单独控制）
 const typeLoading = ref(false);
@@ -446,6 +448,8 @@ async function handleSaveType() {
       message.success('修改成功');
     }
     typeModal.open = false;
+    // 字典类型新增/编辑可能影响公共下拉字典名称、编码或启停状态，清空前端字典缓存并刷新订阅页面
+    invalidateDictOptions();
     loadTypes();
   } catch {
     // 错误提示由拦截器处理。
@@ -469,6 +473,8 @@ function handleDeleteType(record) {
         if (selectedType.value?.id === record.id) {
           selectedType.value = null;
         }
+        // 字典类型删除会级联删除字典数据，必须同步失效公共下拉缓存，避免继续展示已删除选项
+        invalidateDictOptions();
         loadTypes();
       } catch {
         return Promise.reject(new Error('删除失败'));
@@ -534,6 +540,8 @@ async function handleSaveData() {
       message.success('修改成功');
     }
     dataModal.open = false;
+    // 字典项变更后立即失效公共下拉缓存并重新拉取当前仍订阅的字典，保证其他页面选项与字典管理一致
+    invalidateDictOptions();
     loadDataList();
   } catch {
     // 错误提示由拦截器处理。
@@ -553,6 +561,8 @@ function handleDeleteData(record) {
       try {
         await deleteDictData(record.id);
         message.success('删除成功');
+        // 删除字典项后刷新公共下拉缓存，防止页面继续展示已删除的选项
+        invalidateDictOptions();
         loadDataList();
       } catch {
         return Promise.reject(new Error('删除失败'));

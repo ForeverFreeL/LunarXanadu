@@ -105,6 +105,7 @@ import { ReloadOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons-
 import { getEmailConfig, getEmailLogs, sendEmail } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
+import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断工具：发送邮件按钮需 system:email:send 权限
@@ -144,10 +145,11 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 // 发送结果筛选项：1 成功、0 失败
-const statusOptions = [
+// 选项由公共字典 success_status 动态加载，数组内容为接口失败时的兜底选项
+const statusOptions = useDictOptions('success_status', [
   { value: 1, label: '成功' },
   { value: 0, label: '失败' },
-];
+], { valueType: 'number' });
 // 发送记录表头定义：包含收件人、主题、发送模式、结果、错误信息、发送时间、创建时间
 const columns = [
   { title: '收件人', dataIndex: 'toAddress', key: 'toAddress', width: 200, ellipsis: true },
