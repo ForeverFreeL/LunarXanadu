@@ -235,6 +235,8 @@ builder.Services.AddScoped<MqttService>();
 builder.Services.AddScoped<ScreenService>();
 builder.Services.AddScoped<K3CloudService>();
 builder.Services.AddScoped<ReZeroService>();
+builder.Services.AddScoped<ApiKeyService>();
+builder.Services.AddScoped<PluginMarketService>();
 builder.Services.AddSingleton<RabbitMqEventPublisher>();
 builder.Services.AddScoped<ElasticsearchService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
@@ -347,14 +349,19 @@ app.UseCors("Default");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>();
+app.UseMiddleware<ApiKeyAuthMiddleware>();
 app.UseAuthorization();
 
-app.UseSwagger();
-app.UseSwaggerUI(options =>
+var swaggerEnabled = !app.Environment.IsProduction() || app.Configuration.GetValue("Swagger:Enabled", false);
+if (swaggerEnabled)
 {
-    options.SwaggerEndpoint("/swagger/v1/swagger.json", "LunarXanadu API v1");
-    options.RoutePrefix = "swagger";
-});
+    app.UseSwagger();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "LunarXanadu API v1");
+        options.RoutePrefix = "swagger";
+    });
+}
 app.MapControllers();
 app.MapHub<NotificationHub>("/hubs/notifications");
 app.MapGet("/health", () => Results.Ok(new

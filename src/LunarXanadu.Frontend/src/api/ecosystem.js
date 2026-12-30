@@ -30,3 +30,10 @@ export const renderReport = (data) => http.post('/system/reports/render', data);
 
 // 数据大屏
 export const getScreenOverview = () => http.get('/screen/overview');
+
+// 插件市场
+export const getPluginMarket = (params) => http.get('/system/plugin-market', { params });
+export const getPluginVersions = (code) => http.get(`/system/plugin-market/${code}/versions`);
+export const installPlugin = (code) => http.post(`/system/plugin-market/${code}/install`);
+export const upgradePlugin = (code) => http.post(`/system/plugin-market/${code}/upgrade`);
+export const uninstallPlugin = (code) => http.delete(`/system/plugin-market/${code}`);

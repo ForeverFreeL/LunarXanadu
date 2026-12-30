@@ -113,3 +113,10 @@ export const sm2Encrypt = (data) => http.post('/tools/sm2/encrypt', data);
 export const sm2Decrypt = (data) => http.post('/tools/sm2/decrypt', data);
 export const getUuids = (count = 1) => http.get('/tools/uuid', { params: { count } });
 export const getSnowflakeIds = (count = 1) => http.get('/tools/snowflake', { params: { count } });
+
+// 开放平台 API Key
+export const getApiKeys = (params) => http.get('/system/api-keys', { params });
+export const createApiKey = (data) => http.post('/system/api-keys', data);
+export const updateApiKey = (id, data) => http.put(`/system/api-keys/${id}`, data);
+export const resetApiKeySecret = (id) => http.post(`/system/api-keys/${id}/reset-secret`);
+export const deleteApiKey = (id) => http.delete(`/system/api-keys/${id}`);

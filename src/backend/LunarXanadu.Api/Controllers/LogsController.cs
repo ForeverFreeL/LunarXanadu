@@ -63,7 +63,11 @@ public class LogsController : ControllerBase
         sb.AppendLine("账号,姓名,IP,结果,说明,登录时间,TraceId");
         foreach (var x in data.Items)
         {
-            sb.AppendLine($"\"{x.Account}\",\"{x.UserName}\",\"{x.Ip}\",{(x.Success ? "成功" : "失败")},\"{x.Message}\",\"{x.LoginTime:yyyy-MM-dd HH:mm:ss}\",\"{x.TraceId}\"");
+            sb.AppendLine(string.Join(",", new[]
+            {
+                Csv(x.Account), Csv(x.UserName), Csv(x.Ip), Csv(x.Success ? "成功" : "失败"),
+                Csv(x.Message), Csv(x.LoginTime.ToString("yyyy-MM-dd HH:mm:ss")), Csv(x.TraceId)
+            }));
         }
 
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
@@ -81,11 +85,23 @@ public class LogsController : ControllerBase
         sb.AppendLine("账号,模块,动作,方法,路径,结果,状态码,耗时(ms),IP,操作时间,TraceId");
         foreach (var x in data.Items)
         {
-            sb.AppendLine($"\"{x.Account}\",\"{x.Module}\",\"{x.Action}\",\"{x.HttpMethod}\",\"{x.Path}\",{(x.Success ? "成功" : "失败")},{x.StatusCode},{x.DurationMs},\"{x.Ip}\",\"{x.CreateTime:yyyy-MM-dd HH:mm:ss}\",\"{x.TraceId}\"");
+            sb.AppendLine(string.Join(",", new[]
+            {
+                Csv(x.Account), Csv(x.Module), Csv(x.Action), Csv(x.HttpMethod), Csv(x.Path),
+                Csv(x.Success ? "成功" : "失败"), Csv(x.StatusCode.ToString()), Csv(x.DurationMs.ToString()),
+                Csv(x.Ip), Csv(x.CreateTime.ToString("yyyy-MM-dd HH:mm:ss")), Csv(x.TraceId)
+            }));
         }
 
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         return File(bytes, "text/csv; charset=utf-8", $"operation_logs_{DateTime.Now:yyyyMMddHHmmss}.csv");
+    }
+
+    private static string Csv(string? value)
+    {
+        var text = value ?? string.Empty;
+        if (text.Length > 0 && (text[0] is '=' or '+' or '-' or '@' or '\t' or '\r')) text = "'" + text;
+        return "\"" + text.Replace("\"", "\"\"") + "\"";
     }
 
     [HttpPost("archive")]

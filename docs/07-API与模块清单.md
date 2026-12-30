@@ -516,7 +516,42 @@
 
 前端 `/screen` 为内置数据大屏页面（统计卡片 + ECharts 趋势图）；配置 `screen.goview.url` 后额外嵌入 GoView 大屏 iframe。
 
-## 38. 后续阶段模块
+## 38. 开放平台 API Key 管理与开放接口
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/system/api-keys` | `system:apikey:list` | API Key 分页（关键字、状态；SecretKey 仅脱敏展示） |
+| POST | `/api/system/api-keys` | `system:apikey:manage` | 创建 API Key，返回一次完整 AccessKey/SecretKey |
+| PUT | `/api/system/api-keys/{id}` | `system:apikey:manage` | 编辑名称、启用/停用、过期时间、备注 |
+| POST | `/api/system/api-keys/{id}/reset-secret` | `system:apikey:manage` | 重置 SecretKey，旧密钥立即失效 |
+| DELETE | `/api/system/api-keys/{id}` | `system:apikey:manage` | 删除 API Key |
+
+开放接口签名鉴权（`/api/open/*`，匿名路由由 `ApiKeyAuthMiddleware` 校验）：
+
+- 请求头：`X-Api-Key`、`X-Timestamp`（Unix 秒，±300 秒有效）、`X-Nonce`（1-64 字符，缓存 300 秒防重放）、`X-Signature`
+- 待签名串：`METHOD + "\n" + pathAndQuery + "\n" + timestamp + "\n" + nonce + "\n" + sha256Hex(body)`
+- 签名算法：HMAC-SHA256（密钥为 SecretKey），输出小写十六进制；常量时间比较
+- 校验通过后将租户上下文绑定为 API Key 所属租户，并更新最近使用时间
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/open/ping` | 连通性测试，返回 API Key 名称、租户 ID、服务器时间 |
+| GET | `/api/open/summary` | 当前租户用户数、角色数、在线用户数、已发布公告数 |
+| GET | `/api/open/notices` | 当前租户最新 10 条已发布公告摘要 |
+
+## 39. 插件市场 `/api/system/plugin-market`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:plugin:list` | 市场插件分页（关键字、分类），返回最新版本、已安装版本、是否可升级 |
+| GET | `/{code}/versions` | `system:plugin:list` | 插件版本历史（当前版本/历史版本、变更说明） |
+| POST | `/{code}/install` | `system:plugin:update` | 从市场安装插件（写入 `sys_plugin` 基线版本并记录版本历史） |
+| POST | `/{code}/upgrade` | `system:plugin:update` | 升级插件到最新版本并记录版本历史 |
+| DELETE | `/{code}` | `system:plugin:update` | 卸载市场插件（软删除，不影响内置插件） |
+
+内置插件在 `PluginService.SyncAsync` 时自动补全当前版本记录到 `sys_plugin_version`。
+
+## 40. 后续阶段模块
 
 - V5：独立库多租户、分库分表、开放平台 API Key/签名、工作流可视化设计器、移动端、插件市场、性能压测与安全加固
 - 真实微信/支付宝/K3Cloud/ReZero/MQTT 联调需在部署环境配置厂商凭证与网络后验证；本地默认 Mock/Log 模式可完成全流程回归

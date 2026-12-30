@@ -74,6 +74,7 @@ $solution = Join-Path $backendDir "LunarXanadu.sln"
 $frontendDir = Join-Path $Root "src\LunarXanadu.Frontend"
 $smokeScript = Join-Path $Root "scripts\smoke-test.ps1"
 $e2eScript = Join-Path $Root "scripts\e2e-regression.cjs"
+$securityScript = Join-Path $Root "scripts\security-scan.ps1"
 $apiDll = Join-Path $backendDir "LunarXanadu.Api\bin\Release\net10.0\LunarXanadu.Api.dll"
 $apiWorkDir = Split-Path $apiDll -Parent
 
@@ -132,6 +133,7 @@ $oldLogArchiveOutput = $env:LogArchive__OutputPath
 $oldBackupOutput = $env:Backup__OutputPath
 $oldRemoteHttpBase = $env:RemoteHttp__BaseAddress
 $oldLoginPermitLimit = $env:Security__RateLimit__LoginPermitLimit
+$oldSwaggerEnabled = $env:Swagger__Enabled
 $apiProcess = $null
 $frontendProcess = $null
 $failed = $false
@@ -146,6 +148,7 @@ try {
     $env:RemoteHttp__BaseAddress = "$apiBase/"
     # Smoke and E2E run against the same instance; relax login rate limit to avoid interference.
     $env:Security__RateLimit__LoginPermitLimit = "200"
+    $env:Swagger__Enabled = "true"
     $apiProcess = Start-Process -FilePath "dotnet" -ArgumentList @($apiDll, "--urls", $apiBase) -WorkingDirectory $apiWorkDir -PassThru -RedirectStandardOutput $apiLog -RedirectStandardError $apiErrLog -WindowStyle Hidden
     Wait-Http -Url "$apiBase/health" -Description "backend health"
 
@@ -161,6 +164,12 @@ try {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $smokeScript -BaseUrl $apiBase
     if ($LASTEXITCODE -ne 0) {
         throw "API smoke regression failed."
+    }
+
+    Write-Step "Running security baseline scan"
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $securityScript -BaseUrl $apiBase
+    if ($LASTEXITCODE -ne 0) {
+        throw "Security baseline scan failed."
     }
 
     if (-not $SkipE2E) {
@@ -242,6 +251,11 @@ try {
         Remove-Item Env:Security__RateLimit__LoginPermitLimit -ErrorAction SilentlyContinue
     } else {
         $env:Security__RateLimit__LoginPermitLimit = $oldLoginPermitLimit
+    }
+    if ($null -eq $oldSwaggerEnabled) {
+        Remove-Item Env:Swagger__Enabled -ErrorAction SilentlyContinue
+    } else {
+        $env:Swagger__Enabled = $oldSwaggerEnabled
     }
 }
 

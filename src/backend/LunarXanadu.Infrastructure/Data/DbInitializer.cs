@@ -74,6 +74,9 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysFormData>();
             db.CodeFirst.InitTables<SysPayOrder>();
             db.CodeFirst.InitTables<SysPrintTemplate>();
+            db.CodeFirst.InitTables<SysApiKey>();
+            db.CodeFirst.InitTables<SysPluginMarket>();
+            db.CodeFirst.InitTables<SysPluginVersion>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
@@ -102,6 +105,65 @@ public static class DbInitializer
         await EnsureV10SeedAsync(db);
         await EnsureV11SeedAsync(db);
         await EnsureV12SeedAsync(db);
+        await EnsureV13SeedAsync(db);
+    }
+
+    private static async Task EnsureV13SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
+            var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
+
+            async Task BindAsync(long menuId)
+            {
+                if (superRole is null) return;
+                if (await db.Queryable<SysRoleMenu>().AnyAsync(x => x.RoleId == superRole.Id && x.MenuId == menuId)) return;
+                await db.Insertable(new SysRoleMenu { RoleId = superRole.Id, MenuId = menuId, CreateTime = now }).ExecuteCommandAsync();
+            }
+
+            async Task<long> AddMenuAsync(string name, string path, string component, string code, string icon, int sort)
+            {
+                if (await db.Queryable<SysMenu>().AnyAsync(x => x.Path == path && !x.IsDeleted)) return 0;
+                var id = await db.Insertable(new SysMenu
+                {
+                    ParentId = systemDir?.Id ?? 0, Name = name, Type = 2, Path = path, Component = component,
+                    PermissionCode = code, Icon = icon, Sort = sort, Visible = true, KeepAlive = true,
+                    IsExternal = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                await BindAsync(id);
+                return id;
+            }
+
+            var apiKeyMenu = await AddMenuAsync("开放平台", "/system/api-key", "system/api-key/index", PermissionCodes.ApiKey.List, "KeyOutlined", 24);
+            if (apiKeyMenu > 0 && !await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.ApiKey.Manage && !x.IsDeleted))
+            {
+                var btn = await db.Insertable(new SysMenu
+                {
+                    ParentId = apiKeyMenu, Name = "管理 API Key", Type = 3, PermissionCode = PermissionCodes.ApiKey.Manage,
+                    Sort = 1, Visible = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                await BindAsync(btn);
+            }
+
+            await AddMenuAsync("插件市场", "/system/plugin-market", "system/plugin-market/index", PermissionCodes.Extension.PluginList, "AppstoreOutlined", 25);
+
+            var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "5.0.0")
+            {
+                versionConfig.ConfigValue = "5.0.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureV12SeedAsync(ISqlSugarClient db)

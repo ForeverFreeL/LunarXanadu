@@ -172,6 +172,12 @@ public static class PermissionCodes
         public const string Data = "system:form:data";
     }
 
+    public static class ApiKey
+    {
+        public const string List = "system:apikey:list";
+        public const string Manage = "system:apikey:manage";
+    }
+
     public static class Payment
     {
         public const string List = "pay:order:list";

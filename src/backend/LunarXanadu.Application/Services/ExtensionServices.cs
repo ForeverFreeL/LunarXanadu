@@ -115,6 +115,21 @@ public class PluginService
                 await _db.Insertable(new SysPlugin { Code = p.Code, Name = p.Name, Version = p.Version, Description = p.Description, Enabled = true, CreateBy = "system", CreateTime = DateTime.Now }).ExecuteCommandAsync();
             }
         }
+
+        var plugins = await _db.Queryable<SysPlugin>().Where(x => !x.IsDeleted).ToListAsync();
+        foreach (var plugin in plugins)
+        {
+            if (await _db.Queryable<SysPluginVersion>().AnyAsync(x => x.PluginCode == plugin.Code && !x.IsDeleted)) continue;
+            await _db.Insertable(new SysPluginVersion
+            {
+                PluginCode = plugin.Code,
+                Version = plugin.Version,
+                Changelog = "内置插件初始版本",
+                IsCurrent = true,
+                CreateBy = "system",
+                CreateTime = DateTime.Now
+            }).ExecuteCommandAsync();
+        }
     }
 
     public async Task<PageResult<PluginDto>> GetPageAsync(PluginQuery q)

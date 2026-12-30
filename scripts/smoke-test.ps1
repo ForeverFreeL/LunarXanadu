@@ -21,12 +21,16 @@ function Invoke-Api {
         [string]$Method,
         [string]$Path,
         [object]$Body = $null,
-        [string]$Token = ""
+        [string]$Token = "",
+        [hashtable]$ExtraHeaders = @{}
     )
 
     $headers = @{}
     if ($Token) {
         $headers["Authorization"] = "Bearer $Token"
+    }
+    foreach ($key in $ExtraHeaders.Keys) {
+        $headers[$key] = $ExtraHeaders[$key]
     }
 
     $uri = if ($Path.StartsWith("http")) { $Path } else { "$BaseUrl$Path" }
@@ -595,6 +599,10 @@ $forbiddenScreen = Invoke-Api -Method GET -Path "/api/screen/overview" -Token $s
 Assert-True ($forbiddenScreen.Status -eq 403) "forbidden screen overview returns 403" ("actual=$($forbiddenScreen.Status)")
 $forbiddenMqtt = Invoke-Api -Method GET -Path "/api/system/mqtt/status" -Token $smokeToken2
 Assert-True ($forbiddenMqtt.Status -eq 403) "forbidden mqtt status returns 403" ("actual=$($forbiddenMqtt.Status)")
+$forbiddenApiKeys = Invoke-Api -Method GET -Path "/api/system/api-keys?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenApiKeys.Status -eq 403) "forbidden api key list returns 403" ("actual=$($forbiddenApiKeys.Status)")
+$forbiddenMarket = Invoke-Api -Method GET -Path "/api/system/plugin-market?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenMarket.Status -eq 403) "forbidden plugin market list returns 403" ("actual=$($forbiddenMarket.Status)")
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1772,6 +1780,81 @@ Assert-True ($reportBad.Status -eq 404) "rezero unknown report rejected" ("actua
 # V16: data screen
 $screenData = Invoke-Api -Method GET -Path "/api/screen/overview" -Token $adminToken
 Assert-True ($screenData.Status -eq 200 -and $screenData.Json.data.userCount -ge 1 -and @($screenData.Json.data.loginTrend).Count -eq 7) "screen overview stats and login trend" ("status=$($screenData.Status) content=$($screenData.Content)")
+
+# V17: Open platform API Key and HMAC signature
+function Get-OpenApiHeaders {
+    param([string]$Method, [string]$Path, [string]$Body, [string]$AccessKey, [string]$Secret)
+    $ts = [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $nonce = "smoke" + [Guid]::NewGuid().ToString("N").Substring(0, 10)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $bodyHash = -join ($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Body)) | ForEach-Object { $_.ToString("x2") })
+    $canonical = "$Method`n$Path`n$ts`n$nonce`n$bodyHash"
+    $hmac = New-Object System.Security.Cryptography.HMACSHA256
+    $hmac.Key = [System.Text.Encoding]::UTF8.GetBytes($Secret)
+    $sig = -join ($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($canonical)) | ForEach-Object { $_.ToString("x2") })
+    return @{
+        "X-Api-Key" = $AccessKey
+        "X-Timestamp" = $ts
+        "X-Nonce" = $nonce
+        "X-Signature" = $sig
+    }
+}
+$apiKeyCreate = Invoke-Api -Method POST -Path "/api/system/api-keys" -Token $adminToken -Body @{ name = "Smoke Open Key"; remark = "smoke" }
+Assert-True ($apiKeyCreate.Status -eq 200 -and $apiKeyCreate.Json.data.accessKey -like "ak_*" -and $apiKeyCreate.Json.data.secretKey -like "sk_*") "create open api key" ("status=$($apiKeyCreate.Status) content=$($apiKeyCreate.Content)")
+$apiKeyId = $apiKeyCreate.Json.data.id
+$apiKeyAccess = $apiKeyCreate.Json.data.accessKey
+$apiKeySecret = $apiKeyCreate.Json.data.secretKey
+$apiKeyList = Invoke-Api -Method GET -Path "/api/system/api-keys?pageIndex=1&pageSize=10&keyword=Smoke%20Open%20Key" -Token $adminToken
+$apiKeyRow = $apiKeyList.Json.data.items | Where-Object { $_.id -eq $apiKeyId } | Select-Object -First 1
+Assert-True ($apiKeyList.Status -eq 200 -and $null -ne $apiKeyRow -and $apiKeyRow.secretKeyMasked -like "sk_*****") "query open api keys with masked secret"
+$openPingHeaders = Get-OpenApiHeaders -Method "GET" -Path "/api/open/ping" -Body "" -AccessKey $apiKeyAccess -Secret $apiKeySecret
+$openPing = Invoke-Api -Method GET -Path "/api/open/ping" -ExtraHeaders $openPingHeaders
+Assert-True ($openPing.Status -eq 200 -and $openPing.Json.data.message -eq "pong" -and $openPing.Json.data.apiKey -eq "Smoke Open Key") "open api ping with valid signature" ("status=$($openPing.Status) content=$($openPing.Content)")
+$openReplay = Invoke-Api -Method GET -Path "/api/open/ping" -ExtraHeaders $openPingHeaders
+Assert-True ($openReplay.Status -eq 401) "open api rejects replayed nonce" ("actual=$($openReplay.Status)")
+$openBadSig = Invoke-Api -Method GET -Path "/api/open/ping" -ExtraHeaders @{
+    "X-Api-Key" = $apiKeyAccess
+    "X-Timestamp" = $openPingHeaders["X-Timestamp"]
+    "X-Nonce" = ("smoke" + [Guid]::NewGuid().ToString("N").Substring(0, 10))
+    "X-Signature" = "bad"
+}
+Assert-True ($openBadSig.Status -eq 401) "open api rejects bad signature" ("actual=$($openBadSig.Status)")
+$openSummaryHeaders = Get-OpenApiHeaders -Method "GET" -Path "/api/open/summary" -Body "" -AccessKey $apiKeyAccess -Secret $apiKeySecret
+$openSummary = Invoke-Api -Method GET -Path "/api/open/summary" -ExtraHeaders $openSummaryHeaders
+Assert-True ($openSummary.Status -eq 200 -and $openSummary.Json.data.userCount -ge 1) "open api summary" ("status=$($openSummary.Status) content=$($openSummary.Content)")
+$openNoticesHeaders = Get-OpenApiHeaders -Method "GET" -Path "/api/open/notices" -Body "" -AccessKey $apiKeyAccess -Secret $apiKeySecret
+$openNotices = Invoke-Api -Method GET -Path "/api/open/notices" -ExtraHeaders $openNoticesHeaders
+Assert-True ($openNotices.Status -eq 200) "open api notices" ("status=$($openNotices.Status) content=$($openNotices.Content)")
+$apiKeyDisable = Invoke-Api -Method PUT -Path "/api/system/api-keys/$apiKeyId" -Token $adminToken -Body @{ name = "Smoke Open Key"; status = 0; remark = "smoke" }
+$openDisabledHeaders = Get-OpenApiHeaders -Method "GET" -Path "/api/open/ping" -Body "" -AccessKey $apiKeyAccess -Secret $apiKeySecret
+$openDisabled = Invoke-Api -Method GET -Path "/api/open/ping" -ExtraHeaders $openDisabledHeaders
+Assert-True ($apiKeyDisable.Status -eq 200 -and $openDisabled.Status -eq 401) "disabled api key rejected" ("disable=$($apiKeyDisable.Status) ping=$($openDisabled.Status)")
+$apiKeyReset = Invoke-Api -Method POST -Path "/api/system/api-keys/$apiKeyId/reset-secret" -Token $adminToken
+Assert-True ($apiKeyReset.Status -eq 200 -and $apiKeyReset.Json.data.secretKey -ne $apiKeySecret) "reset api key secret"
+$apiKeyDelete = Invoke-Api -Method DELETE -Path "/api/system/api-keys/$apiKeyId" -Token $adminToken
+Assert-True ($apiKeyDelete.Status -eq 200) "delete api key"
+
+# V17: Plugin market and version management
+$marketList = Invoke-Api -Method GET -Path "/api/system/plugin-market?pageIndex=1&pageSize=20" -Token $adminToken
+Assert-True ($marketList.Status -eq 200 -and $marketList.Json.data.total -ge 6) "plugin market list" ("status=$($marketList.Status) total=$($marketList.Json.data.total)")
+$installPlugin = Invoke-Api -Method POST -Path "/api/system/plugin-market/approval-suite/install" -Token $adminToken
+Assert-True ($installPlugin.Status -eq 200 -and $installPlugin.Json.data.installed -eq $true -and $installPlugin.Json.data.installedVersion -eq "1.0.0" -and $installPlugin.Json.data.updateAvailable -eq $true) "install plugin from market" ("status=$($installPlugin.Status) content=$($installPlugin.Content)")
+$installAgain = Invoke-Api -Method POST -Path "/api/system/plugin-market/approval-suite/install" -Token $adminToken
+Assert-True ($installAgain.Status -eq 400) "duplicate plugin install rejected" ("actual=$($installAgain.Status)")
+$upgradePlugin = Invoke-Api -Method POST -Path "/api/system/plugin-market/approval-suite/upgrade" -Token $adminToken
+Assert-True ($upgradePlugin.Status -eq 200 -and $upgradePlugin.Json.data.installedVersion -eq "1.2.0" -and $upgradePlugin.Json.data.updateAvailable -eq $false) "upgrade plugin from market" ("status=$($upgradePlugin.Status) content=$($upgradePlugin.Content)")
+$pluginVersions = Invoke-Api -Method GET -Path "/api/system/plugin-market/approval-suite/versions" -Token $adminToken
+Assert-True ($pluginVersions.Status -eq 200 -and @($pluginVersions.Json.data).Count -ge 2 -and $pluginVersions.Json.data[0].isCurrent -eq $true) "plugin version history"
+$pluginMarketFiltered = Invoke-Api -Method GET -Path "/api/system/plugin-market?pageIndex=1&pageSize=10&category=%E5%8D%8F%E5%90%8C%E5%8A%9E%E5%85%AC" -Token $adminToken
+Assert-True ($pluginMarketFiltered.Status -eq 200 -and $pluginMarketFiltered.Json.data.total -ge 1) "filter plugin market by category"
+$pluginListAfter = Invoke-Api -Method GET -Path "/api/system/extensions/plugins?pageIndex=1&pageSize=100" -Token $adminToken
+$installedPlugin = $pluginListAfter.Json.data.items | Where-Object { $_.code -eq "approval-suite" -and $_.version -eq "1.2.0" } | Select-Object -First 1
+Assert-True ($pluginListAfter.Status -eq 200 -and $null -ne $installedPlugin) "installed plugin appears in plugin list"
+$uninstallPlugin = Invoke-Api -Method DELETE -Path "/api/system/plugin-market/approval-suite" -Token $adminToken
+Assert-True ($uninstallPlugin.Status -eq 200) "uninstall market plugin"
+$marketAfterUninstall = Invoke-Api -Method GET -Path "/api/system/plugin-market?pageIndex=1&pageSize=20" -Token $adminToken
+$approvalMarket = $marketAfterUninstall.Json.data.items | Where-Object { $_.code -eq "approval-suite" } | Select-Object -First 1
+Assert-True ($marketAfterUninstall.Status -eq 200 -and $approvalMarket.installed -eq $false) "uninstalled plugin marked not installed"
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

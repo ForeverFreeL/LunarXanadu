@@ -1,6 +1,15 @@
 <template>
   <a-layout class="layout">
-    <a-layout-sider v-model:collapsed="collapsed" :trigger="null" collapsible :width="232" theme="light" class="sider">
+    <a-layout-sider
+      v-model:collapsed="collapsed"
+      :trigger="null"
+      collapsible
+      :width="232"
+      theme="light"
+      class="sider"
+      breakpoint="md"
+      @breakpoint="onSiderBreakpoint"
+    >
       <div class="logo" @click="router.push('/dashboard')">
         <span class="logo-mark">L</span>
         <span v-if="!collapsed" class="logo-text">LunarXanadu</span>
@@ -457,6 +466,12 @@ function onMenuClick({ key }) {
   }
 }
 
+function onSiderBreakpoint(broken) {
+  if (broken) {
+    collapsed.value = true;
+  }
+}
+
 function onLocaleClick({ key }) {
   localeStore.setLocale(key);
 }
@@ -786,11 +801,17 @@ async function handleChangePasswordOk() {
   box-shadow: 0 0 0 2px var(--lx-bg-container) inset;
 }
 @media (max-width: 768px) {
+  .header {
+    padding: 0 8px;
+  }
   .header-right {
     gap: 4px;
   }
   .header :deep(.ant-tag) {
     display: none;
+  }
+  .logo {
+    padding: 0 12px;
   }
 }
 </style>

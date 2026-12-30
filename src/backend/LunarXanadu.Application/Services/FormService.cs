@@ -246,6 +246,7 @@ public class FormService
     private static string CsvEscape(string? value)
     {
         var text = value ?? string.Empty;
+        if (text.Length > 0 && (text[0] is '=' or '+' or '-' or '@' or '\t' or '\r')) text = "'" + text;
         return text.Contains('"') || text.Contains(',') || text.Contains('\n') || text.Contains('\r')
             ? $"\"{text.Replace("\"", "\"\"")}\""
             : text;

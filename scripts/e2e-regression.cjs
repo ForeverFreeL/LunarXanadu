@@ -169,6 +169,8 @@ function check(condition, name, detail = '') {
       dashboardText.includes('支付管理') &&
       dashboardText.includes('打印模板') &&
       dashboardText.includes('生态集成') &&
+      dashboardText.includes('开放平台') &&
+      dashboardText.includes('插件市场') &&
       dashboardText.includes('数据大屏'),
     'dynamic sidebar menus rendered',
   );
@@ -196,6 +198,8 @@ function check(condition, name, detail = '') {
     ['/system/pay', '支付管理'],
     ['/system/print', '打印模板'],
     ['/system/ecosystem', '生态集成'],
+    ['/system/api-key', '开放平台'],
+    ['/system/plugin-market', '插件市场'],
     ['/approval/flow', '审批流程'],
     ['/approval/instance', '审批中心'],
     ['/screen', '数据大屏'],
@@ -1043,6 +1047,68 @@ function check(condition, name, detail = '') {
     await wxContext.close();
   } catch (error) {
     fail('wechat login UI scenario', error.message);
+  }
+
+  // V5：开放平台 API Key
+  try {
+    await page.goto(`${frontendUrl}/system/api-key`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="apikey-create"]').click();
+    await page.locator('[data-testid="apikey-name"]').fill('E2E API Key');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('创建成功'), 'api key created via UI');
+    await page.locator('[data-testid="apikey-secret-modal"]').waitFor({ state: 'visible', timeout: 5000 });
+    const accessKeyText = await page.locator('[data-testid="apikey-access-key"]').innerText();
+    check(accessKeyText.startsWith('ak_'), 'api key secret modal shows access key', accessKeyText);
+    await page.locator('[data-testid="apikey-secret-close"]').click();
+    await page.waitForTimeout(400);
+    const apiKeyRow = page.locator('tbody tr', { hasText: 'E2E API Key' }).first();
+    await apiKeyRow.waitFor({ state: 'visible', timeout: 5000 });
+    check((await apiKeyRow.innerText()).includes('sk_****'), 'api key row shows masked secret');
+  } catch (error) {
+    fail('api key UI scenario', error.message);
+  }
+
+  // V5：插件市场与版本管理
+  try {
+    await page.goto(`${frontendUrl}/system/plugin-market`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    await page.locator('[data-testid="market-install-approval-suite"]').click();
+    check(await waitToast('安装成功'), 'plugin installed via UI');
+    await page.waitForTimeout(700);
+    await page.locator('[data-testid="market-upgrade-approval-suite"]').click();
+    check(await waitToast('升级成功'), 'plugin upgraded via UI');
+    await page.waitForTimeout(700);
+    await page.locator('[data-testid="market-versions-approval-suite"]').click();
+    await page.locator('[data-testid="market-versions-table"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(500);
+    const versionText = await page.locator('[data-testid="market-versions-table"]').innerText();
+    check(versionText.includes('1.2.0') && versionText.includes('1.0.0'), 'plugin version history rendered via UI');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    await page.locator('[data-testid="market-uninstall-approval-suite"]').click();
+    await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').click();
+    check(await waitToast('卸载成功'), 'plugin uninstalled via UI');
+  } catch (error) {
+    fail('plugin market UI scenario', error.message);
+  }
+
+  // V5：移动端响应式布局
+  try {
+    const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const mobilePage = await mobileContext.newPage();
+    await mobilePage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
+    await mobilePage.locator('input').nth(0).fill('admin');
+    await mobilePage.locator('input[type="password"]').fill('Admin@123456');
+    await mobilePage.locator('form button[type="submit"]').first().click();
+    await mobilePage.waitForURL('**/dashboard', { timeout: 15000 });
+    await mobilePage.waitForTimeout(1000);
+    const mobileText = await mobilePage.locator('body').innerText();
+    check(mobileText.includes('用户总数'), 'mobile dashboard rendered');
+    check((await mobilePage.locator('.ant-layout-sider-collapsed').count()) > 0, 'mobile sider collapsed automatically');
+    await mobileContext.close();
+  } catch (error) {
+    fail('mobile responsive UI scenario', error.message);
   }
 
   // V8：平台扩展页面

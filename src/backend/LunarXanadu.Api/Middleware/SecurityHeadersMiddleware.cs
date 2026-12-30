@@ -12,6 +12,11 @@ public class SecurityHeadersMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         ApplyHeaders(context.Response);
+        if (context.Request.IsHttps)
+        {
+            context.Response.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+        }
+
         await _next(context);
     }
 
@@ -22,6 +27,7 @@ public class SecurityHeadersMiddleware
         response.Headers["Referrer-Policy"] = "no-referrer";
         response.Headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
         response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+        response.Headers["X-Permitted-Cross-Domain-Policies"] = "none";
         response.Headers["Content-Security-Policy"] =
             "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
             "script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws: wss:; " +
