@@ -265,6 +265,7 @@ builder.Services.AddSingleton<PluginRuntimeService>();
 builder.Services.AddScoped<DataScopeService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<RoleService>();
+builder.Services.AddScoped<MenuCodeRuleService>();
 builder.Services.AddScoped<MenuService>();
 builder.Services.AddScoped<OrgService>();
 builder.Services.AddScoped<PositionService>();

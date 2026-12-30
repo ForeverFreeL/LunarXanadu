@@ -33,12 +33,18 @@ public class MenusController : ControllerBase
     private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 构造函数：注入菜单业务服务（树形查询、菜单校验、持久化与权限缓存刷新）和当前用户上下文（提供菜单操作账号）。
+    /// 菜单编码规则服务：提供可选数据表/字段元数据、规则模板预览校验与业务数据编码生成能力。
     /// </summary>
-    public MenusController(MenuService menuService, ICurrentUser currentUser)
+    private readonly MenuCodeRuleService _codeRuleService;
+
+    /// <summary>
+    /// 构造函数：注入菜单业务服务、编码规则服务和当前用户上下文，分别负责菜单维护、编码规则读取校验与操作账号获取。
+    /// </summary>
+    public MenusController(MenuService menuService, ICurrentUser currentUser, MenuCodeRuleService codeRuleService)
     {
         _menuService = menuService;
         _currentUser = currentUser;
+        _codeRuleService = codeRuleService;
     }
 
     /// <summary>
@@ -107,4 +113,39 @@ public class MenusController : ControllerBase
         await _menuService.DeleteAsync(id, _currentUser.Account);
         return ApiResult.Ok(null, "删除成功");
     }
+
+    /// <summary>
+    /// 查询当前数据库可用于编码规则配置的数据表列表（排除 SQLite 内部表与迁移历史表），返回表名、字段数量与实体名建议。
+    /// 用于菜单编辑弹窗“编码规则”标签页的数据表选择表格，要求具备菜单列表查看权限。
+    /// </summary>
+    [HttpGet("code-rule/tables")]
+    [Permission(PermissionCodes.Menu.List)]
+    public async Task<ApiResult<List<CodeGenTableDto>>> GetCodeRuleTables()
+        => ApiResult<List<CodeGenTableDto>>.Ok(await _codeRuleService.GetTablesAsync());
+
+    /// <summary>
+    /// 查询指定数据表的字段元数据（字段名、类型、可空、主键），供编码规则弹窗选择目标编码字段与规则参与字段。
+    /// 表名按大小写不敏感匹配真实表，不存在时返回 404 业务异常；要求具备菜单列表查看权限。
+    /// </summary>
+    [HttpGet("code-rule/columns/{tableName}")]
+    [Permission(PermissionCodes.Menu.List)]
+    public async Task<ApiResult<List<CodeGenColumnDto>>> GetCodeRuleColumns(string tableName)
+        => ApiResult<List<CodeGenColumnDto>>.Ok(await _codeRuleService.GetColumnsAsync(tableName));
+
+    /// <summary>
+    /// 预览编码规则：校验数据表、规则占位符合法性并渲染编码示例时不占用真实流水号，
+    /// 供菜单编辑弹窗“测试生成”按钮实时校验规则格式。要求具备菜单列表查看权限。
+    /// </summary>
+    [HttpPost("code-rule/preview")]
+    [Permission(PermissionCodes.Menu.List)]
+    public async Task<ApiResult<CodeRulePreviewDto>> PreviewCodeRule([FromBody] CodeRulePreviewRequest request)
+        => ApiResult<CodeRulePreviewDto>.Ok(await _codeRuleService.PreviewAsync(request));
+
+    /// <summary>
+    /// 按菜单配置的编码规则生成业务数据编码：新增场景渲染字段/日期/流水号占位符并递增当日流水号，
+    /// 编辑场景原样返回 CurrentCode 不重新生成编码。供业务表单新增/编辑数据时调用，所有登录用户可访问。
+    /// </summary>
+    [HttpPost("{id:long}/code-rule/generate")]
+    public async Task<ApiResult<CodeRuleGenerateDto>> GenerateMenuCode(long id, [FromBody] CodeRuleGenerateRequest request)
+        => ApiResult<CodeRuleGenerateDto>.Ok(await _codeRuleService.GenerateAsync(id, request));
 }

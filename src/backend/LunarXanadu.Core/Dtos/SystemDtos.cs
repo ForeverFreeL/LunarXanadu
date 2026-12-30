@@ -491,6 +491,22 @@ public class MenuDto
     /// </summary>
     public string? Remark { get; set; }
     /// <summary>
+    /// 编码规则绑定的业务数据表名，页面菜单可选配置；为空表示未启用编码规则。
+    /// </summary>
+    public string? CodeTable { get; set; }
+    /// <summary>
+    /// 编码规则生成编码写入的目标字段名，必须属于 CodeTable 对应的数据表。
+    /// </summary>
+    public string? CodeField { get; set; }
+    /// <summary>
+    /// 编码规则中选中用于组成编码的字段名集合，用于编辑弹窗回显勾选状态。
+    /// </summary>
+    public List<string> CodeFields { get; set; } = [];
+    /// <summary>
+    /// 可自定义的编码规则模板，支持字段占位符、日期占位符与流水号占位符。
+    /// </summary>
+    public string? CodeRule { get; set; }
+    /// <summary>
     /// 菜单记录创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
@@ -627,6 +643,109 @@ public class CreateMenuRequest
     /// 页面内嵌按钮权限列表：仅 Type=2 页面菜单生效。创建页面时在事务中插入这些按钮；编辑页面时按 Id 同步（有 Id 更新、无 Id 新增、未出现的旧按钮软删除），传空集合表示清空该页面全部按钮，传 null 表示不修改按钮。
     /// </summary>
     public List<SaveMenuButtonRequest>? Buttons { get; set; }
+
+    /// <summary>
+    /// 编码规则绑定的业务数据表名，最长 128 个字符；配置编码规则时必填，且必须为当前数据库真实存在的表。
+    /// </summary>
+    [StringLength(128, ErrorMessage = "编码数据表长度不能超过 128")]
+    public string? CodeTable { get; set; }
+
+    /// <summary>
+    /// 编码规则生成编码写入的目标字段名，最长 128 个字符；配置编码规则时必填且必须属于 CodeTable。
+    /// </summary>
+    [StringLength(128, ErrorMessage = "编码字段长度不能超过 128")]
+    public string? CodeField { get; set; }
+
+    /// <summary>
+    /// 规则中选中的字段名集合，保存时转换为 JSON 文本存入 sys_menu.code_fields，所有字段必须属于 CodeTable。
+    /// </summary>
+    public List<string>? CodeFields { get; set; }
+
+    /// <summary>
+    /// 可自定义的编码规则模板，支持 {字段名}、{yyyyMMdd} 等日期占位符以及 {seq:N} 每日流水号占位符，最长 512 个字符。
+    /// </summary>
+    [StringLength(512, ErrorMessage = "编码规则长度不能超过 512")]
+    public string? CodeRule { get; set; }
+}
+
+/// <summary>
+/// 编码规则预览请求体（POST api/system/menus/code-rule/preview）：传入数据表、自定义规则和可选字段示例值，返回替换占位符后的编码示例，不占用真实流水号。
+/// </summary>
+public class CodeRulePreviewRequest
+{
+    /// <summary>
+    /// 数据表名，必须为当前数据库存在的表，用于解析规则中的字段占位符。
+    /// </summary>
+    public string TableName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 待预览的编码规则模板，例如 {name}-{yyyyMMdd}-{seq:4}。
+    /// </summary>
+    public string Rule { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 字段示例值映射，键为字段名、值为示例字段内容；未提供的字段在预览时使用“示例”占位。
+    /// </summary>
+    public Dictionary<string, string?>? FieldValues { get; set; }
+}
+
+/// <summary>
+/// 编码规则预览响应模型，返回按规则渲染出的编码示例与解析使用的数据表名。
+/// </summary>
+public class CodeRulePreviewDto
+{
+    /// <summary>
+    /// 根据规则模板与示例字段值生成的编码示例。
+    /// </summary>
+    public string Code { get; set; } = string.Empty;
+    /// <summary>
+    /// 实际解析的规范化数据表名。
+    /// </summary>
+    public string TableName { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// 业务数据新增/编辑时生成编码的请求体（POST api/system/menus/{id}/code-rule/generate）：新增时按菜单配置规则生成编码并递增流水号，编辑时直接返回原编码不重新生成。
+/// </summary>
+public class CodeRuleGenerateRequest
+{
+    /// <summary>
+    /// 当前业务记录字段值映射，用于替换规则中的 {字段名} 占位符；键为字段名、值为字段内容。
+    /// </summary>
+    public Dictionary<string, string?>? FieldValues { get; set; }
+
+    /// <summary>
+    /// 是否为编辑场景：true 表示编辑数据时保持现有编码不变，不重新生成也不占用流水号。
+    /// </summary>
+    public bool IsEdit { get; set; }
+
+    /// <summary>
+    /// 编辑场景下的现有编码值，当 IsEdit=true 时原样返回给调用方。
+    /// </summary>
+    public string? CurrentCode { get; set; }
+}
+
+/// <summary>
+/// 编码生成响应模型，返回最终编码、是否为新生成结果以及关联的数据表和目标字段。
+/// </summary>
+public class CodeRuleGenerateDto
+{
+    /// <summary>
+    /// 最终编码：新增场景为新生成编码，编辑场景为原编码保持不变。
+    /// </summary>
+    public string Code { get; set; } = string.Empty;
+    /// <summary>
+    /// 是否本次新生成编码：true 表示新增生成，false 表示编辑场景沿用原编码。
+    /// </summary>
+    public bool Generated { get; set; }
+    /// <summary>
+    /// 编码规则绑定的数据表名。
+    /// </summary>
+    public string? TableName { get; set; }
+    /// <summary>
+    /// 编码规则关联的目标字段名。
+    /// </summary>
+    public string? FieldName { get; set; }
 }
 
 /// <summary>

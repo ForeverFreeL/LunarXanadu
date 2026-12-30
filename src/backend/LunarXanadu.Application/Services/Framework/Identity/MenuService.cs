@@ -4,6 +4,7 @@
 //           维护菜单树的层级合法性与节点类型字段约束（目录/菜单/按钮），
 //           并在菜单变更后清理全部用户权限缓存、删除时同步清理角色菜单关联。
 // ------------------------------------------------------------
+using System.Text.Json;
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Common;
@@ -26,13 +27,17 @@ public class MenuService
     /// <summary>权限服务，用于在菜单结构或权限码变化后清空全部用户权限缓存（perm:user:*）。</summary>
     private readonly PermissionService _permissionService;
 
+    /// <summary>菜单编码规则服务：校验菜单绑定的数据表、目标字段与规则模板是否合法。</summary>
+    private readonly MenuCodeRuleService _codeRuleService;
+
     /// <summary>
-    /// 注入数据库客户端与权限服务；权限服务仅承担缓存失效，不参与菜单持久化。
+    /// 注入数据库客户端、权限服务与编码规则服务；权限服务承担缓存失效，编码规则服务负责编码配置合法性校验。
     /// </summary>
-    public MenuService(ISqlSugarClient db, PermissionService permissionService)
+    public MenuService(ISqlSugarClient db, PermissionService permissionService, MenuCodeRuleService codeRuleService)
     {
         _db = db;
         _permissionService = permissionService;
+        _codeRuleService = codeRuleService;
     }
 
     /// <summary>
@@ -114,6 +119,10 @@ public class MenuService
             IsExternal = request.IsExternal,
             Status = request.Status,
             Remark = TrimToNull(request.Remark),
+            CodeTable = TrimToNull(request.CodeTable),
+            CodeField = TrimToNull(request.CodeField),
+            CodeFieldsJson = SerializeCodeFields(request.CodeFields),
+            CodeRule = TrimToNull(request.CodeRule),
             CreateBy = currentAccount,
             CreateTime = now
         };
@@ -170,6 +179,10 @@ public class MenuService
         menu.IsExternal = request.IsExternal;
         menu.Status = request.Status;
         menu.Remark = TrimToNull(request.Remark);
+        menu.CodeTable = TrimToNull(request.CodeTable);
+        menu.CodeField = TrimToNull(request.CodeField);
+        menu.CodeFieldsJson = SerializeCodeFields(request.CodeFields);
+        menu.CodeRule = TrimToNull(request.CodeRule);
         menu.UpdateBy = currentAccount;
         menu.UpdateTime = DateTime.Now;
 
@@ -375,6 +388,30 @@ public class MenuService
             throw new BusinessException("菜单类型必须填写组件路径");
         }
 
+        // 编码规则仅页面菜单使用；配置了任意编码规则字段时校验表、字段与模板完整性，未配置则自动忽略
+        if (request.Type == 2)
+        {
+            await _codeRuleService.ValidateMenuConfigAsync(request.CodeTable, request.CodeField, request.CodeFields, request.CodeRule);
+        }
+    }
+
+    /// <summary>
+    /// 将编码规则选中的字段名列表序列化为 JSON 文本存入 sys_menu.code_fields；去除首尾空白与重复项，
+    /// 空列表统一返回 null，避免数据库保存无意义的空数组文本。
+    /// </summary>
+    private static string? SerializeCodeFields(List<string>? fields)
+    {
+        if (fields is null || fields.Count == 0)
+        {
+            return null;
+        }
+
+        var normalized = fields
+            .Select(item => item?.Trim() ?? string.Empty)
+            .Where(item => item.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return normalized.Count == 0 ? null : JsonSerializer.Serialize(normalized);
     }
 
     /// <summary>

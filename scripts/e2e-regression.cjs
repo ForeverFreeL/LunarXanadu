@@ -347,6 +347,84 @@ async function clickRowAction(page, anchorRow, action) {
     (await page.locator('[data-testid="menu-buttons-editor"] [data-testid^="menu-button-row-"]').count()) > 0,
     'page edit modal shows embedded buttons',
   );
+  // 菜单编码规则标签页：展示数据表选择表格，选中表后加载字段表格，按所选字段生成可自定义规则并测试预览
+  await page.locator('[data-testid="menu-tab-code-rule"]').click();
+  await page.locator('[data-testid="menu-code-rule-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(700);
+  const codeRuleTableRows = page.locator('[data-testid="menu-code-rule-tables"] tbody tr');
+  check((await codeRuleTableRows.count()) > 0, 'menu code rule table list rendered');
+  await codeRuleTableRows.first().click();
+  await page.waitForTimeout(700);
+  const codeRuleFieldRows = page.locator('[data-testid="menu-code-rule-fields"] tbody tr');
+  check((await codeRuleFieldRows.count()) > 0, 'menu code rule field list rendered after selecting table');
+  await codeRuleFieldRows.first().click();
+  await page.locator('[data-testid="menu-code-rule-generate"]').click();
+  await page.waitForTimeout(300);
+  const generatedCodeRule = await page.locator('[data-testid="menu-code-rule-input"]').inputValue();
+  check(
+    generatedCodeRule.includes('{') && generatedCodeRule.includes('{seq:4}'),
+    'menu code rule generated from selected fields',
+  );
+  await page.locator('[data-testid="menu-code-rule-preview"]').click();
+  await page.locator('[data-testid="menu-code-rule-preview-result"]').waitFor({ state: 'visible', timeout: 6000 });
+  check(
+    (await page.locator('[data-testid="menu-code-rule-preview-result"]').innerText()).includes('示例'),
+    'menu code rule preview generated',
+  );
+  // 保存菜单后重新编辑，校验编码规则随菜单持久化并在弹窗中回显
+  await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+  await page.waitForTimeout(900);
+  const reopenedMenuRow = page.locator('tbody tr', { hasText: '用户管理' }).first();
+  await clickRowAction(page, reopenedMenuRow, '编辑');
+  await page.locator('[data-testid="menu-tab-code-rule"]').click();
+  await page.locator('[data-testid="menu-code-rule-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(800);
+  const restoredCodeRule = await page.locator('[data-testid="menu-code-rule-input"]').inputValue();
+  check(restoredCodeRule === generatedCodeRule && restoredCodeRule.length > 0, 'menu code rule saved and restored');
+  // 调用编码生成接口验证：新增场景生成编码并递增流水号，编辑场景原样返回现有编码不重新生成
+  const codeRuleGenerateResult = await page.evaluate(
+    async ({ baseApi }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const treeRes = await fetch(`${baseApi}/api/system/menus/tree?includeButtons=false`, { headers }).then((res) => res.json());
+      const findMenu = (nodes) => {
+        for (const node of nodes || []) {
+          if (node.name === '用户管理') return node;
+          const found = findMenu(node.children);
+          if (found) return found;
+        }
+        return null;
+      };
+      const menu = findMenu(treeRes?.data || []);
+      if (!menu) return { ok: false };
+      const generate = (body) =>
+        fetch(`${baseApi}/api/system/menus/${menu.id}/code-rule/generate`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        }).then((res) => res.json());
+      const createRes = await generate({ fieldValues: {}, isEdit: false });
+      const editRes = await generate({ fieldValues: {}, isEdit: true, currentCode: createRes?.data?.code || '' });
+      return {
+        ok: true,
+        createCode: createRes?.data?.code || '',
+        createGenerated: createRes?.data?.generated,
+        editCode: editRes?.data?.code || '',
+        editGenerated: editRes?.data?.generated,
+      };
+    },
+    { baseApi: apiUrl },
+  );
+  check(
+    codeRuleGenerateResult.ok && codeRuleGenerateResult.createGenerated === true && codeRuleGenerateResult.createCode.length > 0,
+    'menu code rule generates code on create',
+  );
+  check(
+    codeRuleGenerateResult.ok &&
+      codeRuleGenerateResult.editGenerated === false &&
+      codeRuleGenerateResult.editCode === codeRuleGenerateResult.createCode,
+    'menu code rule keeps code unchanged on edit',
+  );
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
 

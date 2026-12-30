@@ -296,6 +296,68 @@ public class SysMenu : GlobalEntityBase
     /// </summary>
     [SugarColumn(ColumnName = "remark", Length = 512, IsNullable = true)]
     public string? Remark { get; set; }
+
+    /// <summary>
+    /// 编码规则绑定的业务数据表名（SQLite 实际表名）；为空表示该页面菜单未配置编码规则。
+    /// </summary>
+    [SugarColumn(ColumnName = "code_table", Length = 128, IsNullable = true)]
+    public string? CodeTable { get; set; }
+
+    /// <summary>
+    /// 自动生成编码写入的目标字段名，必须是 CodeTable 对应数据表中的真实字段；为空表示未配置编码规则。
+    /// </summary>
+    [SugarColumn(ColumnName = "code_field", Length = 128, IsNullable = true)]
+    public string? CodeField { get; set; }
+
+    /// <summary>
+    /// 编码规则中选中用于组成编码的字段名列表，以 JSON 数组文本存储（如 ["name","category"]），供编辑弹窗回显。
+    /// </summary>
+    [SugarColumn(ColumnName = "code_fields", ColumnDataType = "TEXT", IsNullable = true)]
+    public string? CodeFieldsJson { get; set; }
+
+    /// <summary>
+    /// 可自定义的编码规则模板，支持 {字段名}、{yyyyMMdd} 等日期占位符以及 {seq:4} 流水号占位符，最长 512 字符。
+    /// </summary>
+    [SugarColumn(ColumnName = "code_rule", Length = 512, IsNullable = true)]
+    public string? CodeRule { get; set; }
+}
+
+/// <summary>
+/// 编码规则流水号表（sys_code_sequence），按菜单与重置周期（当前为 yyyyMMdd）持久化当前递增序号，保证 {seq:N} 占位符生成的编码在重启后仍连续不重复。
+/// </summary>
+[SugarTable("sys_code_sequence")]
+[SugarIndex("ux_sys_code_sequence_menu_key", nameof(MenuId), OrderByType.Asc, nameof(SequenceKey), OrderByType.Asc, true)]
+public class SysCodeSequence
+{
+    /// <summary>
+    /// 流水号记录自增主键。
+    /// </summary>
+    [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
+    public long Id { get; set; }
+
+    /// <summary>
+    /// 所属菜单主键编号（SysMenu.Id），不同菜单各自维护独立流水号。
+    /// </summary>
+    [SugarColumn(ColumnName = "menu_id", IsNullable = false)]
+    public long MenuId { get; set; }
+
+    /// <summary>
+    /// 流水号周期键，当前按自然日 yyyyMMdd 分隔，实现每日从 1 重新计数。
+    /// </summary>
+    [SugarColumn(ColumnName = "sequence_key", Length = 32, IsNullable = false)]
+    public string SequenceKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 该周期内最近一次生成并占用的流水号值。
+    /// </summary>
+    [SugarColumn(ColumnName = "current_value", IsNullable = false)]
+    public int CurrentValue { get; set; }
+
+    /// <summary>
+    /// 最近一次更新流水号的时间，便于审计与后续清理历史周期数据。
+    /// </summary>
+    [SugarColumn(ColumnName = "update_time", IsNullable = false)]
+    public DateTime UpdateTime { get; set; } = DateTime.Now;
 }
 
 /// <summary>

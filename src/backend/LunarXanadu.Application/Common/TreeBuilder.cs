@@ -1,4 +1,5 @@
 // 树形结构构建工具：把菜单/机构等扁平实体转换为带 Children 的树形 DTO，供菜单管理、机构选择器和权限树使用。
+using System.Text.Json;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
 
@@ -29,8 +30,33 @@ public static class TreeBuilder
         IsExternal = m.IsExternal,
         Status = m.Status,
         Remark = m.Remark,
+        CodeTable = m.CodeTable,
+        CodeField = m.CodeField,
+        CodeFields = ParseCodeFields(m.CodeFieldsJson),
+        CodeRule = m.CodeRule,
         CreateTime = m.CreateTime
     };
+
+    /// <summary>
+    /// 解析 sys_menu.code_fields 中保存的 JSON 字符串数组，用于菜单编辑弹窗回显编码规则已选字段；
+    /// 空值、非法 JSON 或非字符串数组均安全降级为空集合，避免历史脏数据导致菜单树接口报错。
+    /// </summary>
+    private static List<string> ParseCodeFields(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>
     /// 将扁平菜单列表构建为菜单树：ParentId 为 0 或父节点不存在的菜单作为根节点，

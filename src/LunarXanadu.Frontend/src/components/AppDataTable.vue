@@ -112,6 +112,11 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  // 是否显示 vxe 表格工具栏：弹窗内选择表/字段等辅助表格可关闭工具栏，避免导入导出等按钮干扰选择操作
+  showToolbar: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 // 组件事件：change 兼容 a-table 分页参数，refresh 供页面重新请求数据，expanded-rows-change 同步树表展开结果
@@ -279,7 +284,7 @@ const exportBaseName = computed(() => {
 
 // 工具栏配置：启用 vxe 内置刷新、导入、导出、打印、放大还原与列设置
 const toolbarConfig = computed(() => ({
-  enabled: true,
+  enabled: props.showToolbar,
   size: 'small',
   // 刷新按钮优先触发页面 @refresh 重新请求后端；模态框内静态表格未监听事件时用当前数据源重载表格
   refresh: {

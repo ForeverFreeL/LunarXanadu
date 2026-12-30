@@ -130,9 +130,13 @@
 | GET | `/tree?includeButtons=true` | `system:menu:list` | 菜单树；默认包含按钮节点供角色/套餐授权；菜单管理主列表传 `includeButtons=false` 仅返回目录与页面菜单，减少菜单数据量 |
 | GET | `/{id}/buttons` | `system:menu:list` | 查询指定页面菜单下内嵌的按钮权限列表（按 Sort、Id 排序），供菜单编辑弹窗回显 |
 | GET | `/{id}` | `system:menu:list` | 详情 |
-| POST | `` | `system:menu:create` | 新增目录/页面菜单；页面类型可携带 `buttons` 数组，在同一事务内创建页面及内嵌按钮权限 |
-| PUT | `/{id}` | `system:menu:update` | 修改菜单；页面类型可携带 `buttons` 数组，按按钮 Id 同步新增、修改与删除（未保留按钮软删除并清理角色关联） |
+| POST | `` | `system:menu:create` | 新增目录/页面菜单；页面类型可携带 `buttons` 数组在同一事务内创建页面及内嵌按钮权限，并可携带 `codeTable/codeField/codeFields/codeRule` 配置编码规则 |
+| PUT | `/{id}` | `system:menu:update` | 修改菜单；页面类型可携带 `buttons` 数组按按钮 Id 同步新增/修改/删除，并保存编码规则配置；编码规则修改不会改变业务数据已有编码 |
 | DELETE | `/{id}` | `system:menu:delete` | 删除菜单（存在下级目录/页面禁止）；页面内嵌按钮随页面级联软删除并清理角色菜单授权 |
+| GET | `/code-rule/tables` | `system:menu:list` | 查询编码规则可选数据表清单（表名、字段数、实体名建议），供菜单编辑弹窗选择绑定数据表 |
+| GET | `/code-rule/columns/{tableName}` | `system:menu:list` | 查询指定数据表字段元数据，供选择目标编码字段与规则参与字段 |
+| POST | `/code-rule/preview` | `system:menu:list` | 按数据表、规则模板与示例字段值预览编码示例并校验占位符合法性，不占用真实流水号 |
+| POST | `/{id}/code-rule/generate` | 登录 | 按菜单配置编码规则生成业务数据编码：新增时生成并递增每日流水号，`isEdit=true` 时原样返回 `currentCode` 不重新生成 |
 
 ## 6. 机构管理 `/api/system/orgs`
 

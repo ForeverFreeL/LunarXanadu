@@ -77,7 +77,7 @@
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增菜单' : '编辑菜单'"
       :confirm-loading="modal.saving"
-      :width="820"
+      :width="960"
       destroy-on-close
       @ok="handleSave"
     >
@@ -207,6 +207,156 @@
               </template>
             </div>
           </a-tab-pane>
+
+          <!-- 标签页三：编码规则，通过表格选择数据表与表字段，自动生成可自由编辑的编码规则模板 -->
+          <a-tab-pane v-if="form.type === 2" key="codeRule">
+            <template #tab><span data-testid="menu-tab-code-rule">编码规则</span></template>
+            <div class="code-rule-panel" data-testid="menu-code-rule-panel">
+              <!-- 规则配置头部：选择数据表与目标编码字段 -->
+              <div class="code-rule-toolbar">
+                <div class="code-rule-toolbar-item">
+                  <span class="code-rule-label">编码数据表</span>
+                  <a-select
+                    v-model:value="form.codeTable"
+                    show-search
+                    allow-clear
+                    :options="codeRuleTableOptions"
+                    :loading="codeRuleState.tablesLoading"
+                    option-filter-prop="label"
+                    placeholder="请选择数据表"
+                    style="width: 250px"
+                    data-testid="menu-code-rule-table-select"
+                    @change="onCodeTableChange"
+                  />
+                </div>
+                <div class="code-rule-toolbar-item">
+                  <span class="code-rule-label">编码字段</span>
+                  <a-select
+                    v-model:value="form.codeField"
+                    show-search
+                    allow-clear
+                    :disabled="!form.codeTable"
+                    :options="codeRuleColumnOptions"
+                    :loading="codeRuleState.columnsLoading"
+                    placeholder="选择生成编码的字段"
+                    style="width: 230px"
+                    data-testid="menu-code-rule-field-select"
+                  />
+                </div>
+              </div>
+
+              <!-- 两张紧凑表格：左侧选择数据表，右侧勾选参与规则的表字段 -->
+              <a-row :gutter="12" class="code-rule-grid">
+                <a-col :span="10">
+                  <div class="code-rule-subtitle">1. 选择数据表</div>
+                  <a-input
+                    v-model:value="codeRuleState.tableKeyword"
+                    size="small"
+                    allow-clear
+                    placeholder="搜索表名"
+                    style="margin-bottom: 8px"
+                  />
+                  <app-data-table
+                    :show-toolbar="false"
+                    row-key="tableName"
+                    size="small"
+                    :columns="codeRuleTableColumns"
+                    :data-source="filteredCodeTables"
+                    :loading="codeRuleState.tablesLoading"
+                    :pagination="{ pageSize: 5, size: 'small' }"
+                    :custom-row="(record) => ({ onClick: () => onCodeTableChange(record.tableName), style: { cursor: 'pointer' } })"
+                    :row-class-name="(record) => (form.codeTable === record.tableName ? 'selected-row' : '')"
+                    data-testid="menu-code-rule-tables"
+                  >
+                    <template #bodyCell="{ column, record }">
+                      <template v-if="column.key === 'tableName'">
+                        <span class="code-rule-table-name">{{ record.tableName }}</span>
+                      </template>
+                    </template>
+                  </app-data-table>
+                </a-col>
+                <a-col :span="14">
+                  <div class="code-rule-subtitle">2. 选择表字段（用于拼接编码）</div>
+                  <app-data-table
+                    :show-toolbar="false"
+                    row-key="columnName"
+                    size="small"
+                    :columns="codeRuleColumnColumns"
+                    :data-source="codeRuleState.columns"
+                    :loading="codeRuleState.columnsLoading"
+                    :pagination="{ pageSize: 5, size: 'small' }"
+                    :custom-row="(record) => ({ onClick: () => toggleCodeRuleField(record.columnName), style: { cursor: 'pointer' } })"
+                    :row-class-name="(record) => (form.codeFields.includes(record.columnName) ? 'selected-row' : '')"
+                    data-testid="menu-code-rule-fields"
+                  >
+                    <template #bodyCell="{ column, record }">
+                      <template v-if="column.key === 'select'">
+                        <a-checkbox
+                          :checked="form.codeFields.includes(record.columnName)"
+                          @click.stop
+                          @change="toggleCodeRuleField(record.columnName)"
+                        />
+                      </template>
+                      <template v-else-if="column.key === 'isPrimaryKey'">
+                        <a-tag v-if="record.isPrimaryKey" color="gold">主键</a-tag>
+                      </template>
+                    </template>
+                  </app-data-table>
+                </a-col>
+              </a-row>
+
+              <!-- 规则模板编辑区：按所选字段生成初始规则后仍可自由修改，并支持快捷插入占位符与测试生成 -->
+              <div class="code-rule-editor">
+                <div class="code-rule-editor-head">
+                  <span class="code-rule-subtitle">3. 自定义编码规则</span>
+                  <div class="code-rule-editor-actions">
+                    <a-button size="small" :disabled="!form.codeTable" data-testid="menu-code-rule-generate" @click="buildCodeRuleFromFields">
+                      <template #icon><ThunderboltOutlined /></template>
+                      按所选字段生成规则
+                    </a-button>
+                    <a-button
+                      size="small"
+                      :loading="codeRuleState.previewLoading"
+                      :disabled="!form.codeTable || !form.codeRule.trim()"
+                      data-testid="menu-code-rule-preview"
+                      @click="previewCodeRule"
+                    >
+                      测试生成
+                    </a-button>
+                  </div>
+                </div>
+                <a-textarea
+                  v-model:value="form.codeRule"
+                  :rows="2"
+                  :maxlength="512"
+                  show-count
+                  placeholder="可自由编辑，例如：{name}-{yyyyMMdd}-{seq:4}"
+                  data-testid="menu-code-rule-input"
+                />
+                <div class="code-rule-hint">
+                  <span>占位符：<code>{字段名}</code> 取当前记录字段值，<code>{yyyyMMdd}</code> 等日期格式取当前日期，<code>{seq:4}</code> 为按日重置流水号（位数 1-12），其余字符原样输出。</span>
+                  <span>新增数据时自动生成该编码字段，编辑数据时编码保持不变。</span>
+                </div>
+                <div v-if="form.codeFields.length" class="code-rule-tags">
+                  <span class="code-rule-tags-label">已选字段：</span>
+                  <a-tag v-for="field in form.codeFields" :key="field" color="blue">{{ field }}</a-tag>
+                </div>
+                <div class="code-rule-tokenbar">
+                  <span class="code-rule-tags-label">快捷插入：</span>
+                  <a-button v-for="token in codeRuleTokens" :key="token" size="small" class="code-rule-token" @click="appendCodeRuleToken(token)">
+                    {{ token }}
+                  </a-button>
+                </div>
+                <a-alert
+                  v-if="codeRuleState.preview"
+                  type="success"
+                  show-icon
+                  :message="`生成示例：${codeRuleState.preview}`"
+                  data-testid="menu-code-rule-preview-result"
+                />
+              </div>
+            </div>
+          </a-tab-pane>
         </a-tabs>
       </a-form>
     </a-modal>
@@ -215,11 +365,20 @@
 
 <script setup>
 // ===== 脚本逻辑：树形菜单维护、父菜单树选择转换与权限码配置 =====
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { message, Modal } from 'ant-design-vue';
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue';
+import { PlusOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons-vue';
 import IconPicker from '../../../components/IconPicker.vue';
-import { createMenu, deleteMenu, getMenuButtons, getMenuTree, updateMenu } from '../../../api/system';
+import {
+  createMenu,
+  deleteMenu,
+  getMenuButtons,
+  getMenuCodeRuleColumns,
+  getMenuCodeRuleTables,
+  getMenuTree,
+  previewMenuCodeRule,
+  updateMenu,
+} from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { resolveIcon } from '../../../utils/icons';
 
@@ -259,6 +418,58 @@ const columns = [
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
+
+// 编码规则标签页状态：可选数据表清单、当前表字段元数据、搜索关键词与规则生成预览结果
+const codeRuleState = reactive({
+  tables: [],
+  tablesLoading: false,
+  tablesLoaded: false,
+  tableKeyword: '',
+  columns: [],
+  columnsLoading: false,
+  previewLoading: false,
+  preview: '',
+});
+
+// 编码规则数据表选择表格列：表名与字段数量
+const codeRuleTableColumns = [
+  { title: '表名', dataIndex: 'tableName', key: 'tableName', width: 180, ellipsis: true },
+  { title: '字段数', dataIndex: 'columnCount', key: 'columnCount', width: 70 },
+];
+
+// 编码规则字段表格列：勾选列、字段名、类型与主键标记
+const codeRuleColumnColumns = [
+  { title: '选', key: 'select', width: 42 },
+  { title: '字段名', dataIndex: 'columnName', key: 'columnName', width: 150, ellipsis: true },
+  { title: '类型', dataIndex: 'dataType', key: 'dataType', width: 110, ellipsis: true },
+  { title: '主键', dataIndex: 'isPrimaryKey', key: 'isPrimaryKey', width: 64 },
+];
+
+// 编码规则快捷插入占位符：日期格式与不同位数流水号
+const codeRuleTokens = ['{yyyyMMdd}', '{yyyyMMddHHmmss}', '{seq:4}', '{seq:6}'];
+
+// 下拉选择框使用的数据表选项，展示表名与字段数量便于识别
+const codeRuleTableOptions = computed(() =>
+  codeRuleState.tables.map((item) => ({
+    value: item.tableName,
+    label: `${item.tableName}（${item.columnCount} 个字段）`,
+  })),
+);
+
+// 下拉选择框使用的字段选项，主键字段附带标记便于选择编码字段
+const codeRuleColumnOptions = computed(() =>
+  codeRuleState.columns.map((item) => ({
+    value: item.columnName,
+    label: item.isPrimaryKey ? `${item.columnName}（主键）` : item.columnName,
+  })),
+);
+
+// 按搜索关键词过滤数据表列表，支持按表名模糊筛选
+const filteredCodeTables = computed(() => {
+  const keyword = codeRuleState.tableKeyword.trim().toLowerCase();
+  if (!keyword) return codeRuleState.tables;
+  return codeRuleState.tables.filter((item) => item.tableName.toLowerCase().includes(keyword));
+});
 
 // 递归转换菜单树为 TreeSelect 数据：过滤按钮类型（按钮不能作为父级），仅保留目录/菜单并保留 children 层级
 function mapParentNodes(nodes) {
@@ -311,6 +522,10 @@ const emptyForm = () => ({
   status: 1,
   remark: '',
   buttons: [],
+  codeTable: '',
+  codeField: '',
+  codeFields: [],
+  codeRule: '',
 });
 // 菜单新增/编辑弹窗的响应式表单数据（buttons 保存当前页面内嵌的按钮权限行）
 const form = reactive(emptyForm());
@@ -342,6 +557,9 @@ function openCreate(parent) {
   modal.editingId = null;
   modal.tab = 'basic';
   Object.assign(form, emptyForm());
+  // 新增菜单时清空编码规则字段表格与预览结果，避免残留上一次编辑的数据
+  codeRuleState.columns = [];
+  codeRuleState.preview = '';
   if (parent) {
     form.parentId = parent.id;
     // 目录下新增子项默认为页面菜单（按钮权限在页面编辑弹窗内维护）
@@ -373,7 +591,14 @@ async function openEdit(record) {
     status: record.status ?? 1,
     remark: record.remark || '',
     buttons: [],
+    codeTable: record.codeTable || '',
+    codeField: record.codeField || '',
+    codeFields: Array.isArray(record.codeFields) ? [...record.codeFields] : [],
+    codeRule: record.codeRule || '',
   });
+  // 编辑菜单时清空表字段缓存与预览，切换到编码规则标签页时按已选数据表重新加载字段并回显勾选
+  codeRuleState.columns = [];
+  codeRuleState.preview = '';
   if (record.type === 2) {
     try {
       const buttons = await getMenuButtons(record.id);
@@ -418,9 +643,15 @@ function onMenuTypeChange(value) {
     message.warning('当前页面下存在按钮权限，请先删除按钮后再修改类型');
     form.type = 2;
   }
-  // 切换为目录类型时按钮权限标签页会被隐藏，主动切回基本信息避免停留在不可见标签页
+  // 切换为目录类型时按钮权限与编码规则标签页会被隐藏，主动切回基本信息避免停留在不可见标签页
   if (form.type !== 2) {
     modal.tab = 'basic';
+    form.codeTable = '';
+    form.codeField = '';
+    form.codeFields = [];
+    form.codeRule = '';
+    codeRuleState.columns = [];
+    codeRuleState.preview = '';
   }
 }
 
@@ -475,6 +706,11 @@ async function handleSave() {
             remark: btn.remark?.trim() || null,
           }))
         : undefined,
+    // 编码规则随菜单详情一并保存；后端校验表/字段/模板合法性，未配置时各字段为空
+    codeTable: form.type === 2 ? form.codeTable?.trim() || null : null,
+    codeField: form.type === 2 ? form.codeField?.trim() || null : null,
+    codeFields: form.type === 2 ? [...form.codeFields] : [],
+    codeRule: form.type === 2 ? form.codeRule?.trim() || null : null,
   };
   try {
     // 按弹窗模式调用创建或更新接口，成功后关闭弹窗并刷新菜单树
@@ -513,6 +749,138 @@ function handleDelete(record) {
     },
   });
 }
+
+// 加载编码规则可选数据表：首次打开编码规则标签页时懒加载并缓存，接口失败由拦截器统一提示
+async function loadCodeRuleTables() {
+  if (codeRuleState.tablesLoaded || codeRuleState.tablesLoading) return;
+  codeRuleState.tablesLoading = true;
+  try {
+    codeRuleState.tables = (await getMenuCodeRuleTables()) || [];
+    codeRuleState.tablesLoaded = true;
+  } catch {
+    // 错误提示由请求拦截器处理，保留空列表等待用户重试
+  } finally {
+    codeRuleState.tablesLoading = false;
+  }
+}
+
+// 加载指定数据表的字段元数据，并按回显参数恢复编码字段与已选字段；切换数据表时自动尝试选中 code 字段
+async function loadCodeRuleColumns(tableName, options = {}) {
+  const { restoreFields = [], restoreField = '' } = options;
+  codeRuleState.preview = '';
+  if (!tableName) {
+    codeRuleState.columns = [];
+    return;
+  }
+  codeRuleState.columnsLoading = true;
+  try {
+    const columns = (await getMenuCodeRuleColumns(tableName)) || [];
+    codeRuleState.columns = columns;
+    const names = columns.map((item) => item.columnName);
+    // 编辑回显时只保留当前表中真实存在的已选字段，避免历史配置字段被删除后出现脏数据
+    form.codeFields = restoreFields.filter((field) => names.includes(field));
+    if (restoreField && names.includes(restoreField)) {
+      form.codeField = restoreField;
+    } else if (!form.codeField || !names.includes(form.codeField)) {
+      // 默认编码字段优先选择 code，其次选择首个非主键文本字段，最后退回首列，避免用户选表后未选字段导致保存校验失败
+      const defaultField =
+        columns.find((item) => item.columnName.toLowerCase() === 'code') ||
+        columns.find((item) => !item.isPrimaryKey && /char|text/i.test(item.dataType || '')) ||
+        columns[0];
+      form.codeField = defaultField?.columnName || '';
+    }
+  } catch {
+    codeRuleState.columns = [];
+  } finally {
+    codeRuleState.columnsLoading = false;
+  }
+}
+
+// 切换数据表：重置目标编码字段与已选字段并加载新表字段列表，避免残留上一张表的字段名
+function onCodeTableChange(tableName) {
+  form.codeTable = tableName || '';
+  form.codeField = '';
+  form.codeFields = [];
+  codeRuleState.columns = [];
+  codeRuleState.preview = '';
+  if (form.codeTable) {
+    loadCodeRuleColumns(form.codeTable);
+  }
+}
+
+// 勾选/取消勾选表字段：用于后续按所选字段自动生成编码规则模板
+function toggleCodeRuleField(columnName) {
+  if (form.codeFields.includes(columnName)) {
+    form.codeFields = form.codeFields.filter((field) => field !== columnName);
+  } else {
+    form.codeFields = [...form.codeFields, columnName];
+  }
+  codeRuleState.preview = '';
+}
+
+// 按所选字段生成默认编码规则：字段占位符依次拼接，并在末尾追加日期与 4 位每日流水号；生成后仍可在输入框中自由修改
+function buildCodeRuleFromFields() {
+  const fieldTokens = form.codeFields.map((field) => `{${field}}`);
+  form.codeRule = [...fieldTokens, '{yyyyMMdd}', '{seq:4}'].join('-');
+  codeRuleState.preview = '';
+}
+
+// 在规则模板末尾快捷插入系统占位符（日期/流水号），方便用户组合自定义规则
+function appendCodeRuleToken(token) {
+  form.codeRule = `${form.codeRule || ''}${token}`;
+  codeRuleState.preview = '';
+}
+
+// 测试生成：将当前表所有字段以“示例”作为示例值提交后端预览规则，校验规则语法并展示渲染结果，不占用真实流水号
+async function previewCodeRule() {
+  if (!form.codeTable || !form.codeRule.trim()) return;
+  const fieldValues = {};
+  for (const column of codeRuleState.columns) {
+    fieldValues[column.columnName] = '示例';
+  }
+  codeRuleState.previewLoading = true;
+  try {
+    const result = await previewMenuCodeRule({
+      tableName: form.codeTable,
+      rule: form.codeRule.trim(),
+      fieldValues,
+    });
+    codeRuleState.preview = result?.code || '';
+  } catch {
+    codeRuleState.preview = '';
+  } finally {
+    codeRuleState.previewLoading = false;
+  }
+}
+
+// 打开编码规则标签页时按需加载表清单与已选表字段，保证编辑回显与新建选择都能看到数据表表格
+async function ensureCodeRuleLoaded() {
+  await loadCodeRuleTables();
+  if (form.codeTable && codeRuleState.columns.length === 0) {
+    await loadCodeRuleColumns(form.codeTable, {
+      restoreFields: [...form.codeFields],
+      restoreField: form.codeField,
+    });
+  }
+}
+
+// 监听弹窗与标签页切换：每从其他标签进入编码规则页时确保数据表与字段数据已加载
+watch(
+  () => [modal.open, modal.tab, form.type],
+  () => {
+    if (modal.open && form.type === 2 && modal.tab === 'codeRule') {
+      ensureCodeRuleLoaded();
+    }
+  },
+);
+
+// 规则内容变化时清空旧预览结果，避免展示与当前规则不一致的示例
+watch(
+  () => form.codeRule,
+  () => {
+    codeRuleState.preview = '';
+  },
+);
 
 // 页面挂载后加载菜单树
 onMounted(loadData);
@@ -601,5 +969,115 @@ onMounted(loadData);
   border: 1px solid var(--lx-border, #f0f0f0);
   border-radius: 6px;
   background: var(--lx-bg-container, #fff);
+}
+
+/* 编码规则面板：顶部选择器、左右两张选择表格与规则编辑区保持统一纵向间距 */
+.code-rule-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.code-rule-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
+
+.code-rule-toolbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.code-rule-label {
+  flex-shrink: 0;
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+  font-size: 13px;
+}
+
+/* 表字段选择表格区域：左右两栏等高对齐，紧凑展示 5 行分页数据 */
+.code-rule-grid {
+  margin-top: 2px;
+}
+
+.code-rule-subtitle {
+  margin-bottom: 8px;
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.code-rule-table-name {
+  font-family: Consolas, Menlo, monospace;
+  font-size: 12px;
+}
+
+/* 规则编辑区：自定义模板、快捷占位符、已选字段标签与预览结果按顺序纵向排列 */
+.code-rule-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+  background: var(--lx-canvas-bg, #fafafa);
+}
+
+.code-rule-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.code-rule-editor-head .code-rule-subtitle {
+  margin-bottom: 0;
+}
+
+.code-rule-editor-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.code-rule-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.code-rule-hint code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(22, 119, 255, 0.08);
+  color: #1677ff;
+}
+
+.code-rule-tags,
+.code-rule-tokenbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.code-rule-tags .ant-tag {
+  margin-inline-end: 0;
+}
+
+.code-rule-tags-label {
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.65));
+  font-size: 12px;
+}
+
+.code-rule-token {
+  font-family: Consolas, Menlo, monospace;
+  font-size: 12px;
 }
 </style>

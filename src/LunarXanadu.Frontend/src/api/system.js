@@ -129,6 +129,26 @@ export const updateMenu = (id, data) => http.put(`/system/menus/${id}`, data);
  * @param {string|number} id 菜单 ID
  */
 export const deleteMenu = (id) => http.delete(`/system/menus/${id}`);
+/**
+ * 获取编码规则可选的数据库表清单（表名、字段数、建议实体名），供菜单编辑弹窗编码规则标签页选择数据表。
+ */
+export const getMenuCodeRuleTables = () => http.get('/system/menus/code-rule/tables');
+/**
+ * 获取指定数据表的字段元数据，供编码规则标签页选择目标编码字段与规则参与字段。
+ * @param {string} tableName 数据表名
+ */
+export const getMenuCodeRuleColumns = (tableName) => http.get(`/system/menus/code-rule/columns/${encodeURIComponent(tableName)}`);
+/**
+ * 预览编码规则：按表字段示例值渲染编码示例并校验规则占位符合法性，不占用真实流水号。
+ * @param {object} data { tableName, rule, fieldValues }
+ */
+export const previewMenuCodeRule = (data) => http.post('/system/menus/code-rule/preview', data);
+/**
+ * 按菜单配置的编码规则生成业务数据编码：新增生成并递增流水号，编辑原样返回现有编码。
+ * @param {string|number} id 菜单 ID
+ * @param {object} data { fieldValues, isEdit, currentCode }
+ */
+export const generateMenuCode = (id, data) => http.post(`/system/menus/${id}/code-rule/generate`, data);
 
 // 机构管理：获取组织机构树。
 export const getOrgTree = () => http.get('/system/orgs/tree');

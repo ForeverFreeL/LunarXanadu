@@ -106,6 +106,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysPluginMarket>();
             db.CodeFirst.InitTables<SysPluginVersion>();
             db.CodeFirst.InitTables<SysDbView>();
+            db.CodeFirst.InitTables<SysCodeSequence>();
         }
 
         // 仅在用户表为空（首次初始化）时写入基础种子，避免覆盖或重复创建已初始化过的数据。
