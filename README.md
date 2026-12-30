@@ -149,6 +149,7 @@ npm run dev
 
 ## 文档
 
+- [AGENTS.md](AGENTS.md)（仓库级强制约定：后续所有新增代码必须编写详细中文注释及提交检查清单）
 - [00-项目总览与范围](docs/00-项目总览与范围.md)
 - [01-Admin.NET全量功能对标清单](docs/01-Admin.NET全量功能对标清单.md)
 - [02-总体架构与技术选型](docs/02-总体架构与技术选型.md)
@@ -180,7 +181,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 移动端 uni-app 工程结构校验：24 项全部通过
 - 浏览器 E2E：170 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
-- 源码注释：后端 C#、前端 Vue/JS 与移动端页面均已补充中文文件头、类型、方法、属性与状态注释，Swagger 已接入 XML 注释展示；新增代码可执行 `node scripts/enrich-code-comments.cjs` 幂等补齐缺失注释
+- 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改的逻辑代码、工具代码、Swagger 接口代码、前端组件/页面与移动端代码都必须编写详细中文注释；后端 C#、前端 Vue/JS 与移动端页面现已补充文件头、类型、方法、属性、字段、状态与方法注释，Swagger 已接入 XML 注释展示；新增代码可执行 `node scripts/enrich-code-comments.cjs` 幂等补齐基础注释后再人工细化
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
 ## 验证状态
