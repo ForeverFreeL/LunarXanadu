@@ -46,6 +46,11 @@ body {
   margin-bottom: 16px;
 }
 
+/* 页面最后一个卡片不再保留底部外边距，避免卡片本可完整显示时仍撑出内容区滚动条，使表格在背景上滚动 */
+.page-card:last-child {
+  margin-bottom: 0;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
