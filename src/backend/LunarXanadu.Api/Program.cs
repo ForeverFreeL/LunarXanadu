@@ -292,7 +292,6 @@ builder.Services.AddScoped<IFileStorageProvider, DynamicFileStorageProvider>();
 builder.Services.AddScoped<TenantService>();
 builder.Services.AddScoped<PluginService>();
 builder.Services.AddScoped<IntegrationConfigService>();
-builder.Services.AddScoped<DemoDynamicApiService>();
 builder.Services.AddScoped<TotpService>();
 builder.Services.AddScoped<SmsService>();
 builder.Services.AddScoped<OAuthService>();
@@ -331,6 +330,8 @@ builder.Services.AddScoped<ITaskHandler, PluginTaskHandler>();
 builder.Services.AddScoped<ITaskHandler, ShellCommandTaskHandler>();
 // 任务处理器注册表、权限/参数守卫、自定义处理器服务与运行支撑服务（安全开关、密钥解析）均为 Scoped，跟随请求或任务作用域。
 builder.Services.AddScoped<TaskHandlerRegistry>();
+// 后台任务取消令牌注册表为单例，确保取消接口与后台任务执行线程共享同一任务的取消源。
+builder.Services.AddSingleton<BackgroundTaskCancellationRegistry>();
 builder.Services.AddScoped<CustomJobHandlerService>();
 builder.Services.AddScoped<TaskHandlerGuardService>();
 builder.Services.AddScoped<JobSecuritySettingsService>();

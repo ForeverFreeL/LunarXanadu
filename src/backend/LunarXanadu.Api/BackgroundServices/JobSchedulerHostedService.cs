@@ -7,9 +7,9 @@
 namespace LunarXanadu.Api.BackgroundServices;
 
 /// <summary>
-/// 定时任务调度后台服务：每 5 秒唤醒一次，在独立依赖注入作用域内解析 <see cref="JobService"/>，
-/// 调用 <see cref="JobService.ExecuteDueJobsAsync"/> 查找并执行所有到期任务。
-/// 作为 <see cref="BackgroundService"/> 随应用宿主一同启动与优雅停止，保证调度轮询与进程生命周期一致。
+/// 定时任务调度后台服务：默认每 1 秒唤醒一次（可通过 JobScheduler:ScanIntervalMs 配置，范围 500-60000 毫秒），
+/// 在独立依赖注入作用域内解析 <see cref="JobService"/> 并调用 <see cref="JobService.ExecuteDueJobsAsync"/> 执行到期任务，
+/// 支持固定间隔秒级调度；作为 <see cref="BackgroundService"/> 随应用宿主一同启动与优雅停止。
 /// </summary>
 public class JobSchedulerHostedService : BackgroundService
 {
@@ -17,22 +17,27 @@ public class JobSchedulerHostedService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     /// <summary>日志记录器：记录调度扫描过程中的未处理异常。</summary>
     private readonly ILogger<JobSchedulerHostedService> _logger;
+    /// <summary>调度扫描间隔：默认 1000 毫秒，允许通过 JobScheduler:ScanIntervalMs 配置以平衡实时性与数据库开销。</summary>
+    private readonly TimeSpan _scanInterval;
 
     /// <summary>
-    /// 注入作用域工厂与日志记录器，用于周期性解析定时任务服务并执行到期任务。
+    /// 注入作用域工厂、应用配置与日志记录器：读取 JobScheduler:ScanIntervalMs（默认 1000 毫秒并限制在 500-60000 毫秒），
+    /// 用于周期性解析定时任务服务并执行到期任务。
     /// </summary>
     /// <param name="scopeFactory">用于为每轮扫描创建独立 DI 作用域。</param>
+    /// <param name="configuration">应用配置，用于读取调度扫描间隔。</param>
     /// <param name="logger">记录调度扫描异常的日志器。</param>
-    public JobSchedulerHostedService(IServiceScopeFactory scopeFactory, ILogger<JobSchedulerHostedService> logger)
+    public JobSchedulerHostedService(IServiceScopeFactory scopeFactory, IConfiguration configuration, ILogger<JobSchedulerHostedService> logger)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        var configuredMs = configuration.GetValue<int?>("JobScheduler:ScanIntervalMs") ?? 1000;
+        _scanInterval = TimeSpan.FromMilliseconds(Math.Clamp(configuredMs, 500, 60000));
     }
 
     /// <summary>
-    /// 调度主循环：先等待 5 秒再扫描，避免应用刚启动、数据库迁移尚未稳定时立即触发调度；
-    /// 每轮在独立作用域中调用 <see cref="JobService.ExecuteDueJobsAsync"/> 执行所有到期任务。
-    /// 取消令牌触发时跳出循环，单轮异常记录后继续下一轮轮询。
+    /// 调度主循环：每轮先按配置的扫描间隔等待，再在独立作用域中调用 <see cref="JobService.ExecuteDueJobsAsync"/>
+    /// 执行所有到期任务；取消令牌触发时跳出循环，单轮异常记录后继续下一轮轮询。
     /// </summary>
     /// <param name="stoppingToken">应用宿主停止时触发，用于中断延时与本轮任务执行。</param>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -43,8 +48,8 @@ public class JobSchedulerHostedService : BackgroundService
         {
             try
             {
-                // 固定 5 秒轮询间隔；使用 stoppingToken 使宿主停止时能立即结束等待。
-                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                // 按配置的扫描间隔轮询（默认 1 秒）；使用 stoppingToken 使宿主停止时能立即结束等待。
+                await Task.Delay(_scanInterval, stoppingToken);
             }
             catch (OperationCanceledException)
             {

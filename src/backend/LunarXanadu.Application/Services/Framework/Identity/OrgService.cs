@@ -4,6 +4,7 @@
 //           （禁止父子成环、编码唯一）与删除保护（存在下级机构或在职用户时禁止删除）。
 // ------------------------------------------------------------
 using SqlSugar;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -21,18 +22,25 @@ public class OrgService
 {
     /// <summary>SqlSugar 数据库访问客户端，用于查询和写入当前租户下的机构、用户等实体。</summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>数据权限服务，用于机构树查询时按接口编码 system:org:list 读取当前用户可见机构范围。</summary>
+    private readonly DataScopeService _dataScopeService;
+    /// <summary>当前登录用户上下文，用于获取当前用户编号（无登录上下文的内部调用跳过数据范围过滤）。</summary>
+    private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 注入数据库访问客户端。本服务无额外状态，全部逻辑基于当前请求作用域的数据库上下文执行。
+    /// 注入数据库访问客户端、数据权限服务与当前用户上下文；构造时不查询机构数据。
     /// </summary>
-    public OrgService(ISqlSugarClient db)
+    public OrgService(ISqlSugarClient db, DataScopeService dataScopeService, ICurrentUser currentUser)
     {
         _db = db;
+        _dataScopeService = dataScopeService;
+        _currentUser = currentUser;
     }
 
     /// <summary>
-    /// 查询全部未删除机构并组装为层级树：先按 Sort 升序、Id 升序加载平铺数据，
-    /// 再交给 TreeBuilder 按 ParentId 挂接父子节点并对每层递归排序；父节点缺失的节点作为根节点返回。
+    /// 查询未删除机构并组装为层级树：先按 Sort 升序、Id 升序加载平铺数据，
+    /// 再按当前用户在接口 system:org:list 上的数据范围过滤可见机构（超级管理员或全部范围不过滤；
+    /// 其他范围保留范围机构以及仅本人口径下当前用户所属机构），最后交给 TreeBuilder 组装层级。
     /// </summary>
     public async Task<List<OrgDto>> GetTreeAsync()
     {
@@ -41,6 +49,30 @@ public class OrgService
             .OrderBy(x => x.Sort, OrderByType.Asc)
             .OrderBy(x => x.Id, OrderByType.Asc)
             .ToListAsync();
+
+        var userId = _currentUser.UserId;
+        if (userId.HasValue)
+        {
+            var scope = await _dataScopeService.GetUserScopeAsync(userId.Value, DataScopeApiCatalog.OrgTree);
+            if (!scope.AllData)
+            {
+                var allowedIds = new HashSet<long>(scope.OrgIds);
+                if (scope.IncludeSelf)
+                {
+                    var user = await _db.Queryable<SysUser>()
+                        .ClearFilter()
+                        .Where(x => x.Id == userId.Value && !x.IsDeleted)
+                        .Select(x => new { x.OrgId })
+                        .FirstAsync();
+                    if (user?.OrgId is long selfOrgId)
+                    {
+                        allowedIds.Add(selfOrgId);
+                    }
+                }
+
+                orgs = orgs.Where(x => allowedIds.Contains(x.Id)).ToList();
+            }
+        }
 
         return TreeBuilder.BuildOrgTree(orgs);
     }

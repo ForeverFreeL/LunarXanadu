@@ -102,13 +102,14 @@ npm run dev
 - 首页统计（Apache ECharts 数据概览图表、vxe-table 最近登录表格）
 - 前端主题设置（14 种主题色预设、菜单栏背景色与字体颜色预设/自定义、暗色模式、紧凑模式，本地持久化；左侧菜单固定不随内容滚动）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
-- 平台能力：数据库迁移脚本体系（`V001`-`V023`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 平台能力：数据库迁移脚本体系（`V001`-`V024`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
 - 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
 - SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
 - 在线用户与强制下线：在线会话列表、强制下线实时通知，会话级撤销使 Access/Refresh Token 立即失效
-- 定时任务：5 段 Cron 校验与预览、任务 CRUD、暂停/恢复、立即执行、执行日志与后台调度器；内置配置化处理器（`http-request`、`sql`、`workflow`、`plugin`、`shell-command`）与动态参数表单，支持页面“处理器管理”零代码新增自定义任务类型（基础执行器 + 字段表单 + `{{字段}}` 参数模板）、高风险权限、安全开关、参数摘要脱敏与插件任务处理器自动注册
-- 后台任务队列：持久化状态、异步执行、取消、失败重试、启动恢复与内置处理器，共用配置化任务处理器与字段元数据
+- 定时任务：5 段 Cron 校验与预览、固定间隔秒级调度（1-86400 秒）、任务 CRUD、暂停/恢复、立即执行、执行日志与升级调度器（默认 1 秒扫描、到期计划原子抢占防多实例重复执行）；内置配置化处理器（`http-request`、`sql`、`workflow`、`plugin`、`shell-command`）与动态参数表单，支持页面“处理器管理”零代码新增自定义任务类型（基础执行器 + 字段表单 + `{{字段}}` 参数模板）、高风险权限、安全开关、参数摘要脱敏与插件任务处理器自动注册
+- 后台任务队列：持久化状态、并发消费（`BackgroundTask:Concurrency` 默认 2）、排队与执行中任务均可取消并中断运行、失败重试、启动恢复与内置处理器，共用配置化任务处理器与字段元数据
+- 接口级数据权限：角色除基础数据范围外，还可在“接口权限”中按接口（用户列表与导出、组织机构树）单独覆盖数据范围；动态 API 方法支持权限码校验与目录按权限过滤
 - 服务监控：CPU、内存、磁盘、进程与运行时信息
 - 敏感词管理：词库 CRUD、文本检测/脱敏，公告与站内消息内容校验拦截
 - 小工具集：Base64/URL 编解码、MD5/SHA1/SHA256/SHA512、UUID 与雪花 ID、国密 SM2（密钥对/签名验签/加解密）、SM3 摘要与 SM4（ECB/CBC）加解密
@@ -176,10 +177,10 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：485 项全部通过
+- 接口冒烟：493 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：231 项全部通过，无控制台报错
+- 浏览器 E2E：233 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -189,10 +190,10 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：485 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：493 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：231 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：233 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

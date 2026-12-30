@@ -48,11 +48,11 @@
         <template #toolbar-buttons>
           <a-button v-if="can('system:job:create')" type="primary" data-testid="job-create" @click="openCreate">
             <template #icon><PlusOutlined /></template>
-            新增任务
+            {{ t('job.create', '新增任务') }}
           </a-button>
           <a-button v-if="can('system:job:list')" data-testid="job-handler-manage" @click="openHandlerManager">
             <template #icon><SettingOutlined /></template>
-            处理器管理
+            {{ t('job.handlerManage', '处理器管理') }}
           </a-button>
         </template>
         <template #bodyCell="{ column, record }">
@@ -60,6 +60,9 @@
             <a-tag :color="record.status === 1 ? 'green' : 'default'">
               {{ record.status === 1 ? '启用' : '暂停' }}
             </a-tag>
+          </template>
+          <template v-else-if="column.key === 'cron'">
+            {{ record.scheduleType === 'interval' ? `每 ${record.intervalSeconds} 秒` : record.cron }}
           </template>
           <template v-else-if="column.key === 'handler'">
             {{ handlerLabel(record.handler) }}
@@ -133,20 +136,49 @@
               </div>
             </a-form-item>
           </a-col>
-          <a-col :span="24">
-            <a-form-item label="Cron 表达式（分 时 日 月 周）" name="cron">
+          <a-col :span="12">
+            <a-form-item :label="t('job.scheduleType', '调度方式')" name="scheduleType">
+              <a-radio-group
+                v-model:value="form.scheduleType"
+                :options="scheduleTypeOptions"
+                option-type="button"
+                data-testid="job-schedule-type"
+                @change="handleScheduleTypeChange"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col v-if="form.scheduleType === 'interval'" :span="12">
+            <a-form-item :label="t('job.intervalLabel', '执行间隔（秒）')" name="intervalSeconds">
+              <a-input-number
+                v-model:value="form.intervalSeconds"
+                :min="1"
+                :max="86400"
+                :precision="0"
+                style="width: 100%"
+                placeholder="例如 5"
+                data-testid="job-interval-seconds"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col v-if="form.scheduleType === 'cron'" :span="24">
+            <a-form-item :label="t('job.cronLabel', 'Cron 表达式（分 时 日 月 周）')" name="cron">
               <div class="cron-row">
                 <a-input
                   v-model:value="form.cron"
                   placeholder="例如 0 2 * * *"
                   data-testid="job-cron"
                 />
-                <a-button @click="handlePreviewCron">预览</a-button>
+                <a-button @click="handlePreviewCron">{{ t('job.preview', '预览') }}</a-button>
               </div>
               <div v-if="cronPreview.length" class="cron-preview">
                 下次执行：{{ cronPreview.join('、') }}
               </div>
             </a-form-item>
+          </a-col>
+          <a-col v-else :span="24">
+            <div class="cron-preview interval-tip">
+              {{ t('job.intervalTip', '固定间隔模式：每隔指定秒数执行一次（1-86400 秒）；上一轮未结束时跳过本轮，不补跑错过的周期。') }}
+            </div>
           </a-col>
           <a-col :span="12">
             <a-form-item label="状态" name="status">
@@ -437,9 +469,13 @@ import {
   updateJob,
 } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
+import { useLocaleStore } from '../../../stores/locale';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 国际化状态与当前语言（定时任务模块核心标签已接入多语言词条）
+const localeStore = useLocaleStore();
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
@@ -480,7 +516,7 @@ const handlerLabel = (name) => {
 // 表格列定义：任务名称、Cron、处理器、状态、下次执行、上次执行、执行次数与固定右侧操作列
 const columns = [
   { title: '任务名称', dataIndex: 'name', key: 'name', width: 180, ellipsis: true },
-  { title: 'Cron', dataIndex: 'cron', key: 'cron', width: 150 },
+  { title: '调度计划', dataIndex: 'cron', key: 'cron', width: 150, ellipsis: true },
   { title: '处理器', dataIndex: 'handler', key: 'handler', width: 230, ellipsis: true },
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
   { title: '下次执行', dataIndex: 'nextRunTime', key: 'nextRunTime', width: 165 },
@@ -501,16 +537,61 @@ const cronPreview = ref([]);
 const currentHandler = computed(() => handlers.value.find((item) => item.name === form.handler) || null);
 // 当前处理器是否声明了动态字段：有字段时渲染配置化表单，否则回退为原始文本参数输入框
 const hasHandlerFields = computed(() => (currentHandler.value?.fields || []).length > 0);
-// 生成默认任务表单：默认处理器 noop、状态启用，供新增与复位使用
-const emptyForm = () => ({ name: '', cron: '', handler: 'noop', payload: '', status: 1, remark: '' });
+// 调度方式选项：cron 使用 5 段 Cron 表达式，interval 使用固定间隔秒数（支持秒级周期任务）
+const scheduleTypeOptions = computed(() => [
+  { value: 'cron', label: t('job.cronMode', 'Cron 表达式') },
+  { value: 'interval', label: t('job.intervalMode', '固定间隔（秒）') },
+]);
+// 生成默认任务表单：默认处理器 noop、调度方式 cron、状态启用，供新增与复位使用
+const emptyForm = () => ({
+  name: '',
+  scheduleType: 'cron',
+  intervalSeconds: 10,
+  cron: '',
+  handler: 'noop',
+  payload: '',
+  status: 1,
+  remark: '',
+});
 // 定时任务新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
-// 表单校验规则：任务名称、Cron 表达式与任务处理器均必填
+// 表单校验规则：名称、处理器必填；Cron 与间隔秒数按当前调度方式条件校验
 const rules = {
   name: [{ required: true, message: '请输入任务名称', trigger: 'blur' }],
-  cron: [{ required: true, message: '请输入 Cron 表达式', trigger: 'blur' }],
+  scheduleType: [{ required: true, message: '请选择调度方式', trigger: 'change' }],
+  cron: [
+    {
+      validator: (_rule, value) => {
+        if (form.scheduleType !== 'cron') {
+          return Promise.resolve();
+        }
+        return String(value || '').trim() ? Promise.resolve() : Promise.reject(new Error('请输入 Cron 表达式'));
+      },
+      trigger: 'blur',
+    },
+  ],
+  intervalSeconds: [
+    {
+      validator: (_rule, value) => {
+        if (form.scheduleType !== 'interval') {
+          return Promise.resolve();
+        }
+        const seconds = Number(value);
+        if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400) {
+          return Promise.reject(new Error('执行间隔必须为 1-86400 的整数秒'));
+        }
+        return Promise.resolve();
+      },
+      trigger: 'change',
+    },
+  ],
   handler: [{ required: true, message: '请选择任务处理器', trigger: 'change' }],
 };
+
+// 切换调度方式时清空 Cron 预览，避免固定间隔模式残留旧预览信息
+function handleScheduleTypeChange() {
+  cronPreview.value = [];
+}
 
 // 加载可选任务处理器；若当前表单处理器不在列表中则回退为第一个可用处理器，失败时清空列表
 async function loadHandlers() {
@@ -599,7 +680,9 @@ function openEdit(record) {
   cronPreview.value = [];
   Object.assign(form, {
     name: record.name,
-    cron: record.cron,
+    scheduleType: record.scheduleType || 'cron',
+    intervalSeconds: record.intervalSeconds || 10,
+    cron: record.cron || '',
     handler: record.handler,
     payload: record.payload || '',
     status: record.status,
@@ -610,6 +693,9 @@ function openEdit(record) {
 
 // 预览 Cron 表达式：校验非空后请求后端计算最近执行时间，格式化后展示在弹窗内
 async function handlePreviewCron() {
+  if (form.scheduleType !== 'cron') {
+    return;
+  }
   // Cron 为空时先提示，不发起预览请求
   if (!form.cron.trim()) {
     message.warning('请先输入 Cron 表达式');
@@ -640,10 +726,12 @@ async function handleSave() {
     }
   }
   modal.saving = true;
-  // 组装提交数据：名称/Cron 去首尾空白，payload 与备注为空传 undefined
+  // 组装提交数据：按调度方式提交 Cron 或固定间隔秒数，payload 与备注为空传 undefined
   const payload = {
     name: form.name.trim(),
-    cron: form.cron.trim(),
+    scheduleType: form.scheduleType,
+    intervalSeconds: form.scheduleType === 'interval' ? Number(form.intervalSeconds) : undefined,
+    cron: form.scheduleType === 'cron' ? form.cron.trim() : '',
     handler: form.handler,
     payload: form.payload.trim() || undefined,
     status: form.status,
@@ -1051,7 +1139,14 @@ onMounted(async () => {
 .cron-preview {
   margin-top: 6px;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--lx-text-secondary);
+}
+.interval-tip {
+  margin-top: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--lx-bg-subtle, rgba(128, 128, 128, 0.08));
 }
 .log-error {
   color: #ff4d4f;

@@ -66,6 +66,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysUserRole>();
             db.CodeFirst.InitTables<SysRoleMenu>();
             db.CodeFirst.InitTables<SysRoleDataScopeOrg>();
+            db.CodeFirst.InitTables<SysRoleApiScope>();
             db.CodeFirst.InitTables<SysFile>();
             db.CodeFirst.InitTables<SysDictType>();
             db.CodeFirst.InitTables<SysDictData>();

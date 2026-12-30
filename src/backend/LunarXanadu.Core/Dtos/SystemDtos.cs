@@ -360,6 +360,47 @@ public class RoleDto
 }
 
 /// <summary>
+/// 角色接口级数据范围配置 DTO：展示某个受支持业务接口的当前覆盖范围（DataScope 为 null 表示沿用角色基础范围），
+/// 自定义机构范围（5）时附带机构编号集合，供角色管理页面配置与回显。
+/// </summary>
+public class RoleApiScopeDto
+{
+    /// <summary>接口编码，例如 system:user:list、system:org:list。</summary>
+    public string ApiCode { get; set; } = string.Empty;
+    /// <summary>接口中文名称，用于管理端展示。</summary>
+    public string ApiName { get; set; } = string.Empty;
+    /// <summary>接口覆盖的数据范围：null 表示继承角色基础数据范围，1-5 含义与角色基础数据范围一致。</summary>
+    public int? DataScope { get; set; }
+    /// <summary>覆盖为自定义机构范围（DataScope=5）时使用的机构编号集合。</summary>
+    public List<long> OrgIds { get; set; } = [];
+}
+
+/// <summary>
+/// 保存角色接口级数据范围请求体：Scopes 中只提交需要覆盖的接口配置，未提交的接口将清除覆盖并恢复继承角色基础范围。
+/// </summary>
+public class SaveRoleApiScopesRequest
+{
+    /// <summary>接口数据范围覆盖项列表，可为空表示清除该角色的全部接口覆盖。</summary>
+    public List<SaveRoleApiScopeItem> Scopes { get; set; } = [];
+}
+
+/// <summary>
+/// 单个接口的数据范围覆盖项：ApiCode 必须在系统支持的接口目录内，DataScope 取值 1-5，自定义范围需要机构编号。
+/// </summary>
+public class SaveRoleApiScopeItem
+{
+    /// <summary>接口编码，必填，最长 128 字符。</summary>
+    [Required(ErrorMessage = "接口编码不能为空")]
+    [StringLength(128, ErrorMessage = "接口编码长度不能超过 128")]
+    public string ApiCode { get; set; } = string.Empty;
+    /// <summary>接口数据范围：1 全部、2 本机构及下级、3 本机构、4 仅本人、5 自定义机构。</summary>
+    [Range(1, 5, ErrorMessage = "数据范围仅支持 1-5")]
+    public int DataScope { get; set; } = 1;
+    /// <summary>自定义机构编号集合，DataScope=5 时必填。</summary>
+    public List<long>? OrgIds { get; set; }
+}
+
+/// <summary>
 /// 新增角色请求体（POST api/system/roles）。服务端校验角色编码唯一（含已软删除记录），当数据范围为自定义（5）时必须至少选择一个有效机构，并在事务内写入角色及数据范围机构关联。
 /// </summary>
 public class CreateRoleRequest

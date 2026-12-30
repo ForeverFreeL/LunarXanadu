@@ -20,7 +20,20 @@ public class SysJob : EntityBase
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// Cron 调度表达式，由 CronSchedule 解析并计算下次执行时间；表达式在未来 5 年内无可执行时间时拒绝保存。
+    /// 调度方式：cron 使用 5 段 Cron 表达式（默认），interval 按固定间隔秒数执行；用于支持秒级周期任务。
+    /// </summary>
+    [SugarColumn(ColumnName = "schedule_type", Length = 16, IsNullable = false)]
+    public string ScheduleType { get; set; } = "cron";
+
+    /// <summary>
+    /// 固定间隔秒数：仅 schedule_type=interval 时生效，范围 1-86400；Cron 模式下为 null。
+    /// </summary>
+    [SugarColumn(ColumnName = "interval_seconds", IsNullable = true)]
+    public int? IntervalSeconds { get; set; }
+
+    /// <summary>
+    /// Cron 调度表达式，由 CronSchedule 解析并计算下次执行时间；表达式在未来 5 年内无可执行时间时拒绝保存；
+    /// 固定间隔模式下保存为空字符串。
     /// </summary>
     [SugarColumn(ColumnName = "cron", Length = 128, IsNullable = false)]
     public string Cron { get; set; } = string.Empty;

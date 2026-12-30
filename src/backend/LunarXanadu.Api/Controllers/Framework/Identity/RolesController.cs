@@ -126,4 +126,26 @@ public class RolesController : ControllerBase
         await _roleService.AssignMenusAsync(id, request);
         return ApiResult.Ok(null, "分配权限成功");
     }
+
+    /// <summary>
+    /// 查询指定角色的接口级数据范围配置：返回系统支持的接口目录及该角色当前覆盖配置，
+    /// DataScope 为 null 表示继承角色基础数据范围；需要查看角色权限。
+    /// </summary>
+    [HttpGet("{id:long}/api-scopes")]
+    [Permission(PermissionCodes.Role.List)]
+    public async Task<ApiResult<List<RoleApiScopeDto>>> GetApiScopes(long id)
+        => ApiResult<List<RoleApiScopeDto>>.Ok(await _roleService.GetApiScopesAsync(id));
+
+    /// <summary>
+    /// 保存指定角色的接口级数据范围覆盖：按提交项重建覆盖记录，未提交接口恢复继承角色基础范围；
+    /// 校验接口编码属于支持目录、自定义范围至少选择有效机构，修改后写入操作日志。
+    /// </summary>
+    [HttpPut("{id:long}/api-scopes")]
+    [Permission(PermissionCodes.Role.Update)]
+    [OperationLog("角色管理", "配置接口数据范围")]
+    public async Task<ApiResult<object?>> SaveApiScopes(long id, [FromBody] SaveRoleApiScopesRequest request)
+    {
+        await _roleService.SaveApiScopesAsync(id, request, _currentUser.Account);
+        return ApiResult.Ok(null, "保存成功");
+    }
 }

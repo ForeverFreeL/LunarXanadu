@@ -123,6 +123,13 @@
 
 数据范围取值：1 全部，2 本机构及下级，3 本机构，4 仅本人，5 自定义机构（`dataScopeOrgIds`）。
 
+角色接口级数据范围接口：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/system/roles/{id}/api-scopes` | `system:role:list` | 查询角色在受支持接口（用户列表与导出 `system:user:list`、组织机构树 `system:org:list`）上的覆盖配置，`dataScope=null` 表示继承角色基础范围 |
+| PUT | `/api/system/roles/{id}/api-scopes` | `system:role:update` | 保存接口数据范围覆盖，提交项重建、未提交接口恢复继承；自定义机构范围校验机构有效，写操作记录操作日志 |
+
 > 在线会话说明：同一用户在同一 IP 与同一 User-Agent 设备上重新登录时，新登录会自动撤销该设备旧会话并作废对应刷新令牌，在线用户列表仅保留该设备最新一条“当前在线”记录；V021 迁移已清理历史重复会话。
 
 ## 5. 菜单管理 `/api/system/menus`
@@ -304,6 +311,8 @@
 | POST | `/{id}/pause` | `system:job:update` | 暂停任务，清空下次执行时间 |
 | POST | `/{id}/resume` | `system:job:update` | 恢复任务并重新计算下次执行时间 |
 
+任务调度支持两种方式：`scheduleType=cron`（默认，5 段 Cron）与 `scheduleType=interval`（固定间隔 `intervalSeconds` 1-86400 秒）。固定间隔任务按“当前时间 + 间隔秒数”推进下次执行时间，上一轮未结束时不会并发执行也不会补跑错过的周期；调度后台服务默认每 1 秒扫描一次，可通过配置 `JobScheduler:ScanIntervalMs`（500-60000）调整。到期任务在执行前以原 `NextRunTime` 为条件原子更新下一次计划，多实例部署时只有抢占成功的实例执行本次任务。
+
 自定义任务处理器 `/api/system/jobs/custom-handlers`（页面“处理器管理”，零代码配置任务类型）：
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -337,7 +346,7 @@
 | POST | `/{id}/cancel` | `monitor:task:cancel` | 取消排队中的任务；执行中或已结束返回 400 |
 | POST | `/{id}/retry` | `monitor:task:retry` | 失败或已取消任务重新入队 |
 
-`BackgroundTaskWorker` 启动时恢复数据库中排队中的任务，按顺序执行并持久化 `status`、`result`、`error`、`started_at`、`finished_at`、`retry_count`。
+`BackgroundTaskWorker` 启动时恢复数据库中排队中的任务，按配置 `BackgroundTask:Concurrency`（默认 2，限制 1-16）启动多个并发消费循环执行并持久化 `status`、`result`、`error`、`started_at`、`finished_at`、`retry_count`；排队中或执行中的任务均可取消，执行中任务通过进程内 `BackgroundTaskCancellationRegistry` 发送取消令牌中断处理器（如 `shell-command` 会终止进程树），写入状态 4（已取消）。
 
 ## 20. 服务监控 `/api/monitor/server`
 
@@ -444,10 +453,10 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/catalog` | 登录 | 自动扫描 `[DynamicApi]` 服务与 `[DynamicApiMethod]` 方法 |
-| POST | `/{service}/{methodName}` | 登录 | 反射调用标记方法，JSON 请求体按参数名绑定；业务异常转为 BusinessException |
+| GET | `/catalog` | 登录 | 自动扫描应用层 `[DynamicApi]` 服务与 `[DynamicApiMethod]` 方法，并按当前用户权限过滤方法（没有可见方法的服务不返回） |
+| POST | `/{service}/{methodName}` | 登录 + 方法权限码 | 反射调用标记方法，JSON 请求体按参数名绑定；方法通过 `[DynamicApiMethod(权限码)]` 声明所需权限，超级管理员放行、缺权限返回 403；业务异常转为 BusinessException |
 
-内置示例服务：`GET /api/dynamic/catalog`，`POST /api/dynamic/demo/echo`（`{ "text": "hello" }`）。
+内置真实业务动态 API：`dashboard`（`GetSummaryAsync`，需要 `dashboard:view`）、`screen`（`GetOverviewAsync`，需要 `screen:view`）；已移除仅用于演示的 `demo` 服务。
 
 ## 30. 审批流 `/api/approval`
 
@@ -662,7 +671,7 @@ SQL 校验：仅允许单条 `SELECT`/`WITH`，禁止分号、注释及 insert/u
 | --- | --- | --- | --- |
 | POST | `/api/apijson` | 登录 | 轻量 APIJSON 查询：单对象（`{"sys_notice":{"id":1}}`）与列表（`{"[]":{"count":10,"page":0,"sys_account":{...}}}`），支持 `@column`、`@order`（字段+/-）、条件后缀 `> >= < <= ! $` |
 
-白名单表：`sys_notice`、`sys_user`、`sys_role`、`sys_org`、`sys_dict_type`、`sys_dict_data`；列白名单限制，所有值参数化，手机号/邮箱按脱敏配置返回；表/列不在白名单返回 400。小工具页面提供 APIJSON 查询面板。
+白名单表：`sys_notice`、`sys_user`、`sys_role`、`sys_org`、`sys_dict_type`、`sys_dict_data`；列白名单限制，所有值参数化，手机号/邮箱按脱敏配置返回；表/列不在白名单返回 400。当前为受限单表查询实现，不支持多表关联、嵌套子查询与写入，每次请求只能包含一个白名单业务表对象（包含多个表对象返回 400）。小工具页面提供受限查询面板。
 
 ### 43.6 服务端 PDF
 

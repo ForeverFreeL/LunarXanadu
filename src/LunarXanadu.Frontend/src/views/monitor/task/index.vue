@@ -75,7 +75,7 @@
                 重试
               </a-button>
               <a-button
-                v-if="can('monitor:task:cancel') && record.status === 0"
+                v-if="can('monitor:task:cancel') && (record.status === 0 || record.status === 1)"
                 type="link"
                 size="small"
                 danger

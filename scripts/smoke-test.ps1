@@ -1829,11 +1829,14 @@ Assert-True ($integrationList.Status -eq 200 -and $integrationList.Json.data.tot
 $integrationDelete = Invoke-Api -Method DELETE -Path "/api/system/extensions/integrations/$integrationId" -Token $adminToken
 Assert-True ($integrationDelete.Status -eq 200) "delete integration config"
 
-# V9: dynamic API and audit IP location
+# V9/V24: dynamic API catalog (real business services), permission check and audit IP location
 $dynamicCatalog = Invoke-Api -Method GET -Path "/api/dynamic/catalog" -Token $adminToken
-Assert-True ($dynamicCatalog.Status -eq 200 -and ($dynamicCatalog.Json.data | Where-Object { $_.service -eq "demo" })) "dynamic api catalog discovered"
-$dynamicEcho = Invoke-Api -Method POST -Path "/api/dynamic/demo/echo" -Token $adminToken -Body @{ text = "hello dynamic" }
-Assert-True ($dynamicEcho.Status -eq 200 -and $dynamicEcho.Content -match "hello dynamic") "dynamic api invoke echo" ("status=$($dynamicEcho.Status) content=$($dynamicEcho.Content)")
+$dynamicDashboardService = $dynamicCatalog.Json.data | Where-Object { $_.service -eq "dashboard" } | Select-Object -First 1
+Assert-True ($dynamicCatalog.Status -eq 200 -and $null -ne $dynamicDashboardService -and ($dynamicDashboardService.actions -contains "GetSummaryAsync") -and ($dynamicCatalog.Json.data | Where-Object { $_.service -eq "screen" })) "dynamic api catalog discovers real services" ("status=$($dynamicCatalog.Status) content=$($dynamicCatalog.Content)")
+$dynamicSummary = Invoke-Api -Method POST -Path "/api/dynamic/dashboard/GetSummaryAsync" -Token $adminToken -Body @{}
+Assert-True ($dynamicSummary.Status -eq 200 -and $null -ne $dynamicSummary.Json.data -and $dynamicSummary.Json.data.userCount -ge 1) "dynamic api invoke real service method" ("status=$($dynamicSummary.Status) content=$($dynamicSummary.Content)")
+$dynamicDenied = Invoke-Api -Method POST -Path "/api/dynamic/dashboard/GetSummaryAsync" -Token $jobLimitedToken -Body @{}
+Assert-True ($dynamicDenied.Status -eq 403) "dynamic api enforces method permission" ("actual=$($dynamicDenied.Status) content=$($dynamicDenied.Content)")
 $loginLogsWithLocation = Invoke-Api -Method GET -Path "/api/system/logs/login?pageIndex=1&pageSize=20" -Token $adminToken
 Assert-True ($loginLogsWithLocation.Status -eq 200 -and ($loginLogsWithLocation.Json.data.items | Where-Object { $_.ipLocation -eq "本机回环" })) "login logs include ip location"
 $esStatus = Invoke-Api -Method GET -Path "/api/monitor/elasticsearch/status" -Token $adminToken
@@ -2368,6 +2371,8 @@ $apiJsonBadTable = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminTok
 Assert-True ($apiJsonBadTable.Status -eq 400) "apijson rejects unknown table" ("actual=$($apiJsonBadTable.Status)")
 $apiJsonBadColumn = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminToken -Body @{ sys_user = @{ account = "admin"; "@column" = "password_hash" } }
 Assert-True ($apiJsonBadColumn.Status -eq 400) "apijson rejects sensitive column" ("actual=$($apiJsonBadColumn.Status)")
+$apiJsonMultiTable = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminToken -Body @{ "[]" = @{ count = 5; page = 0; sys_notice = @{ "@column" = "id,title" }; sys_user = @{ "@column" = "id,account" } } }
+Assert-True ($apiJsonMultiTable.Status -eq 400) "apijson restricted query rejects multiple tables" ("actual=$($apiJsonMultiTable.Status) content=$($apiJsonMultiTable.Content)")
 
 $pdfTemplate = Invoke-Api -Method POST -Path "/api/system/print-templates" -Token $adminToken -Body @{ name = "Smoke PDF 模板"; code = "smoke_pdf_$suffix"; content = "<h1>PDF 标题</h1><p>姓名：{{name}}</p>"; status = 1 }
 Assert-True ($pdfTemplate.Status -eq 200 -and $pdfTemplate.Json.data -gt 0) "create pdf template" ("status=$($pdfTemplate.Status) content=$($pdfTemplate.Content)")
@@ -2446,6 +2451,67 @@ $pluginHandlersUninstalled = Invoke-Api -Method GET -Path "/api/system/jobs/hand
 Assert-True ($pluginHandlersUninstalled.Status -eq 200 -and $null -eq ($pluginHandlersUninstalled.Json.data | Where-Object { $_.name -eq $pluginTaskHandlerName })) "plugin task handler removed after uninstall" ("name=$pluginTaskHandlerName")
 Remove-Item -Path $pkgDirPath -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path $pkgZipPath -Force -ErrorAction SilentlyContinue
+
+# V24: interval scheduling, running background task cancellation and role API-level data scope
+$intervalJobResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke Interval Job $suffix"; scheduleType = "interval"; intervalSeconds = 2; cron = ""; handler = "noop"; payload = "interval-tick"; status = 1; remark = "smoke interval"
+}
+$intervalJobId = $intervalJobResp.Json.data
+$intervalInitial = Invoke-Api -Method GET -Path "/api/system/jobs/$intervalJobId" -Token $adminToken
+Assert-True ($intervalJobResp.Status -eq 200 -and $intervalInitial.Json.data.scheduleType -eq "interval" -and $intervalInitial.Json.data.intervalSeconds -eq 2 -and $intervalInitial.Json.data.cron -eq "" -and $null -ne $intervalInitial.Json.data.nextRunTime) "create fixed interval job" ("create=$($intervalJobResp.Status) content=$($intervalJobResp.Content)")
+$badIntervalResp = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "Smoke Bad Interval $suffix"; scheduleType = "interval"; intervalSeconds = 0; cron = ""; handler = "noop"; payload = "x"; status = 0; remark = "bad interval"
+}
+Assert-True ($badIntervalResp.Status -eq 400) "interval job rejects invalid seconds" ("actual=$($badIntervalResp.Status)")
+$intervalRan = $false
+for ($i = 0; $i -lt 24; $i++) {
+    Start-Sleep -Milliseconds 500
+    $intervalCheck = Invoke-Api -Method GET -Path "/api/system/jobs/$intervalJobId" -Token $adminToken
+    if ($intervalCheck.Json.data.runCount -ge 1) { $intervalRan = $true; break }
+}
+$intervalPause = Invoke-Api -Method POST -Path "/api/system/jobs/$intervalJobId/pause" -Token $adminToken
+Assert-True ($intervalRan -and $intervalPause.Status -eq 200) "interval job triggers automatically by scheduler" ("ran=$intervalRan pause=$($intervalPause.Status)")
+
+$sleepTaskPayload = @{ executable = "powershell"; arguments = '-NoProfile -Command "Start-Sleep -Seconds 20"'; workingDirectory = ""; timeoutSeconds = 30 } | ConvertTo-Json -Compress
+$sleepTaskCreate = Invoke-Api -Method POST -Path "/api/monitor/tasks" -Token $adminToken -Body @{ taskType = "shell-command"; payload = $sleepTaskPayload }
+$sleepTaskId = $sleepTaskCreate.Json.data
+$sleepTaskRunning = $false
+for ($i = 0; $i -lt 50; $i++) {
+    Start-Sleep -Milliseconds 100
+    $sleepTaskGet = Invoke-Api -Method GET -Path "/api/monitor/tasks/$sleepTaskId" -Token $adminToken
+    if ($sleepTaskGet.Json.data.status -eq 1) { $sleepTaskRunning = $true; break }
+}
+$sleepCancelResp = Invoke-Api -Method POST -Path "/api/monitor/tasks/$sleepTaskId/cancel" -Token $adminToken
+$sleepCancelled = $false
+for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Milliseconds 200
+    $sleepAfterCancel = Invoke-Api -Method GET -Path "/api/monitor/tasks/$sleepTaskId" -Token $adminToken
+    if ($sleepAfterCancel.Json.data.status -eq 4) { $sleepCancelled = $true; break }
+}
+Assert-True ($sleepTaskCreate.Status -eq 200 -and $sleepTaskRunning -and $sleepCancelResp.Status -eq 200 -and $sleepCancelled) "cancel running background task interrupts execution" ("create=$($sleepTaskCreate.Status) running=$sleepTaskRunning cancel=$($sleepCancelResp.Status) cancelled=$sleepCancelled error=$($sleepCancelResp.Content)")
+
+$apiScopeRoleResp = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
+    code = "smoke_api_scope_$suffix"; name = "Smoke Api Scope Role"; sort = 96; status = 1; dataScope = 1; remark = "smoke api scope"
+}
+$apiScopeRoleId = $apiScopeRoleResp.Json.data
+$userListMenu = $allMenus | Where-Object { $_.permissionCode -eq "system:user:list" } | Select-Object -First 1
+$apiScopeRoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$apiScopeRoleId/menus" -Token $adminToken -Body @{ menuIds = @([long]$userListMenu.id) }
+$apiScopeListResp = Invoke-Api -Method GET -Path "/api/system/roles/$apiScopeRoleId/api-scopes" -Token $adminToken
+$apiScopeSaveResp = Invoke-Api -Method PUT -Path "/api/system/roles/$apiScopeRoleId/api-scopes" -Token $adminToken -Body @{
+    scopes = @(@{ apiCode = "system:user:list"; dataScope = 4; orgIds = @() })
+}
+$apiScopeUserAccount = "smoke_scope_user_$suffix"
+$apiScopeUserResp = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $apiScopeUserAccount; password = "Smoke@123456"; name = "Smoke Scope User"; gender = 0; status = 1; roleIds = @([long]$apiScopeRoleId); positionIds = @(); remark = "smoke scope user"
+}
+$apiScopeLoginResp = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $apiScopeUserAccount; password = "Smoke@123456" }
+$apiScopeToken = $apiScopeLoginResp.Json.data.accessToken
+$apiScopeUserList = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=50" -Token $apiScopeToken
+Assert-True ($apiScopeRoleResp.Status -eq 200 -and $apiScopeRoleMenus.Status -eq 200 -and $apiScopeListResp.Status -eq 200 -and @($apiScopeListResp.Json.data).Count -ge 2 -and $apiScopeSaveResp.Status -eq 200 -and $apiScopeUserResp.Status -eq 200 -and $apiScopeLoginResp.Status -eq 200 -and $apiScopeUserList.Status -eq 200 -and $apiScopeUserList.Json.data.total -eq 1 -and $apiScopeUserList.Json.data.items[0].account -eq $apiScopeUserAccount) "interface data scope restricts user list" ("scopeList=$($apiScopeListResp.Status) save=$($apiScopeSaveResp.Status) userListStatus=$($apiScopeUserList.Status) total=$($apiScopeUserList.Json.data.total) content=$($apiScopeUserList.Content)")
+$apiScopeBadResp = Invoke-Api -Method PUT -Path "/api/system/roles/$apiScopeRoleId/api-scopes" -Token $adminToken -Body @{
+    scopes = @(@{ apiCode = "not:supported"; dataScope = 1 })
+}
+Assert-True ($apiScopeBadResp.Status -eq 400) "invalid api scope rejected" ("actual=$($apiScopeBadResp.Status)")
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

@@ -37,4 +37,17 @@ public class DynamicApiAttribute : Attribute
 [AttributeUsage(AttributeTargets.Method)]
 public class DynamicApiMethodAttribute : Attribute
 {
+    /// <summary>
+    /// 调用该方法需要的权限码（例如 dashboard:view），为空表示仅要求登录；控制器按当前用户权限动态检查并过滤目录。
+    /// </summary>
+    public string? PermissionCode { get; }
+
+    /// <summary>
+    /// 初始化动态 API 方法特性，可传入调用所需的权限码；超级管理员自动具备所有权限。
+    /// </summary>
+    /// <param name="permissionCode">权限码，可为空</param>
+    public DynamicApiMethodAttribute(string? permissionCode = null)
+    {
+        PermissionCode = permissionCode;
+    }
 }

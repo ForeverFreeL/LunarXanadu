@@ -21,21 +21,26 @@ public class BackgroundTaskWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     /// <summary>日志记录器：记录任务恢复失败与任务执行异常，便于排查具体 TaskId 的失败原因。</summary>
     private readonly ILogger<BackgroundTaskWorker> _logger;
+    /// <summary>并发消费数量：读取 BackgroundTask:Concurrency 配置（默认 2，限制 1-16），避免单个慢任务阻塞全部后台任务。</summary>
+    private readonly int _concurrency;
 
     /// <summary>
-    /// 注入后台任务队列、作用域工厂与日志记录器，供宿主服务在启动与消费循环中使用。
+    /// 注入后台任务队列、作用域工厂、配置与日志记录器，供宿主服务在启动与多个并发消费循环中使用。
     /// </summary>
     /// <param name="queue">承载待执行任务主键的队列。</param>
     /// <param name="scopeFactory">用于为每个任务创建独立依赖注入作用域。</param>
+    /// <param name="configuration">应用配置，读取 BackgroundTask:Concurrency 并发消费数量。</param>
     /// <param name="logger">记录恢复与执行异常的日志器。</param>
     public BackgroundTaskWorker(
         IBackgroundTaskQueue queue,
         IServiceScopeFactory scopeFactory,
+        IConfiguration configuration,
         ILogger<BackgroundTaskWorker> logger)
     {
         _queue = queue;
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _concurrency = Math.Clamp(configuration.GetValue<int?>("BackgroundTask:Concurrency") ?? 2, 1, 16);
     }
 
     /// <summary>
@@ -62,6 +67,19 @@ public class BackgroundTaskWorker : BackgroundService
             _logger.LogWarning(ex, "恢复排队中的后台任务失败");
         }
 
+        // 启动多个并发消费循环共享同一通道，慢任务不再阻塞其他后台任务；同一任务由状态原子抢占保证仅执行一次。
+        var consumers = Enumerable.Range(0, _concurrency)
+            .Select(_ => ConsumeAsync(stoppingToken))
+            .ToArray();
+        await Task.WhenAll(consumers);
+    }
+
+    /// <summary>
+    /// 单个后台任务消费循环：持续从队列读取任务主键，在独立 DI 作用域中调用 BackgroundTaskService 执行并持久化状态；
+    /// 宿主停止时正常退出，单个任务异常记录后继续处理后续任务。
+    /// </summary>
+    private async Task ConsumeAsync(CancellationToken stoppingToken)
+    {
         while (!stoppingToken.IsCancellationRequested)
         {
             long taskId;

@@ -4,6 +4,7 @@
 //           与自定义数据范围机构绑定（SysRoleDataScopeOrg），并保护超级管理员角色不被改名、禁用或删除；
 //           角色或菜单绑定变化后统一清理全部用户的权限缓存。
 // ------------------------------------------------------------
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using SqlSugar;
 using LunarXanadu.Application.Common;
@@ -305,6 +306,103 @@ public class RoleService
             ["data_scope"] = request.DataScope.ToString(),
             ["remark"] = request.Remark?.Trim()
         };
+    }
+
+    /// <summary>
+    /// 查询指定角色的接口级数据范围配置：返回系统支持的接口目录（用户列表、组织机构树）及该角色当前覆盖值，
+    /// DataScope 为 null 表示该接口继承角色基础数据范围，非空时附带自定义机构编号集合供页面回显。
+    /// </summary>
+    public async Task<List<RoleApiScopeDto>> GetApiScopesAsync(long roleId)
+    {
+        _ = await GetEntityAsync(roleId);
+        var overrides = await _db.Queryable<SysRoleApiScope>()
+            .Where(x => x.RoleId == roleId)
+            .ToListAsync();
+        return DataScopeApiCatalog.All.Select(item =>
+        {
+            var matched = overrides.FirstOrDefault(x => string.Equals(x.ApiCode, item.Code, StringComparison.OrdinalIgnoreCase));
+            return new RoleApiScopeDto
+            {
+                ApiCode = item.Code,
+                ApiName = item.Name,
+                DataScope = matched?.DataScope,
+                OrgIds = ParseOrgIdsJson(matched?.OrgIdsJson)
+            };
+        }).ToList();
+    }
+
+    /// <summary>
+    /// 保存指定角色的接口级数据范围覆盖：校验角色存在、接口编码属于受支持目录且不重复，
+    /// 自定义机构范围复用统一机构校验逻辑；事务内物理删除旧覆盖并插入新覆盖，未提交接口恢复继承角色基础范围。
+    /// </summary>
+    public async Task SaveApiScopesAsync(long roleId, SaveRoleApiScopesRequest request, string account)
+    {
+        _ = await GetEntityAsync(roleId);
+        var scopes = request.Scopes ?? [];
+        var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var now = DateTime.Now;
+        var entities = new List<SysRoleApiScope>();
+        foreach (var item in scopes)
+        {
+            var apiCode = item.ApiCode?.Trim() ?? string.Empty;
+            if (DataScopeApiCatalog.FindName(apiCode) is null)
+            {
+                throw new BusinessException($"不支持配置数据范围的接口：{apiCode}");
+            }
+
+            if (!seenCodes.Add(apiCode))
+            {
+                throw new BusinessException($"接口数据范围配置重复：{apiCode}");
+            }
+
+            var orgIds = await NormalizeDataScopeOrgIdsAsync(item.DataScope, item.OrgIds);
+            var canonicalCode = DataScopeApiCatalog.All
+                .First(x => string.Equals(x.Code, apiCode, StringComparison.OrdinalIgnoreCase)).Code;
+            entities.Add(new SysRoleApiScope
+            {
+                RoleId = roleId,
+                ApiCode = canonicalCode,
+                DataScope = item.DataScope,
+                OrgIdsJson = item.DataScope == 5 ? JsonSerializer.Serialize(orgIds) : null,
+                CreateBy = account,
+                CreateTime = now
+            });
+        }
+
+        await _db.Ado.BeginTranAsync();
+        try
+        {
+            await _db.Deleteable<SysRoleApiScope>().Where(x => x.RoleId == roleId).ExecuteCommandAsync();
+            if (entities.Count > 0)
+            {
+                await _db.Insertable(entities).ExecuteCommandAsync();
+            }
+
+            await _db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await _db.Ado.RollbackTranAsync();
+            throw;
+        }
+    }
+
+    /// <summary>解析接口级数据范围覆盖中保存的自定义机构 JSON 数组，格式异常时返回空集合。</summary>
+    private static List<long> ParseOrgIdsJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<long>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 
     /// <summary>

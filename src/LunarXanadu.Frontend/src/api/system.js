@@ -96,6 +96,17 @@ export const deleteRole = (id) => http.delete(`/system/roles/${id}`);
  * @param {object} data 菜单 ID 列表
  */
 export const assignRoleMenus = (id, data) => http.put(`/system/roles/${id}/menus`, data);
+/**
+ * 查询指定角色的接口级数据范围配置（返回受支持接口目录与当前覆盖范围）。
+ * @param {string|number} id 角色 ID
+ */
+export const getRoleApiScopes = (id) => http.get(`/system/roles/${id}/api-scopes`);
+/**
+ * 保存指定角色的接口级数据范围覆盖配置。
+ * @param {string|number} id 角色 ID
+ * @param {object} data 接口数据范围覆盖项列表
+ */
+export const saveRoleApiScopes = (id, data) => http.put(`/system/roles/${id}/api-scopes`, data);
 
 /**
  * 获取菜单树：角色授权树默认获取包含按钮权限点的完整树；

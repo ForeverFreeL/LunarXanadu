@@ -41,6 +41,9 @@ public class BackgroundTaskService
     /// <summary>自定义任务处理器服务：合并页面配置的处理器到列表，并在执行时按参数模板渲染后委托基础执行器。</summary>
     private readonly CustomJobHandlerService _customHandlers;
 
+    /// <summary>执行中任务取消令牌注册表（单例），用于取消接口中断正在执行的后台任务。</summary>
+    private readonly BackgroundTaskCancellationRegistry _cancellationRegistry;
+
     /// <summary>
     /// 注入数据库客户端、后台任务队列、事件总线、日志器、任务处理器注册表、使用守卫与自定义任务处理器服务；
     /// 处理器实例、插件目录与页面自定义处理器由注册表及自定义服务统一管理，创建任务前由守卫校验参数与权限。
@@ -52,7 +55,8 @@ public class BackgroundTaskService
         ILogger<BackgroundTaskService> logger,
         TaskHandlerRegistry registry,
         TaskHandlerGuardService guard,
-        CustomJobHandlerService customHandlers)
+        CustomJobHandlerService customHandlers,
+        BackgroundTaskCancellationRegistry cancellationRegistry)
     {
         _db = db;
         _queue = queue;
@@ -61,6 +65,7 @@ public class BackgroundTaskService
         _registry = registry;
         _guard = guard;
         _customHandlers = customHandlers;
+        _cancellationRegistry = cancellationRegistry;
     }
 
     /// <summary>
@@ -159,27 +164,44 @@ public class BackgroundTaskService
     public async Task CancelAsync(long id, string account)
     {
         var entity = await FindAsync(id);
+        if (entity.Status == 0)
+        {
+            // 仅当记录仍为排队中时才写入已取消，防止与执行线程的状态抢占并发覆盖。
+            var affected = await _db.Updateable<SysBackgroundTask>()
+                .SetColumns(x => new SysBackgroundTask
+                {
+                    Status = 4,
+                    FinishedAt = DateTime.Now,
+                    UpdateBy = account,
+                    UpdateTime = DateTime.Now
+                })
+                .Where(x => x.Id == id && x.Status == 0)
+                .ExecuteCommandAsync();
+            if (affected > 0)
+            {
+                return;
+            }
+
+            // 并发窗口内任务可能已被执行线程抢占，重新读取后按执行中取消流程处理。
+            entity = await FindAsync(id);
+        }
+
         if (entity.Status == 1)
         {
-            throw new BusinessException("任务执行中，无法取消");
-        }
-
-        if (entity.Status != 0)
-        {
-            throw new BusinessException("仅排队中的任务可以取消");
-        }
-
-        // 仅当记录仍为排队中时才写入已取消，防止与执行线程的状态抢占并发覆盖。
-        await _db.Updateable<SysBackgroundTask>()
-            .SetColumns(x => new SysBackgroundTask
+            // 执行中的任务通过当前进程取消令牌注册表发送取消信号，执行线程捕获取消后写入状态 4。
+            if (_cancellationRegistry.TryCancel(id))
             {
-                Status = 4,
-                FinishedAt = DateTime.Now,
-                UpdateBy = account,
-                UpdateTime = DateTime.Now
-            })
-            .Where(x => x.Id == id && x.Status == 0)
-            .ExecuteCommandAsync();
+                await _db.Updateable<SysBackgroundTask>()
+                    .SetColumns(x => new SysBackgroundTask { UpdateBy = account, UpdateTime = DateTime.Now })
+                    .Where(x => x.Id == id)
+                    .ExecuteCommandAsync();
+                return;
+            }
+
+            throw new BusinessException("任务执行中，当前实例未能发送取消信号，请稍后重试");
+        }
+
+        throw new BusinessException("仅排队中或执行中的任务可以取消");
     }
 
     /// <summary>
@@ -274,14 +296,16 @@ public class BackgroundTaskService
             return;
         }
 
+        using var cts = _cancellationRegistry.Register(taskId, cancellationToken);
+        var taskToken = cts.Token;
         try
         {
             // 按名称解析内置/插件处理器；未命中时交给自定义任务处理器按参数模板渲染后执行基础执行器，
             // 处理器缺失、插件卸载或模板异常均统一转为任务失败终态，避免异常穿透导致任务停留在执行中。
             var handler = _registry.Resolve(task.TaskType);
             var result = handler is not null
-                ? await handler.ExecuteAsync(task.Payload, cancellationToken)
-                : await _customHandlers.ExecuteAsync(task.TaskType, task.Payload, cancellationToken);
+                ? await handler.ExecuteAsync(task.Payload, taskToken)
+                : await _customHandlers.ExecuteAsync(task.TaskType, task.Payload, taskToken);
             var finishedAt = DateTime.Now;
             // 执行成功：记录状态 2（成功）、截断后的结果文本，并清空历史错误信息。
             await _db.Updateable<SysBackgroundTask>()
@@ -298,7 +322,7 @@ public class BackgroundTaskService
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // 宿主停机或主动取消导致执行中断时，将任务回退为排队中，待下次重新投递而不是记为失败。
+            // 宿主停机导致执行中断时，将任务回退为排队中，待下次重新投递而不是记为失败。
             await _db.Updateable<SysBackgroundTask>()
                 .SetColumns(x => new SysBackgroundTask
                 {
@@ -309,10 +333,30 @@ public class BackgroundTaskService
                 .ExecuteCommandAsync();
             throw;
         }
+        catch (OperationCanceledException) when (taskToken.IsCancellationRequested)
+        {
+            // 管理员调用取消接口中断执行中任务：写入已取消终态并发布完成事件，不重新入队。
+            var finishedAt = DateTime.Now;
+            await _db.Updateable<SysBackgroundTask>()
+                .SetColumns(x => new SysBackgroundTask
+                {
+                    Status = 4,
+                    Result = null,
+                    Error = null,
+                    FinishedAt = finishedAt
+                })
+                .Where(x => x.Id == taskId)
+                .ExecuteCommandAsync();
+            await PublishFinishedAsync(task, false, "任务已取消", finishedAt);
+        }
         catch (Exception ex)
         {
             // 业务或系统异常统一写入失败终态并记录截断后的错误消息，再发布失败事件。
             await MarkFailedAsync(task, ex.Message, startedAt);
+        }
+        finally
+        {
+            _cancellationRegistry.Unregister(taskId, cts);
         }
     }
 

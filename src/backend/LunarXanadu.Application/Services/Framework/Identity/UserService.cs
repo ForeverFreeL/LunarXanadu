@@ -89,7 +89,7 @@ public class UserService
         var keyword = query.Keyword?.Trim();
         RefAsync<int> total = 0;
 
-        var scope = await _dataScopeService.GetUserScopeAsync(_currentUser.RequireUserId());
+        var scope = await _dataScopeService.GetUserScopeAsync(_currentUser.RequireUserId(), DataScopeApiCatalog.UserList);
         var orgIds = scope.OrgIds.ToList();
         // 无任何可见范围（如无角色且非超管）时直接短路返回空页，避免拼出无过滤条件的数据查询
         if (!scope.AllData && !scope.IncludeSelf && orgIds.Count == 0)
@@ -635,7 +635,7 @@ public class UserService
     private async Task<ISugarQueryable<SysUser>> BuildExportQueryableAsync(UserQuery query)
     {
         var keyword = query.Keyword?.Trim();
-        var scope = await _dataScopeService.GetUserScopeAsync(_currentUser.RequireUserId());
+        var scope = await _dataScopeService.GetUserScopeAsync(_currentUser.RequireUserId(), DataScopeApiCatalog.UserList);
         var orgIds = scope.OrgIds.ToList();
         var currentUserId = _currentUser.RequireUserId();
 
@@ -798,7 +798,7 @@ public class UserService
     private async Task EnsureUserAccessAsync(SysUser target)
     {
         var currentUserId = _currentUser.RequireUserId();
-        var scope = await _dataScopeService.GetUserScopeAsync(currentUserId);
+        var scope = await _dataScopeService.GetUserScopeAsync(currentUserId, DataScopeApiCatalog.UserList);
         if (scope.AllData)
         {
             return;
@@ -827,7 +827,7 @@ public class UserService
     private async Task EnsureOrgAccessAsync(long? orgId)
     {
         var currentUserId = _currentUser.RequireUserId();
-        var scope = await _dataScopeService.GetUserScopeAsync(currentUserId);
+        var scope = await _dataScopeService.GetUserScopeAsync(currentUserId, DataScopeApiCatalog.UserList);
         if (scope.AllData)
         {
             return;
