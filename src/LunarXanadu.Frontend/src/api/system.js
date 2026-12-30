@@ -192,8 +192,8 @@ export const getMenuDataSourceFields = (type, name) =>
   http.get('/system/menus/data-sources/fields', { params: { type, name } });
 
 /**
- * 获取组织机构树；超级管理员可传 tenantId 指定租户上下文，传 allTenants=true 时返回全部租户机构（机构管理页使用），
- * 用户管理弹窗等只传默认参数获取当前租户机构供选择。
+ * 获取组织机构树；超级管理员可传 tenantId 指定租户上下文（如用户管理新增时先选择目标租户再加载该租户机构），
+ * 传 allTenants=true 时返回全部租户机构（机构管理页使用），默认参数获取当前租户机构供筛选与普通用户表单选择。
  * @param {string|number} [tenantId] 超级管理员指定租户 ID
  * @param {boolean} [allTenants] 是否返回全部租户机构（仅超级管理员生效）
  */

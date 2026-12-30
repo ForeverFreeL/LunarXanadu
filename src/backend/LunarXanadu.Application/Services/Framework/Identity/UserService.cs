@@ -280,8 +280,9 @@ public class UserService
 
     /// <summary>
     /// 修改用户资料与授权：加载未删除用户并校验数据范围访问权；禁止将超级管理员或当前登录用户
-    /// 改为非启用状态（Status 不等于 1）；用户必须选择所属机构，校验机构存在、未删除且属于用户当前租户，
+    /// 改为非启用状态（Status 不等于 1）；普通用户必须选择所属机构，校验机构存在、未删除且属于用户当前租户，
     /// 用户租户始终由机构决定，仅机构发生变化时校验当前操作者对新机构有管理权限；
+    /// 超级管理员为平台级账号不归属具体机构与租户，请求中机构为空时不校验租户并清空其机构绑定；
     /// 规范化角色/职位列表后更新姓名、邮箱、手机、性别、状态、机构、备注及更新审计字段。
     /// 在同一事务内更新用户、整体替换角色与职位关联，若最终状态为非启用则吊销该用户全部
     /// 有效刷新令牌强制下线；事务提交后再清除该用户的权限缓存。本方法不修改账号、密码、租户与超管标记。
@@ -303,21 +304,32 @@ public class UserService
             throw new BusinessException("不能禁用当前登录用户");
         }
 
-        // 用户必须选择所属机构，并校验所选机构存在、未删除且与用户当前租户一致；用户租户始终跟随机构，不能通过请求体单独改租户。
-        var org = await RequireOrgAsync(request.OrgId);
-        if (request.TenantId is > 0 && request.TenantId.Value != org.TenantId)
+        if (user.IsSuperAdmin)
         {
-            throw new BusinessException("用户所属租户由所属机构自动确定，请勿单独指定租户");
+            // 超级管理员是平台级账号，不归属具体机构或租户；编辑时忽略请求中的机构值并清空机构绑定，
+            // 使用户列表与编辑表单中“所属租户/所属机构”保持空白。
+            user.OrgId = null;
         }
-        if (org.TenantId != user.TenantId)
+        else
         {
-            throw new BusinessException("所选机构不属于用户当前租户");
+            // 普通用户必须选择所属机构，并校验所选机构存在、未删除且与用户当前租户一致；用户租户始终跟随机构，不能通过请求体单独改租户。
+            var org = await RequireOrgAsync(request.OrgId);
+            if (request.TenantId is > 0 && request.TenantId.Value != org.TenantId)
+            {
+                throw new BusinessException("用户所属租户由所属机构自动确定，请勿单独指定租户");
+            }
+            if (org.TenantId != user.TenantId)
+            {
+                throw new BusinessException("所选机构不属于用户当前租户");
+            }
+            // 仅机构变更时才校验新机构的管理权限；机构未变说明原本就在可管理范围内，不重复拦截
+            if (request.OrgId != user.OrgId)
+            {
+                await EnsureOrgAccessAsync(request.OrgId);
+            }
+            user.OrgId = org.Id;
         }
-        // 仅机构变更时才校验新机构的管理权限；机构未变说明原本就在可管理范围内，不重复拦截
-        if (request.OrgId != user.OrgId)
-        {
-            await EnsureOrgAccessAsync(request.OrgId);
-        }
+
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
         var positionIds = await NormalizePositionIdsAsync(request.PositionIds);
 
@@ -326,7 +338,6 @@ public class UserService
         user.Phone = TrimToNull(request.Phone);
         user.Gender = request.Gender;
         user.Status = request.Status;
-        user.OrgId = org.Id;
         user.Remark = TrimToNull(request.Remark);
         user.UpdateBy = currentAccount;
         user.UpdateTime = DateTime.Now;
@@ -1150,7 +1161,8 @@ public class UserService
     /// 将 SysUser 实体、机构名称、角色列表与职位列表组装为输出 DTO：复制账号、姓名、头像、
     /// 联系方式、性别、状态、机构、超管标记、备注、最后登录信息与创建时间等字段，
     /// 同时根据角色/职位列表派生 RoleIds 与 PositionIds；不包含密码哈希等敏感字段。
-    /// 手机号与邮箱在此保持原值，是否脱敏由调用方根据安全配置决定。
+    /// 超级管理员为平台级账号不归属具体租户与机构，DTO 中 OrgId/OrgName/TenantName 统一返回空且 TenantId 归零，
+    /// 便于用户列表与编辑表单对应字段保持空白。手机号与邮箱在此保持原值，是否脱敏由调用方根据安全配置决定。
     /// </summary>
     private static UserDto ToDto(
         SysUser user,
@@ -1167,11 +1179,11 @@ public class UserService
         Phone = user.Phone,
         Gender = user.Gender,
         Status = user.Status,
-        OrgId = user.OrgId,
-        OrgName = orgName,
+        OrgId = user.IsSuperAdmin ? null : user.OrgId,
+        OrgName = user.IsSuperAdmin ? null : orgName,
         IsSuperAdmin = user.IsSuperAdmin,
-        TenantId = user.TenantId,
-        TenantName = tenantName,
+        TenantId = user.IsSuperAdmin ? 0 : user.TenantId,
+        TenantName = user.IsSuperAdmin ? null : tenantName,
         Remark = user.Remark,
         LastLoginTime = user.LastLoginTime,
         LastLoginIp = user.LastLoginIp,

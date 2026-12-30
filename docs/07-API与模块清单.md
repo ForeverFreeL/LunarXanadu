@@ -105,8 +105,8 @@
 | --- | --- | --- | --- |
 | GET | `` | `system:user:list` | 分页列表，支持 keyword、status、orgId，按当前用户数据范围过滤 |
 | GET | `/{id}` | `system:user:list` | 详情（含角色 ID 与职位 ID），越权返回 403 |
-| POST | `` | `system:user:create` | 新增用户（`orgId` 必填，用户所属租户由所选机构自动确定；账号与密码仅校验必填非空，不做格式/长度/复杂度限制；支持 roleIds、positionIds，校验机构数据范围与账号+密码全租户唯一） |
-| PUT | `/{id}` | `system:user:update` | 修改用户（`orgId` 必填且租户随机构保持当前租户；支持 roleIds、positionIds，越权返回 403） |
+| POST | `` | `system:user:create` | 新增用户（`orgId` 必填，用户所属租户由所选机构自动确定；账号与密码仅校验必填非空，不做格式/长度/复杂度限制；支持 roleIds、positionIds，校验机构数据范围与账号+密码全租户唯一；超级管理员可通过 `X-Tenant-Id` 指定任意目标租户并提交该租户机构/角色/职位，实现跨租户创建账号） |
+| PUT | `/{id}` | `system:user:update` | 修改用户（普通用户 `orgId` 必填且租户随机构保持当前租户；编辑超级管理员自身时 `orgId` 可为空并由后端清空机构绑定；支持 roleIds、positionIds，越权返回 403） |
 | DELETE | `/{id}` | `system:user:delete` | 删除用户（软删除） |
 | POST | `/{id}/reset-password` | `system:user:reset-password` | 重置密码（新密码仅校验必填非空，不做长度/复杂度限制；仍校验账号+密码组合全租户唯一并吊销刷新令牌） |
 | PUT | `/{id}/roles` | `system:user:assign-role` | 分配角色 |

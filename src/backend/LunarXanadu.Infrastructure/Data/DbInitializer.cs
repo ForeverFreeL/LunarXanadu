@@ -2159,7 +2159,7 @@ public static class DbInitializer
         // 默认租户沿用公开约定初始密码与平台超级管理员标记；独立库租户传入专属初始密码且不标记平台超管。
         var seedAdminPassword = string.IsNullOrWhiteSpace(adminPassword) ? DefaultAdminPassword : adminPassword;
 
-        // 根机构作为管理员与后续业务数据的默认组织归属。
+        // 根机构作为普通管理员与后续业务数据的默认组织归属；平台超级管理员不绑定具体机构。
         var rootOrgId = await db.Insertable(new SysOrg
         {
             ParentId = 0,
@@ -2277,7 +2277,7 @@ public static class DbInitializer
             Name = "超级管理员",
             Gender = 0,
             Status = 1,
-            OrgId = rootOrgId,
+            OrgId = isSuperAdmin ? null : rootOrgId,
             IsSuperAdmin = isSuperAdmin,
             Remark = "系统初始化管理员，请尽快修改默认密码",
             CreateBy = "system",

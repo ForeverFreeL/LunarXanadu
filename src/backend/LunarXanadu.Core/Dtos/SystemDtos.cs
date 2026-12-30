@@ -249,13 +249,14 @@ public class UpdateUserRequest
     public int Status { get; set; } = 1;
 
     /// <summary>
-    /// 所属机构主键，必填；变更时同样校验机构存在及当前操作人的机构数据权限，用户租户由所属机构 TenantId 自动确定。
+    /// 所属机构主键：普通用户必填，变更时校验机构存在及当前操作人的机构数据权限，用户租户由所属机构 TenantId 自动确定；
+    /// 超级管理员为平台级账号不归属具体机构，编辑自身时可传 null，服务端会清空其机构绑定。
     /// </summary>
-    [Required(ErrorMessage = "请选择所属机构")]
     public long? OrgId { get; set; }
 
     /// <summary>
-    /// 所属租户主键兼容字段：用户租户由所属机构决定，提交值与机构租户不一致时后端拒绝，前端用户表单不再直接编辑该字段。
+    /// 所属租户主键兼容字段：普通用户租户由所属机构决定，提交值与机构租户不一致时后端拒绝；
+    /// 超级管理员为平台级账号不归属具体租户，该字段不参与超级管理员资料保存。
     /// </summary>
     public long? TenantId { get; set; }
 
