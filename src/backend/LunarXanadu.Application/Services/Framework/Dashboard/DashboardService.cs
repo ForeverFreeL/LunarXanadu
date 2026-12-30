@@ -4,6 +4,7 @@
 //           基础数据数量，今日登录与操作次数，以及最近登录动态列表。
 // ------------------------------------------------------------
 using SqlSugar;
+using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
 
@@ -13,6 +14,7 @@ namespace LunarXanadu.Application.Services.Framework.Dashboard;
 /// 仪表盘统计应用服务：为管理后台首页聚合展示数据，统计未删除的用户、角色、岗位、菜单、组织数量，
 /// 今日自然日范围内的登录与操作次数，以及最近 5 条登录记录。
 /// </summary>
+[DynamicApi("dashboard")]
 public class DashboardService
 {
     /// <summary>SqlSugar 数据库客户端，用于执行各基础数据与日志表的统计查询。</summary>
@@ -30,6 +32,7 @@ public class DashboardService
     /// 并按登录时间与主键倒序取最近 5 条登录日志，转换为 DTO 后一并返回。
     /// </summary>
     /// <returns>仪表盘汇总 DTO，包含各项基础统计、今日计数与最近登录列表。</returns>
+    [DynamicApiMethod(PermissionCodes.DashboardView)]
     public async Task<DashboardSummaryDto> GetSummaryAsync()
     {
         var today = DateTime.Today;

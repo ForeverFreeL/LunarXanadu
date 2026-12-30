@@ -18,11 +18,11 @@ public sealed class BackgroundTaskQueue : IBackgroundTaskQueue
 {
     /// <summary>
     /// 存放待执行任务 ID 的无界通道。允许多个请求线程并发写入（SingleWriter=false），
-    /// 但只由唯一的 BackgroundTaskWorker 顺序读取（SingleReader=true），保证任务串行执行且无需额外加锁。
+    /// 也允许多个 BackgroundTaskWorker 消费循环并发读取（SingleReader=false），配合任务状态原子抢占保证同一任务仅执行一次。
     /// </summary>
     private readonly Channel<long> _channel = Channel.CreateUnbounded<long>(new UnboundedChannelOptions
     {
-        SingleReader = true,
+        SingleReader = false,
         SingleWriter = false
     });
 

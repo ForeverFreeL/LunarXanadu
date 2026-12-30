@@ -71,26 +71,19 @@ public class ApiJsonService
         if (request.TryGetProperty("[]", out var listWrapper))
         {
             if (listWrapper.ValueKind != JsonValueKind.Object) throw new BusinessException("[] 节点必须是对象");
-            // 只在白名单表中选取查询目标，忽略其他未授权表节点，避免任意表访问。
-            JsonProperty? tableProperty = null;
-            foreach (var property in listWrapper.EnumerateObject())
-            {
-                if (Tables.ContainsKey(property.Name))
-                {
-                    tableProperty = property;
-                    break;
-                }
-            }
-
-            if (tableProperty is null) throw new BusinessException("[] 节点缺少允许查询的表名");
-            var table = tableProperty.Value.Name.ToLowerInvariant();
-            if (tableProperty.Value.Value.ValueKind != JsonValueKind.Object) throw new BusinessException("表查询条件必须是 JSON 对象");
+            // 受限查询仅支持单表白名单查询：明确拒绝包含多个白名单表的请求，避免静默忽略多余查询节点。
+            var matchedTables = listWrapper.EnumerateObject().Where(property => Tables.ContainsKey(property.Name)).ToList();
+            if (matchedTables.Count == 0) throw new BusinessException("[] 节点缺少允许查询的表名");
+            if (matchedTables.Count > 1) throw new BusinessException("APIJSON 受限查询仅支持单表查询，请每次只传一个白名单业务表对象");
+            var tableProperty = matchedTables[0];
+            var table = tableProperty.Name.ToLowerInvariant();
+            if (tableProperty.Value.ValueKind != JsonValueKind.Object) throw new BusinessException("表查询条件必须是 JSON 对象");
             var count = GetInt(listWrapper, "count", 10);
             var page = GetInt(listWrapper, "page", 0);
             // 强制分页上限与页码下界，避免一次拉取全表或负偏移查询。
             count = Math.Clamp(count, 1, 100);
             page = Math.Max(0, page);
-            var (whereSql, parameters, orderSql, columnSql) = BuildQuery(table, tableProperty.Value.Value, count, page * count);
+            var (whereSql, parameters, orderSql, columnSql) = BuildQuery(table, tableProperty.Value, count, page * count);
             var rows = QueryRows($"SELECT {columnSql} FROM {table} WHERE {whereSql} ORDER BY {orderSql} LIMIT @limit OFFSET @offset", parameters, count, page * count);
             var totalRows = _db.Ado.SqlQueryAsync<int>($"SELECT COUNT(1) AS Total FROM {table} WHERE {whereSql}", parameters.ToArray()).GetAwaiter().GetResult();
             return new Dictionary<string, object?>
@@ -100,20 +93,13 @@ public class ApiJsonService
             };
         }
 
-        JsonProperty? singleProperty = null;
-        foreach (var property in request.EnumerateObject())
-        {
-            if (Tables.ContainsKey(property.Name))
-            {
-                singleProperty = property;
-                break;
-            }
-        }
-
-        if (singleProperty is null) throw new BusinessException("未找到允许查询的表名（仅支持 sys_notice、sys_user、sys_role、sys_org、sys_dict_type、sys_dict_data）");
-        if (singleProperty.Value.Value.ValueKind != JsonValueKind.Object) throw new BusinessException("表查询条件必须是 JSON 对象");
-        var singleTable = singleProperty.Value.Name.ToLowerInvariant();
-        var (singleWhere, singleParams, singleOrder, singleColumns) = BuildQuery(singleTable, singleProperty.Value.Value, 1, 0);
+        var matchedSingleTables = request.EnumerateObject().Where(property => Tables.ContainsKey(property.Name)).ToList();
+        if (matchedSingleTables.Count > 1) throw new BusinessException("APIJSON 受限查询仅支持单表查询，请每次只传一个白名单业务表对象");
+        if (matchedSingleTables.Count == 0) throw new BusinessException("未找到允许查询的表名（仅支持 sys_notice、sys_user、sys_role、sys_org、sys_dict_type、sys_dict_data）");
+        var singleProperty = matchedSingleTables[0];
+        if (singleProperty.Value.ValueKind != JsonValueKind.Object) throw new BusinessException("表查询条件必须是 JSON 对象");
+        var singleTable = singleProperty.Name.ToLowerInvariant();
+        var (singleWhere, singleParams, singleOrder, singleColumns) = BuildQuery(singleTable, singleProperty.Value, 1, 0);
         var singleRows = QueryRows($"SELECT {singleColumns} FROM {singleTable} WHERE {singleWhere} ORDER BY {singleOrder} LIMIT 1", singleParams, 1, 0);
         return new Dictionary<string, object?> { [singleTable] = singleRows.FirstOrDefault() };
     }

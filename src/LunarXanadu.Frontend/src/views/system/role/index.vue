@@ -66,6 +66,7 @@
             <div class="table-actions">
               <a-button v-if="can('system:role:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
               <a-button v-if="can('system:role:assign-menu')" type="link" size="small" @click="openAssign(record)">分配菜单</a-button>
+              <a-button v-if="can('system:role:update')" type="link" size="small" data-testid="role-api-scope" @click="openApiScopes(record)">接口权限</a-button>
               <a-button
                 v-if="can('system:role:delete')"
                 type="link"
@@ -167,6 +168,50 @@
         </div>
       </a-spin>
     </a-modal>
+
+    <!-- 接口级数据范围配置弹窗：按接口覆盖角色默认数据范围，未覆盖的接口继承角色基础范围 -->
+    <a-modal
+      v-model:open="apiScopeModal.open"
+      :title="`接口数据范围 - ${apiScopeModal.roleName}`"
+      :width="780"
+      centered
+      :confirm-loading="apiScopeModal.saving"
+      destroy-on-close
+      @ok="handleApiScopeSave"
+    >
+      <div class="api-scope-tip">
+        可为指定业务接口单独覆盖数据范围；选择“继承角色数据范围”表示沿用角色基础数据范围。
+        多角色用户合并权限时按各角色覆盖后的范围取并集。
+      </div>
+      <a-spin :spinning="apiScopeModal.loading">
+        <div v-for="scope in apiScopeModal.items" :key="scope.apiCode" class="api-scope-row">
+          <div class="api-scope-info">
+            <div class="api-scope-name">{{ scope.apiName }}</div>
+            <div class="api-scope-code">{{ scope.apiCode }}</div>
+          </div>
+          <div class="api-scope-controls">
+            <a-select
+              v-model:value="scope.dataScope"
+              :options="apiScopeOptions"
+              style="width: 190px"
+              :data-testid="`api-scope-select-${scope.apiCode}`"
+              @change="() => handleApiScopeChange(scope)"
+            />
+            <a-tree-select
+              v-if="scope.dataScope === 5"
+              v-model:value="scope.orgIds"
+              :tree-data="orgTreeSelect"
+              multiple
+              show-search
+              tree-default-expand-all
+              allow-clear
+              placeholder="选择可见机构"
+              style="width: 300px"
+            />
+          </div>
+        </div>
+      </a-spin>
+    </a-modal>
   </div>
 </template>
 
@@ -183,7 +228,9 @@ import {
   getMenuTree,
   getOrgTree,
   getRole,
+  getRoleApiScopes,
   getRoles,
+  saveRoleApiScopes,
   updateRole,
 } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
@@ -225,6 +272,13 @@ const dataScopeOptions = [
   { value: 5, label: '自定义' },
 ];
 const dataScopeLabels = Object.fromEntries(dataScopeOptions.map((item) => [item.value, item.label]));
+// 接口数据范围下拉选项：0 表示继承角色基础范围，其余值复用角色数据范围枚举
+const apiScopeOptions = [
+  { value: 0, label: '继承角色数据范围' },
+  ...dataScopeOptions.map((item) => ({ value: item.value, label: item.label })),
+];
+// 接口数据范围配置弹窗状态：保存角色 ID/名称、接口配置列表与加载保存标记
+const apiScopeModal = reactive({ open: false, loading: false, saving: false, roleId: null, roleName: '', items: [] });
 
 // 递归将机构树转换为 TreeSelect 数据：名称映射为 title、ID 映射为 value，并保留 children 层级
 function mapOrgNodes(nodes) {
@@ -246,7 +300,7 @@ const columns = [
   { title: '状态', dataIndex: 'status', key: 'status', width: 90 },
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 200, fixed: 'right' },
+  { title: '操作', key: 'actions', width: 260, fixed: 'right' },
 ];
 
 // 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID、isSuperAdminRole 标记超级管理员角色
@@ -534,6 +588,57 @@ async function handleAssignSave() {
 }
 
 // 页面挂载后加载角色编码规则配置与机构树（角色自定义数据范围依赖），再加载角色列表
+// 打开角色接口数据范围配置弹窗：拉取受支持接口目录与当前覆盖值，null 显示为 0 表示继承
+async function openApiScopes(record) {
+  apiScopeModal.roleId = record.id;
+  apiScopeModal.roleName = record.name;
+  apiScopeModal.open = true;
+  apiScopeModal.loading = true;
+  apiScopeModal.items = [];
+  try {
+    const list = (await getRoleApiScopes(record.id)) || [];
+    apiScopeModal.items = list.map((item) => ({
+      apiCode: item.apiCode,
+      apiName: item.apiName,
+      dataScope: item.dataScope === null || item.dataScope === undefined ? 0 : item.dataScope,
+      orgIds: item.orgIds || [],
+    }));
+  } catch {
+    apiScopeModal.open = false;
+  } finally {
+    apiScopeModal.loading = false;
+  }
+}
+
+// 接口数据范围切换时，非自定义范围清空已选机构集合
+function handleApiScopeChange(scope) {
+  if (scope.dataScope !== 5) {
+    scope.orgIds = [];
+  }
+}
+
+// 保存接口数据范围配置：仅提交非继承项（dataScope > 0），自定义机构范围提交机构集合
+async function handleApiScopeSave() {
+  const scopes = apiScopeModal.items
+    .filter((item) => item.dataScope > 0)
+    .map((item) => ({
+      apiCode: item.apiCode,
+      dataScope: item.dataScope,
+      orgIds: item.dataScope === 5 ? item.orgIds : [],
+    }));
+  apiScopeModal.saving = true;
+  try {
+    await saveRoleApiScopes(apiScopeModal.roleId, { scopes });
+    message.success('保存成功');
+    apiScopeModal.open = false;
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    apiScopeModal.saving = false;
+  }
+}
+
+// 页面挂载后加载角色编码规则、组织机构树与角色列表
 onMounted(async () => {
   await loadCodeRuleConfig();
   await loadOrgs();
@@ -548,6 +653,37 @@ onMounted(async () => {
   color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
   font-size: 12px;
   line-height: 1.5;
+}
+.api-scope-tip {
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--lx-text-secondary);
+}
+.api-scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--lx-border-secondary, rgba(128, 128, 128, 0.18));
+  border-radius: 6px;
+}
+.api-scope-name {
+  color: var(--lx-text);
+}
+.api-scope-code {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--lx-text-secondary);
+}
+.api-scope-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .code-rule-tip code {
   padding: 0 4px;

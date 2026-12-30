@@ -1214,6 +1214,35 @@ async function clickRowAction(page, anchorRow, action) {
     fail('configured job handler UI scenario', error.message);
   }
 
+  // 固定间隔（秒）调度：页面切换调度方式并创建秒级任务
+  const e2eIntervalJobName = `E2E Interval Job ${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/system/job`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="job-create"]').click();
+    await page.locator('[data-testid="job-name"]').fill(e2eIntervalJobName);
+    await page
+      .locator('.ant-modal:visible .ant-radio-button-wrapper')
+      .filter({ hasText: '固定间隔' })
+      .first()
+      .click();
+    const intervalInput = page
+      .locator('[data-testid="job-interval-seconds"] input, input[data-testid="job-interval-seconds"]')
+      .first();
+    await intervalInput.waitFor({ state: 'visible', timeout: 5000 });
+    await intervalInput.fill('5');
+    check(
+      (await page.locator('[data-testid="job-cron"]').count()) === 0,
+      'interval schedule hides cron input',
+    );
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').last().click();
+    const intervalRow = page.locator('tbody tr', { hasText: e2eIntervalJobName }).first();
+    await intervalRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await intervalRow.innerText()).includes('每 5 秒'), 'interval job row shows seconds plan');
+  } catch (error) {
+    fail('interval job UI scenario', error.message);
+  }
+
   // 自定义任务处理器：页面配置基础执行器 SQL、字段与模板，并在新建定时任务时选择执行
   const e2eCustomCode = `e2e-custom-${Date.now()}`;
   const e2eCustomJobName = `E2E Custom Job ${Date.now()}`;

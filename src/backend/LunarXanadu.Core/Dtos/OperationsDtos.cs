@@ -37,9 +37,13 @@ public class JobDto
     public long Id { get; set; }
     /// <summary>任务名称，最长 64 字符。</summary>
     public string Name { get; set; } = string.Empty;
+    /// <summary>调度方式：cron=5 段 Cron 表达式，interval=固定间隔秒数执行。</summary>
+    public string ScheduleType { get; set; } = "cron";
+    /// <summary>固定间隔秒数（1-86400），仅 scheduleType=interval 时有值，Cron 模式为 null。</summary>
+    public int? IntervalSeconds { get; set; }
     /// <summary>
     /// 5 段 Cron 表达式（格式：分 时 日 月 周，如 <c>0 2 * * *</c>），最长 128 字符；
-    /// 服务端按 CronSchedule 解析，用于计算下一次执行时间。
+    /// 服务端按 CronSchedule 解析，用于计算下一次执行时间；固定间隔模式下为空字符串。
     /// </summary>
     public string Cron { get; set; } = string.Empty;
     /// <summary>
@@ -80,9 +84,20 @@ public class SaveJobRequest
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// 5 段 Cron 表达式（分 时 日 月 周），必填，最长 128 字符；格式非法或未来 5 年无可执行时间会抛出业务异常。
+    /// 调度方式，可选：cron（默认，5 段 Cron 表达式）或 interval（固定间隔秒数）；不支持其他取值。
     /// </summary>
-    [Required(ErrorMessage = "Cron 表达式不能为空")]
+    [StringLength(16, ErrorMessage = "调度方式长度不能超过 16")]
+    public string ScheduleType { get; set; } = "cron";
+
+    /// <summary>
+    /// 固定间隔秒数，范围 1-86400；仅 scheduleType=interval 时必填，Cron 模式忽略。
+    /// </summary>
+    [Range(1, 86400, ErrorMessage = "执行间隔秒数必须在 1-86400 之间")]
+    public int? IntervalSeconds { get; set; }
+
+    /// <summary>
+    /// 5 段 Cron 表达式（分 时 日 月 周），最长 128 字符；仅 cron 模式必填，格式非法或未来 5 年无可执行时间会抛出业务异常。
+    /// </summary>
     [StringLength(128, ErrorMessage = "Cron 表达式长度不能超过 128")]
     public string Cron { get; set; } = string.Empty;
 

@@ -3,11 +3,36 @@
 //          租户归属以及各生效角色的 DataScope 配置（全部数据、本机构及下级、仅本机构、仅本人、自定义机构），
 //          合并产出 DataScopeResult 供业务查询拼接过滤条件。
 // ------------------------------------------------------------
+using System.Text.Json;
 using SqlSugar;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services.Framework.Auth;
+
+/// <summary>
+/// 支持接口级数据范围覆盖的业务接口目录：只有目录内的接口编码允许在角色管理中配置独立数据范围，
+/// 业务查询调用 DataScopeService 时传入对应编码即可读取覆盖配置，未配置时沿用角色基础数据范围。
+/// </summary>
+public static class DataScopeApiCatalog
+{
+    /// <summary>用户列表与用户导出接口编码，同时作为 UserService 数据范围计算标识。</summary>
+    public const string UserList = "system:user:list";
+    /// <summary>组织机构树查询接口编码，同时作为 OrgService 数据范围计算标识。</summary>
+    public const string OrgTree = "system:org:list";
+
+    /// <summary>所有受支持的接口数据范围配置项（编码与中文名称），供角色配置界面展示与后端校验。</summary>
+    public static readonly IReadOnlyList<(string Code, string Name)> All = new[]
+    {
+        (UserList, "用户列表与导出"),
+        (OrgTree, "组织机构树")
+    };
+
+    /// <summary>按接口编码查找中文名称，不存在时返回 null，用于校验请求中的 ApiCode 是否受支持。</summary>
+    public static string? FindName(string? apiCode)
+        => All.FirstOrDefault(x => string.Equals(x.Code, apiCode?.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Name is { Length: > 0 } name ? name : null;
+}
 
 /// <summary>
 /// 用户数据权限范围计算结果。AllData 为 true 表示可查看全部数据（不再按机构/本人过滤）；
@@ -43,9 +68,10 @@ public class DataScopeService
     /// 无关联角色或无有效角色时返回“仅本人”范围（IncludeSelf=true）。否则遍历角色合并各角色权限：
     /// DataScope=1 置 AllData；2 把用户所属机构及全部后代机构加入集合；3 只加入用户所属机构；
     /// 4 置 IncludeSelf；5 查询 SysRoleDataScopeOrg 把该角色自定义机构加入集合。
+    /// 传入 apiCode 时优先读取角色在 sys_role_api_scope 中针对该接口的覆盖范围，没有覆盖配置时沿用角色基础范围。
     /// 返回合并后的全部数据标志、本人可见标志与机构 ID 集合。
     /// </summary>
-    public async Task<DataScopeResult> GetUserScopeAsync(long userId)
+    public async Task<DataScopeResult> GetUserScopeAsync(long userId, string? apiCode = null)
     {
         // 清空租户过滤器以按全局用户 ID 定位身份，后续显式校验租户是否匹配当前上下文。
         var user = await _db.Queryable<SysUser>()
@@ -95,17 +121,32 @@ public class DataScopeService
         var includeSelf = false;
         var allData = false;
 
-        // 仅当存在“本机构及下级”角色时才加载机构表用于构建层级关系，避免无谓查询。
-        List<SysOrg> allOrgs = roles.Any(x => x.DataScope is 2 or 3)
+        // 读取当前接口编码对应的角色覆盖配置：同一角色同一接口最多一条记录，未配置则沿用角色基础数据范围。
+        var normalizedApiCode = apiCode?.Trim();
+        var apiOverrides = string.IsNullOrWhiteSpace(normalizedApiCode)
+            ? new List<SysRoleApiScope>()
+            : await _db.Queryable<SysRoleApiScope>()
+                .Where(x => roleIds.Contains(x.RoleId) && x.ApiCode == normalizedApiCode)
+                .ToListAsync();
+
+        var effectiveRoles = roles.Select(role => new
+        {
+            Role = role,
+            Scope = apiOverrides.FirstOrDefault(x => x.RoleId == role.Id)?.DataScope ?? role.DataScope,
+            Override = apiOverrides.FirstOrDefault(x => x.RoleId == role.Id)
+        }).ToList();
+
+        // 仅当存在“本机构及下级”或“仅本机构”范围时才加载机构表用于构建层级关系，避免无谓查询。
+        List<SysOrg> allOrgs = effectiveRoles.Any(x => x.Scope is 2 or 3)
             ? await _db.Queryable<SysOrg>()
                 .Where(x => !x.IsDeleted)
                 .ToListAsync()
             : [];
 
         // 多角色权限合并采用宽松并集：任一角色授予的范围都加入结果，不做交集收窄。
-        foreach (var role in roles)
+        foreach (var item in effectiveRoles)
         {
-            switch (role.DataScope)
+            switch (item.Scope)
             {
                 case 1:
                     allData = true;
@@ -128,11 +169,21 @@ public class DataScopeService
                     includeSelf = true;
                     break;
                 case 5:
-                    // 自定义数据范围：逐个读取角色配置的机构并并入可见集合。
-                    var customOrgIds = await _db.Queryable<SysRoleDataScopeOrg>()
-                        .Where(x => x.RoleId == role.Id)
-                        .Select(x => x.OrgId)
-                        .ToListAsync();
+                    List<long> customOrgIds;
+                    if (item.Override is not null)
+                    {
+                        // 接口级覆盖为自定义机构范围时使用覆盖记录中保存的机构 JSON；解析失败按无机构处理。
+                        customOrgIds = ParseOrgIdsJson(item.Override.OrgIdsJson);
+                    }
+                    else
+                    {
+                        // 未覆盖时沿用角色基础自定义范围配置。
+                        customOrgIds = await _db.Queryable<SysRoleDataScopeOrg>()
+                            .Where(x => x.RoleId == item.Role.Id)
+                            .Select(x => x.OrgId)
+                            .ToListAsync();
+                    }
+
                     foreach (var orgId in customOrgIds)
                     {
                         orgIds.Add(orgId);
@@ -142,6 +193,24 @@ public class DataScopeService
         }
 
         return new DataScopeResult(allData, includeSelf, orgIds);
+    }
+
+    /// <summary>解析接口级自定义机构 JSON 数组，格式非法或为空时返回空集合，避免坏配置中断权限计算。</summary>
+    private static List<long> ParseOrgIdsJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<long>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 
     /// <summary>

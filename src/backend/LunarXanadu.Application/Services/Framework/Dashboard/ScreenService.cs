@@ -16,6 +16,7 @@ namespace LunarXanadu.Application.Services.Framework.Dashboard;
 /// 今日与历史登录统计、已发布公告数、排队或执行中的后台任务数，读取 GoView 大屏嵌入地址配置，
 /// 并生成包含最近 7 天（含当天）的每日成功登录趋势数据。
 /// </summary>
+[DynamicApi("screen")]
 public class ScreenService
 {
     /// <summary>SqlSugar 数据库客户端，用于统计各业务表数据并读取系统配置。</summary>
@@ -39,6 +40,7 @@ public class ScreenService
     /// 空白值返回 null；最后按自然日统计从 6 天前到今天共 7 天的成功登录次数，生成登录趋势列表。
     /// </summary>
     /// <returns>大屏概览 DTO，包含各项计数、GoView 地址与近 7 天登录趋势。</returns>
+    [DynamicApiMethod(PermissionCodes.Screen.View)]
     public async Task<ScreenOverviewDto> GetOverviewAsync()
     {
         var today = DateTime.Today;

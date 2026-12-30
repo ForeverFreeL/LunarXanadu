@@ -153,20 +153,21 @@ public class JobService
     {
         // 保存前统一校验处理器存在性、JSON 参数必填字段与高风险权限（含 workflow 子步骤递归校验）。
         await _guard.EnsureCanUseAsync(request.Handler, request.Payload);
-        var cron = request.Cron.Trim();
-        var schedule = CronSchedule.Parse(cron);
+        var schedule = NormalizeSchedule(request);
         var now = DateTime.Now;
         // 仅 status 为 1 视为启用，其余值统一归一化为 0（暂停）。
         var status = request.Status == 1 ? 1 : 0;
         var entity = new SysJob
         {
             Name = request.Name.Trim(),
-            Cron = cron,
+            ScheduleType = schedule.ScheduleType,
+            IntervalSeconds = schedule.IntervalSeconds,
+            Cron = schedule.Cron,
             Handler = request.Handler.Trim(),
             Payload = NormalizeText(request.Payload),
             Status = status,
             // 启用任务必须预先算出下次执行时间；暂停任务不参与调度，清空 NextRunTime。
-            NextRunTime = status == 1 ? RequireNextRun(schedule, now) : null,
+            NextRunTime = status == 1 ? RequireNextRun(schedule.ScheduleType, schedule.Cron, schedule.IntervalSeconds, now) : null,
             RunCount = 0,
             Remark = NormalizeText(request.Remark),
             CreateBy = account,
@@ -188,17 +189,18 @@ public class JobService
         var entity = await FindAsync(id);
         // 编辑时重新执行与新增一致的处理器、参数与高风险权限校验，防止通过修改参数绕过创建限制。
         await _guard.EnsureCanUseAsync(request.Handler, request.Payload);
-        var cron = request.Cron.Trim();
-        var schedule = CronSchedule.Parse(cron);
+        var schedule = NormalizeSchedule(request);
         var now = DateTime.Now;
         var status = request.Status == 1 ? 1 : 0;
         entity.Name = request.Name.Trim();
-        entity.Cron = cron;
+        entity.ScheduleType = schedule.ScheduleType;
+        entity.IntervalSeconds = schedule.IntervalSeconds;
+        entity.Cron = schedule.Cron;
         entity.Handler = request.Handler.Trim();
         entity.Payload = NormalizeText(request.Payload);
         entity.Status = status;
         // 每次修改调度配置或状态都按当前时间重新校准下次执行时间，避免沿用旧计划。
-        entity.NextRunTime = status == 1 ? RequireNextRun(schedule, now) : null;
+        entity.NextRunTime = status == 1 ? RequireNextRun(schedule.ScheduleType, schedule.Cron, schedule.IntervalSeconds, now) : null;
         entity.Remark = NormalizeText(request.Remark);
         entity.UpdateBy = account;
         entity.UpdateTime = now;
@@ -242,8 +244,8 @@ public class JobService
         DateTime? nextRunTime = null;
         if (target == 1)
         {
-            // 启用前重新校验 Cron 并计算下次执行时间，防止使用已失效或非法的计划。
-            nextRunTime = RequireNextRun(CronSchedule.Parse(entity.Cron), DateTime.Now);
+            // 启用前按当前调度配置（Cron 或固定间隔）重新计算下次执行时间，防止使用已失效或非法的计划。
+            nextRunTime = RequireNextRun(entity.ScheduleType, entity.Cron, entity.IntervalSeconds, DateTime.Now);
         }
 
         entity.Status = target;
@@ -319,20 +321,32 @@ public class JobService
             .ToListAsync();
         foreach (var job in jobs)
         {
+            var originalNextRun = job.NextRunTime;
             DateTime? nextRun = null;
             try
             {
-                // 以本轮调度时间为基准推进下次执行时间，避免逐条执行耗时导致计划时间漂移。
-                var schedule = CronSchedule.Parse(job.Cron);
-                nextRun = schedule.GetNextOccurrence(now);
+                // 以本轮调度时间为基准推进下次执行时间，避免逐条执行耗时导致计划时间漂移；
+                // 固定间隔任务错过多个周期时按当前时间加间隔推进，不补跑历史错过的周期。
+                nextRun = RequireNextRun(job.ScheduleType, job.Cron, job.IntervalSeconds, DateTime.Now);
             }
             catch
             {
-                // Cron 异常时仍允许本次到期任务执行，但不推进 NextRunTime，便于后续人工修正配置。
+                // 调度配置异常时允许本次到期任务执行但暂不推进时间，便于后续人工修正配置。
                 nextRun = null;
             }
 
-            // 调度触发统一以 "schedule" 作为触发人写入执行日志，并传入下次执行时间以推进计划。
+            // 以原计划时间作乐观锁抢占本次到期执行权：多实例或并发扫描时只有一个执行者能推进计划并执行任务。
+            var claimed = await _db.Updateable<SysJob>()
+                .SetColumns(x => new SysJob { NextRunTime = nextRun })
+                .Where(x => x.Id == job.Id && !x.IsDeleted && x.Status == 1 && x.NextRunTime == originalNextRun)
+                .ExecuteCommandAsync();
+            if (claimed == 0)
+            {
+                continue;
+            }
+
+            job.NextRunTime = nextRun;
+            // 调度触发统一以 "schedule" 作为触发人写入执行日志，并传入下次执行时间用于内存态记录。
             await ExecuteJobAsync(job, "schedule", nextRun, cancellationToken);
         }
     }
@@ -406,7 +420,11 @@ public class JobService
             job.NextRunTime = nextRunTime;
         }
 
-        await _db.Updateable(job).ExecuteCommandAsync();
+        // 仅更新运行统计列，调度触发的 NextRunTime 已在抢占阶段推进，避免覆盖执行期间用户对任务配置的修改。
+        await _db.Updateable<SysJob>()
+            .SetColumns(x => new SysJob { LastRunTime = startTime, RunCount = job.RunCount })
+            .Where(x => x.Id == job.Id)
+            .ExecuteCommandAsync();
 
         try
         {
@@ -430,14 +448,59 @@ public class JobService
     }
 
     /// <summary>
-    /// 计算严格晚于基准时间的下一次 Cron 执行时间；若 Cron 在未来 5 年内不存在可执行时间点，
-    /// 抛出业务异常提示调用方调整表达式或状态。
+    /// 校验并规范化保存请求的调度配置：支持 cron（5 段 Cron）与 interval（固定间隔秒数，1-86400）两种方式；
+    /// 固定间隔模式下 Cron 保存为空字符串，Cron 模式校验表达式合法且未来 5 年内存在可执行时间。
     /// </summary>
-    /// <param name="schedule">已解析的 Cron 调度对象。</param>
-    /// <param name="from">计算下次执行时间的起始基准时间。</param>
-    /// <returns>下一次执行时间。</returns>
-    private static DateTime RequireNextRun(CronSchedule schedule, DateTime from)
-        => schedule.GetNextOccurrence(from) ?? throw new BusinessException("Cron 表达式在未来 5 年内没有可执行时间");
+    private static (string ScheduleType, int? IntervalSeconds, string Cron) NormalizeSchedule(SaveJobRequest request)
+    {
+        var scheduleType = string.IsNullOrWhiteSpace(request.ScheduleType)
+            ? "cron"
+            : request.ScheduleType.Trim().ToLowerInvariant();
+        if (scheduleType is not ("cron" or "interval"))
+        {
+            throw new BusinessException("调度方式仅支持 cron 或 interval");
+        }
+
+        if (scheduleType == "interval")
+        {
+            if (request.IntervalSeconds is null or < 1 or > 86400)
+            {
+                throw new BusinessException("执行间隔秒数必须在 1-86400 之间");
+            }
+
+            return ("interval", request.IntervalSeconds, string.Empty);
+        }
+
+        var cron = request.Cron?.Trim() ?? string.Empty;
+        if (cron.Length == 0)
+        {
+            throw new BusinessException("Cron 表达式不能为空");
+        }
+
+        var schedule = CronSchedule.Parse(cron);
+        _ = schedule.GetNextOccurrence(DateTime.Now) ?? throw new BusinessException("Cron 表达式在未来 5 年内没有可执行时间");
+        return ("cron", null, cron);
+    }
+
+    /// <summary>
+    /// 计算下一次执行时间：固定间隔模式返回基准时间加间隔秒数；Cron 模式解析表达式取严格晚于基准时间的触发点，
+    /// 未来 5 年内无可执行时间时抛出业务异常。
+    /// </summary>
+    private static DateTime RequireNextRun(string? scheduleType, string? cron, int? intervalSeconds, DateTime from)
+    {
+        if (string.Equals(scheduleType?.Trim(), "interval", StringComparison.OrdinalIgnoreCase))
+        {
+            if (intervalSeconds is null or < 1 or > 86400)
+            {
+                throw new BusinessException("执行间隔秒数必须在 1-86400 之间");
+            }
+
+            return from.AddSeconds(intervalSeconds.Value);
+        }
+
+        var schedule = CronSchedule.Parse(cron ?? string.Empty);
+        return schedule.GetNextOccurrence(from) ?? throw new BusinessException("Cron 表达式在未来 5 年内没有可执行时间");
+    }
 
     /// <summary>
     /// 按主键查询未删除的定时任务实体；任务不存在或已软删除时抛出 404 业务异常。
@@ -494,6 +557,8 @@ public class JobService
     {
         Id = x.Id,
         Name = x.Name,
+        ScheduleType = string.IsNullOrWhiteSpace(x.ScheduleType) ? "cron" : x.ScheduleType,
+        IntervalSeconds = x.IntervalSeconds,
         Cron = x.Cron,
         Handler = x.Handler,
         Payload = x.Payload,
