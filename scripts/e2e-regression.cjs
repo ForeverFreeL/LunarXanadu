@@ -326,6 +326,17 @@ async function clickRowAction(page, anchorRow, action) {
     menuTableText.includes('用户管理') && !menuTableText.includes('新增用户'),
     'menu management main list hides button rows',
   );
+  // 路由路径链接：页面菜单的路径渲染为可点击链接，点击后在新标签页直接打开对应功能页面
+  const userPathLink = page.locator('a.menu-path-link', { hasText: '/system/user' }).first();
+  check(
+    (await userPathLink.count()) === 1 && (await userPathLink.getAttribute('target')) === '_blank',
+    'menu path link configured',
+  );
+  const [menuPathPopup] = await Promise.all([page.waitForEvent('popup'), userPathLink.click()]);
+  await menuPathPopup.waitForLoadState('domcontentloaded');
+  await menuPathPopup.waitForTimeout(500);
+  check(menuPathPopup.url().includes('/system/user'), 'menu path link opens page in new tab');
+  await menuPathPopup.close();
   const userMenuRow = page.locator('tbody tr', { hasText: '用户管理' }).first();
   await clickRowAction(page, userMenuRow, '编辑');
   await page.locator('[data-testid="menu-tab-basic"]').waitFor({ state: 'visible', timeout: 5000 });
@@ -435,6 +446,18 @@ async function clickRowAction(page, anchorRow, action) {
   );
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
+  // 行内排序：直接修改用户管理行排序值并回车保存，验证输入值保存后保持为 6
+  const sortRowAnchor = page.locator('tbody tr', { hasText: '用户管理' }).first();
+  const sortRowId = await sortRowAnchor.getAttribute('rowid');
+  const inlineSortInput = page
+    .locator(`tbody tr[rowid="${sortRowId}"] [data-testid="menu-sort-input"]`)
+    .filter({ visible: true })
+    .first();
+  await inlineSortInput.click();
+  await inlineSortInput.fill('6');
+  await inlineSortInput.press('Enter');
+  await page.waitForTimeout(900);
+  check((await inlineSortInput.inputValue()) === '6', 'menu inline sort updated');
 
   await page.locator('.user-trigger').click();
   await page.waitForTimeout(400);

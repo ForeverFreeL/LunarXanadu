@@ -47,6 +47,38 @@
           <template v-else-if="column.key === 'type'">
             <a-tag :color="typeColors[record.type] || 'default'">{{ typeLabels[record.type] || '未知' }}</a-tag>
           </template>
+          <!-- 路由路径：页面菜单渲染为可点击链接，点击后在新标签页直接打开对应功能页面 -->
+          <template v-else-if="column.key === 'path'">
+            <a
+              v-if="record.type === 2 && record.path"
+              class="menu-path-link"
+              :href="resolveMenuPathHref(record)"
+              target="_blank"
+              rel="noopener noreferrer"
+              :title="`打开 ${record.path}`"
+              @click.stop
+            >
+              {{ record.path }}
+            </a>
+            <span v-else>{{ record.path || '-' }}</span>
+          </template>
+          <!-- 排序：具备菜单编辑权限时直接行内输入新排序值，失焦或回车后立即保存并刷新菜单树 -->
+          <template v-else-if="column.key === 'sort'">
+            <a-input-number
+              v-if="can('system:menu:update')"
+              v-model:value="record.sort"
+              size="small"
+              :min="0"
+              :max="999999"
+              :precision="0"
+              style="width: 80px"
+              data-testid="menu-sort-input"
+              @click.stop
+              @blur="handleInlineSortChange(record)"
+              @keyup.enter="handleInlineSortChange(record)"
+            />
+            <span v-else>{{ record.sort }}</span>
+          </template>
           <template v-else-if="column.key === 'visible'">
             <a-tag :color="record.visible ? 'green' : 'default'">{{ record.visible ? '显示' : '隐藏' }}</a-tag>
           </template>
@@ -366,6 +398,7 @@
 <script setup>
 // ===== 脚本逻辑：树形菜单维护、父菜单树选择转换与权限码配置 =====
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons-vue';
 import IconPicker from '../../../components/IconPicker.vue';
@@ -383,6 +416,8 @@ import { useUserStore } from '../../../stores/user';
 import { resolveIcon } from '../../../utils/icons';
 
 const userStore = useUserStore();
+// 路由实例：用于把菜单路由路径解析为完整前端 URL，供路由路径列链接直接打开对应功能页面
+const router = useRouter();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
@@ -413,7 +448,7 @@ const columns = [
   { title: '路由路径', dataIndex: 'path', key: 'path', width: 170 },
   { title: '组件路径', dataIndex: 'component', key: 'component', width: 190 },
   { title: '权限码', dataIndex: 'permissionCode', key: 'permissionCode', width: 200 },
-  { title: '排序', dataIndex: 'sort', key: 'sort', width: 70 },
+  { title: '排序', dataIndex: 'sort', key: 'sort', width: 100 },
   { title: '显示', dataIndex: 'visible', key: 'visible', width: 80 },
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
@@ -537,6 +572,78 @@ const rules = {
   type: [{ required: true, message: '请选择类型' }],
 };
 
+// 行内排序保存前的原始值映射（菜单 ID -> 最近一次成功保存的排序值），用于变更判断与失败回滚
+const savedSortMap = new Map();
+// 正在提交行内排序的菜单 ID 集合，避免回车与失焦连续触发重复保存请求
+const inlineSortSavingIds = new Set();
+
+// 递归记录菜单树中每个节点的当前排序值，加载菜单树后调用
+function rememberMenuSorts(nodes) {
+  for (const node of nodes || []) {
+    savedSortMap.set(node.id, Number(node.sort) || 0);
+    if (node.children?.length) {
+      rememberMenuSorts(node.children);
+    }
+  }
+}
+
+// 将菜单路由路径解析为可直接打开的地址：外链原样返回，站内路由使用 vue-router 解析带基础路径的 href
+function resolveMenuPathHref(record) {
+  const path = String(record.path || '').trim();
+  if (!path) return '#';
+  if (/^https?:\/\//i.test(path)) return path;
+  return router.resolve(path).href;
+}
+
+// 构造行内修改排序提交给更新菜单接口的完整请求体：保留当前行其他配置（含编码规则）不变，仅覆盖排序值
+function buildMenuPayloadForSort(record, sort) {
+  return {
+    parentId: record.parentId ?? 0,
+    name: record.name,
+    type: record.type,
+    path: record.path || null,
+    component: record.type === 2 ? record.component || null : null,
+    permissionCode: record.permissionCode || null,
+    icon: record.icon || null,
+    sort,
+    visible: !!record.visible,
+    keepAlive: !!record.keepAlive,
+    isExternal: !!record.isExternal,
+    status: record.status ?? 1,
+    remark: record.remark || null,
+    codeTable: record.type === 2 ? record.codeTable || null : null,
+    codeField: record.type === 2 ? record.codeField || null : null,
+    codeFields: record.type === 2 && Array.isArray(record.codeFields) ? [...record.codeFields] : [],
+    codeRule: record.type === 2 ? record.codeRule || null : null,
+  };
+}
+
+// 行内排序修改：失焦或回车后校验非负整数并调用更新菜单接口，成功后刷新菜单树，失败时恢复原排序值
+async function handleInlineSortChange(record) {
+  if (!can('system:menu:update') || inlineSortSavingIds.has(record.id)) return;
+  const previousSort = savedSortMap.get(record.id) ?? 0;
+  const rawSort = Number(record.sort);
+  if (!Number.isFinite(rawSort) || rawSort < 0) {
+    record.sort = previousSort;
+    message.warning('排序值必须为大于等于 0 的数字');
+    return;
+  }
+  const nextSort = Math.trunc(rawSort);
+  record.sort = nextSort;
+  if (nextSort === previousSort) return;
+  inlineSortSavingIds.add(record.id);
+  try {
+    await updateMenu(record.id, buildMenuPayloadForSort(record, nextSort));
+    savedSortMap.set(record.id, nextSort);
+    message.success('排序已更新');
+    await loadData();
+  } catch {
+    record.sort = previousSort;
+  } finally {
+    inlineSortSavingIds.delete(record.id);
+  }
+}
+
 // 加载菜单管理主列表树：传 includeButtons=false 仅加载目录与页面菜单，减少主表格行数；
 // 加载成功后自动展开全部节点，按钮权限不在此处加载而由编辑弹窗按页面单独请求。
 async function loadData() {
@@ -544,6 +651,8 @@ async function loadData() {
   try {
     const data = await getMenuTree({ includeButtons: false });
     rows.value = data || [];
+    // 记录每行原始排序值，用于行内修改排序时判断是否真的发生变更以及保存失败时回滚
+    rememberMenuSorts(rows.value);
     // 每次重新加载后展开整棵树，便于一次查看完整菜单层级
     expandedKeys.value = collectAllKeys(rows.value);
   } catch {
@@ -895,6 +1004,16 @@ onMounted(loadData);
 }
 .menu-edit-tabs :deep(.ant-tabs-nav) {
   margin-bottom: 16px;
+}
+
+/* 菜单路由路径链接：蓝色可点击样式，悬停显示下划线提示可直接打开对应功能页面 */
+.menu-path-link {
+  color: #1677ff;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menu-path-link:hover {
+  text-decoration: underline;
 }
 
 /* 页面选项开关组：横向紧凑排列显示/缓存/外链开关 */
