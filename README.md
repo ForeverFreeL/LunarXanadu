@@ -177,7 +177,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 接口冒烟：409 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：160 项全部通过，无控制台报错
+- 浏览器 E2E：161 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -189,7 +189,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - `scripts/smoke-test.ps1`：409 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：160 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：161 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。
