@@ -1,10 +1,15 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/form/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：在线表单设计与管理页（system/form）。
+  对应后端：FormsController（接口封装在 src/api/forms 的 getForms/createForm/updateForm/submitFormData 等）。
+  核心流程：① 表单列表：按名称/编码与状态分页查询，展示字段数量（由 schemaJson 解析）、启用状态；
+  ② 表单设计弹窗：通过拖拽或点击组件库添加字段，在画布中拖拽调整字段顺序，右侧属性面板配置字段标识/名称/类型/必填/下拉选项，
+  保存时将字段数组序列化为 schemaJson；③ 填写弹窗：按字段类型动态渲染输入控件并提交/编辑表单数据（含必填校验）；
+  ④ 数据弹窗：按表单字段动态生成数据列，查看、编辑、删除提交记录并导出 CSV。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件区与工具栏：按表单名称/编码与状态筛选，右侧为受权限控制的新增表单按钮 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -38,6 +43,7 @@
         </div>
       </div>
 
+      <!-- 表单列表：字段列解析 schemaJson 统计字段数；操作列按权限与状态提供填写/数据/编辑/删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -53,6 +59,7 @@
             <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '停用' }}</a-tag>
           </template>
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
+          <!-- 操作列：仅启用状态的表单可填写，填写需 system:form:submit 权限；数据/编辑/删除分别校验对应权限 -->
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
               <a-button
@@ -75,6 +82,7 @@
       </a-table>
     </a-card>
 
+    <!-- 表单设计器弹窗：基础信息 + 三栏式字段设计器（组件库 / 画布 / 属性面板） -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增在线表单' : '编辑在线表单'"
@@ -109,7 +117,9 @@
           </a-col>
         </a-row>
         <a-form-item label="表单字段（拖拽排序 / 从左侧拖入或点击添加）" required>
+          <!-- 表单设计器主体：左侧组件库可拖拽/点击添加，中间画布拖拽排序，右侧属性面板配置选中字段 -->
           <div class="form-designer" data-testid="form-designer">
+            <!-- 组件库：列出支持的字段类型，点击或拖拽到画布即可新增字段 -->
             <div class="designer-palette">
               <div class="panel-title">组件库</div>
               <div
@@ -124,6 +134,7 @@
                 {{ item.label }}
               </div>
             </div>
+            <!-- 画布区：已添加字段卡片可点击选中、拖拽调整顺序、删除；从组件库拖入画布末尾新增字段 -->
             <div class="designer-canvas" data-testid="form-canvas" @dragover.prevent @drop.prevent="onCanvasDrop">
               <div
                 v-for="(field, index) in form.fields"
@@ -149,6 +160,7 @@
               </div>
               <div v-if="!form.fields.length" class="canvas-empty">从左侧拖入或点击组件添加字段</div>
             </div>
+            <!-- 属性面板：编辑当前选中字段的标识、名称、类型、必填及下拉选项；未选中字段时展示空态提示 -->
             <div class="designer-panel" v-if="selectedField">
               <div class="panel-title">字段属性（第 {{ selectedIndex + 1 }} 项）</div>
               <a-form-item label="字段标识" required>
@@ -185,6 +197,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 填写/编辑数据弹窗：按字段类型动态渲染输入控件，editingId 存在时为编辑已提交记录 -->
     <a-modal
       v-model:open="fill.open"
       :title="fill.editingId ? `编辑数据：${fill.form?.name || ''}` : `填写表单：${fill.form?.name || ''}`"
@@ -242,6 +255,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 表单数据弹窗：导出 CSV 工具栏 + 按表单字段动态生成列的提交数据表格 -->
     <a-modal
       v-model:open="dataModal.open"
       :title="`表单数据：${dataModal.form?.name || ''}`"
@@ -249,6 +263,7 @@
       :footer="null"
       destroy-on-close
     >
+      <!-- 数据工具栏：导出当前表单全部提交记录为 CSV 文件 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-button v-if="can('system:form:data')" data-testid="form-data-export" @click="handleExportData">
@@ -257,6 +272,7 @@
           </a-button>
         </div>
       </div>
+      <!-- 提交数据表格：字段列 key 以 field_ 为前缀，从每行 dataJson 中解析对应字段值并按类型格式化 -->
       <a-table
         row-key="id"
         size="small"
@@ -320,16 +336,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断工具：表单创建/填写/数据/编辑/删除分别校验 system:form:create/submit/data/update/delete
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 表单列表加载中标志
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页在线表单列表数据
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 表单列表筛选条件：keyword 匹配表单名称/编码，status 为启用状态
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表单列表分页参数：当前页、每页条数、总条数
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -337,10 +353,12 @@ const pagination = reactive({
   showSizeChanger: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 表单启用状态选项：1 启用、0 停用
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
 ];
+// 表单设计器支持的字段类型：作为组件库列表、字段类型下拉与画布类型文案的数据源
 const fieldTypes = [
   { value: 'text', label: '单行文本' },
   { value: 'textarea', label: '多行文本' },
@@ -349,6 +367,7 @@ const fieldTypes = [
   { value: 'date', label: '日期' },
   { value: 'switch', label: '开关' },
 ];
+// 表单列表表头定义：字段列展示解析后的字段数量，操作列包含填写/数据/编辑/删除
 const columns = [
   { title: '表单名称', dataIndex: 'name', key: 'name', width: 180 },
   { title: '表单编码', dataIndex: 'code', key: 'code', width: 150 },
@@ -359,30 +378,33 @@ const columns = [
   { title: '操作', key: 'actions', width: 230, fixed: 'right' },
 ];
 
-// 响应式状态/监听：modal（弹窗状态）
+// 表单设计弹窗状态：open 显隐、saving 提交 loading、mode 新增/编辑、editingId 编辑目标表单 id
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 表单基础信息表单实例引用，保存前校验名称与编码
 const formRef = ref();
+// 字段 uid 自增种子：为画布字段生成稳定且唯一的 v-for key，避免拖拽/删除时复用错位
 let fieldSeed = 1;
-// 方法说明：emptyField —— empty 字段
+// 创建一个新字段对象：uid 自动递增，默认类型为单行文本、非必填
 const emptyField = (type = 'text') => ({ uid: fieldSeed++, key: '', label: '', type, required: false, optionsText: '' });
-// 响应式状态/监听：form（表单数据）
+// 表单设计数据：基础信息（名称/编码/说明/状态）与字段数组 fields
 const form = reactive({ name: '', code: '', description: '', status: 1, fields: [emptyField()] });
-// 响应式状态/监听：selectedIndex
+// 画布中当前选中字段的下标，用于高亮和属性面板绑定
 const selectedIndex = ref(0);
-// 响应式状态/监听：selectedField（selected 字段）
+// 当前选中的字段对象：随 selectedIndex 或字段数组变化自动计算，无可选字段时为 null
 const selectedField = computed(() => form.fields[selectedIndex.value] || null);
-// 响应式状态/监听：dragFieldIndex（drag 字段 Index）
+// 画布内字段拖拽排序时被拖动的源字段下标，-1 表示当前没有画布内拖拽
 const dragFieldIndex = ref(-1);
+// 从组件库拖拽到画布时暂存的字段类型（非响应式即可，仅在一次拖拽会话内使用）
 let paletteDragType = '';
-// 方法说明：typeLabel —— 类型标签
+// 根据字段类型编码取中文名称，未知类型回退显示原编码
 const typeLabel = (type) => fieldTypes.find((item) => item.value === type)?.label || type;
+// 表单基础信息校验规则：名称与编码必填
 const rules = {
   name: [{ required: true, message: '请输入表单名称', trigger: 'blur' }],
   code: [{ required: true, message: '请输入表单编码', trigger: 'blur' }],
 };
 
-// 方法说明：parseSchema —— 解析结构
+// 解析 schemaJson 为设计器字段数组：非法 JSON 返回空数组，并补齐 uid、required 布尔值及 optionsText 逗号拼接文本
 function parseSchema(json) {
   try {
     const fields = JSON.parse(json || '[]');
@@ -400,11 +422,11 @@ function parseSchema(json) {
     return [];
   }
 }
-// 方法说明：fieldCount —— 字段数量
+// 统计表单 schemaJson 中的字段数量，用于列表“X 个字段”列展示
 function fieldCount(json) {
   return parseSchema(json).length;
 }
-// 方法说明：loadData —— 加载数据
+// 分页加载表单列表：携带当前筛选条件与分页参数并回填总数
 async function loadData() {
   loading.value = true;
   try {
@@ -422,25 +444,25 @@ async function loadData() {
     loading.value = false;
   }
 }
-// 方法说明：handleTableChange —— 处理表修改
+// 表单列表分页变化：同步页码/每页条数后重新加载
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按名称/编码与状态筛选
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
-// 方法说明：handleReset —— 处理重置
+// 重置表单筛选：清空关键字与状态，回到第一页重新加载
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
   pagination.current = 1;
   loadData();
 }
-// 方法说明：openCreate —— 打开创建
+// 打开新增表单弹窗：重置基础信息，并默认预置一个空的单行文本字段
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -448,7 +470,7 @@ function openCreate() {
   selectedIndex.value = 0;
   modal.open = true;
 }
-// 方法说明：openEdit —— 打开编辑
+// 打开编辑表单弹窗：回填基础信息并解析 schemaJson 还原字段列表，无法解析时兜底一个空字段
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -463,17 +485,17 @@ function openEdit(record) {
   selectedIndex.value = 0;
   modal.open = true;
 }
-// 方法说明：addField —— 新增字段
+// 向画布追加一个默认单行文本字段，并自动选中新字段便于立即配置属性
 function addField() {
   form.fields.push(emptyField());
   selectedIndex.value = form.fields.length - 1;
 }
-// 方法说明：addFieldOfType —— 新增字段的类型
+// 按指定字段类型追加字段（点击组件库或从组件库拖入画布时调用），并选中新字段
 function addFieldOfType(type) {
   form.fields.push(emptyField(type));
   selectedIndex.value = form.fields.length - 1;
 }
-// 方法说明：removeField —— 移除字段
+// 删除画布中指定下标的字段：至少保留一个字段；删除后把选中下标收缩到合法范围
 function removeField(index) {
   if (form.fields.length <= 1) {
     message.warning('至少保留一个表单字段');
@@ -482,40 +504,42 @@ function removeField(index) {
   form.fields.splice(index, 1);
   selectedIndex.value = Math.min(selectedIndex.value, form.fields.length - 1);
 }
-// 方法说明：onPaletteDragStart —— 事件 Palette Drag 启动
+// 组件库项 dragstart：记录被拖动的字段类型，清空画布内拖拽下标，并标记为 copy 复制语义
 function onPaletteDragStart(event, type) {
   paletteDragType = type;
   dragFieldIndex.value = -1;
   event.dataTransfer.effectAllowed = 'copy';
   event.dataTransfer.setData('text/plain', type);
 }
-// 方法说明：onFieldDragStart —— 事件字段 Drag 启动
+// 画布字段 dragstart：记录源字段下标并清空组件库拖拽标记，标记为 move 移动语义
 function onFieldDragStart(event, index) {
   paletteDragType = '';
   dragFieldIndex.value = index;
   event.dataTransfer.effectAllowed = 'move';
   event.dataTransfer.setData('text/plain', String(index));
 }
-// 方法说明：onCanvasDrop —— 事件 Canvas Drop
+// 画布 drop：若拖入来源是组件库则在画布末尾新增对应类型字段，并清空拖拽标记
 function onCanvasDrop() {
   if (paletteDragType) {
     addFieldOfType(paletteDragType);
     paletteDragType = '';
   }
 }
-// 方法说明：onFieldDrop —— 事件字段 Drop
+// 字段卡片 drop：实现画布内字段拖拽排序——把源字段从原位置取出并插入目标下标，随后选中该字段
 function onFieldDrop(targetIndex) {
   if (paletteDragType) {
     paletteDragType = '';
     return;
   }
+  // 源下标无效或拖回原位时无需调整顺序
   if (dragFieldIndex.value < 0 || dragFieldIndex.value === targetIndex) return;
   const [item] = form.fields.splice(dragFieldIndex.value, 1);
   form.fields.splice(targetIndex, 0, item);
   selectedIndex.value = targetIndex;
   dragFieldIndex.value = -1;
 }
-// 方法说明：handleSave —— 处理保存
+// 保存表单定义：校验基础信息与每个字段（标识/名称必填、下拉字段至少一个选项），
+// 再把字段列表序列化为 schemaJson（下拉选项按中英文逗号拆分去空）提交新增或更新
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -547,6 +571,7 @@ async function handleSave() {
         label: field.label.trim(),
         type: field.type,
         required: !!field.required,
+        // 仅下拉选择字段保留选项数组，其他类型统一存空数组；选项文本支持中英文逗号分隔
         options:
           field.type === 'select'
             ? String(field.optionsText || '')
@@ -574,7 +599,7 @@ async function handleSave() {
     modal.saving = false;
   }
 }
-// 方法说明：handleDelete —— 处理删除
+// 删除表单定义：二次确认后调用删除接口并刷新表单列表
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除在线表单「${record.name}」？`,
@@ -593,9 +618,9 @@ function handleDelete(record) {
   });
 }
 
-// 响应式状态/监听：fill
+// 填写/编辑数据弹窗状态：open 显隐、saving 提交 loading、editingId 有值表示编辑记录、form 所属表单、fields 解析后的字段、values 按字段 key 存放的值
 const fill = reactive({ open: false, saving: false, editingId: null, form: null, fields: [], values: {} });
-// 方法说明：openFill —— 打开 Fill
+// 打开发起填写弹窗：解析表单字段并按类型初始化空值（开关 false、数字 null、其他空字符串）
 function openFill(record) {
   fill.editingId = null;
   fill.form = record;
@@ -609,11 +634,12 @@ function openFill(record) {
   fill.values = values;
   fill.open = true;
 }
-// 方法说明：handleFillSubmit —— 处理 Fill Submit
+// 提交填写/编辑数据：按字段类型逐项转换值并校验必填，提交成功后刷新表单列表或当前数据表格
 async function handleFillSubmit() {
   const data = {};
   for (const field of fill.fields) {
     const value = fill.values[field.key];
+    // 统一判断空值：null/undefined/纯空白字符串都视为未填写
     const empty =
       value === null ||
       value === undefined ||
@@ -623,6 +649,7 @@ async function handleFillSubmit() {
       return;
     }
     if (empty) continue;
+    // 按字段类型做值转换：数字字段转 Number、开关转布尔、文本去首尾空白
     if (field.type === 'number') data[field.key] = Number(value);
     else if (field.type === 'switch') data[field.key] = !!value;
     else data[field.key] = typeof value === 'string' ? value.trim() : value;
@@ -630,11 +657,13 @@ async function handleFillSubmit() {
   fill.saving = true;
   try {
     if (fill.editingId) {
+      // 编辑已有提交记录：更新后刷新数据弹窗中的表格
       await updateFormData(fill.editingId, data);
       message.success('修改成功');
       fill.open = false;
       await refreshDataRows();
     } else {
+      // 新提交：写入后刷新表单列表（可能影响记录数等展示）
       await submitFormData(fill.form.id, data);
       message.success('提交成功');
       fill.open = false;
@@ -647,9 +676,9 @@ async function handleFillSubmit() {
   }
 }
 
-// 响应式状态/监听：dataModal（数据弹窗状态）
+// 表单数据弹窗状态：open 显隐、loading 加载中、form 所属表单、fields 字段定义、rows 提交记录、columns 动态表格列
 const dataModal = reactive({ open: false, loading: false, form: null, fields: [], rows: [], columns: [] });
-// 方法说明：fieldValue —— 字段值
+// 从提交记录的 dataJson 中解析指定字段值，JSON 非法时返回 undefined 避免表格渲染报错
 function fieldValue(record, key) {
   try {
     return (JSON.parse(record.dataJson || '{}') || {})[key];
@@ -657,13 +686,13 @@ function fieldValue(record, key) {
     return undefined;
   }
 }
-// 方法说明：formatFieldValue —— 格式化字段值
+// 格式化数据表格中的字段展示值：空值显示“-”，开关字段转为“是/否”，其他值转字符串
 function formatFieldValue(value, field) {
   if (value === null || value === undefined || value === '') return '-';
   if (field?.type === 'switch') return value ? '是' : '否';
   return String(value);
 }
-// 方法说明：refreshDataRows —— 刷新数据表格数据
+// 刷新当前表单的提交记录表格（最多拉取 100 条），供打开数据弹窗及编辑/删除后复用
 async function refreshDataRows() {
   if (!dataModal.form) return;
   dataModal.loading = true;
@@ -676,7 +705,7 @@ async function refreshDataRows() {
     dataModal.loading = false;
   }
 }
-// 方法说明：openData —— 打开数据
+// 打开表单数据弹窗：先按表单字段动态拼出“提交人/提交时间 + 各字段列 + 操作列”，再加载提交记录
 async function openData(record) {
   dataModal.open = true;
   dataModal.form = record;
@@ -696,7 +725,7 @@ async function openData(record) {
   ];
   await refreshDataRows();
 }
-// 方法说明：openEditData —— 打开编辑数据
+// 从数据表格行打开发起编辑弹窗：解析该行 dataJson 并按字段类型回填到 fill.values，复用填写弹窗
 function openEditData(record) {
   const formDef = dataModal.form;
   if (!formDef) return;
@@ -719,7 +748,7 @@ function openEditData(record) {
   fill.values = values;
   fill.open = true;
 }
-// 方法说明：handleDeleteData —— 处理删除数据
+// 删除单条表单提交数据：确认后调用删除接口，成功后刷新数据表格与表单列表
 function handleDeleteData(record) {
   Modal.confirm({
     title: '确认删除该条表单数据？',
@@ -738,7 +767,7 @@ function handleDeleteData(record) {
     },
   });
 }
-// 方法说明：handleExportData —— 处理导出数据
+// 导出当前表单的全部提交数据为 CSV：请求返回 Blob 后生成带时间戳文件名的临时下载链接并释放资源
 async function handleExportData() {
   if (!dataModal.form) return;
   try {
@@ -756,6 +785,7 @@ async function handleExportData() {
   }
 }
 
+// 页面首次挂载时加载第一页表单列表
 onMounted(loadData);
 </script>
 

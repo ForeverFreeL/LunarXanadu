@@ -1,12 +1,18 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/extension/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：平台扩展能力管理页（system/extension），通过四个标签页集中维护租户、套餐、插件与集成配置。
+  对应后端：ExtensionsController（以及集成配置相关的 EcosystemController、菜单接口 getMenuTree）。
+  核心流程：① 租户管理：按名称/编码查询租户并维护租户名称、编码、套餐、状态、备注；
+  ② 租户套餐：维护套餐名称、编码、说明及可访问菜单树；③ 插件管理：列表开关启停插件；
+  ④ 集成配置：按名称/Provider 与分类筛选对象存储、消息队列、Elasticsearch 配置，
+  编辑时按分类动态渲染不同连接字段并序列化为 configJson 保存。页面加载时并行拉取全部标签页数据。
 -->
 <template>
   <div data-testid="extension-page">
     <a-card class="page-card" :bordered="false">
+      <!-- 四个扩展管理标签页：租户、套餐、插件、集成配置，切换时保留各页已加载数据 -->
       <a-tabs v-model:activeKey="activeKey">
         <a-tab-pane key="tenant" tab="租户管理">
+          <!-- 租户查询工具栏：名称/编码关键字过滤，右侧新增租户 -->
           <div class="toolbar">
             <div class="toolbar-left">
               <a-input v-model:value="tenantQuery.keyword" placeholder="租户名称 / 编码" allow-clear style="width: 220px" @press-enter="loadTenants" />
@@ -14,6 +20,7 @@
             </div>
             <a-button type="primary" data-testid="tenant-create" @click="openTenant()"><template #icon><PlusOutlined /></template>新增租户</a-button>
           </div>
+          <!-- 租户列表表格：展示租户名称/编码/套餐/状态/到期时间/备注及编辑、删除操作 -->
           <a-table row-key="id" :data-source="tenants" :columns="tenantColumns" :loading="loading" size="small">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
@@ -27,10 +34,12 @@
         </a-tab-pane>
 
         <a-tab-pane key="package" tab="租户套餐">
+          <!-- 套餐工具栏：说明套餐仅标记授权范围，右侧为新增套餐入口 -->
           <div class="toolbar">
             <span class="tip">套餐用于标记租户授权范围（当前提供管理基础，字段级隔离待后续）</span>
             <a-button type="primary" data-testid="package-create" @click="openPackage()"><template #icon><PlusOutlined /></template>新增套餐</a-button>
           </div>
+          <!-- 套餐列表表格：展示套餐名称、编码、说明、状态及编辑/删除操作 -->
           <a-table row-key="id" :data-source="packages" :columns="packageColumns" size="small">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
@@ -43,6 +52,7 @@
         </a-tab-pane>
 
         <a-tab-pane key="plugin" tab="插件管理">
+          <!-- 插件列表：开关列直接调用 handleTogglePlugin 启停对应插件 -->
           <a-table row-key="id" :data-source="plugins" :columns="pluginColumns" size="small">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'enabled'">
@@ -53,6 +63,7 @@
         </a-tab-pane>
 
         <a-tab-pane key="integration" tab="集成配置">
+          <!-- 集成配置工具栏：按名称/Provider 关键字与分类筛选，右侧新增配置 -->
           <div class="toolbar">
             <div class="toolbar-left">
               <a-input v-model:value="integrationQuery.keyword" placeholder="名称 / Provider" allow-clear style="width: 220px" @press-enter="loadIntegrations" />
@@ -61,6 +72,7 @@
             </div>
             <a-button type="primary" data-testid="integration-create" @click="openIntegration()"><template #icon><PlusOutlined /></template>新增配置</a-button>
           </div>
+          <!-- 集成配置表格：分类列翻译为中文标签，操作列提供编辑与删除 -->
           <a-table row-key="id" :data-source="integrations" :columns="integrationColumns" :loading="loading" size="small">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'category'"><a-tag>{{ categoryLabel(record.category) }}</a-tag></template>
@@ -75,6 +87,7 @@
       </a-tabs>
     </a-card>
 
+    <!-- 租户新增/编辑弹窗：套餐下拉复用已加载的 packages 列表，可清空表示不绑定套餐 -->
     <a-modal v-model:open="tenantModal.open" :title="tenantModal.id ? '编辑租户' : '新增租户'" :confirm-loading="tenantModal.saving" destroy-on-close @ok="saveTenant">
       <a-form :model="tenantForm" layout="vertical">
         <a-form-item label="租户名称" required><a-input v-model:value="tenantForm.name" data-testid="tenant-name" /></a-form-item>
@@ -85,6 +98,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 套餐新增/编辑弹窗：授权菜单使用可勾选的多选树，选项来自菜单树转换后的 menuTreeData -->
     <a-modal v-model:open="packageModal.open" :title="packageModal.id ? '编辑套餐' : '新增套餐'" :confirm-loading="packageModal.saving" destroy-on-close @ok="savePackage">
       <a-form :model="packageForm" layout="vertical">
         <a-form-item label="套餐名称" required><a-input v-model:value="packageForm.name" data-testid="package-name" /></a-form-item>
@@ -105,6 +119,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 集成配置弹窗：按分类（storage/mq/elasticsearch）动态切换 Provider 选项与连接参数字段，保存时序列化为 configJson -->
     <a-modal v-model:open="integrationModal.open" :title="integrationModal.id ? '编辑集成配置' : '新增集成配置'" :confirm-loading="integrationModal.saving" :width="620" destroy-on-close @ok="saveIntegration">
       <a-form :model="integrationForm" layout="vertical">
         <a-form-item label="配置名称" required><a-input v-model:value="integrationForm.name" data-testid="integration-name" /></a-form-item>
@@ -169,7 +184,7 @@ import {
 import { getMenuTree } from '../../../api/system';
 import { formatTime } from '../../../utils/format';
 
-// 方法说明：toTreeOptions —— 转树选项列表
+// 递归将后端菜单树转换为 a-tree-select 需要的 { value,title,children } 结构
 function toTreeOptions(nodes) {
   return (nodes || []).map((item) => ({
     value: item.id,
@@ -178,23 +193,26 @@ function toTreeOptions(nodes) {
   }));
 }
 
-// 响应式状态/监听：activeKey（激活状态密钥）
+// 当前激活的标签页 key：tenant（租户）/package（套餐）/plugin（插件）/integration（集成配置）
 const activeKey = ref('tenant');
-// 响应式状态/监听：loading（加载状态）
+// 租户与集成列表加载中标志，用于对应表格 loading
 const loading = ref(false);
+// 启用/禁用状态下拉选项，供租户、套餐、集成配置表单与筛选共用
 const statusOptions = [{ value: 1, label: '启用' }, { value: 0, label: '禁用' }];
+// 集成配置分类选项：对象存储、消息队列、Elasticsearch 日志
 const categoryOptions = [
   { value: 'storage', label: '对象存储' },
   { value: 'mq', label: '消息队列' },
   { value: 'elasticsearch', label: 'Elasticsearch 日志' },
 ];
-// 方法说明：categoryLabel —— 分类标签
+// 将集成分类编码翻译为中文标签，未匹配到时回退显示原值
 const categoryLabel = (value) => categoryOptions.find((x) => x.value === value)?.label || value;
 
-// 响应式状态/监听：tenants（租户）
+// 租户列表数据（一次拉取最多 100 条）
 const tenants = ref([]);
-// 响应式状态/监听：tenantQuery（租户查询）
+// 租户查询条件：keyword 匹配租户名称/编码
 const tenantQuery = reactive({ keyword: '' });
+// 租户表格列定义：名称、编码、套餐、状态、到期时间、备注、操作
 const tenantColumns = [
   { title: '租户名称', dataIndex: 'name', key: 'name' },
   { title: '编码', dataIndex: 'code', key: 'code', width: 130 },
@@ -204,8 +222,9 @@ const tenantColumns = [
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
   { title: '操作', key: 'actions', width: 130 },
 ];
-// 响应式状态/监听：packages（套餐）
+// 租户套餐列表数据，同时作为租户弹窗中套餐下拉的选项来源
 const packages = ref([]);
+// 套餐表格列定义：名称、编码、说明、状态、操作
 const packageColumns = [
   { title: '套餐名称', dataIndex: 'name', key: 'name' },
   { title: '编码', dataIndex: 'code', key: 'code', width: 130 },
@@ -213,8 +232,9 @@ const packageColumns = [
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
   { title: '操作', key: 'actions', width: 130 },
 ];
-// 响应式状态/监听：plugins（插件）
+// 系统插件列表数据，包含插件编码、名称、版本、说明与启用状态
 const plugins = ref([]);
+// 插件表格列定义：编码、名称、版本、说明、启用开关
 const pluginColumns = [
   { title: '插件编码', dataIndex: 'code', key: 'code', width: 160 },
   { title: '名称', dataIndex: 'name', key: 'name', width: 150 },
@@ -222,10 +242,11 @@ const pluginColumns = [
   { title: '说明', dataIndex: 'description', key: 'description', ellipsis: true },
   { title: '启用', dataIndex: 'enabled', key: 'enabled', width: 90 },
 ];
-// 响应式状态/监听：integrations（集成）
+// 集成配置列表数据（对象存储/消息队列/Elasticsearch 等外部系统连接配置）
 const integrations = ref([]);
-// 响应式状态/监听：integrationQuery（集成查询）
+// 集成配置筛选条件：keyword 匹配名称/Provider，category 按分类过滤
 const integrationQuery = reactive({ keyword: '', category: undefined });
+// 集成配置表格列定义：名称、分类、Provider、状态、备注、操作
 const integrationColumns = [
   { title: '配置名称', dataIndex: 'name', key: 'name' },
   { title: '分类', dataIndex: 'category', key: 'category', width: 130 },
@@ -235,33 +256,33 @@ const integrationColumns = [
   { title: '操作', key: 'actions', width: 130 },
 ];
 
-// 响应式状态/监听：tenantModal（租户弹窗状态）
+// 租户弹窗状态：open 显隐、saving 提交 loading、id 为空表示新增、有值表示编辑对应租户
 const tenantModal = reactive({ open: false, saving: false, id: null });
-// 响应式状态/监听：tenantForm（租户表单数据）
+// 租户表单数据：name 名称、code 编码、packageId 关联套餐、status 状态、remark 备注
 const tenantForm = reactive({ name: '', code: '', packageId: null, status: 1, remark: '' });
-// 响应式状态/监听：packageModal（套餐弹窗状态）
+// 套餐弹窗状态：open 显隐、saving 提交 loading、id 为空新增、有值编辑
 const packageModal = reactive({ open: false, saving: false, id: null });
-// 响应式状态/监听：packageForm（套餐表单数据）
+// 套餐表单数据：name 名称、code 编码、description 说明、menuIds 授权菜单 id 数组、status 状态
 const packageForm = reactive({ name: '', code: '', description: '', menuIds: [], status: 1 });
-// 响应式状态/监听：menuTreeData（菜单树数据）
+// 套餐授权菜单树选项数据，由后端菜单树递归转换得到
 const menuTreeData = ref([]);
-// 方法说明：loadMenuTree —— 加载菜单树
+// 加载后端菜单树并转为 TreeSelect 结构；失败时置空避免弹窗报错
 async function loadMenuTree() {
   try { menuTreeData.value = toTreeOptions(await getMenuTree()); } catch { menuTreeData.value = []; }
 }
-// 响应式状态/监听：integrationModal（集成弹窗状态）
+// 集成配置弹窗状态：open 显隐、saving 提交 loading、id 为空新增、有值编辑
 const integrationModal = reactive({ open: false, saving: false, id: null });
-// 方法说明：emptyIntegrationForm —— empty 集成表单数据
+// 返回集成配置表单默认值：分分类预设默认连接参数（本地存储、RabbitMQ 默认 guest、ES 本地地址与默认索引）
 const emptyIntegrationForm = () => ({
   name: '', category: 'storage', provider: 'local', status: 1, remark: '',
   endpoint: '', accessKey: '', secretKey: '', bucket: 'lunarxanadu', useSsl: false,
   mqHost: 'localhost', mqPort: 5672, mqUserName: 'guest', mqPassword: 'guest', mqVirtualHost: '/', mqExchange: 'lunarxanadu.events', mqQueue: 'lunarxanadu.events',
   esUrl: 'http://localhost:9200', esIndex: 'lunarxanadu-logs', esUserName: '', esPassword: '', esApiKey: '',
 });
-// 响应式状态/监听：integrationForm（集成表单数据）
+// 集成配置表单数据，包含三类配置的全部字段，由 emptyIntegrationForm 初始化
 const integrationForm = reactive(emptyIntegrationForm());
 
-// 方法说明：loadTenants —— 加载租户
+// 加载租户列表（单次最多 100 条），按关键字过滤并回填表格
 async function loadTenants() {
   loading.value = true;
   try {
@@ -269,15 +290,15 @@ async function loadTenants() {
     tenants.value = data.items || [];
   } catch {} finally { loading.value = false; }
 }
-// 方法说明：loadPackages —— 加载套餐
+// 加载全部租户套餐，失败时置空列表（同时影响套餐表格与租户弹窗下拉）
 async function loadPackages() {
   try { packages.value = (await getTenantPackages()) || []; } catch { packages.value = []; }
 }
-// 方法说明：loadPlugins —— 加载插件
+// 加载系统插件列表（接口返回分页结构时取 items），失败时置空
 async function loadPlugins() {
   try { plugins.value = (await getPlugins())?.items || []; } catch { plugins.value = []; }
 }
-// 方法说明：loadIntegrations —— 加载集成
+// 加载集成配置列表（单次最多 100 条），按关键字与分类过滤
 async function loadIntegrations() {
   loading.value = true;
   try {
@@ -286,13 +307,13 @@ async function loadIntegrations() {
   } catch {} finally { loading.value = false; }
 }
 
-// 方法说明：openTenant —— 打开租户
+// 打开租户弹窗：传入行记录为编辑并回填字段，不传为新增并重置为空表单
 function openTenant(record) {
   tenantModal.id = record?.id || null;
   Object.assign(tenantForm, record ? { name: record.name, code: record.code, packageId: record.packageId, status: record.status, remark: record.remark || '' } : { name: '', code: '', packageId: null, status: 1, remark: '' });
   tenantModal.open = true;
 }
-// 方法说明：saveTenant —— 保存租户
+// 保存租户：校验名称/编码非空，根据是否有 id 判断调用新增或更新接口，成功后关闭弹窗并刷新租户列表
 async function saveTenant() {
   if (!tenantForm.name.trim() || !tenantForm.code.trim()) { message.warning('请填写租户名称和编码'); return; }
   tenantModal.saving = true;
@@ -301,17 +322,17 @@ async function saveTenant() {
     message.success('保存成功'); tenantModal.open = false; loadTenants();
   } catch {} finally { tenantModal.saving = false; }
 }
-// 方法说明：removeTenant —— 移除租户
+// 删除租户：确认后调用删除接口并刷新租户列表
 function removeTenant(record) {
   Modal.confirm({ title: `确认删除租户「${record.name}」？`, okType: 'danger', onOk: async () => { await deleteTenant(record.id); message.success('删除成功'); loadTenants(); } });
 }
-// 方法说明：openPackage —— 打开套餐
+// 打开套餐弹窗：传入记录时回填名称、编码、说明、授权菜单与状态，否则重置为空表单
 function openPackage(record) {
   packageModal.id = record?.id || null;
   Object.assign(packageForm, record ? { name: record.name, code: record.code, description: record.description || '', menuIds: record.menuIds || [], status: record.status } : { name: '', code: '', description: '', menuIds: [], status: 1 });
   packageModal.open = true;
 }
-// 方法说明：savePackage —— 保存套餐
+// 保存套餐：校验名称/编码后按 id 判断新增或更新，成功后刷新套餐列表
 async function savePackage() {
   if (!packageForm.name.trim() || !packageForm.code.trim()) { message.warning('请填写套餐名称和编码'); return; }
   packageModal.saving = true;
@@ -320,15 +341,15 @@ async function savePackage() {
     message.success('保存成功'); packageModal.open = false; loadPackages();
   } catch {} finally { packageModal.saving = false; }
 }
-// 方法说明：removePackage —— 移除套餐
+// 删除套餐：确认后调用删除接口并刷新套餐列表
 function removePackage(record) {
   Modal.confirm({ title: `确认删除套餐「${record.name}」？`, okType: 'danger', onOk: async () => { await deleteTenantPackage(record.id); message.success('删除成功'); loadPackages(); } });
 }
-// 方法说明：handleTogglePlugin —— 处理切换插件
+// 切换插件启用/停用开关：调用后端 togglePlugin，成功后才更新本地行状态，失败时开关保持原值
 async function handleTogglePlugin(record, checked) {
   try { await togglePlugin(record.id, checked); record.enabled = checked; message.success('操作成功'); } catch {}
 }
-// 方法说明：openIntegration —— 打开集成
+// 打开集成配置弹窗：先重置为默认表单；编辑时解析 configJson 并按 category 把对应字段回填到表单
 function openIntegration(record) {
   integrationModal.id = record?.id || null;
   Object.assign(integrationForm, emptyIntegrationForm());
@@ -336,18 +357,21 @@ function openIntegration(record) {
     Object.assign(integrationForm, { name: record.name, category: record.category, provider: record.provider, status: record.status, remark: record.remark || '' });
     try {
       const cfg = JSON.parse(record.configJson || '{}');
+      // 对象存储配置：endpoint/accessKey/secretKey/bucket/useSsl
       if (record.category === 'storage') {
         Object.assign(integrationForm, { endpoint: cfg.endpoint || '', accessKey: cfg.accessKey || '', secretKey: cfg.secretKey || '', bucket: cfg.bucket || 'lunarxanadu', useSsl: !!cfg.useSsl });
       } else if (record.category === 'mq') {
+        // 消息队列配置：host/port/userName/password/virtualHost/exchange/queue
         Object.assign(integrationForm, { mqHost: cfg.host || 'localhost', mqPort: Number(cfg.port) || 5672, mqUserName: cfg.userName || 'guest', mqPassword: cfg.password || '', mqVirtualHost: cfg.virtualHost || '/', mqExchange: cfg.exchange || 'lunarxanadu.events', mqQueue: cfg.queue || 'lunarxanadu.events' });
       } else {
+        // Elasticsearch 配置：url/index/userName/password/apiKey
         Object.assign(integrationForm, { esUrl: cfg.url || 'http://localhost:9200', esIndex: cfg.index || 'lunarxanadu-logs', esUserName: cfg.userName || '', esPassword: cfg.password || '', esApiKey: cfg.apiKey || '' });
       }
     } catch {}
   }
   integrationModal.open = true;
 }
-// 方法说明：buildIntegrationConfigJson —— 构建集成配置 json
+// 根据当前分类把表单字段序列化为后端存储的 configJson 字符串（不同分类字段结构不同）
 function buildIntegrationConfigJson() {
   if (integrationForm.category === 'storage') {
     return JSON.stringify({
@@ -367,7 +391,7 @@ function buildIntegrationConfigJson() {
     userName: integrationForm.esUserName, password: integrationForm.esPassword, apiKey: integrationForm.esApiKey,
   });
 }
-// 方法说明：saveIntegration —— 保存集成
+// 保存集成配置：校验名称与 Provider 后组装 payload（含序列化后的 configJson），按 id 新增或更新并刷新列表
 async function saveIntegration() {
   if (!integrationForm.name.trim() || !integrationForm.provider.trim()) { message.warning('请填写配置名称和 Provider'); return; }
   integrationModal.saving = true;
@@ -384,11 +408,12 @@ async function saveIntegration() {
     message.success('保存成功'); integrationModal.open = false; loadIntegrations();
   } catch {} finally { integrationModal.saving = false; }
 }
-// 方法说明：removeIntegration —— 移除集成
+// 删除集成配置：确认后调用删除接口并刷新集成列表
 function removeIntegration(record) {
   Modal.confirm({ title: `确认删除配置「${record.name}」？`, okType: 'danger', onOk: async () => { await deleteIntegration(record.id); message.success('删除成功'); loadIntegrations(); } });
 }
 
+// 页面挂载时并行加载四个标签页的数据与套餐授权菜单树
 onMounted(async () => {
   await Promise.all([loadTenants(), loadPackages(), loadPlugins(), loadIntegrations(), loadMenuTree()]);
 });

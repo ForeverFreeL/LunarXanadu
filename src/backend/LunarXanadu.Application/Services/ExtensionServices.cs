@@ -1,6 +1,8 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/ExtensionServices.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Application/Services/ExtensionServices.cs
+// 主要职责：平台扩展能力应用服务集合。包含 TenantService（多租户与租户套餐管理、独立库路径维护）、
+//           PluginService（内置插件目录同步与启停切换并联动运行时状态）、
+//           IntegrationConfigService（storage/mq/elasticsearch 集成配置的校验、分类内激活互斥与查询）。
 // ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Common;
@@ -10,14 +12,19 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services;
 
 /// <summary>
-/// TenantService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ExtensionServices.cs）
+/// 多租户与租户套餐管理服务：负责租户的分页/详情/创建/更新/软删除、租户编码唯一性校验、
+/// 独立数据库路径（DbPath）的设置与清空，以及租户套餐的列表、创建、更新、删除和菜单编号集合的
+/// 序列化/反序列化。租户或套餐变更后会失效权限服务缓存，使租户状态与套餐菜单授权即时生效；
+/// 套餐仍被未删除租户引用时禁止删除。软删除租户不会删除其独立数据库文件。
 /// </summary>
 public class TenantService
 {
+    /// <summary>SqlSugar 数据库客户端：读写租户表 SysTenant、租户套餐表 SysTenantPackage。</summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>权限服务：租户/套餐变更后调用 InvalidateAllAsync 清理全量权限缓存，保证新的租户状态与套餐菜单即时生效。</summary>
     private readonly PermissionService _permissionService;
     /// <summary>
-    /// 构造函数：初始化 TenantService 实例及其依赖
+    /// 注入数据库客户端与权限服务，供租户及套餐的持久化与权限缓存失效使用。
     /// </summary>
     public TenantService(ISqlSugarClient db, PermissionService permissionService)
     {
@@ -26,7 +33,10 @@ public class TenantService
     }
 
     /// <summary>
-    /// 分页查询（TenantService.GetPageAsync）
+    /// 分页查询未删除租户，按主键倒序返回租户 DTO 列表：支持按启用状态筛选，
+    /// 关键字模糊匹配租户名称、编码或备注；结果会批量补全关联套餐名称，
+    /// 并以 DbPath 是否非空计算 IndependentDatabase 标记与数据库路径。
+    /// 分页使用查询对象归一化后的页码和页大小。
     /// </summary>
     public async Task<PageResult<TenantDto>> GetPageAsync(TenantQuery q)
     {
@@ -36,6 +46,7 @@ public class TenantService
             .WhereIF(q.Status.HasValue, x => x.Status == q.Status!.Value)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x => x.Name.Contains(keyword!) || x.Code.Contains(keyword!) || (x.Remark != null && x.Remark.Contains(keyword!)))
             .OrderBy(x => x.Id, OrderByType.Desc).ToPageListAsync(q.NormalizedPageIndex, q.NormalizedPageSize, total);
+        // 先收集当前页涉及的套餐 Id 再一次性查询，避免逐行访问数据库造成 N+1 查询。
         var pkgIds = list.Where(x => x.PackageId.HasValue).Select(x => x.PackageId!.Value).Distinct().ToList();
         var pkgs = pkgIds.Count == 0 ? [] : await _db.Queryable<SysTenantPackage>().Where(x => pkgIds.Contains(x.Id)).ToListAsync();
         return new PageResult<TenantDto>
@@ -45,6 +56,7 @@ public class TenantService
                 Id = x.Id, Name = x.Name, Code = x.Code, PackageId = x.PackageId,
                 PackageName = pkgs.FirstOrDefault(p => p.Id == x.PackageId)?.Name,
                 Status = x.Status, ExpireTime = x.ExpireTime, Remark = x.Remark,
+                // 租户存在 DbPath 即视为已启用独立 SQLite 库，供前端展示与判断是否可再次初始化。
                 IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath), DatabasePath = x.DbPath,
                 CreateBy = x.CreateBy, CreateTime = x.CreateTime
             }).ToList(),
@@ -53,19 +65,24 @@ public class TenantService
     }
 
     /// <summary>
-    /// 创建租户（TenantService.CreateTenantAsync）
+    /// 创建租户：去除名称/编码/备注两端空白，先校验未删除租户中编码唯一，再写入 SysTenant 并返回新主键。
+    /// 新建租户初始 DbPath 为空，即默认使用共享库，独立库需另行初始化；创建成功后失效全量权限缓存。
+    /// 编码重复时抛出业务异常。
     /// </summary>
     public async Task<long> CreateTenantAsync(SaveTenantRequest r, string account)
     {
         var code = r.Code.Trim();
         if (await _db.Queryable<SysTenant>().AnyAsync(x => !x.IsDeleted && x.Code == code)) throw new BusinessException("租户编码已存在");
         var id = await _db.Insertable(new SysTenant { Name = r.Name.Trim(), Code = code, PackageId = r.PackageId, Status = r.Status, ExpireTime = r.ExpireTime, Remark = r.Remark?.Trim(), CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
+        // 租户集合变化会影响权限/租户缓存，统一失效全部权限缓存以立即生效。
         await _permissionService.InvalidateAllAsync();
         return id;
     }
 
     /// <summary>
-    /// 更新租户（TenantService.UpdateTenantAsync）
+    /// 更新租户：按主键查找未删除租户（不存在抛 404），在排除自身的前提下校验租户编码全局唯一，
+    /// 更新名称、编码、关联套餐、状态、到期时间、备注及修改人/修改时间，成功后失效全量权限缓存。
+    /// 不修改 DbPath，独立数据库配置由 SetIndependentDatabaseAsync 单独维护。
     /// </summary>
     public async Task UpdateTenantAsync(long id, SaveTenantRequest r, string account)
     {
@@ -78,7 +95,8 @@ public class TenantService
     }
 
     /// <summary>
-    /// 删除租户（TenantService.DeleteTenantAsync）
+    /// 软删除租户：按主键将未删除租户标记 IsDeleted 并记录操作人/时间，随后失效全量权限缓存。
+    /// 仅做逻辑删除，不删除该租户关联的独立数据库文件，便于审计或恢复；若租户不存在则条件更新影响 0 行且不报错。
     /// </summary>
     public async Task DeleteTenantAsync(long id, string account)
     {
@@ -87,7 +105,8 @@ public class TenantService
     }
 
     /// <summary>
-    /// 获取（TenantService.GetAsync）
+    /// 按主键查询单个未删除租户详情：不存在时抛出 404 业务异常；若绑定套餐则额外查询套餐名称，
+    /// 返回包含独立数据库标记（DbPath 非空）与路径的完整租户 DTO。供后台编辑回显及独立库初始化前校验使用。
     /// </summary>
     public async Task<TenantDto> GetAsync(long id)
     {
@@ -105,7 +124,9 @@ public class TenantService
     }
 
     /// <summary>
-    /// 设置 Independent 数据库（TenantService.SetIndependentDatabaseAsync）
+    /// 设置或清空租户独立数据库路径：查找未删除租户（不存在抛 404），把 DbPath 更新为传入的相对路径
+    /// （传 null 或空表示关闭独立库、后续登录回退共享库）并写入操作人与更新时间。
+    /// 只更新租户表配置，不创建/删除磁盘数据库文件，也不主动清理权限缓存。
     /// </summary>
     public async Task SetIndependentDatabaseAsync(long id, string? databasePath, string account)
     {
@@ -117,14 +138,16 @@ public class TenantService
     }
 
     /// <summary>
-    /// 获取套餐（TenantService.GetPackagesAsync）
+    /// 查询全部未删除租户套餐并按主键升序返回 DTO 列表，供租户绑定套餐时选择。
+    /// 套餐的 MenuIds 以逗号分隔字符串存储，此处解析为去重后的正整数列表返回。
     /// </summary>
     public async Task<List<TenantPackageDto>> GetPackagesAsync()
         => (await _db.Queryable<SysTenantPackage>().Where(x => !x.IsDeleted).OrderBy(x => x.Id).ToListAsync())
             .Select(x => new TenantPackageDto { Id = x.Id, Name = x.Name, Code = x.Code, Description = x.Description, MenuIds = ParseMenuIds(x.MenuIds), Status = x.Status, CreateTime = x.CreateTime }).ToList();
 
     /// <summary>
-    /// 创建套餐（TenantService.CreatePackageAsync）
+    /// 创建租户套餐：校验未删除套餐中编码唯一，规范化名称/描述并将菜单编号集合去重、过滤非正数后
+    /// 序列化为逗号分隔字符串保存，返回新套餐主键。创建成功后失效全量权限缓存，使绑定该套餐的租户菜单权限重新计算。
     /// </summary>
     public async Task<long> CreatePackageAsync(SaveTenantPackageRequest r, string account)
     {
@@ -136,7 +159,9 @@ public class TenantService
     }
 
     /// <summary>
-    /// 更新套餐（TenantService.UpdatePackageAsync）
+    /// 更新租户套餐：查找未删除套餐（不存在抛 404），排除自身后校验套餐编码唯一，
+    /// 更新名称、编码、描述、菜单编号集合、状态及修改审计字段；随后失效全量权限缓存，
+    /// 让使用该套餐的租户立即按新菜单集合计算授权。
     /// </summary>
     public async Task UpdatePackageAsync(long id, SaveTenantPackageRequest r, string account)
     {
@@ -149,19 +174,22 @@ public class TenantService
     }
 
     /// <summary>
-    /// Serialize 菜单编号列表（TenantService.SerializeMenuIds）
+    /// 将菜单编号集合序列化为逗号分隔字符串：空集合安全返回空串，并过滤非正数、去重，
+    /// 避免无效菜单编号和重复项写入套餐记录。
     /// </summary>
     private static string SerializeMenuIds(IEnumerable<long>? ids)
         => string.Join(',', (ids ?? []).Where(x => x > 0).Distinct());
 
     /// <summary>
-    /// 解析菜单编号列表（TenantService.ParseMenuIds）
+    /// 将套餐中逗号分隔的菜单编号字符串解析为编号列表：空值返回空列表，
+    /// 忽略空项、非数字项和非正数，容忍历史脏数据而不抛异常。
     /// </summary>
     private static List<long> ParseMenuIds(string? value)
         => string.IsNullOrWhiteSpace(value) ? [] : value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => long.TryParse(x, out var id) ? id : 0).Where(x => x > 0).ToList();
 
     /// <summary>
-    /// 删除套餐（TenantService.DeletePackageAsync）
+    /// 软删除租户套餐：先检查是否仍有未删除租户引用该套餐，存在引用则拒绝删除并抛出业务异常；
+    /// 否则标记套餐 IsDeleted 并记录操作人/时间，最后失效全量权限缓存。
     /// </summary>
     public async Task DeletePackageAsync(long id, string account)
     {
@@ -172,12 +200,15 @@ public class TenantService
 }
 
 /// <summary>
-/// PluginService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ExtensionServices.cs）
+/// 系统插件管理服务：内置插件目录（实时通信、定时任务、邮件、IP 归属地、备份、微信、支付宝、MQTT、
+/// 打印模板、金蝶 K3Cloud、ReZero 报表、数据大屏）的幂等同步、列表查询与启停切换。
+/// 列表查询前自动把缺失的内置插件定义及其初始版本记录补齐到数据库；启停切换会更新数据库并
+/// 同步通知 <see cref="PluginRuntimeService"/> 修改内存/运行时状态，使依赖插件的功能即时生效或下线。
 /// </summary>
 public class PluginService
 {
     /// <summary>
-    /// 只读（PluginService.readonly）
+    /// 内置插件清单：编码、名称、版本和说明，作为 SyncAsync 幂等补齐 SysPlugin 与初始 SysPluginVersion 记录的唯一来源。
     /// </summary>
     private static readonly (string Code, string Name, string Version, string Description)[] BuiltIns =
     [
@@ -194,10 +225,12 @@ public class PluginService
         ("rezero", "ReZero 报表", "4.5.0", "ReZero 报表集成与内置报表示例"),
         ("screen", "数据大屏", "4.5.0", "内置数据大屏与 GoView 嵌入")
     ];
+    /// <summary>SqlSugar 数据库客户端：读写插件主表 SysPlugin 与插件版本表 SysPluginVersion。</summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>插件运行时服务：启停切换持久化后同步更新运行时内存状态，控制插件相关路由/能力是否可用。</summary>
     private readonly PluginRuntimeService _pluginRuntime;
     /// <summary>
-    /// 构造函数：初始化 PluginService 实例及其依赖
+    /// 注入数据库客户端与插件运行时服务，供内置插件同步、列表查询和状态切换使用。
     /// </summary>
     public PluginService(ISqlSugarClient db, PluginRuntimeService pluginRuntime)
     {
@@ -206,12 +239,16 @@ public class PluginService
     }
 
     /// <summary>
-    /// 同步（PluginService.SyncAsync）
+    /// 幂等同步插件元数据：遍历内置插件清单，对数据库中尚不存在的 Code 新增一条默认启用的 SysPlugin 记录
+    /// （已存在的不更新名称/版本/启停状态，避免覆盖管理员配置或历史版本）；随后扫描所有未删除插件，
+    /// 若某插件没有任何未删除的版本记录，则补写一条 IsCurrent=true、变更日志为“内置插件初始版本”的初始版本。
+    /// 该操作无返回值，作为列表查询前的自动补齐步骤使用。
     /// </summary>
     public async Task SyncAsync()
     {
         foreach (var p in BuiltIns)
         {
+            // 仅补缺不覆盖：按插件编码判存在，保留用户对已存在插件的启停状态与后续升级信息。
             if (!await _db.Queryable<SysPlugin>().AnyAsync(x => x.Code == p.Code))
             {
                 await _db.Insertable(new SysPlugin { Code = p.Code, Name = p.Name, Version = p.Version, Description = p.Description, Enabled = true, CreateBy = "system", CreateTime = DateTime.Now }).ExecuteCommandAsync();
@@ -221,6 +258,7 @@ public class PluginService
         var plugins = await _db.Queryable<SysPlugin>().Where(x => !x.IsDeleted).ToListAsync();
         foreach (var plugin in plugins)
         {
+            // 每个插件至少保留一条当前版本记录，供插件详情/版本历史页面展示；已有任意版本记录则跳过以免产生重复初始版本。
             if (await _db.Queryable<SysPluginVersion>().AnyAsync(x => x.PluginCode == plugin.Code && !x.IsDeleted)) continue;
             await _db.Insertable(new SysPluginVersion
             {
@@ -235,7 +273,9 @@ public class PluginService
     }
 
     /// <summary>
-    /// 分页查询（PluginService.GetPageAsync）
+    /// 查询插件列表：先调用 SyncAsync 补齐内置插件与初始版本，再读取全部未删除插件并按主键升序
+    /// 映射为包含编码、名称、版本、描述和启停状态的 DTO。当前实现一次性返回全量数据，
+    /// 不分页（PageIndex 固定 1、PageSize 为总条数），忽略传入的分页参数。
     /// </summary>
     public async Task<PageResult<PluginDto>> GetPageAsync(PluginQuery q)
     {
@@ -249,7 +289,8 @@ public class PluginService
     }
 
     /// <summary>
-    /// 切换（PluginService.ToggleAsync）
+    /// 切换指定插件的启用状态：按主键查找未删除插件（不存在抛 404），更新 Enabled 字段及修改人/时间并落库，
+    /// 随后调用 <see cref="PluginRuntimeService.SetEnabled"/> 同步运行时状态，使插件启停对依赖功能即时生效。
     /// </summary>
     public async Task ToggleAsync(long id, bool enabled, string account)
     {
@@ -261,19 +302,26 @@ public class PluginService
 }
 
 /// <summary>
-/// IntegrationConfigService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/ExtensionServices.cs）
+/// 集成配置管理服务：维护 storage（文件存储）、mq（RabbitMQ 消息队列）、elasticsearch（全文检索）
+/// 三类外部集成的配置记录，提供分页查询、按分类读取激活配置以及创建/更新/软删除能力。
+/// 配置内容以 JSON 文本保存；写入前校验分类白名单与 JSON 合法性；同一分类下状态为启用的配置互斥，
+/// 启用新配置时会自动停用同分类其他启用项，供各集成适配器按分类动态解析当前生效参数。
 /// </summary>
 public class IntegrationConfigService
 {
+    /// <summary>允许的集成配置分类白名单（忽略大小写）：storage、mq、elasticsearch。</summary>
     private static readonly HashSet<string> Categories = new(StringComparer.OrdinalIgnoreCase) { "storage", "mq", "elasticsearch" };
+    /// <summary>SqlSugar 数据库客户端：读写集成配置表 SysIntegrationConfig。</summary>
     private readonly ISqlSugarClient _db;
     /// <summary>
-    /// 构造函数：初始化 IntegrationConfigService 实例及其依赖
+    /// 注入数据库客户端，供集成配置的分页、激活查询、创建、更新和软删除使用。
     /// </summary>
     public IntegrationConfigService(ISqlSugarClient db) => _db = db;
 
     /// <summary>
-    /// 分页查询（IntegrationConfigService.GetPageAsync）
+    /// 分页查询未删除的集成配置，按主键倒序返回 DTO：支持按状态（0 停用、1 启用）筛选，
+    /// 按分类精确匹配（去首尾空白、数据库内为小写存储），关键字模糊匹配名称、提供方或备注。
+    /// 返回内容包含 ConfigJson 原文与创建审计信息，分页使用查询对象归一化后的页码和页大小。
     /// </summary>
     public async Task<PageResult<IntegrationDto>> GetPageAsync(IntegrationQuery q)
     {
@@ -289,7 +337,9 @@ public class IntegrationConfigService
     }
 
     /// <summary>
-    /// 获取激活状态（IntegrationConfigService.GetActiveAsync）
+    /// 获取指定分类当前激活（Status=1）的集成配置：按未删除、状态启用、分类精确匹配查询，
+    /// 若存在多条则按主键倒序取最新一条（正常情况下创建/更新逻辑保证分类内启用互斥）。
+    /// 无匹配时返回 null，供存储、RabbitMQ、Elasticsearch 适配器在运行期解析动态配置。
     /// </summary>
     public async Task<IntegrationDto?> GetActiveAsync(string category)
     {
@@ -301,7 +351,10 @@ public class IntegrationConfigService
     }
 
     /// <summary>
-    /// 创建（IntegrationConfigService.CreateAsync）
+    /// 创建集成配置记录并返回新主键：先校验分类合法且 ConfigJson 可解析；
+    /// 分类去空白并转小写后保存，名称/提供方/备注去空白。若新配置状态为启用（1），
+    /// 先把同分类其他未删除且启用的配置批量置为停用（0），以保证每个分类同时只有一个激活配置。
+    /// 两步写操作当前不在显式事务中。
     /// </summary>
     public async Task<long> CreateAsync(SaveIntegrationRequest r, string account)
     {
@@ -309,6 +362,7 @@ public class IntegrationConfigService
         var category = r.Category.Trim().ToLowerInvariant();
         if (r.Status == 1)
         {
+            // 分类内激活互斥：先停用同分类所有当前启用项，再插入新的启用配置。
             await _db.Updateable<SysIntegrationConfig>().SetColumns(x => new SysIntegrationConfig { Status = 0 }).Where(x => !x.IsDeleted && x.Status == 1 && x.Category == category).ExecuteCommandAsync();
         }
 
@@ -316,7 +370,9 @@ public class IntegrationConfigService
     }
 
     /// <summary>
-    /// 更新（IntegrationConfigService.UpdateAsync）
+    /// 更新集成配置：校验请求后查找未删除配置（不存在抛 404），规范化分类并更新名称、分类、提供方、
+    /// 配置 JSON、状态、备注及修改审计字段。若更新后状态为启用，会先把同分类下除自身外的其他启用配置
+    /// 置为停用，确保分类内启用互斥；修改配置 JSON 后下游适配器按签名变化自动重连或重建提供方。
     /// </summary>
     public async Task UpdateAsync(long id, SaveIntegrationRequest r, string account)
     {
@@ -325,6 +381,7 @@ public class IntegrationConfigService
         var category = r.Category.Trim().ToLowerInvariant();
         if (r.Status == 1)
         {
+            // 排除当前正在编辑的记录本身（x.Id != id），避免把本次要启用的配置又置为停用。
             await _db.Updateable<SysIntegrationConfig>().SetColumns(x => new SysIntegrationConfig { Status = 0 }).Where(x => !x.IsDeleted && x.Id != id && x.Status == 1 && x.Category == category).ExecuteCommandAsync();
         }
 
@@ -333,13 +390,15 @@ public class IntegrationConfigService
     }
 
     /// <summary>
-    /// 删除（IntegrationConfigService.DeleteAsync）
+    /// 软删除集成配置：将指定未删除记录的 IsDeleted 置为 true 并记录操作人与更新时间；
+    /// 删除后适配器调用 GetActiveAsync 将不再解析到该配置，并因配置签名变化重建连接。记录不存在时不报错。
     /// </summary>
     public async Task DeleteAsync(long id, string account)
         => await _db.Updateable<SysIntegrationConfig>().SetColumns(x => new SysIntegrationConfig { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
 
     /// <summary>
-    /// 校验（IntegrationConfigService.Validate）
+    /// 校验保存集成配置请求的业务约束：分类去空白后必须在 storage/mq/elasticsearch 白名单内（忽略大小写），
+    /// 且 ConfigJson 必须能被 System.Text.Json 成功解析；任一不满足时抛出业务异常，阻止脏配置落库。
     /// </summary>
     private static void Validate(SaveIntegrationRequest r)
     {
@@ -349,7 +408,8 @@ public class IntegrationConfigService
     }
 
     /// <summary>
-    /// 转换为 DTO（IntegrationConfigService.ToDto）
+    /// 将集成配置实体映射为 DTO，携带配置主键、名称、分类、提供方、原始 ConfigJson、状态、备注与创建审计字段，
+    /// 供管理页面展示和下游适配器读取连接参数。
     /// </summary>
     private static IntegrationDto ToDto(SysIntegrationConfig x) => new()
     {

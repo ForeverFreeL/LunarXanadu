@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/plugin-market/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 插件市场与外部插件包安装页（src/LunarXanadu.Frontend/src/views/system/plugin-market/index.vue）
+  对应后端：Ecosystem API 的插件市场接口（市场列表、版本历史、安装、升级、卸载）与 /system/plugin-packages/install 外部插件包安装接口
+  核心流程：按名称/编码与分类分页浏览插件市场，展示最新版本/已安装版本及未安装/可升级/已安装状态；
+           支持安装、升级、卸载（二次确认）、查看版本历史弹窗；下方可选择 ZIP 插件包（plugin.json + DLL）转 Base64 上传安装并展示安装结果。
 -->
 <template>
   <div data-testid="plugin-market-page">
+  <!-- 页面内容：插件市场表格、外部插件包安装区与版本历史弹窗 -->
     <a-card class="page-card" :bordered="false">
+      <!-- 插件市场查询栏：名称/编码关键字与分类筛选，支持刷新列表 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -32,6 +36,7 @@
         </div>
       </div>
 
+      <!-- 插件市场分页表格：展示插件名称与编码、分类、作者、描述、版本状态（未安装/可升级/已安装）及操作列 -->
       <a-table
         row-key="code"
         :columns="columns"
@@ -97,9 +102,11 @@
       </a-table>
     </a-card>
 
+    <!-- 外部插件包安装区：选择本地 ZIP 插件包上传安装，由后端真实加载程序集并提供调用入口 -->
     <a-card class="page-card" :bordered="false" title="外部插件包（ZIP：plugin.json + DLL）">
       <div class="toolbar">
         <div class="toolbar-left">
+          <!-- 本地 ZIP 文件选择器：仅接受 .zip，选中后在浏览器端读取为 Base64 供上传 -->
           <input type="file" accept=".zip" data-testid="plugin-package-file" @change="onPackageFile" />
           <a-button
             v-if="can('system:plugin:update')"
@@ -116,6 +123,7 @@
       <a-alert v-if="packageMessage" type="success" show-icon :message="packageMessage" style="margin-top: 12px" data-testid="plugin-package-result" />
     </a-card>
 
+    <!-- 版本历史弹窗：展示指定插件的全部版本、更新说明、当前版本标记与创建信息 -->
     <a-modal
       v-model:open="versions.open"
       :title="`版本历史：${versions.plugin?.name || ''}`"
@@ -144,7 +152,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：插件市场浏览、安装/升级/卸载、版本历史与 ZIP 插件包上传 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -160,16 +168,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制安装/升级/卸载按钮显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 插件市场列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页插件市场列表数据，由 loadData 按分页与筛选条件获取
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 市场筛选条件：keyword 模糊匹配插件名称/编码，category 为插件分类
 const query = reactive({ keyword: '', category: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -177,6 +185,7 @@ const pagination = reactive({
   showSizeChanger: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 插件分类选项：协同办公、第三方集成、企业集成、数据报表、消息集成与数据可视化
 const categoryOptions = [
   { value: '协同办公', label: '协同办公' },
   { value: '第三方集成', label: '第三方集成' },
@@ -185,6 +194,7 @@ const categoryOptions = [
   { value: '消息集成', label: '消息集成' },
   { value: '数据可视化', label: '数据可视化' },
 ];
+// 插件列表列定义：插件名称与编码、分类、作者、描述、最新/已安装版本、安装状态与固定右侧操作列
 const columns = [
   { title: '插件', key: 'name', width: 200 },
   { title: '分类', key: 'category', width: 110 },
@@ -194,13 +204,13 @@ const columns = [
   { title: '状态', key: 'status', width: 90 },
   { title: '操作', key: 'actions', width: 230, fixed: 'right' },
 ];
-// 响应式状态/监听：packageBase64（套餐 Base64）
+// 所选 ZIP 插件包读取得到的 Base64 字符串（已去掉 DataURL 前缀），为空表示未选择或读取失败
 const packageBase64 = ref('');
-// 响应式状态/监听：packageInstalling（套餐 Installing）
+// 插件包上传安装中标记：控制“安装插件包”按钮 loading
 const packageInstalling = ref(false);
-// 响应式状态/监听：packageMessage（套餐消息）
+// 插件包安装成功后的结果提示文本（包含插件编码、版本与入口类型），安装失败时清空
 const packageMessage = ref('');
-// 方法说明：onPackageFile —— 事件套餐文件
+// 选择插件包文件：重置旧状态并用 FileReader 把 ZIP 读取为 DataURL，截取 base64 载荷部分保存
 function onPackageFile(event) {
   const file = event?.target?.files?.[0];
   packageBase64.value = '';
@@ -208,12 +218,13 @@ function onPackageFile(event) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
+    // FileReader 读取结果是 DataURL 格式（data:...;base64,xxxx），只保留逗号后的 Base64 内容
     const result = String(reader.result || '');
     packageBase64.value = result.includes(',') ? result.split(',')[1] : result;
   };
   reader.readAsDataURL(file);
 }
-// 方法说明：installPackage —— 安装套餐
+// 上传安装插件包：校验已读取到 Base64 后调用后端安装接口，成功后展示插件编码、版本与入口类型并刷新市场列表
 async function installPackage() {
   if (!packageBase64.value) {
     message.warning('请先选择插件包 ZIP 文件');
@@ -221,6 +232,7 @@ async function installPackage() {
   }
   packageInstalling.value = true;
   try {
+    // 将 Base64 插件包提交后端校验并真实加载程序集
     const data = await installPluginPackage({ packageBase64: packageBase64.value });
     packageMessage.value = `插件 ${data.code} v${data.version} 已安装并加载（入口：${data.entryType}）`;
     message.success('安装成功');
@@ -240,7 +252,7 @@ const versionColumns = [
   { title: '创建时间', key: 'createTime', width: 160 },
 ];
 
-// 方法说明：loadData —— 加载数据
+// 分页加载插件市场：携带页码、每页条数与筛选条件，空值转 undefined，异常由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
@@ -258,18 +270,18 @@ async function loadData() {
     loading.value = false;
   }
 }
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码与每页条数并重新加载插件列表
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按当前条件重新加载插件市场
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
-// 方法说明：handleInstall —— 处理安装
+// 安装插件：按插件编码调用安装接口，成功后提示并刷新列表以更新安装状态
 async function handleInstall(record) {
   try {
     await installPlugin(record.code);
@@ -279,7 +291,7 @@ async function handleInstall(record) {
     // 错误提示由拦截器处理。
   }
 }
-// 方法说明：handleUpgrade —— 处理 Upgrade
+// 升级插件：按插件编码调用升级接口到最新版本，成功后提示并刷新列表
 async function handleUpgrade(record) {
   try {
     await upgradePlugin(record.code);
@@ -289,7 +301,7 @@ async function handleUpgrade(record) {
     // 错误提示由拦截器处理。
   }
 }
-// 方法说明：handleUninstall —— 处理卸载
+// 卸载插件：二次确认后按插件编码调用卸载接口，成功后刷新市场列表
 function handleUninstall(record) {
   Modal.confirm({
     title: `确认卸载插件「${record.name}」？`,
@@ -307,9 +319,9 @@ function handleUninstall(record) {
     },
   });
 }
-// 响应式状态/监听：versions
+// 版本历史弹窗状态：open 控制显隐、loading 列表加载中、plugin 当前查看的插件、rows 历史版本记录
 const versions = reactive({ open: false, loading: false, plugin: null, rows: [] });
-// 方法说明：openVersions —— 打开 Versions
+// 打开版本历史弹窗：记录目标插件并清空旧列表，打开后请求该插件的全部历史版本
 async function openVersions(record) {
   versions.plugin = record;
   versions.rows = [];
@@ -324,6 +336,7 @@ async function openVersions(record) {
   }
 }
 
+// 页面挂载后加载第一页插件市场数据
 onMounted(loadData);
 </script>
 

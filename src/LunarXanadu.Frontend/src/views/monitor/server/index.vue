@@ -1,9 +1,12 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/monitor/server/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  服务器状态监控页（monitor/server/index.vue）
+  业务定位：展示后端进程所在服务器的实时运行指标，包括 CPU 使用率、工作集/私有/GC 堆内存、可用内存上限、
+  进程运行时长、线程数，以及主机名、进程 ID、操作系统、运行时、CPU 核心数、启动/服务器时间与各磁盘容量使用率。
+  交互流程：页面挂载后调用 getServerMonitor 获取快照，用户可点击“刷新”重新采样；运行时长按秒换算为天/时/分/秒展示。
 -->
 <template>
   <div data-testid="server-monitor">
+    <!-- 核心指标卡片区：CPU、内存、GC 堆与运行时长四项统计 -->
     <a-row :gutter="16">
       <a-col :xs="24" :sm="12" :lg="6">
         <a-card class="page-card" :bordered="false">
@@ -31,6 +34,7 @@
       </a-col>
     </a-row>
 
+    <!-- 服务器基础信息卡片：展示主机、运行时与进程时间等描述项，右上角刷新按钮 -->
     <a-card class="page-card" :bordered="false">
       <div class="toolbar">
         <div class="toolbar-left">
@@ -55,6 +59,7 @@
       </a-spin>
     </a-card>
 
+    <!-- 磁盘信息卡片：逐盘展示文件系统、总容量、可用空间与使用率进度条 -->
     <a-card class="page-card" title="磁盘信息" :bordered="false">
       <a-table
         row-key="name"
@@ -74,15 +79,14 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ReloadOutlined } from '@ant-design/icons-vue';
 import { getServerMonitor } from '../../../api/operations';
 import { formatTime } from '../../../utils/format';
 
-// 响应式状态/监听：loading（加载状态）
+// 服务器监控数据请求中的加载标记，驱动刷新按钮与描述区 Spin。
 const loading = ref(false);
-// 响应式状态/监听：monitor
+// 服务器监控快照：后端进程与主机信息、CPU/内存指标、线程数及磁盘列表。
 const monitor = reactive({
   machineName: '',
   osDescription: '',
@@ -100,6 +104,7 @@ const monitor = reactive({
   totalAvailableMemoryMb: 0,
   disks: [],
 });
+// 磁盘表格列定义：盘符、文件系统、总容量、可用容量及使用率进度条列。
 const diskColumns = [
   { title: '盘符', dataIndex: 'name', key: 'name', width: 120 },
   { title: '文件系统', dataIndex: 'driveFormat', key: 'driveFormat', width: 120 },
@@ -108,9 +113,10 @@ const diskColumns = [
   { title: '使用率', dataIndex: 'usagePercent', key: 'usagePercent', width: 220 },
 ];
 
-// 响应式状态/监听：uptimeText
+// 将后端返回的进程运行秒数换算为“X天 X小时 X分 X秒”可读文本，负数或空值按 0 处理。
 const uptimeText = computed(() => {
   const total = Math.max(0, Math.floor(monitor.uptimeSeconds || 0));
+  // 依次拆出天、小时、分钟与剩余秒数，避免单位换算错误。
   const days = Math.floor(total / 86400);
   const hours = Math.floor((total % 86400) / 3600);
   const minutes = Math.floor((total % 3600) / 60);
@@ -118,7 +124,7 @@ const uptimeText = computed(() => {
   return `${days}天 ${hours}小时 ${minutes}分 ${seconds}秒`;
 });
 
-// 方法说明：loadData —— 加载数据
+// 拉取最新服务器监控快照并合并进 monitor；disks 单独兜底为空数组，避免表格收到空引用。
 async function loadData() {
   loading.value = true;
   try {

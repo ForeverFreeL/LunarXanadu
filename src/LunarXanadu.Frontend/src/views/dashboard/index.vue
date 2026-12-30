@@ -1,9 +1,12 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/dashboard/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  首页仪表盘（dashboard/index.vue）
+  业务定位：登录后的管理后台首页，汇总用户、角色、职位、菜单、机构及当日登录/操作等运行指标。
+  交互流程：页面挂载后请求 getDashboardSummary 填充统计卡片、柱状图与最近登录表格；
+  图表会随主题明暗与主题主色变化销毁重建，并监听窗口 resize 自适应容器宽度。
 -->
 <template>
   <div>
+    <!-- 核心指标卡片区：以响应式栅格展示 7 项系统基础数据与今日活跃统计 -->
     <a-row :gutter="[16, 16]">
       <a-col :xs="24" :sm="12" :xl="8">
         <a-card :loading="loading">
@@ -56,10 +59,12 @@
       </a-col>
     </a-row>
 
+    <!-- 系统数据概览：使用 ECharts 柱状图直观对比各项汇总数量 -->
     <a-card title="系统数据概览" style="margin-top: 16px">
       <div ref="chartRef" class="dashboard-chart" data-testid="dashboard-chart"></div>
     </a-card>
 
+    <!-- 最近登录记录：展示最近登录的账号、IP、成功与否及说明 -->
     <a-card title="最近登录" style="margin-top: 16px">
       <vxe-table
         :data="summary.recentLogins"
@@ -88,7 +93,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import {
@@ -104,13 +108,15 @@ import { getDashboardSummary } from '../../api/dashboard';
 import { useThemeStore } from '../../stores/theme';
 import { formatTime } from '../../utils/format';
 
+// 主题 store：提供当前明暗模式与主题主色，用于驱动图表坐标轴和柱体配色。
 const themeStore = useThemeStore();
-// 响应式状态/监听：loading（加载状态）
+// 仪表盘汇总数据请求中的加载标记，控制统计卡片、最近登录表格的 loading 态。
 const loading = ref(false);
-// 响应式状态/监听：chartRef（图表 Ref）
+// 图表容器 DOM 引用，ECharts 初始化与尺寸自适应都依赖该节点。
 const chartRef = ref(null);
+// 非响应式保存 ECharts 实例；不放入 ref 可避免 Vue 深度代理导致的性能与实例异常。
 let chart = null;
-// 响应式状态/监听：summary（汇总）
+// 首页聚合数据：7 项指标数量与最近登录列表，接口返回后通过 Object.assign 合并更新。
 const summary = reactive({
   userCount: 0,
   roleCount: 0,
@@ -122,14 +128,16 @@ const summary = reactive({
   recentLogins: [],
 });
 
-// 方法说明：renderChart —— 渲染图表
+// 按当前汇总数据绘制柱状图：首次调用初始化实例，之后复用；配色随明暗主题与主色变化。
 function renderChart() {
   if (!chartRef.value) {
     return;
   }
+  // 容器尚未挂载或为空时直接返回；仅在实例不存在时初始化，避免重复绑定 DOM。
   if (!chart) {
     chart = echarts.init(chartRef.value);
   }
+  // 暗色主题使用浅色文字与低透明度分割线，亮色主题使用深色文字，保证图表可读性。
   const textColor = themeStore.isDark ? 'rgba(255, 255, 255, 0.75)' : 'rgba(0, 0, 0, 0.75)';
   const splitLineColor = themeStore.isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)';
   const names = ['用户', '角色', '职位', '菜单', '机构', '今日登录', '今日操作'];
@@ -142,6 +150,7 @@ function renderChart() {
     summary.todayLoginCount,
     summary.todayOperationCount,
   ];
+  // 第二个参数传 true 表示 notMerge，新数据完全覆盖旧配置，避免切换主题后残留旧颜色配置。
   chart.setOption(
     {
       tooltip: { trigger: 'axis' },
@@ -175,17 +184,19 @@ function renderChart() {
   );
 }
 
-// 方法说明：handleResize —— 处理 Resize
+// 浏览器窗口尺寸变化时让 ECharts 重新计算画布宽高，避免侧栏折叠或窗口缩放后图表错位。
 function handleResize() {
   chart?.resize();
 }
 
-// 方法说明：loadData —— 加载数据
+// 请求仪表盘聚合数据并写入响应式对象；等待 DOM 更新后再渲染图表，确保容器已有尺寸。
 async function loadData() {
   loading.value = true;
   try {
     const data = await getDashboardSummary();
+    // recentLogins 兜底为空数组，防止表格组件收到 null/undefined；其余指标字段直接覆盖。
     Object.assign(summary, data, { recentLogins: data.recentLogins || [] });
+    // 统计数据更新后 DOM 可能尚未完成渲染，nextTick 保证图表按最新容器尺寸初始化。
     await nextTick();
     renderChart();
   } catch {
@@ -195,6 +206,7 @@ async function loadData() {
   }
 }
 
+// 监听主题主色或明暗模式切换：坐标轴与柱体颜色写在配置中，必须销毁实例后重建才能彻底应用新配色。
 watch(
   () => [themeStore.primaryColor, themeStore.isDark],
   () => {
@@ -207,11 +219,13 @@ watch(
 );
 
 onMounted(() => {
+  // 注册窗口 resize 监听，保证图表随布局变化自适应。
   window.addEventListener('resize', handleResize);
   loadData();
 });
 
 onUnmounted(() => {
+  // 页面销毁时移除全局监听并释放 ECharts 实例，防止内存泄漏和事件残留。
   window.removeEventListener('resize', handleResize);
   chart?.dispose();
   chart = null;

@@ -1,12 +1,20 @@
 /**
  * 文件说明：src/LunarXanadu.Frontend/src/i18n/messages.js
- * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ * 模块职责：前端内置国际化文案字典，按语言编码维护布局、菜单、登录页、用户导入与代码生成等界面中文/英文文案。
+ * 数据结构：messages[locale][namespace][key] = 文案字符串；支持 {param} 形式的占位符，由 locale store 的 t() 方法插值。
+ * 关键调用关系：stores/locale.js 依据 LOCALE_STORAGE_KEY 持久化语言，并以 DEFAULT_LOCALE（zh-CN）作为缺失文案的回退语言；
+ * 菜单标题按 menu.<路由路径> 查找，侧边栏、面包屑与登录页等通过 layout.* / login.* 等键取词。
  */
+// localStorage 中保存当前语言编码的键名，与 locale store 共用。
 export const LOCALE_STORAGE_KEY = 'lunarxanadu_locale';
+// 默认回退语言：当浏览器/本地保存的语言无效或某文案缺失时使用简体中文。
 export const DEFAULT_LOCALE = 'zh-CN';
 
+// 语言包字典：外层键为语言编码（zh-CN / en-US），两种语言需保持相同命名空间与键集合。
 export const messages = {
+  // 简体中文语言包：系统默认语言，覆盖全部界面固定文案。
   'zh-CN': {
+    // 布局壳文案：页头工具提示、主题设置面板、消息中心与修改密码弹窗文案。
     layout: {
       workbench: '工作台',
       superAdmin: '超级管理员',
@@ -49,6 +57,7 @@ export const messages = {
       noMessages: '暂无消息',
       viewAllMessages: '查看全部消息',
     },
+    // 菜单标题文案：键为路由路径，供 SideMenu、面包屑与服务端菜单默认名回退使用。
     menu: {
       '/dashboard': '工作台',
       '/about': '关于项目',
@@ -95,6 +104,7 @@ export const messages = {
       '/log/operation': '操作日志',
       '/log/archive': '日志归档',
     },
+    // 登录页文案：表单标签/占位、校验提示、登录成功提示、默认账号提示与租户/微信登录入口。
     login: {
       subtitle: '自研通用权限开发框架',
       account: '账号',
@@ -115,6 +125,7 @@ export const messages = {
       tenantIdPlaceholder: '默认平台租户无需填写',
       wechatLogin: '微信登录（Mock）',
     },
+    // 用户管理页文案：导入导出按钮及导入结果统计提示（含 {success}/{failed}/{total} 插值占位符）。
     user: {
       export: '导出',
       import: '导入',
@@ -124,6 +135,7 @@ export const messages = {
       importSummary: '共 {total} 条，成功 {success} 条，失败 {failed} 条',
       importFileTypeError: '仅支持导入 .xlsx 格式的 Excel 文件',
     },
+    // 代码生成器页文案：表/字段配置面板标签、生成结果提示与复制/历史记录等交互提示。
     codegen: {
       title: '代码生成器',
       refresh: '刷新',
@@ -155,7 +167,9 @@ export const messages = {
       fillRequired: '请填写实体名、模块名和菜单名称',
     },
   },
+  // 英文语言包：键结构与 zh-CN 完全对应，供页头切换英文后全站取词。
   'en-US': {
+    // 布局壳英文文案。
     layout: {
       workbench: 'Workbench',
       superAdmin: 'Super Admin',
@@ -198,6 +212,7 @@ export const messages = {
       noMessages: 'No messages',
       viewAllMessages: 'View all messages',
     },
+    // 菜单标题英文文案，键与中文语言包一致。
     menu: {
       '/dashboard': 'Dashboard',
       '/about': 'About',
@@ -244,6 +259,7 @@ export const messages = {
       '/log/operation': 'Operation Logs',
       '/log/archive': 'Log Archives',
     },
+    // 登录页英文文案。
     login: {
       subtitle: 'Self-developed General Permission Framework',
       account: 'Account',
@@ -264,6 +280,7 @@ export const messages = {
       tenantIdPlaceholder: 'Leave empty for default platform tenant',
       wechatLogin: 'WeChat Login (Mock)',
     },
+    // 用户管理页英文文案（含导入结果统计占位符）。
     user: {
       export: 'Export',
       import: 'Import',
@@ -273,6 +290,7 @@ export const messages = {
       importSummary: '{total} total, {success} succeeded, {failed} failed',
       importFileTypeError: 'Only .xlsx files are supported',
     },
+    // 代码生成器页英文文案。
     codegen: {
       title: 'Code Generator',
       refresh: 'Refresh',

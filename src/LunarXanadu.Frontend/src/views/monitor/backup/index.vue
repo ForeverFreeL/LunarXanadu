@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/monitor/backup/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  数据库备份管理页（monitor/backup/index.vue）
+  业务定位：管理 SQLite 在线备份文件，支持按文件名/备注/创建人关键字分页查询、手动创建备份、
+  下载备份文件到本地、将数据库恢复到指定备份点以及删除旧备份。
+  交互流程：页面加载时查询备份列表；创建备份后回到第一页刷新；恢复与删除均需危险操作二次确认；
+  下载通过接口获取 Blob 后借助临时 a 标签触发浏览器保存并释放对象 URL。
 -->
 <template>
   <div data-testid="backup-page">
     <a-card class="page-card" :bordered="false">
+      <!-- 查询与操作工具栏：关键字筛选，具备 monitor:backup:create 权限时可创建备份 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -31,6 +35,7 @@
         </div>
       </div>
 
+      <!-- 备份文件列表：展示文件大小/备注/创建人，并提供下载、恢复、删除操作入口 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -57,7 +62,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -71,19 +75,20 @@ import {
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
+// 用户 store：用于校验创建、恢复、删除备份等按钮的权限码。
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断辅助函数，传入权限码返回当前用户是否具备该操作权限。
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 备份列表查询中的加载标记，控制表格 loading 状态。
 const loading = ref(false);
-// 响应式状态/监听：creating
+// 创建备份请求进行中的按钮加载标记，防止重复点击触发多次备份。
 const creating = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页备份记录列表，字段包含 fileName、sizeBytes、remark、createBy 等。
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表查询条件：keyword 可匹配文件名、备注或创建人。
 const query = reactive({ keyword: '' });
-// 响应式状态/监听：pagination（分页参数）
+// 备份列表分页配置：记录当前页、每页条数与总条数，支持切换每页条数及快速跳页。
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -92,6 +97,7 @@ const pagination = reactive({
   showQuickJumper: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 备份表格列定义：文件名称、格式化大小、备注、创建人、创建时间与固定操作列。
 const columns = [
   { title: '备份文件', dataIndex: 'fileName', key: 'fileName', width: 280, ellipsis: true },
   { title: '大小', dataIndex: 'sizeBytes', key: 'sizeBytes', width: 110 },
@@ -101,9 +107,10 @@ const columns = [
   { title: '操作', key: 'actions', width: 190, fixed: 'right' },
 ];
 
-// 方法说明：formatSize —— 格式化尺寸
+// 将后端返回的字节数格式化为易读的 B/KB/MB 文本，非法值按 0 处理。
 function formatSize(bytes) {
   const value = Number(bytes) || 0;
+  // 达到 1 MB 以上按两位小数展示 MB，达到 1 KB 以上按一位小数展示 KB，其余展示字节。
   if (value >= 1024 * 1024) {
     return `${(value / 1024 / 1024).toFixed(2)} MB`;
   }
@@ -113,7 +120,7 @@ function formatSize(bytes) {
   return `${value} B`;
 }
 
-// 方法说明：loadData —— 加载数据
+// 按当前筛选条件与分页参数查询备份列表，并同步分页总数。
 async function loadData() {
   loading.value = true;
   try {
@@ -131,27 +138,27 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格页码或每页条数变化时更新分页参数并重新查询。
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 关键字查询（按钮或回车触发）：回到第一页后加载结果。
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 重置查询条件：清空关键字并回到第一页重新加载。
 function handleReset() {
   query.keyword = '';
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleCreate —— 处理创建
+// 立即创建一次数据库在线备份：成功后回到第一页查看最新备份记录。
 async function handleCreate() {
   creating.value = true;
   try {
@@ -166,7 +173,7 @@ async function handleCreate() {
   }
 }
 
-// 方法说明：handleDownload —— 处理下载
+// 下载指定备份文件：接口返回二进制 Blob 后构造临时链接触发浏览器另存为，完成后回收对象 URL。
 async function handleDownload(record) {
   try {
     const blob = await downloadDbBackup(record.id);
@@ -176,6 +183,7 @@ async function handleDownload(record) {
     link.download = record.fileName;
     document.body.appendChild(link);
     link.click();
+    // 移除临时链接并释放 Blob URL，避免 DOM 残留和内存泄漏。
     link.remove();
     URL.revokeObjectURL(url);
   } catch {
@@ -183,7 +191,7 @@ async function handleDownload(record) {
   }
 }
 
-// 方法说明：handleRestore —— 处理 Restore
+// 从指定备份恢复数据库：属于覆盖当前数据的危险操作，必须二次确认后调用恢复接口并刷新列表。
 function handleRestore(record) {
   Modal.confirm({
     title: `确认恢复到备份「${record.fileName}」？`,
@@ -197,13 +205,14 @@ function handleRestore(record) {
         message.success('恢复成功');
         loadData();
       } catch {
+        // 返回 rejected Promise 保持确认框打开，便于用户重试。
         return Promise.reject(new Error('恢复失败'));
       }
     },
   });
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除指定备份文件：二次确认后调用删除接口并刷新备份列表。
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除备份「${record.fileName}」？`,

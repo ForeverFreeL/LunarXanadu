@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/config/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统参数配置页（system/config）。
+  对应后端：ConfigsController（前端接口封装在 src/api/system 的 getConfigs/createConfig/updateConfig/deleteConfig）。
+  核心流程：按配置名称/配置键关键字与分组筛选参数列表，分页展示配置值、分组、来源（内置/自定义）和备注；
+  支持新增自定义配置、编辑已有配置、删除配置；内置配置（isBuiltIn）禁止删除，仅保留编辑能力。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件区与工具栏：按配置名称/配置键和分组筛选，右侧为受 system:config:create 权限控制的新增按钮 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -38,6 +41,7 @@
         </div>
       </div>
 
+      <!-- 配置列表表格：展示配置名称/键/值/分组/来源/备注/创建时间，操作列按权限显示编辑与删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -48,12 +52,14 @@
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record }">
+          <!-- 来源列：区分系统初始化内置配置（蓝色标签）与用户自定义配置 -->
           <template v-if="column.key === 'isBuiltIn'">
             <a-tag :color="record.isBuiltIn ? 'blue' : 'default'">{{ record.isBuiltIn ? '内置' : '自定义' }}</a-tag>
           </template>
           <template v-else-if="column.key === 'createTime'">
             {{ formatTime(record.createTime) }}
           </template>
+          <!-- 操作列：内置配置的删除按钮禁用，避免误删系统运行依赖的默认参数 -->
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
               <a-button v-if="can('system:config:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
@@ -73,6 +79,7 @@
       </a-table>
     </a-card>
 
+    <!-- 新增/编辑配置弹窗：通过 formRef 做字段必填与配置键格式校验 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增配置' : '编辑配置'"
@@ -129,16 +136,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断工具：按权限码校验当前用户是否可操作配置（新增/编辑/删除分别对应 system:config:create/update/delete）
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 参数列表加载中标志
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页配置列表数据（来自 getConfigs 返回的 items）
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 匹配配置名称或配置键，groupName 按分组精确过滤
 const query = reactive({ keyword: '', groupName: '' });
-// 响应式状态/监听：pagination（分页参数）
+// 配置列表分页参数：current 页码、pageSize 每页条数、total 后端总记录数
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -148,6 +155,7 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
+// 配置列表表头定义：配置值列省略展示，来源列展示 isBuiltIn 转换后的“内置/自定义”
 const columns = [
   { title: '配置名称', dataIndex: 'name', key: 'name', width: 170 },
   { title: '配置键', dataIndex: 'configKey', key: 'configKey', width: 210 },
@@ -159,14 +167,15 @@ const columns = [
   { title: '操作', key: 'actions', width: 140, fixed: 'right' },
 ];
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 显隐、saving 提交 loading、mode 区分新增/编辑、editingId 当前编辑配置 id
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 新增/编辑表单实例引用，用于 handleSave 中调用 validate() 执行 antd 表单校验
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 生成一份空白配置表单：新配置默认归入 default 分组
 const emptyForm = () => ({ name: '', configKey: '', configValue: '', groupName: 'default', remark: '' });
-// 响应式状态/监听：form（表单数据）
+// 新增/编辑表单数据：name 配置名称、configKey 配置键、configValue 配置值、groupName 分组、remark 备注
 const form = reactive(emptyForm());
+// 表单校验规则：名称/配置键/分组必填，配置键限制 2-128 位字母、数字、下划线、点或短横线
 const rules = {
   name: [{ required: true, message: '请输入配置名称' }],
   configKey: [
@@ -176,7 +185,7 @@ const rules = {
   groupName: [{ required: true, message: '请输入分组' }],
 };
 
-// 方法说明：loadData —— 加载数据
+// 分页查询参数配置：携带当前页、每页条数及关键字/分组条件，回填列表与总数
 async function loadData() {
   loading.value = true;
   try {
@@ -195,20 +204,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变更回调：更新分页状态后重新请求配置列表
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或输入框回车：重置到第一页并按当前筛选条件查询
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 重置筛选：清空关键字与分组、回到第一页并重新加载
 function handleReset() {
   query.keyword = '';
   query.groupName = '';
@@ -216,7 +225,7 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：openCreate —— 打开创建
+// 打开新增配置弹窗：清空表单并使用默认分组 default
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -224,7 +233,7 @@ function openCreate() {
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 打开编辑配置弹窗：将当前行字段回填表单，备注与值做空值兜底
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -238,7 +247,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存配置：先执行表单校验，通过后整理 payload（去除首尾空白、空备注转为 null）并按模式提交
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -270,7 +279,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除配置：二次确认后调用删除接口并刷新列表；失败时抛出异常让确认框保持打开
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除配置「${record.name}」？`,
@@ -289,5 +298,6 @@ function handleDelete(record) {
   });
 }
 
+// 页面首次挂载时加载第一页配置列表
 onMounted(loadData);
 </script>

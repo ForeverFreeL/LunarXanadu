@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/email-template/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：邮件模板管理页（system/email-template）。
+  对应后端：EmailTemplatesController（接口封装在 src/api/operations 的 getEmailTemplates/createEmailTemplate/updateEmailTemplate 等）。
+  核心流程：按模板编码/名称/主题关键字与启用状态分页查询模板；支持新增、编辑（编码、名称、主题、正文、
+  是否 HTML、状态、备注）、删除；支持对指定模板传入收件人与 JSON 变量进行测试发送，由后端用变量替换 {{占位符}} 后发出邮件。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件区与工具栏：按模板编码/名称/主题和状态筛选，右侧为受权限控制的新增模板按钮 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -32,6 +35,7 @@
         </div>
       </div>
 
+      <!-- 模板列表：格式列区分 HTML/文本，操作列按权限提供编辑、发送测试与删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -60,6 +64,7 @@
       </a-table>
     </a-card>
 
+    <!-- 邮件模板新增/编辑弹窗：模板正文支持 {{变量名}} 占位符，由发送阶段替换 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增邮件模板' : '编辑邮件模板'"
@@ -116,6 +121,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 发送测试弹窗：模板编码只读，填写收件邮箱与 JSON 变量对象进行渲染后测试发送 -->
     <a-modal
       v-model:open="sendModal.open"
       title="发送测试邮件"
@@ -160,16 +166,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断工具：模板增删改校验 system:email-template:create/update/delete，发送测试校验 system:email:send
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 模板列表加载中标志
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页邮件模板列表
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 模板筛选条件：keyword 匹配编码/名称/主题，status 为启用状态
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 模板列表分页参数：当前页、每页条数、总条数
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -178,10 +184,12 @@ const pagination = reactive({
   showQuickJumper: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 邮件模板启用状态选项：1 启用、0 禁用
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
 ];
+// 模板列表表头定义：操作列包含编辑、发送测试、删除
 const columns = [
   { title: '模板编码', dataIndex: 'code', key: 'code', width: 170 },
   { title: '模板名称', dataIndex: 'name', key: 'name', width: 170 },
@@ -193,14 +201,15 @@ const columns = [
   { title: '操作', key: 'actions', width: 200, fixed: 'right' },
 ];
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑模板弹窗状态：open 显隐、saving 提交 loading、mode 新增/编辑、editingId 编辑目标 id
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 模板表单实例引用，保存前执行 validate()
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 返回空白模板表单：默认非 HTML、启用状态
 const emptyForm = () => ({ code: '', name: '', subject: '', body: '', isHtml: false, status: 1, remark: '' });
-// 响应式状态/监听：form（表单数据）
+// 模板表单数据：code 模板编码、name 名称、subject 主题、body 正文、isHtml 格式标记、status 状态、remark 备注
 const form = reactive(emptyForm());
+// 模板表单校验规则：编码需 2-64 位字母/数字/下划线/中划线且唯一标识模板，名称、主题、正文必填
 const rules = {
   code: [
     { required: true, message: '请输入模板编码', trigger: 'blur' },
@@ -211,7 +220,7 @@ const rules = {
   body: [{ required: true, message: '请输入邮件正文', trigger: 'blur' }],
 };
 
-// 方法说明：loadData —— 加载数据
+// 分页加载邮件模板列表，携带关键字与状态条件并同步总条数
 async function loadData() {
   loading.value = true;
   try {
@@ -230,20 +239,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化回调：同步页码与每页条数后重新加载模板列表
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按筛选条件查询模板
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 重置模板筛选条件：清空关键字与状态并刷新列表
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -251,7 +260,7 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：openCreate —— 打开创建
+// 打开新增模板弹窗：清空表单并使用默认值
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -259,7 +268,7 @@ function openCreate() {
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 打开编辑模板弹窗：回填模板编码、名称、主题、正文、格式、状态与备注
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -275,7 +284,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存模板：表单校验通过后整理 payload（去空白、空备注转 undefined）并按新增/编辑提交
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -309,7 +318,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除模板：二次确认后调用删除接口并刷新列表，失败时拒绝 Promise 保持弹窗
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除模板「${record.name}」？`,
@@ -328,9 +337,9 @@ function handleDelete(record) {
   });
 }
 
-// 响应式状态/监听：sendModal（发送弹窗状态）
+// 测试发送弹窗状态：code 为当前模板编码，to 为测试收件人，variablesText 为变量 JSON 文本
 const sendModal = reactive({ open: false, saving: false, code: '', to: '', variablesText: '{"name":"测试用户"}' });
-// 方法说明：openSend —— 打开发送
+// 打开测试发送弹窗：带入模板编码并重置收件人与示例变量
 function openSend(record) {
   sendModal.code = record.code;
   sendModal.to = '';
@@ -338,7 +347,7 @@ function openSend(record) {
   sendModal.open = true;
 }
 
-// 方法说明：handleSendTest —— 处理发送测试
+// 发送测试邮件：校验收件人非空并把变量文本解析为 JSON 对象（格式非法时提示错误），再调用模板发送接口
 async function handleSendTest() {
   if (!sendModal.to.trim()) {
     message.warning('请输入收件人邮箱');
@@ -367,5 +376,6 @@ async function handleSendTest() {
   }
 }
 
+// 页面首次挂载时加载第一页模板列表
 onMounted(loadData);
 </script>

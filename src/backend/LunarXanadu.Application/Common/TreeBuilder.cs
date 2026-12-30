@@ -1,19 +1,17 @@
-// ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Common/TreeBuilder.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
-// ------------------------------------------------------------
+// 树形结构构建工具：把菜单/机构等扁平实体转换为带 Children 的树形 DTO，供菜单管理、机构选择器和权限树使用。
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Common;
 
 /// <summary>
-/// TreeBuilder：类型定义（src/backend/LunarXanadu.Application/Common/TreeBuilder.cs）
+/// 菜单与机构树构建器：负责把数据库查询出的扁平列表按 ParentId 组装为多层级树，
+/// 并在每一层按 Sort 升序、Id 升序稳定排序，保证前端树组件展示顺序一致。
 /// </summary>
 public static class TreeBuilder
 {
     /// <summary>
-    /// 转菜单 DTO（TreeBuilder.ToMenuDto）
+    /// 将菜单实体转换为菜单 DTO，保留前端动态路由与权限控制所需的路径、组件、权限码、可见性、缓存和排序字段。
     /// </summary>
     public static MenuDto ToMenuDto(SysMenu m) => new()
     {
@@ -35,7 +33,8 @@ public static class TreeBuilder
     };
 
     /// <summary>
-    /// 构建菜单树（TreeBuilder.BuildMenuTree）
+    /// 将扁平菜单列表构建为菜单树：ParentId 为 0 或父节点不存在的菜单作为根节点，
+    /// 用于菜单管理页和角色授权树展示完整层级。
     /// </summary>
     public static List<MenuDto> BuildMenuTree(IEnumerable<SysMenu> menus)
     {
@@ -44,7 +43,7 @@ public static class TreeBuilder
     }
 
     /// <summary>
-    /// 转机构 DTO（TreeBuilder.ToOrgDto）
+    /// 将机构实体转换为机构 DTO，携带负责人、联系电话、邮箱、状态和创建时间等组织信息。
     /// </summary>
     public static OrgDto ToOrgDto(SysOrg o) => new()
     {
@@ -62,7 +61,7 @@ public static class TreeBuilder
     };
 
     /// <summary>
-    /// 构建机构树（TreeBuilder.BuildOrgTree）
+    /// 将扁平机构列表构建为机构树，用于机构管理页、用户归属机构选择和数据权限范围授权。
     /// </summary>
     public static List<OrgDto> BuildOrgTree(IEnumerable<SysOrg> orgs)
     {
@@ -71,7 +70,8 @@ public static class TreeBuilder
     }
 
     /// <summary>
-    /// 构建树（TreeBuilder.BuildTree）
+    /// 通用树构建算法：先按主键建立索引，再把子节点挂到父节点的 Children 集合，
+    /// 父节点缺失（ParentId 非 0 但记录不在列表中）时降级为根节点，随后递归排序。
     /// </summary>
     private static List<T> BuildTree<T>(
         List<T> nodes,
@@ -80,6 +80,7 @@ public static class TreeBuilder
         Func<T, List<T>> getChildren,
         Func<T, int> getSort)
     {
+        // 使用字典做一次 O(n) 父节点定位，避免多层循环查找
         var lookup = nodes.ToDictionary(getId);
         var roots = new List<T>();
         foreach (var node in nodes)
@@ -100,7 +101,7 @@ public static class TreeBuilder
     }
 
     /// <summary>
-    /// 排序 Recursive（TreeBuilder.SortRecursive）
+    /// 递归对同一层级的节点按 Sort 升序排序，Sort 相同时再按主键 Id 升序，保证树形展示顺序稳定可预测。
     /// </summary>
     private static void SortRecursive<T>(List<T> nodes, Func<T, List<T>> getChildren, Func<T, int> getSort, Func<T, long> getId)
     {

@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/org/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 机构（组织架构）管理页（src/LunarXanadu.Frontend/src/views/system/org/index.vue）
+  对应后端：system API 的 /system/orgs 系列接口（机构树查询、创建、更新、删除）
+  核心流程：树形表格展示多级组织架构；支持新增根机构或子机构、编辑、删除（存在下级机构或用户时后端拒绝）；
+           弹窗维护上级机构、名称、唯一编码、排序、状态及负责人/电话/邮箱等联系信息。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 页面工具栏：新增根机构与刷新按钮，提示当前页用于维护树形组织架构 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <span style="font-weight: 600">机构管理</span>
@@ -22,6 +25,7 @@
         </div>
       </div>
 
+      <!-- 机构树形表格：展示机构名称、编码、排序、负责人、电话、邮箱、状态与创建时间，操作列按权限控制 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -49,6 +53,7 @@
       </a-table>
     </a-card>
 
+    <!-- 机构编辑弹窗：上级机构通过树选择指定，机构编码需符合格式校验，联系信息均为选填 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增机构' : '编辑机构'"
@@ -115,7 +120,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：树形机构维护、上级机构树选择与机构信息表单校验 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue';
@@ -124,16 +129,17 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 机构树加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 机构树形列表数据，作为表格 dataSource 并用于构建上级机构选择树
 const rows = ref([]);
-// 响应式状态/监听：expandedKeys（expanded 密钥）
+// 表格当前展开的机构行 ID 集合，加载后默认展开全部层级
 const expandedKeys = ref([]);
 
+// 状态选项与表格列定义：状态 1=启用、0=禁用；表格覆盖机构基本信息、负责人、联系方式和创建时间
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
@@ -150,7 +156,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 230, fixed: 'right' },
 ];
 
-// 方法说明：mapNodes —— 映射 Nodes
+// 递归把机构树转换为 TreeSelect 结构：节点名称映射为 title、ID 映射为 value，并保留 children 层级
 function mapNodes(nodes) {
   return (nodes || []).map((node) => ({
     title: node.name,
@@ -158,12 +164,12 @@ function mapNodes(nodes) {
     ...(node.children?.length ? { children: mapNodes(node.children) } : {}),
   }));
 }
-// 响应式状态/监听：orgTreeSelect（机构树 Select）
+// 上级机构树选择数据：顶层补充“根机构”（value=0），children 为后端返回的机构树
 const orgTreeSelect = computed(() => [
   { title: '根机构', value: 0, children: mapNodes(rows.value) },
 ]);
 
-// 方法说明：collectAllKeys —— collect 全部密钥
+// 递归收集全部机构 ID，用于加载后默认展开整棵机构树
 function collectAllKeys(nodes, result = []) {
   for (const node of nodes || []) {
     result.push(node.id);
@@ -174,11 +180,11 @@ function collectAllKeys(nodes, result = []) {
   return result;
 }
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 机构表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 生成默认机构表单：父级为根机构(0)、状态启用，供新增和复位使用
 const emptyForm = () => ({
   parentId: 0,
   name: '',
@@ -190,8 +196,9 @@ const emptyForm = () => ({
   status: 1,
   remark: '',
 });
-// 响应式状态/监听：form（表单数据）
+// 机构新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
+// 校验规则：机构名称必填；机构编码必填且仅允许 2-64 位字母、数字、下划线、冒号或短横线
 const rules = {
   name: [{ required: true, message: '请输入机构名称' }],
   code: [
@@ -200,12 +207,13 @@ const rules = {
   ],
 };
 
-// 方法说明：loadData —— 加载数据
+// 加载完整机构树：更新表格数据后自动展开所有节点，异常由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
     const data = await getOrgTree();
     rows.value = data || [];
+    // 每次重新加载后展开全部节点，方便一次查看组织架构
     expandedKeys.value = collectAllKeys(rows.value);
   } catch {
     // 错误提示由拦截器处理。
@@ -214,16 +222,17 @@ async function loadData() {
   }
 }
 
-// 方法说明：openCreate —— 打开创建
+// 打开新增机构弹窗：从行内新增子机构时挂到该机构下，否则作为根机构
 function openCreate(parent) {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, emptyForm());
+  // 指定父机构时记录其 ID，未指定时归到根机构(0)
   form.parentId = parent?.id ?? 0;
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 将机构行数据回填到表单并切换编辑模式，空字段归一为默认值
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -241,7 +250,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存机构：校验通过后按创建/编辑模式提交，成功后关闭弹窗并刷新机构树
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -250,6 +259,7 @@ async function handleSave() {
   }
 
   modal.saving = true;
+  // 组装提交数据：必填文本 trim，选填联系信息为空时传 null，parentId 缺省归到根机构
   const payload = {
     parentId: form.parentId ?? 0,
     name: form.name.trim(),
@@ -262,6 +272,7 @@ async function handleSave() {
     remark: form.remark?.trim() || null,
   };
   try {
+    // 按弹窗模式调用创建或更新接口，成功后关闭弹窗并刷新树
     if (modal.mode === 'create') {
       await createOrg(payload);
       message.success('新增成功');
@@ -278,7 +289,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除机构：二次确认并提示存在下级机构或用户时不可删除，成功后刷新机构树
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除机构「${record.name}」？`,
@@ -298,5 +309,6 @@ function handleDelete(record) {
   });
 }
 
+// 页面挂载后加载机构树
 onMounted(loadData);
 </script>

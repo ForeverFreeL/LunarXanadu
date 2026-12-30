@@ -1,6 +1,7 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/ApiJsonService.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Application/Services/ApiJsonService.cs（轻量 APIJSON 兼容查询应用服务）
+// 主要职责：解析 APIJSON 风格 JSON 请求，基于白名单表与字段校验构建参数化 SELECT 查询，
+// 支持单对象查询、列表分页、条件过滤、列裁剪、排序、租户隔离、软删除过滤及手机号/邮箱脱敏。
 // ------------------------------------------------------------
 using System.Data;
 using System.Text.Json;
@@ -10,9 +11,19 @@ using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Application.Services;
 
-/// <summary>轻量 APIJSON 兼容查询：支持白名单表的单对象/列表查询、过滤、排序分页、列选择。</summary>
+/// <summary>
+/// 轻量 APIJSON 兼容查询服务：对外提供白名单表的单对象与列表查询能力。
+/// 请求中的表名、查询列、排序字段和条件字段都必须命中 <see cref="Tables"/> 白名单；
+/// 所有条件值通过 <see cref="SugarParameter"/> 参数化传入，禁止把外部值直接拼入 SQL。
+/// 查询固定附加当前租户与未删除条件，并在安全配置开启时对 phone、email 结果做脱敏。
+/// </summary>
 public class ApiJsonService
 {
+    /// <summary>
+    /// 可查询表白名单及其允许列清单：键为小写表名（匹配时忽略大小写），值为该表允许查询、
+    /// 过滤、排序和投影的列集合。当前仅开放公告、用户、角色、机构、字典类型、字典数据六张管理表，
+    /// 未列入的表名与列名一律在构建 SQL 前拒绝，以缩小通用查询接口的攻击面。
+    /// </summary>
     private static readonly Dictionary<string, string[]> Tables = new(StringComparer.OrdinalIgnoreCase)
     {
         ["sys_notice"] = ["id", "title", "type", "content", "status", "is_pinned", "publish_time", "publish_by", "create_time"],
@@ -23,12 +34,23 @@ public class ApiJsonService
         ["sys_dict_data"] = ["id", "type_code", "label", "value", "sort", "status", "is_default", "remark", "create_time"]
     };
 
+    /// <summary>
+    /// 条件键解析正则：将请求属性名拆为「合法标识符列名 + 可选操作符后缀」，
+    /// 操作符仅支持 &gt;=、&lt;=、&gt;、&lt;、!（不等于）和 $（LIKE 包含）；不匹配的键直接拒绝，
+    /// 防止把任意 SQL 片段作为条件键传入。
+    /// </summary>
     private static readonly Regex ConditionKeyRegex = new(@"^([a-zA-Z_][a-zA-Z0-9_]*)(>=|<=|>|<|!|\$)?$", RegexOptions.Compiled);
+    /// <summary>
+    /// SqlSugar 数据库客户端：执行参数化的分页查询与 COUNT 统计，并读取原始 DataTable。
+    /// </summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>
+    /// 安全配置：其中 Masking.Enabled 控制查询结果中的手机号和邮箱是否执行脱敏。
+    /// </summary>
     private readonly SecuritySettings _securitySettings;
 
     /// <summary>
-    /// 构造函数：初始化 ApiJsonService 实例及其依赖
+    /// 构造函数：注入数据库客户端与安全配置，前者执行白名单参数化查询，后者决定结果脱敏策略。
     /// </summary>
     public ApiJsonService(ISqlSugarClient db, SecuritySettings securitySettings)
     {
@@ -37,7 +59,11 @@ public class ApiJsonService
     }
 
     /// <summary>
-    /// 执行（ApiJsonService.ExecuteAsync）
+    /// 执行 APIJSON 查询请求：请求体必须是 JSON 对象。
+    /// 若包含 [] 节点则按列表查询处理，从包装对象中识别第一个白名单表，读取 count/page 并将每页条数限制在 1-100，
+    /// 执行分页 SELECT 与同条件 COUNT，返回 { "[]": 行列表, "total": 总数 }；
+    /// 否则按单对象查询处理，从顶层识别第一个白名单表，执行 LIMIT 1 查询并返回 { 表名: 首行或 null }。
+    /// 表名、条件结构或白名单校验失败时抛出业务异常。
     /// </summary>
     public async Task<object?> ExecuteAsync(JsonElement request)
     {
@@ -45,6 +71,7 @@ public class ApiJsonService
         if (request.TryGetProperty("[]", out var listWrapper))
         {
             if (listWrapper.ValueKind != JsonValueKind.Object) throw new BusinessException("[] 节点必须是对象");
+            // 只在白名单表中选取查询目标，忽略其他未授权表节点，避免任意表访问。
             JsonProperty? tableProperty = null;
             foreach (var property in listWrapper.EnumerateObject())
             {
@@ -60,6 +87,7 @@ public class ApiJsonService
             if (tableProperty.Value.Value.ValueKind != JsonValueKind.Object) throw new BusinessException("表查询条件必须是 JSON 对象");
             var count = GetInt(listWrapper, "count", 10);
             var page = GetInt(listWrapper, "page", 0);
+            // 强制分页上限与页码下界，避免一次拉取全表或负偏移查询。
             count = Math.Clamp(count, 1, 100);
             page = Math.Max(0, page);
             var (whereSql, parameters, orderSql, columnSql) = BuildQuery(table, tableProperty.Value.Value, count, page * count);
@@ -90,6 +118,14 @@ public class ApiJsonService
         return new Dictionary<string, object?> { [singleTable] = singleRows.FirstOrDefault() };
     }
 
+    /// <summary>
+    /// 根据表名与表查询选项构建安全 SQL 片段：
+    /// 解析 @column（缺省取全部白名单列，否则逐列校验）和 @order（默认 id DESC，允许列名后跟 - 表示降序、+ 表示升序，其余默认降序）；
+    /// 固定拼接租户条件 tenant_id = @tenantId 与 is_deleted = 0，跳过 @ 开头的控制指令，
+    /// 将普通属性按条件键正则解析为列名与操作符，并校验列名必须属于该表白名单；
+    /// 比较值仅允许标量或 null，统一转换为 SugarParameter 参数化传入（$ 生成 LIKE %值%，null 生成 IS NULL）。
+    /// 返回 WHERE 子句、参数列表、ORDER BY 子句和规范化列清单。
+    /// </summary>
     private (string Where, List<SugarParameter> Parameters, string Order, string Columns) BuildQuery(string table, JsonElement options, int limit, int offset)
     {
         var allowedColumns = Tables[table];
@@ -97,6 +133,7 @@ public class ApiJsonService
         var selectedColumns = string.IsNullOrWhiteSpace(columnOption)
             ? allowedColumns
             : columnOption.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => x.ToLowerInvariant()).ToArray();
+        // 列投影同样执行白名单校验，防止通过 @column 读取密码哈希等未开放字段。
         if (selectedColumns.Any(c => !allowedColumns.Contains(c, StringComparer.OrdinalIgnoreCase)))
             throw new BusinessException($"查询列不在允许范围：{table}");
 
@@ -113,6 +150,7 @@ public class ApiJsonService
             orderDir = desc || !trimmed.EndsWith('+') ? "DESC" : "ASC";
         }
 
+        // 强制租户隔离和软删除过滤，避免通用查询接口越权读取其他租户或已删除数据。
         var where = "tenant_id = @tenantId AND is_deleted = 0";
         var parameters = new List<SugarParameter> { new("@tenantId", TenantContext.CurrentTenantId) };
         var index = 0;
@@ -125,6 +163,7 @@ public class ApiJsonService
             if (!allowedColumns.Contains(column, StringComparer.OrdinalIgnoreCase)) throw new BusinessException($"查询字段不在允许范围：{column}");
             var op = match.Groups[2].Value;
             var parameterName = $"@p{index++}";
+            // 条件值只接收标量，复杂对象/数组/未定义值直接拒绝，避免类型歧义和注入载体。
             if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.Undefined)
                 throw new BusinessException($"条件值仅支持字符串/数字/布尔：{property.Name}");
             var value = property.Value.ValueKind switch
@@ -165,6 +204,7 @@ public class ApiJsonService
                 default:
                     if (value is null)
                     {
+                        // null 无法使用 = 比较，转为 IS NULL，且无需追加参数。
                         where += $" AND {column} IS NULL";
                     }
                     else
@@ -176,11 +216,14 @@ public class ApiJsonService
             }
         }
 
+        // 列名只从白名单原值中取回，确保最终 SELECT 列表大小写与数据库列一致。
         return (where, parameters, $"{orderColumn} {orderDir}", string.Join(", ", selectedColumns.Select(c => allowedColumns.First(x => string.Equals(x, c, StringComparison.OrdinalIgnoreCase)))));
     }
 
     /// <summary>
-    /// 查询表格数据（ApiJsonService.QueryRows）
+    /// 执行已完成安全构建的查询 SQL，并把分页参数追加到参数列表后读取 DataTable：
+    /// 将 DBNull 转为 null 组装为按列名索引的字典行；当安全配置开启脱敏时，
+    /// 对 phone 列调用手机号脱敏、对 email 列调用邮箱脱敏，其他列原样返回。
     /// </summary>
     private List<Dictionary<string, object?>> QueryRows(string sql, List<SugarParameter> parameters, int limit, int offset)
     {
@@ -197,6 +240,7 @@ public class ApiJsonService
             foreach (DataColumn column in table.Columns)
             {
                 var value = row[column] == DBNull.Value ? null : row[column];
+                // 脱敏在结果集出库后按列名执行，确保原始手机号/邮箱不直接返回给前端。
                 if (_securitySettings.Masking.Enabled && value is string text)
                 {
                     if (string.Equals(column.ColumnName, "phone", StringComparison.OrdinalIgnoreCase)) value = PiiMasker.MaskPhone(text);
@@ -213,7 +257,8 @@ public class ApiJsonService
     }
 
     /// <summary>
-    /// 获取 Int（ApiJsonService.GetInt）
+    /// 从 JSON 对象中读取指定名称的 int 属性，数值可解析为 int 时返回该值，缺失或类型不符时返回默认值。
+    /// 用于解析分页包装节点的 count 与 page 参数。
     /// </summary>
     private static int GetInt(JsonElement element, string name, int fallback)
         => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var number) ? number : fallback;

@@ -1,12 +1,18 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/approval/instance/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  审批实例与待办处理页（approval/instance/index.vue）
+  业务定位：分为“我的申请”和“待办审批”两个标签页。我的申请支持按状态筛选、发起新申请、查看详情及撤回进行中的申请；
+  待办审批支持按标题/流程关键字查询，对有审批权限的用户提供通过、驳回、转交、加签操作。
+  核心交互：发起申请时选择启用流程并填写标题/内容，可选填申请变量 JSON（必须是对象，用于流程条件分支）；
+  审批操作在弹窗中填写意见后提交并刷新待办与我的申请；详情抽屉展示基础信息、审批记录时间线与任务分配明细。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 实例视图切换：mine 我的申请 / todo 待办审批，各自维护独立查询与分页状态 -->
       <a-tabs v-model:activeKey="activeTab">
+        <!-- 我的申请：状态筛选、发起入口与申请列表 -->
         <a-tab-pane key="mine" tab="我的申请">
+          <!-- 我的申请工具栏：状态筛选、查询/刷新，具备审批实例创建权限时可发起申请 -->
           <div class="toolbar">
             <div class="toolbar-left">
               <a-select
@@ -37,6 +43,7 @@
               </a-button>
             </div>
           </div>
+          <!-- 我的申请表格：展示状态标签，进行中的申请且具备权限时显示撤回按钮 -->
           <a-table
             row-key="id"
             :columns="mineColumns"
@@ -71,7 +78,9 @@
           </a-table>
         </a-tab-pane>
 
+        <!-- 待办审批：搜索并处理分配给当前用户的审批任务 -->
         <a-tab-pane key="todo" tab="待办审批">
+          <!-- 待办工具栏：按申请标题/流程名称搜索与刷新 -->
           <div class="toolbar">
             <div class="toolbar-left">
               <a-input
@@ -91,6 +100,7 @@
               </a-button>
             </div>
           </div>
+          <!-- 待办任务表格：展示当前节点与签核方式，操作列按审批权限显示通过/驳回/转交/加签 -->
           <a-table
             row-key="id"
             :columns="taskColumns"
@@ -132,6 +142,7 @@
       </a-tabs>
     </a-card>
 
+    <!-- 发起申请弹窗：选择启用的审批流程，填写标题/内容与可选 JSON 变量用于条件分支 -->
     <a-modal
       v-model:open="startModal.open"
       title="发起审批申请"
@@ -166,6 +177,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 转交/加签弹窗：复用同一表单，按 taskAction.type 切换标题与提示，选择目标用户并填写可选说明 -->
     <a-modal
       v-model:open="taskAction.open"
       :title="taskAction.type === 'transfer' ? '转交审批任务' : '加签审批人'"
@@ -192,6 +204,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 通过/驳回弹窗：展示申请标题与当前节点，填写可选审批意见后提交 -->
     <a-modal
       v-model:open="handleModal.open"
       :title="handleModal.approved ? '通过审批' : '驳回审批'"
@@ -203,9 +216,11 @@
       <a-textarea v-model:value="handleModal.comment" :rows="3" :maxlength="1000" placeholder="请输入审批意见（可选）" />
     </a-modal>
 
+    <!-- 审批详情抽屉：异步加载实例详情，包含基础信息、审批记录时间线与审批任务明细 -->
     <a-drawer v-model:open="detail.open" title="审批详情" width="640" destroy-on-close>
       <a-spin :spinning="detail.loading">
         <template v-if="detail.data">
+          <!-- 申请基础信息：标题、流程、状态、申请人、时间、内容与申请变量 -->
           <a-descriptions :column="2" size="small" bordered>
             <a-descriptions-item label="申请标题" :span="2">{{ detail.data.instance.title }}</a-descriptions-item>
             <a-descriptions-item label="流程">{{ detail.data.instance.flowName }}</a-descriptions-item>
@@ -222,6 +237,7 @@
             </a-descriptions-item>
           </a-descriptions>
 
+          <!-- 审批记录时间线：按时间展示各节点操作人、动作、节点名与审批意见 -->
           <h4 class="detail-title">审批记录</h4>
           <a-timeline v-if="detail.data.records?.length">
             <a-timeline-item v-for="record in detail.data.records" :key="record.id">
@@ -235,6 +251,7 @@
           </a-timeline>
           <a-empty v-else description="暂无审批记录" />
 
+          <!-- 审批任务明细表：列出各节点审批人、任务状态与处理时间 -->
           <h4 class="detail-title">审批任务</h4>
           <a-table
             row-key="id"
@@ -259,7 +276,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -278,30 +294,35 @@ import { getUsers } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
+// 用户 store：用于校验发起申请、撤回审批与审批操作按钮的权限码。
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断辅助函数：传入权限码返回当前用户是否具备该操作权限。
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：activeTab（激活状态 Tab）
+// 当前激活的标签页：mine 我的申请（默认）或 todo 待办审批。
 const activeTab = ref('mine');
+// 申请状态筛选项：0 进行中、1 已通过、2 已驳回、3 已撤回。
 const statusOptions = [
   { value: 0, label: '进行中' },
   { value: 1, label: '已通过' },
   { value: 2, label: '已驳回' },
   { value: 3, label: '已撤回' },
 ];
+// 申请实例状态枚举到标签文本与颜色的映射，用于表格与详情抽屉的状态标签展示。
 const statusMap = {
   0: { label: '进行中', color: 'processing' },
   1: { label: '已通过', color: 'green' },
   2: { label: '已驳回', color: 'red' },
   3: { label: '已撤回', color: 'default' },
 };
+// 审批任务状态枚举映射：0 待处理、1 已通过、2 已驳回、3 已关闭。
 const taskStatusMap = {
   0: { label: '待处理', color: 'processing' },
   1: { label: '已通过', color: 'green' },
   2: { label: '已驳回', color: 'red' },
   3: { label: '已关闭', color: 'default' },
 };
+// 审批动作编码到中文名称的映射，用于详情时间线中展示操作类型。
 const actionLabels = {
   submit: '提交申请',
   approve: '通过',
@@ -312,18 +333,18 @@ const actionLabels = {
   add_sign: '加签',
   skip: '条件跳过',
 };
-// 方法说明：actionLabel —— 动作标签
+// 将审批动作编码转为中文标签，未知编码原样返回避免显示空白。
 function actionLabel(action) {
   return actionLabels[action] || action;
 }
 
-// 响应式状态/监听：mineLoading（mine 加载状态）
+// 我的申请列表请求中的加载标记。
 const mineLoading = ref(false);
-// 响应式状态/监听：mineRows（mine 表格数据）
+// 我的申请当前页数据。
 const mineRows = ref([]);
-// 响应式状态/监听：mineQuery（mine 查询）
+// 我的申请筛选条件：仅支持按申请状态过滤。
 const mineQuery = reactive({ status: undefined });
-// 响应式状态/监听：minePagination（mine 分页参数）
+// 我的申请分页配置：当前页、每页条数与总条数，支持切换每页条数。
 const minePagination = reactive({
   current: 1,
   pageSize: 10,
@@ -331,6 +352,7 @@ const minePagination = reactive({
   showSizeChanger: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 我的申请表格列：标题、流程、状态、申请人、发起时间与操作列。
 const mineColumns = [
   { title: '申请标题', dataIndex: 'title', key: 'title', width: 220, ellipsis: true },
   { title: '流程', dataIndex: 'flowName', key: 'flowName', width: 150 },
@@ -340,13 +362,13 @@ const mineColumns = [
   { title: '操作', key: 'actions', width: 150, fixed: 'right' },
 ];
 
-// 响应式状态/监听：taskLoading（任务加载状态）
+// 待办任务列表请求中的加载标记。
 const taskLoading = ref(false);
-// 响应式状态/监听：taskRows（任务表格数据）
+// 当前用户待处理的审批任务列表。
 const taskRows = ref([]);
-// 响应式状态/监听：taskQuery（任务查询）
+// 待办任务筛选条件：keyword 模糊匹配申请标题或流程名称。
 const taskQuery = reactive({ keyword: '' });
-// 响应式状态/监听：taskPagination（任务分页参数）
+// 待办任务分页配置：当前页、每页条数与总条数，支持切换每页条数。
 const taskPagination = reactive({
   current: 1,
   pageSize: 10,
@@ -354,6 +376,7 @@ const taskPagination = reactive({
   showSizeChanger: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 待办任务表格列：申请标题、流程、当前节点、签核方式、申请人、到达时间与操作列。
 const taskColumns = [
   { title: '申请标题', dataIndex: 'instanceTitle', key: 'instanceTitle', width: 220, ellipsis: true },
   { title: '流程', dataIndex: 'flowName', key: 'flowName', width: 150 },
@@ -363,6 +386,7 @@ const taskColumns = [
   { title: '到达时间', key: 'createTime', width: 165 },
   { title: '操作', key: 'actions', width: 320, fixed: 'right' },
 ];
+// 详情抽屉内的审批任务明细表列：节点、审批人、任务状态与处理时间。
 const detailTaskColumns = [
   { title: '节点', dataIndex: 'nodeName', key: 'nodeName', width: 120 },
   { title: '审批人', dataIndex: 'assigneeName', key: 'assigneeName', width: 110 },
@@ -370,7 +394,7 @@ const detailTaskColumns = [
   { title: '处理时间', key: 'handleTime', width: 150 },
 ];
 
-// 方法说明：loadMine —— 加载 Mine
+// 加载“我的申请”列表：按状态筛选与分页参数查询，并同步当前页数据和总条数。
 async function loadMine() {
   mineLoading.value = true;
   try {
@@ -387,19 +411,19 @@ async function loadMine() {
     mineLoading.value = false;
   }
 }
-// 方法说明：handleMineSearch —— 处理 Mine 搜索
+// 点击我的申请查询按钮：重置到第一页后按状态筛选条件加载。
 function handleMineSearch() {
   minePagination.current = 1;
   loadMine();
 }
-// 方法说明：handleMineTableChange —— 处理 Mine 表修改
+// 我的申请分页变化：同步页码/每页条数后重新查询。
 function handleMineTableChange(pager) {
   minePagination.current = pager.current;
   minePagination.pageSize = pager.pageSize;
   loadMine();
 }
 
-// 方法说明：loadTasks —— 加载任务
+// 加载待办审批任务：无 approval:approve 权限时直接清空列表且不发请求；有权限时按关键字分页查询。
 async function loadTasks() {
   if (!can('approval:approve')) {
     taskRows.value = [];
@@ -420,25 +444,25 @@ async function loadTasks() {
     taskLoading.value = false;
   }
 }
-// 方法说明：handleTaskSearch —— 处理任务搜索
+// 待办任务查询（按钮或回车）：重置到第一页后按关键字加载。
 function handleTaskSearch() {
   taskPagination.current = 1;
   loadTasks();
 }
-// 方法说明：handleTaskTableChange —— 处理任务表修改
+// 待办任务分页变化：同步页码/每页条数后重新查询。
 function handleTaskTableChange(pager) {
   taskPagination.current = pager.current;
   taskPagination.pageSize = pager.pageSize;
   loadTasks();
 }
 
-// 响应式状态/监听：startModal（启动弹窗状态）
+// 发起申请弹窗状态：open 控制显隐，saving 控制确定按钮加载并防重复提交。
 const startModal = reactive({ open: false, saving: false });
-// 响应式状态/监听：flowOptions（流程选项列表）
+// 可发起的已启用审批流程下拉选项（value 为流程 ID，label 为流程名称）。
 const flowOptions = ref([]);
-// 响应式状态/监听：startForm（启动表单数据）
+// 发起申请表单：flowId 选中流程，title/content 为申请信息，variablesJson 为条件分支使用的变量 JSON 文本。
 const startForm = reactive({ flowId: undefined, title: '', content: '', variablesJson: '' });
-// 方法说明：openStart —— 打开启动
+// 打开发起申请弹窗：先拉取已启用流程列表作为下拉选项，默认选中第一个流程并重置表单其余字段。
 async function openStart() {
   try {
     const flows = (await getEnabledApprovalFlows()) || [];
@@ -449,7 +473,8 @@ async function openStart() {
   Object.assign(startForm, { flowId: flowOptions.value[0]?.value, title: '', content: '', variablesJson: '' });
   startModal.open = true;
 }
-// 方法说明：handleStart —— 处理启动
+// 提交发起申请：校验流程与标题必填；若填写变量 JSON 必须能被解析为普通对象（非数组/null）；
+// 校验通过后调用发起接口，成功后关闭弹窗、切回“我的申请”并刷新我的申请与待办列表。
 async function handleStart() {
   if (!startForm.flowId) {
     message.warning('请选择审批流程');
@@ -467,6 +492,7 @@ async function handleStart() {
         message.warning('申请变量必须是 JSON 对象');
         return;
       }
+      // 重新序列化去除格式化空白，确保传给后端的是紧凑合法 JSON。
       variablesJson = JSON.stringify(parsed);
     } catch {
       message.warning('申请变量 JSON 格式不正确');
@@ -493,16 +519,16 @@ async function handleStart() {
   }
 }
 
-// 响应式状态/监听：handleModal（处理弹窗状态）
+// 通过/驳回弹窗状态：approved 区分通过与驳回，task 保存当前操作任务，comment 为审批意见。
 const handleModal = reactive({ open: false, saving: false, approved: true, task: null, comment: '' });
-// 方法说明：openHandle —— 打开处理
+// 打开审批处理弹窗：记录目标任务与通过/驳回方向，清空上次意见后展示。
 function openHandle(task, approved) {
   handleModal.task = task;
   handleModal.approved = approved;
   handleModal.comment = '';
   handleModal.open = true;
 }
-// 方法说明：handleSubmit —— 处理 Submit
+// 提交通过或驳回：携带裁剪后的可选意见调用审批任务接口，成功后关闭弹窗并同时刷新待办与我的申请列表。
 async function handleSubmit() {
   handleModal.saving = true;
   try {
@@ -521,11 +547,11 @@ async function handleSubmit() {
   }
 }
 
-// 响应式状态/监听：taskAction（任务动作）
+// 转交/加签弹窗状态：type 区分 transfer 转交与 add_sign 加签，userId 为目标用户，comment 为说明。
 const taskAction = reactive({ open: false, saving: false, type: 'transfer', task: null, userId: undefined, comment: '' });
-// 响应式状态/监听：taskUserOptions（任务用户选项列表）
+// 转交/加签目标用户下拉选项（用户 ID -> 姓名（账号）），首次打开弹窗时加载并缓存。
 const taskUserOptions = ref([]);
-// 方法说明：loadTaskUsers —— 加载任务用户
+// 加载转交/加签可选用户：已有缓存时直接返回避免重复请求；最多加载 200 个用户。
 async function loadTaskUsers() {
   if (taskUserOptions.value.length) return;
   try {
@@ -538,7 +564,7 @@ async function loadTaskUsers() {
     taskUserOptions.value = [];
   }
 }
-// 方法说明：openTaskAction —— 打开任务动作
+// 打开转交/加签弹窗：确保目标用户选项已加载，记录任务与动作类型，重置目标用户和说明。
 async function openTaskAction(task, type) {
   await loadTaskUsers();
   taskAction.task = task;
@@ -547,7 +573,7 @@ async function openTaskAction(task, type) {
   taskAction.comment = '';
   taskAction.open = true;
 }
-// 方法说明：submitTaskAction —— submit 任务动作
+// 提交转交或加签：校验目标用户必选，按 type 分别调用转交接口或加签接口，成功后关闭弹窗并刷新待办列表。
 async function submitTaskAction() {
   if (!taskAction.userId) {
     message.warning('请选择目标用户');
@@ -572,9 +598,9 @@ async function submitTaskAction() {
   }
 }
 
-// 响应式状态/监听：detail（详情数据）
+// 审批详情抽屉状态：open 控制抽屉，loading 控制 Spin，data 为详情接口返回的实例/记录/任务聚合数据。
 const detail = reactive({ open: false, loading: false, data: null });
-// 方法说明：openDetail —— 打开详情数据
+// 打开审批详情：立即打开抽屉并清空旧数据，异步拉取详情后渲染时间线与任务表，失败时 loading 结束展示空态。
 async function openDetail(id) {
   detail.open = true;
   detail.data = null;
@@ -588,7 +614,7 @@ async function openDetail(id) {
   }
 }
 
-// 方法说明：handleWithdraw —— 处理 Withdraw
+// 撤回进行中的申请：危险操作二次确认后调用撤回接口，成功后刷新我的申请与待办列表。
 function handleWithdraw(record) {
   Modal.confirm({
     title: `确认撤回申请「${record.title}」？`,
@@ -609,6 +635,7 @@ function handleWithdraw(record) {
 }
 
 onMounted(() => {
+  // 首屏加载我的申请列表；loadTasks 内部会先判断是否具备审批权限。
   loadMine();
   loadTasks();
 });

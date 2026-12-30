@@ -1,6 +1,8 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/RoleService.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Application/Services/RoleService.cs
+// 主要职责：负责角色（SysRole）的分页/启用列表/详情、新增修改软删除、菜单权限绑定（SysRoleMenu）
+//           与自定义数据范围机构绑定（SysRoleDataScopeOrg），并保护超级管理员角色不被改名、禁用或删除；
+//           角色或菜单绑定变化后统一清理全部用户的权限缓存。
 // ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Application.Common;
@@ -11,15 +13,22 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services;
 
 /// <summary>
-/// RoleService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/RoleService.cs）
+/// 角色应用服务：维护角色基础信息、角色-菜单授权关系与角色自定义数据范围机构。
+/// 角色编码全局唯一（含已软删除记录）；超级管理员角色（编码 super_admin）受保护：禁止修改其编码、
+/// 禁止禁用、禁止删除；已分配给用户的角色禁止删除（删除前校验 SysUserRole 关联）。
+/// 角色的菜单绑定、数据范围或启用状态变更会影响该角色下所有用户的权限判定，
+/// 因此写操作成功后会调用 PermissionService.InvalidateAllAsync 清除全部用户权限缓存。
+/// 角色实体继承 EntityBase，默认受全局租户过滤器约束；菜单为全局共享资源（GlobalEntityBase）。
 /// </summary>
 public class RoleService
 {
+    /// <summary>SqlSugar 数据库访问客户端，用于角色、用户角色关联、角色菜单、角色数据范围及菜单/机构的读写。</summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>权限服务，用于在角色变更后清理权限缓存（perm:user:* 前缀），保证授权立即生效。</summary>
     private readonly PermissionService _permissionService;
 
     /// <summary>
-    /// 构造函数：初始化 RoleService 实例及其依赖
+    /// 注入数据库访问客户端与权限服务；权限服务仅用于缓存失效，不参与角色数据持久化。
     /// </summary>
     public RoleService(ISqlSugarClient db, PermissionService permissionService)
     {
@@ -28,7 +37,9 @@ public class RoleService
     }
 
     /// <summary>
-    /// 分页查询（RoleService.GetPageAsync）
+    /// 分页查询未删除角色：关键字同时模糊匹配角色编码与角色名称，可按状态筛选，
+    /// 结果按 Sort 升序、Id 升序排列，返回 DTO 列表、总数与规范化分页参数。
+    /// 返回的 RoleDto 不填充 MenuIds 与 DataScopeOrgIds，详情请调用 GetAsync。
     /// </summary>
     public async Task<PageResult<RoleDto>> GetPageAsync(RoleQuery query)
     {
@@ -53,7 +64,8 @@ public class RoleService
     }
 
     /// <summary>
-    /// 获取全部（RoleService.GetAllAsync）
+    /// 查询全部未删除且处于启用状态（Status 等于 1）的角色，按 Sort、Id 升序返回，
+    /// 主要用于用户表单的角色选择下拉等场景；禁用或已软删除的角色不会返回。
     /// </summary>
     public async Task<List<RoleDto>> GetAllAsync()
     {
@@ -67,7 +79,9 @@ public class RoleService
     }
 
     /// <summary>
-    /// 获取（RoleService.GetAsync）
+    /// 查询单个未删除角色的完整详情：除角色基础字段外，额外加载该角色已绑定的菜单 Id 集合
+    /// （MenuIds）与自定义数据范围机构 Id 集合（DataScopeOrgIds），供编辑表单回显使用；
+    /// 角色不存在时抛出 404 业务异常。
     /// </summary>
     public async Task<RoleDto> GetAsync(long id)
     {
@@ -85,7 +99,10 @@ public class RoleService
     }
 
     /// <summary>
-    /// 创建（RoleService.CreateAsync）
+    /// 新增角色：校验角色编码全局唯一（包含已软删除记录，重复返回 409）；
+    /// 规范化自定义数据范围机构（仅 DataScope 为 5 自定义范围时要求并校验机构列表，其余范围清空）；
+    /// 在一个事务内插入角色并批量写入数据范围机构关联，返回新角色 Id。新建角色默认没有菜单权限，
+    /// 需另行调用 AssignMenusAsync 绑定菜单。
     /// </summary>
     public async Task<long> CreateAsync(CreateRoleRequest request, string currentAccount)
     {
@@ -121,13 +138,18 @@ public class RoleService
     }
 
     /// <summary>
-    /// 更新（RoleService.UpdateAsync）
+    /// 修改角色：加载未删除角色后，若其为超级管理员角色则强制要求新编码仍等于 super_admin
+    /// （忽略大小写比较）且状态必须保持启用（1），防止绕过内置管理员权限保护；
+    /// 随后校验新编码在其它角色中唯一（排除自身、包含已软删除记录），规范化自定义数据范围机构；
+    /// 在一个事务内更新角色并整体替换其数据范围机构关联，事务提交后清空全部用户权限缓存。
+    /// 本方法不修改角色-菜单绑定，菜单授权需通过 AssignMenusAsync 单独维护。
     /// </summary>
     public async Task UpdateAsync(long id, UpdateRoleRequest request, string currentAccount)
     {
         var role = await GetEntityAsync(id);
         var code = request.Code.Trim();
 
+        // 超级管理员角色是系统最高权限兜底，禁止通过改名或禁用使其失效
         if (role.Code == RoleCodes.SuperAdmin)
         {
             if (!string.Equals(code, RoleCodes.SuperAdmin, StringComparison.OrdinalIgnoreCase))
@@ -163,11 +185,15 @@ public class RoleService
             await ReplaceDataScopeOrgsAsync(role.Id, dataScopeOrgIds);
         });
 
+        // 角色状态/数据范围变化影响所有持有该角色的用户，统一失效全员权限缓存
         await _permissionService.InvalidateAllAsync();
     }
 
     /// <summary>
-    /// 删除（RoleService.DeleteAsync）
+    /// 软删除角色：禁止删除超级管理员角色；若 SysUserRole 中仍存在该角色的用户绑定记录
+    /// （不区分用户是否删除或禁用），拒绝删除并提示“角色已分配给用户，不能删除”；
+    /// 校验通过后在一个事务内软删除角色并物理清理其菜单绑定与数据范围机构关联，
+    /// 事务提交后清空全部用户权限缓存，避免已授权用户继续命中旧权限。
     /// </summary>
     public async Task DeleteAsync(long id, string currentAccount)
     {
@@ -198,13 +224,17 @@ public class RoleService
     }
 
     /// <summary>
-    /// Assign 菜单（RoleService.AssignMenusAsync）
+    /// 全量替换角色菜单授权：确认角色存在后，对入参 MenuIds 过滤非正数并去重；
+    /// 非空时校验所有菜单均存在且未软删除（否则抛出“包含无效的菜单”）；
+    /// 在一个事务内先删除该角色旧的 SysRoleMenu 记录，再批量插入新绑定（空集合表示清空授权）；
+    /// 事务成功后清空全部用户权限缓存。未校验菜单的父级链是否完整，调用方需自行保证。
     /// </summary>
     public async Task AssignMenusAsync(long id, AssignMenusRequest request)
     {
         var role = await GetEntityAsync(id);
         var menuIds = (request.MenuIds ?? []).Where(x => x > 0).Distinct().ToList();
 
+        // 全量替换前必须确认所有目标菜单有效，避免写入指向不存在/已删除菜单的脏关联
         if (menuIds.Count > 0)
         {
             var existingCount = await _db.Queryable<SysMenu>()
@@ -238,7 +268,10 @@ public class RoleService
     }
 
     /// <summary>
-    /// 规范化数据范围机构编号列表（RoleService.NormalizeDataScopeOrgIdsAsync）
+    /// 规范化并校验角色自定义数据范围机构列表：仅当 DataScope 等于 5（自定义数据范围）时
+    /// 保留机构配置，要求至少选择一个有效机构且每个机构均存在并未软删除，否则抛出业务异常；
+    /// 其它数据范围（1 全部/2 本机构及下级/3 本机构/4 仅本人）不依赖机构列表，统一返回空集合，
+    /// 从而在更新数据范围类型时顺手清理旧的自定义机构关联。
     /// </summary>
     private async Task<List<long>> NormalizeDataScopeOrgIdsAsync(int dataScope, List<long>? orgIds)
     {
@@ -266,7 +299,9 @@ public class RoleService
     }
 
     /// <summary>
-    /// Replace 数据范围 Orgs（RoleService.ReplaceDataScopeOrgsAsync）
+    /// 替换角色自定义数据范围机构关联：先删除该角色全部旧关联，再按传入机构 Id 批量写入
+    /// SysRoleDataScopeOrg 记录（空集合时仅执行删除，实现清空）；调用方需保证在事务内执行，
+    /// 以便与角色主表更新保持原子性。
     /// </summary>
     private async Task ReplaceDataScopeOrgsAsync(long roleId, List<long> orgIds)
     {
@@ -288,7 +323,7 @@ public class RoleService
     }
 
     /// <summary>
-    /// 获取实体（RoleService.GetEntityAsync）
+    /// 加载未软删除的角色实体，供详情/更新/删除/授权复用；不存在或已软删除时抛出 404 业务异常。
     /// </summary>
     private async Task<SysRole> GetEntityAsync(long id)
     {
@@ -302,7 +337,7 @@ public class RoleService
     }
 
     /// <summary>
-    /// 转换为 DTO（RoleService.ToDto）
+    /// 将角色实体映射为 RoleDto 基础字段（不含 MenuIds 与 DataScopeOrgIds 关联集合）。
     /// </summary>
     private static RoleDto ToDto(SysRole role) => new()
     {
@@ -317,7 +352,7 @@ public class RoleService
     };
 
     /// <summary>
-    /// Trim 转 Null（RoleService.TrimToNull）
+    /// 将可选文本去除首尾空白，空白内容统一归一为 null。
     /// </summary>
     private static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

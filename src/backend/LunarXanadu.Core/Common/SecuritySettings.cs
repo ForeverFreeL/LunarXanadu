@@ -1,107 +1,127 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Core/Common/SecuritySettings.cs（核心领域模型、DTO、通用配置与抽象接口）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：安全策略配置模型（Core 通用层）。
+// 主要职责：绑定 Security 配置节，集中定义密码复杂度与过期策略、登录失败锁定、登录限流与敏感数据脱敏开关；
+//           由密码策略服务、认证流程、限流组件与脱敏输出共同读取，变更会影响全局认证与安全行为。
 // ------------------------------------------------------------
 namespace LunarXanadu.Core.Common;
 
 /// <summary>
-/// SecuritySettings：配置项/扩展定义（src/backend/LunarXanadu.Core/Common/SecuritySettings.cs）
+/// 全局安全策略配置聚合根。
+/// 包含密码复杂度、登录防暴力破解、登录接口限流与敏感数据脱敏四组子配置，
+/// 应用启动时从 Security 配置节绑定为单例，供认证服务、密码策略服务、限流器与脱敏逻辑共享使用。
 /// </summary>
 public class SecuritySettings
 {
     /// <summary>
-    /// Password 属性：密码
+    /// 密码复杂度与过期策略配置（Password 子节），用于注册、改密、重置密码时的密码规则校验及过期判断。
     /// </summary>
     public PasswordSecurityOptions Password { get; set; } = new();
+
     /// <summary>
-    /// Login 属性：登录
+    /// 登录防暴力破解配置（Login 子节），控制连续失败锁定阈值、锁定时长与图形验证码有效期。
     /// </summary>
     public LoginSecurityOptions Login { get; set; } = new();
+
     /// <summary>
-    /// RateLimit 属性：RateLimit
+    /// 登录接口限流配置（RateLimit 子节），由限流中间件按远程 IP 分区限制固定时间窗口内的登录请求次数，降低撞库与暴力尝试风险。
     /// </summary>
     public RateLimitSecurityOptions RateLimit { get; set; } = new();
+
     /// <summary>
-    /// Masking 属性：Masking
+    /// 敏感数据脱敏配置（Masking 子节），决定响应或日志中的手机号、邮箱、证件号等敏感字段是否掩码输出。
     /// </summary>
     public MaskingSecurityOptions Masking { get; set; } = new();
 }
 
 /// <summary>
-/// MaskingSecurityOptions：配置项/扩展定义（src/backend/LunarXanadu.Core/Common/SecuritySettings.cs）
+/// 敏感数据脱敏开关配置。
+/// 启用时对手机号、邮箱、身份证号等敏感字段做掩码展示，关闭时原样输出；生产环境应保持启用。
 /// </summary>
 public class MaskingSecurityOptions
 {
     /// <summary>
-    /// Enabled 属性：已启用
+    /// 是否启用敏感数据脱敏，默认 true；设为 false 时敏感字段不做掩码，仅应在受控排障场景临时关闭。
     /// </summary>
     public bool Enabled { get; set; } = true;
 }
 
 /// <summary>
-/// PasswordSecurityOptions：配置项/扩展定义（src/backend/LunarXanadu.Core/Common/SecuritySettings.cs）
+/// 密码复杂度与有效期策略。
+/// 密码策略服务据此校验明文密码长度、空白字符及各字符类别要求；有效期配置用于判定密码是否过期。
 /// </summary>
 public class PasswordSecurityOptions
 {
     /// <summary>
-    /// MinLength 属性：最小值 Length
+    /// 密码最小长度（字符数），默认 8；短于该长度的密码会被拒绝。
     /// </summary>
     public int MinLength { get; set; } = 8;
+
     /// <summary>
-    /// MaxLength 属性：最大值 Length
+    /// 密码最大长度（字符数），默认 64；超过该长度会被拒绝，避免超长输入增加哈希计算开销。
     /// </summary>
     public int MaxLength { get; set; } = 64;
+
     /// <summary>
-    /// RequireUppercase 属性：RequireUppercase
+    /// 是否要求密码至少包含一个大写英文字母，默认 true。
     /// </summary>
     public bool RequireUppercase { get; set; } = true;
+
     /// <summary>
-    /// RequireLowercase 属性：RequireLowercase
+    /// 是否要求密码至少包含一个小写英文字母，默认 true。
     /// </summary>
     public bool RequireLowercase { get; set; } = true;
+
     /// <summary>
-    /// RequireDigit 属性：RequireDigit
+    /// 是否要求密码至少包含一个数字字符，默认 true。
     /// </summary>
     public bool RequireDigit { get; set; } = true;
+
     /// <summary>
-    /// RequireSpecialCharacter 属性：RequireSpecialCharacter
+    /// 是否要求密码至少包含一个非字母、非数字且非空白的特殊字符，默认 true。
     /// </summary>
     public bool RequireSpecialCharacter { get; set; } = true;
 
-    /// <summary>密码过期天数，0 表示永不过期。</summary>
+    /// <summary>
+    /// 密码过期天数，0 表示永不过期（默认值）；大于 0 时超过该天数的密码需要在登录或后续操作中强制修改。
+    /// </summary>
     public int ExpireDays { get; set; }
 }
 
 /// <summary>
-/// LoginSecurityOptions：配置项/扩展定义（src/backend/LunarXanadu.Core/Common/SecuritySettings.cs）
+/// 登录安全防护策略。
+/// 连续登录失败达到上限后临时锁定账号，同时控制图形验证码的有效期，用于降低暴力破解风险。
 /// </summary>
 public class LoginSecurityOptions
 {
     /// <summary>
-    /// MaxFailedAttempts 属性：最大值失败 Attempts
+    /// 连续登录失败允许的最大次数，默认 5；达到该次数后账号进入临时锁定状态。
     /// </summary>
     public int MaxFailedAttempts { get; set; } = 5;
+
     /// <summary>
-    /// LockoutMinutes 属性：LockoutMinutes
+    /// 账号登录失败后的锁定持续时间，单位分钟，默认 15；锁定期内即使密码正确也拒绝登录。
     /// </summary>
     public int LockoutMinutes { get; set; } = 15;
+
     /// <summary>
-    /// CaptchaExpireSeconds 属性：验证码过期 Seconds
+    /// 登录图形验证码有效期，单位秒，默认 300（5 分钟）；过期后验证码失效需刷新。
     /// </summary>
     public int CaptchaExpireSeconds { get; set; } = 300;
 }
 
 /// <summary>
-/// RateLimitSecurityOptions：配置项/扩展定义（src/backend/LunarXanadu.Core/Common/SecuritySettings.cs）
+/// 登录接口限流策略配置。
+/// 限流中间件以远程 IP 为分区键创建固定窗口限流器，按本配置统计登录请求次数，超限时直接返回 429 提示。
 /// </summary>
 public class RateLimitSecurityOptions
 {
     /// <summary>
-    /// LoginPermitLimit 属性：登录 Permit Limit
+    /// 单个远程 IP 在限流窗口内允许的登录请求次数上限，默认 20；实现会按至少 1 处理，超出后立即拒绝并返回 429。
     /// </summary>
     public int LoginPermitLimit { get; set; } = 20;
+
     /// <summary>
-    /// WindowSeconds 属性：窗口 Seconds
+    /// 登录限流固定窗口长度，单位秒，默认 60（即默认每分钟最多 20 次登录请求）；实现会按至少 1 秒处理。
     /// </summary>
     public int WindowSeconds { get; set; } = 60;
 }

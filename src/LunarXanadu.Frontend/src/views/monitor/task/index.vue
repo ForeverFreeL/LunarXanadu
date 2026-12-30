@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/monitor/task/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  后台任务队列管理页（monitor/task/index.vue）
+  业务定位：查看和管理持久化后台任务，支持按任务类型/参数/创建人关键字与任务状态分页筛选，
+  新建指定处理器类型的后台任务，对失败/已取消任务重新入队重试，对仍在排队中的任务执行取消。
+  交互流程：挂载时先加载可用任务处理器再加载列表，并启动每 3 秒一次的静默轮询（不闪 loading）跟踪任务状态；
+  页面卸载时清理轮询定时器；重试与取消按钮按权限码及任务状态动态显示。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询与操作工具栏：左侧关键字/状态筛选，右侧按权限显示新建任务按钮 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -38,6 +42,7 @@
         </div>
       </div>
 
+      <!-- 任务列表表格：展示状态标签、结果/错误、重试次数，并按状态与权限提供重试/取消操作 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -84,6 +89,7 @@
       </a-table>
     </a-card>
 
+    <!-- 新建后台任务弹窗：选择处理器类型并可选填文本参数，提交后加入任务队列异步执行 -->
     <a-modal
       v-model:open="modal.open"
       title="新建后台任务"
@@ -105,7 +111,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -120,19 +125,20 @@ import {
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
+// 用户 store：用于校验新建、重试、取消后台任务所需的权限码。
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断辅助函数：检查当前用户是否拥有指定权限。
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 任务列表非静默请求的加载标记，控制表格 loading；后台轮询使用静默模式不会触发。
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页后台任务列表，包含任务类型、状态、参数、结果/错误、重试次数与时间字段。
 const rows = ref([]);
-// 响应式状态/监听：handlers
+// 后端注册的可用任务处理器列表，每项含 name 与 description。
 const handlers = ref([]);
-// 响应式状态/监听：query（查询）
+// 任务筛选条件：keyword 匹配任务类型/参数/创建人，status 为任务状态枚举。
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 任务列表分页配置：维护当前页、每页条数、总数，支持切换每页条数与快速跳页。
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -141,6 +147,7 @@ const pagination = reactive({
   showQuickJumper: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 任务状态筛选选项：0 排队中、1 执行中、2 成功、3 失败、4 已取消。
 const statusOptions = [
   { value: 0, label: '排队中' },
   { value: 1, label: '执行中' },
@@ -148,22 +155,23 @@ const statusOptions = [
   { value: 3, label: '失败' },
   { value: 4, label: '已取消' },
 ];
-// 方法说明：statusLabel —— 状态标签
+// 将任务状态枚举转换为中文标签，未知状态回退为“未知”。
 const statusLabel = (status) => ({ 0: '排队中', 1: '执行中', 2: '成功', 3: '失败', 4: '已取消' }[status] || '未知');
-// 方法说明：statusColor —— 状态颜色
+// 将任务状态枚举映射为 Ant Design Tag 颜色：排队蓝、执行橙、成功绿、失败红、取消灰。
 const statusColor = (status) => ({ 0: 'blue', 1: 'orange', 2: 'green', 3: 'red', 4: 'default' }[status] || 'default');
-// 响应式状态/监听：handlerOptions（处理器选项列表）
+// 新建任务弹窗的任务类型下拉选项：展示处理器名称与描述。
 const handlerOptions = computed(() =>
   handlers.value.map((item) => ({ value: item.name, label: `${item.name} - ${item.description}` })),
 );
-// 响应式状态/监听：handlerMap（处理器映射）
+// 处理器名称到描述的映射表，供列表中的任务类型列快速查询并展示中文说明。
 const handlerMap = computed(() => Object.fromEntries(handlers.value.map((item) => [item.name, item.description])));
-// 方法说明：handlerLabel —— 处理器标签
+// 将任务类型名称格式化为“名称（描述）”；处理器列表未加载到该类型时原样返回名称。
 const handlerLabel = (name) => {
   const desc = handlerMap.value[name];
   return desc ? `${name}（${desc}）` : name;
 };
 
+// 后台任务表格列定义：ID、任务类型、状态、参数、结果/错误、重试次数、创建人、时间与操作列。
 const columns = [
   { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
   { title: '任务类型', dataIndex: 'taskType', key: 'taskType', width: 230, ellipsis: true },
@@ -177,9 +185,11 @@ const columns = [
   { title: '操作', key: 'actions', width: 110, fixed: 'right' },
 ];
 
+// 任务状态轮询定时器句柄，onUnmounted 时清理。
 let timer = null;
 
-// 方法说明：loadHandlers —— 加载 Handlers
+// 加载后端已注册的任务处理器列表并作为下拉选项；若当前表单选中的 taskType 不在新列表中，
+// 自动切换到第一个可用处理器，避免提交无效任务类型；请求失败清空处理器列表。
 async function loadHandlers() {
   try {
     handlers.value = (await getTaskHandlers()) || [];
@@ -191,7 +201,7 @@ async function loadHandlers() {
   }
 }
 
-// 方法说明：loadData —— 加载数据
+// 加载后台任务列表：silent 为 true 时供 3 秒轮询静默调用，不显示 loading 遮罩也不抢占用户操作。
 async function loadData(silent = false) {
   if (!silent) {
     loading.value = true;
@@ -208,26 +218,27 @@ async function loadData(silent = false) {
   } catch {
     // 错误提示由拦截器处理。
   } finally {
+    // 仅非静默请求负责关闭 loading，避免轮询结束时误关主动查询的加载态。
     if (!silent) {
       loading.value = false;
     }
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码/每页条数并重新加载任务列表。
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 任务筛选查询：回到第一页后按关键字与状态加载。
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 重置任务筛选条件并回到第一页重新加载。
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -235,17 +246,18 @@ function handleReset() {
   loadData();
 }
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新建任务弹窗状态：open 控制显隐，saving 控制确定按钮加载并防重复提交。
 const modal = reactive({ open: false, saving: false });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 表单实例引用，用于提交时触发表单校验。
 const formRef = ref();
-// 响应式状态/监听：form（表单数据）
+// 新建任务表单：taskType 为处理器名称（默认 noop），payload 为传给处理器的文本参数。
 const form = reactive({ taskType: 'noop', payload: '' });
+// 表单校验规则：任务类型必选。
 const rules = {
   taskType: [{ required: true, message: '请选择任务类型', trigger: 'change' }],
 };
 
-// 方法说明：openCreate —— 打开创建
+// 打开新建任务弹窗：清空上次参数；若当前默认处理器不可用则自动选中首个可用处理器。
 function openCreate() {
   form.payload = '';
   if (handlers.value.length && !handlers.value.some((item) => item.name === form.taskType)) {
@@ -254,11 +266,12 @@ function openCreate() {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 提交新建后台任务：表单校验通过后调用创建接口（空参数不传），成功提示“已加入队列”并刷新列表。
 async function handleSave() {
   try {
     await formRef.value.validate();
   } catch {
+    // 校验失败由表单展示错误，不继续提交。
     return;
   }
   modal.saving = true;
@@ -277,7 +290,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleRetry —— 处理重试
+// 重试失败或已取消的任务：调用重试接口将任务重新入队，然后刷新列表查看最新状态。
 async function handleRetry(record) {
   try {
     await retryBackgroundTask(record.id);
@@ -288,7 +301,7 @@ async function handleRetry(record) {
   }
 }
 
-// 方法说明：handleCancel —— 处理取消
+// 取消仍在排队中的任务：调用取消接口标记任务已取消并刷新列表。
 async function handleCancel(record) {
   try {
     await cancelBackgroundTask(record.id);
@@ -300,14 +313,17 @@ async function handleCancel(record) {
 }
 
 onMounted(async () => {
+  // 先获取处理器列表用于任务类型映射与新建下拉，再加载首屏任务数据。
   await loadHandlers();
   await loadData();
+  // 每 3 秒静默轮询一次，及时反映排队/执行中任务的最终状态；轮询期间不显示 loading。
   timer = setInterval(() => {
     loadData(true);
   }, 3000);
 });
 
 onUnmounted(() => {
+  // 离开页面时清理轮询定时器，防止组件卸载后仍持续发请求。
   if (timer) {
     clearInterval(timer);
   }

@@ -1,6 +1,7 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/NoticeService.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Application/Services/NoticeService.cs
+// 主要职责：负责系统公告/通知（SysNotice）的分页查询、详情、草稿创建、草稿编辑、软删除、
+//           发布与关闭；发布时在事务内为全部启用用户批量生成站内消息，并在提交后推送实时通知与领域事件。
 // ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
@@ -11,17 +12,27 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services;
 
 /// <summary>
-/// NoticeService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/NoticeService.cs）
+/// 公告应用服务：管理公告生命周期（0 草稿 → 1 已发布 → 2 已关闭）。
+/// 标题与正文在保存前统一经过敏感词校验（SensitiveWordService.EnsureCleanAsync），命中即拒绝写入；
+/// 已发布公告不可直接编辑，必须先关闭再修改；发布操作以数据库事务保证“公告置为已发布”
+/// 与“为所有未删除且启用用户逐条生成站内消息（Type 为 2 公告推送，SourceType 为 notice）”原子完成，
+/// 事务提交后再通过 IRealtimeNotifier 推送在线通知并经 IEventBus 发布 NoticePublishedEvent。
+/// 公告实体继承 EntityBase，受全局租户过滤器约束。
 /// </summary>
 public class NoticeService
 {
+    /// <summary>SqlSugar 数据库访问客户端，用于公告读写、接收用户查询及发布事务控制。</summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>实时通知器，发布成功后向在线客户端广播公告已发布事件（NoticePublishedEvent）。</summary>
     private readonly IRealtimeNotifier _notifier;
+    /// <summary>敏感词服务，创建/编辑公告时校验标题与正文是否包含启用中的敏感词。</summary>
     private readonly SensitiveWordService _sensitiveWordService;
+    /// <summary>领域事件总线，发布成功后广播 NoticePublishedEvent 供审计、统计等订阅方消费。</summary>
     private readonly IEventBus _eventBus;
 
     /// <summary>
-    /// 构造函数：初始化 NoticeService 实例及其依赖
+    /// 注入数据库客户端、实时通知器、敏感词服务与事件总线；
+    /// 其中敏感词校验在写库前同步拦截，实时通知与事件发布在发布事务提交后执行。
     /// </summary>
     public NoticeService(
         ISqlSugarClient db,
@@ -36,7 +47,8 @@ public class NoticeService
     }
 
     /// <summary>
-    /// 分页查询（NoticeService.GetPageAsync）
+    /// 分页查询未删除公告：关键字模糊匹配标题或正文，可按发布状态与公告类型（1 通知/2 公告）筛选，
+    /// 结果按置顶优先（IsPinned 降序）、再按 Id 倒序（新公告在前）排列，返回 DTO 分页结果。
     /// </summary>
     public async Task<PageResult<NoticeDto>> GetPageAsync(NoticeQuery query)
     {
@@ -61,13 +73,15 @@ public class NoticeService
     }
 
     /// <summary>
-    /// 获取（NoticeService.GetAsync）
+    /// 按主键查询单条未删除公告详情；公告不存在或已软删除时抛出 404 业务异常。
     /// </summary>
     public async Task<NoticeDto> GetAsync(long id)
         => ToDto(await FindAsync(id));
 
     /// <summary>
-    /// 创建（NoticeService.CreateAsync）
+    /// 新建公告草稿：先校验标题与正文不含启用敏感词（命中直接抛出业务异常），
+    /// 然后创建状态固定为 0（草稿）的公告记录，标题与正文 Trim 后保存，记录置顶标记、
+    /// 创建人与创建时间并返回新公告 Id；草稿不会生成站内消息，需后续调用 PublishAsync 发布。
     /// </summary>
     public async Task<long> CreateAsync(SaveNoticeRequest request, string account)
     {
@@ -86,11 +100,14 @@ public class NoticeService
     }
 
     /// <summary>
-    /// 更新（NoticeService.UpdateAsync）
+    /// 编辑公告内容：仅允许编辑非已发布状态（草稿或已关闭）的公告，已发布公告需先关闭
+    /// 否则抛出“已发布的公告请先关闭后再编辑”；保存前同样执行敏感词校验；
+    /// 更新标题（Trim）、类型、正文（Trim）、置顶标记及更新人/更新时间，不改变公告状态与发布信息。
     /// </summary>
     public async Task UpdateAsync(long id, SaveNoticeRequest request, string account)
     {
         var entity = await FindAsync(id);
+        // 已发布公告可能已被用户阅读，直接修改正文会造成已读内容与当前内容不一致
         if (entity.Status == 1)
         {
             throw new BusinessException("已发布的公告请先关闭后再编辑");
@@ -107,7 +124,9 @@ public class NoticeService
     }
 
     /// <summary>
-    /// 删除（NoticeService.DeleteAsync）
+    /// 软删除公告：先通过 FindAsync 确认公告存在且未删除（不存在抛 404），
+    /// 再以条件更新将 IsDeleted 置为 true 并记录更新人与更新时间；不校验发布状态，
+    /// 已发布公告也可软删除。删除不会回收此前发布已生成的站内消息。
     /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
@@ -124,7 +143,13 @@ public class NoticeService
     }
 
     /// <summary>
-    /// 发布（NoticeService.PublishAsync）
+    /// 发布公告：校验公告存在且未处于已发布状态（重复发布抛业务异常；草稿或已关闭公告均可发布）。
+    /// 发布人名称优先取 publisherName，空白时回退为 publisherAccount；接收人为当前租户下全部未删除
+    /// 且启用（Status 等于 1）的用户。随后手动开启数据库事务：更新公告状态为 1、记录发布时间与发布人，
+    /// 并按每批 200 条分批插入 SysMessage（Type=2 公告推送、SourceType=notice、SourceId 为公告 Id、
+    /// 未读、发送人为发布人），全部成功才提交，任一步失败回滚并原样抛出异常。
+    /// 事务提交后再构造 NoticePublishedEvent，依次推送实时通知与发布领域事件（这两个后置动作
+    /// 不在数据库事务内，失败不会回滚已提交的公告与站内消息），最后返回更新后的公告 DTO。
     /// </summary>
     public async Task<NoticeDto> PublishAsync(long id, long publisherId, string publisherAccount, string publisherName)
     {
@@ -136,11 +161,13 @@ public class NoticeService
 
         var now = DateTime.Now;
         var publisher = string.IsNullOrWhiteSpace(publisherName) ? publisherAccount : publisherName.Trim();
+        // 接收范围：当前租户下所有有效且启用的用户；禁用/已删除用户不推送公告消息
         var receiverIds = await _db.Queryable<SysUser>()
             .Where(x => !x.IsDeleted && x.Status == 1)
             .Select(x => x.Id)
             .ToListAsync();
 
+        // 手动事务：公告状态更新与全量站内消息生成必须同时成功，避免“已发布但部分用户无消息”
         await _db.Ado.BeginTranAsync();
         try
         {
@@ -151,6 +178,7 @@ public class NoticeService
             entity.UpdateTime = now;
             await _db.Updateable(entity).ExecuteCommandAsync();
 
+            // 按 200 条分批插入，控制单条 SQL 参数数量，适配大量用户场景
             foreach (var chunk in receiverIds.Chunk(200))
             {
                 var messages = chunk.Select(receiverId => new SysMessage
@@ -181,6 +209,7 @@ public class NoticeService
             throw;
         }
 
+        // 事务提交后再通知在线客户端并广播领域事件，订阅方可安全读取已落库的公告与消息
         var publishedEvent = new NoticePublishedEvent
         {
             NoticeId = entity.Id,
@@ -197,7 +226,9 @@ public class NoticeService
     }
 
     /// <summary>
-    /// 关闭（NoticeService.CloseAsync）
+    /// 关闭公告：仅已发布（Status 等于 1）的公告允许关闭，否则抛出业务异常；
+    /// 将状态改为 2（已关闭）并记录更新人与更新时间，关闭后该公告可再次编辑或重新发布；
+    /// 关闭不会撤回或删除发布时已生成的用户站内消息，也不会发送额外通知。
     /// </summary>
     public async Task<NoticeDto> CloseAsync(long id, string account)
     {
@@ -215,7 +246,7 @@ public class NoticeService
     }
 
     /// <summary>
-    /// 查找（NoticeService.FindAsync）
+    /// 加载未软删除的公告实体，供详情/编辑/删除/发布/关闭复用；不存在或已软删除时抛出 404 业务异常。
     /// </summary>
     private async Task<SysNotice> FindAsync(long id)
     {
@@ -231,7 +262,7 @@ public class NoticeService
     }
 
     /// <summary>
-    /// 转换为 DTO（NoticeService.ToDto）
+    /// 将公告实体映射为 NoticeDto，输出标题、类型、正文、状态、置顶、发布信息及审计时间字段。
     /// </summary>
     private static NoticeDto ToDto(SysNotice x) => new()
     {

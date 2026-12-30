@@ -1,10 +1,15 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/approval/flow/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  审批流程定义管理页（approval/flow/index.vue）
+  业务定位：维护审批流程模板，支持按流程名称/编码与启用状态分页查询、新增、编辑与删除（均受权限码控制）。
+  核心交互：新增/编辑弹窗内置可视化流程设计器——可添加、删除、上移/下移、拖拽排序审批节点，为每个节点配置名称、
+  签核方式（或签 any / 会签 all / 比例通过 ratio 及比例值）、审批人、抄送人，以及基于申请变量的条件分支
+  （变量字段、运算符、比较值，条件不满足时后端自动跳过该节点）。保存前逐节点校验名称/审批人/比例/条件，
+  并将节点数组序列化为 nodesJson 提交，条件值会按运算符和字面量解析为数组、数字、布尔或字符串。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询与操作工具栏：按名称/编码与状态下拉筛选，具备权限时可新增流程 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -38,6 +43,7 @@
         </div>
       </div>
 
+      <!-- 流程列表表格：节点列解析 nodesJson 展示各节点名称与比例通过百分比，操作列按权限显示编辑/删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -69,6 +75,7 @@
       </a-table>
     </a-card>
 
+    <!-- 流程新增/编辑弹窗：上半部分为流程基础信息，下半部分为左右分栏的可视化流程设计器 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增审批流程（可视化设计器）' : '编辑审批流程（可视化设计器）'"
@@ -78,6 +85,7 @@
       @ok="handleSave"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
+        <!-- 基础信息区：流程名称、编码、启停状态与说明 -->
         <a-row :gutter="16">
           <a-col :span="8">
             <a-form-item label="流程名称" name="name">
@@ -99,7 +107,9 @@
           <a-input v-model:value="form.description" :maxlength="500" />
         </a-form-item>
 
+        <!-- 可视化流程设计器：左侧画布展示“发起申请 → 审批节点 → 流程结束”链路，右侧面板编辑选中节点属性 -->
         <div class="designer" data-testid="flow-designer">
+          <!-- 画布区：节点卡片支持点击选中、原生拖拽调整顺序，底部虚线按钮可追加节点 -->
           <div class="flow-canvas" data-testid="flow-canvas">
             <div class="flow-terminal">发起申请</div>
             <div class="flow-connector" />
@@ -133,6 +143,7 @@
             <div class="flow-terminal end">流程结束</div>
           </div>
 
+          <!-- 节点属性面板：未选中节点时展示空状态引导，选中后可配置名称/签核方式/人员/条件并调整顺序 -->
           <div class="flow-panel" data-testid="flow-panel">
             <template v-if="selectedNode">
               <div class="panel-title">节点属性（第 {{ selectedIndex + 1 }} 节点）</div>
@@ -222,7 +233,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -236,17 +246,18 @@ import { getUsers } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
+// 用户 store：用于校验新增/编辑/删除流程按钮的权限码。
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断辅助函数：传入权限码返回当前用户是否具备该操作权限。
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 流程列表查询中的加载标记，控制表格 loading。
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页流程记录列表，nodesJson 字段保存节点定义 JSON 字符串。
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 流程列表筛选条件：keyword 匹配流程名称/编码，status 为启用状态（1 启用/0 停用）。
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 流程列表分页配置：维护当前页、每页条数与总条数，支持切换每页条数。
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -254,10 +265,12 @@ const pagination = reactive({
   showSizeChanger: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 流程启用状态选项：1 启用、0 停用，同时用于筛选下拉与弹窗单选按钮组。
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
 ];
+// 条件分支运算符选项：等于/不等于/大于/大于等于/小于/小于等于/包含/属于。
 const operatorOptions = [
   { value: 'eq', label: '等于 (eq)' },
   { value: 'ne', label: '不等于 (ne)' },
@@ -268,17 +281,18 @@ const operatorOptions = [
   { value: 'contains', label: '包含 (contains)' },
   { value: 'in', label: '属于 (in)' },
 ];
-// 方法说明：operatorLabel —— operator 标签
+// 将条件运算符编码转为带中文说明的标签，未匹配时原样返回编码。
 const operatorLabel = (op) => operatorOptions.find((item) => item.value === op)?.label || op;
-// 方法说明：modeLabel —— 模式标签
+// 生成节点的签核方式标签：会签、比例通过（按比例值换算百分比，默认 60%）或或签。
 const modeLabel = (node) => {
   if (node.mode === 'all') return '会签';
   if (node.mode === 'ratio') return `比例 ${Math.round((Number(node.approveRatio) || 0.6) * 100)}%`;
   return '或签';
 };
-// 方法说明：modeColor —— 模式颜色
+// 为签核方式分配标签颜色：会签紫色、比例通过橙色、或签蓝色，便于画布快速区分。
 const modeColor = (mode) => (mode === 'all' ? 'purple' : mode === 'ratio' ? 'orange' : 'blue');
 
+// 流程列表表格列定义：名称、编码、说明、节点标签、状态、创建时间与固定操作列。
 const columns = [
   { title: '流程名称', dataIndex: 'name', key: 'name', width: 170 },
   { title: '流程编码', dataIndex: 'code', key: 'code', width: 140 },
@@ -289,20 +303,21 @@ const columns = [
   { title: '操作', key: 'actions', width: 130, fixed: 'right' },
 ];
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑流程弹窗状态：open 控制显隐，saving 控制确定按钮加载，mode 区分 create/edit，editingId 记录正在编辑的流程 ID。
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 流程基础信息表单实例引用，提交前用于校验流程名称与编码。
 const formRef = ref();
-// 响应式状态/监听：userOptions（用户选项列表）
+// 可选用户列表（最多加载 200 人），用于审批人/抄送人多选框及名称回显。
 const userOptions = ref([]);
-// 响应式状态/监听：selectedIndex
+// 当前在画布中选中的节点下标，右侧属性面板编辑 form.nodes[selectedIndex]。
 const selectedIndex = ref(0);
-// 响应式状态/监听：dragIndex
+// 拖拽排序时记录起始节点下标；-1 表示当前没有正在拖拽的节点。
 const dragIndex = ref(-1);
+// 节点临时唯一标识自增种子，仅用于 vue v-for key 与拖拽识别，不提交给后端。
 let uidSeed = 1;
-// 方法说明：nextUid —— nextUid 的业务/交互处理
+// 生成设计器内部使用的节点唯一标识。
 const nextUid = () => `node_${uidSeed++}`;
-// 方法说明：emptyNode —— empty 节点
+// 创建一个空白审批节点默认值：或签、默认比例 0.6、无审批人/抄送人、关闭条件分支。
 const emptyNode = () => ({
   uid: nextUid(),
   name: '',
@@ -313,20 +328,21 @@ const emptyNode = () => ({
   conditionEnabled: false,
   condition: { field: '', operator: 'eq', valueText: '' },
 });
-// 响应式状态/监听：form（表单数据）
+// 流程设计器表单：包含基础字段与节点数组，默认初始化一个空节点用于编辑。
 const form = reactive({ name: '', code: '', description: '', status: 1, nodes: [emptyNode()] });
-// 响应式状态/监听：selectedNode（selected 节点）
+// 根据当前选中下标计算选中的节点对象；下标失效时返回 null 让右侧面板展示空状态。
 const selectedNode = computed(() => form.nodes[selectedIndex.value] || null);
+// 流程基础表单校验规则：名称与编码必填。
 const rules = {
   name: [{ required: true, message: '请输入流程名称', trigger: 'blur' }],
   code: [{ required: true, message: '请输入流程编码', trigger: 'blur' }],
 };
 
-// 方法说明：filterUser —— 过滤器用户
+// 审批人/抄送人下拉框本地搜索过滤：按选项 label（姓名+账号）忽略大小写包含匹配输入关键字。
 function filterUser(input, option) {
   return String(option?.label || '').toLowerCase().includes(String(input || '').toLowerCase());
 }
-// 方法说明：parseNodes —— 解析 Nodes
+// 解析后端返回的 nodesJson 字符串为节点数组；空值、非法 JSON 或非数组统一回退为空数组避免渲染报错。
 function parseNodes(json) {
   try {
     const nodes = JSON.parse(json || '[]');
@@ -335,17 +351,20 @@ function parseNodes(json) {
     return [];
   }
 }
-// 方法说明：toDesignerNode —— 转 Designer 节点
+// 将后端存储的节点结构转换为设计器编辑结构：补充临时 uid，规范化签核方式/比例/人员 ID，
+// 并把 condition.value（数组/数字/布尔/字符串）还原为输入框使用的 valueText 文本。
 function toDesignerNode(node) {
   let conditionEnabled = false;
   let field = '';
   let operator = 'eq';
   let valueText = '';
+  // 仅当节点配置了条件字段时视为开启条件分支，避免把空条件误判为启用。
   if (node.condition && node.condition.field) {
     conditionEnabled = true;
     field = node.condition.field || '';
     operator = node.condition.operator || 'eq';
     const value = node.condition.value;
+    // in 运算符的值是数组，编辑时用英文逗号拼接；其余标量值转为字符串，空值保持空串。
     if (Array.isArray(value)) valueText = value.join(',');
     else if (value === null || value === undefined) valueText = '';
     else valueText = String(value);
@@ -361,17 +380,18 @@ function toDesignerNode(node) {
     condition: { field, operator, valueText },
   };
 }
-// 方法说明：hasCondition —— hasCondition 的业务/交互处理
+// 判断节点是否配置了有效条件分支（开关开启、字段非空且比较值非空），决定画布是否展示条件摘要。
 function hasCondition(node) {
   return node.conditionEnabled && node.condition.field && node.condition.valueText !== '';
 }
-// 方法说明：approverNames —— approverNames 的业务/交互处理
+// 将审批人/抄送人 ID 数组转换为“姓名（账号）”展示文本；用户列表未命中时回退为 “用户#ID”，多人用顿号连接。
 function approverNames(ids) {
   return (ids || [])
     .map((id) => userOptions.value.find((item) => item.value === id)?.label || `用户#${id}`)
     .join('、');
 }
-// 方法说明：parseConditionValue —— 解析 Condition 值
+// 将条件比较值输入文本按运算符解析为后端需要的类型：in 拆分为数组（支持中英文逗号），
+// 数字字符串转 Number，true/false 转布尔，其余保持字符串。
 function parseConditionValue(operator, valueText) {
   const text = String(valueText || '').trim();
   if (operator === 'in') {
@@ -386,7 +406,8 @@ function parseConditionValue(operator, valueText) {
   if (text === 'false') return false;
   return text;
 }
-// 方法说明：serializeNodes —— serializeNodes 的业务/交互处理
+// 将设计器节点数组序列化为提交给后端的简洁结构：裁剪名称、仅比例通过节点携带 approveRatio，
+// 仅在条件开启时附带解析后的 condition 对象。
 function serializeNodes() {
   return form.nodes.map((node) => {
     const item = {
@@ -407,7 +428,7 @@ function serializeNodes() {
     return item;
   });
 }
-// 方法说明：loadUsers —— 加载用户
+// 加载可选审批人/抄送人（首屏 200 条用户）并映射为下拉选项；请求失败时置空列表避免下拉异常。
 async function loadUsers() {
   try {
     const data = await getUsers({ pageIndex: 1, pageSize: 200 });
@@ -419,7 +440,7 @@ async function loadUsers() {
     userOptions.value = [];
   }
 }
-// 方法说明：loadData —— 加载数据
+// 按筛选条件与分页参数加载审批流程列表，同步表格数据与总条数。
 async function loadData() {
   loading.value = true;
   try {
@@ -437,25 +458,25 @@ async function loadData() {
     loading.value = false;
   }
 }
-// 方法说明：handleTableChange —— 处理表修改
+// 流程表格分页变化时更新分页参数并重新加载。
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
-// 方法说明：handleSearch —— 处理搜索
+// 执行流程查询（按钮或输入框回车）：重置到第一页后加载。
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
-// 方法说明：handleReset —— 处理重置
+// 重置流程查询条件：清空关键字与状态筛选，回到第一页重新加载。
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
   pagination.current = 1;
   loadData();
 }
-// 方法说明：openCreate —— 打开创建
+// 打开新增流程弹窗：重置为 create 模式、清空基础字段并初始化单个空节点，选中第一个节点。
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -463,7 +484,8 @@ function openCreate() {
   selectedIndex.value = 0;
   modal.open = true;
 }
-// 方法说明：openEdit —— 打开编辑
+// 打开编辑流程弹窗：解析已有 nodesJson 并还原为设计器节点；若历史数据没有节点则补一个空节点，
+// 回填基础信息后默认选中第一个节点。
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -478,12 +500,12 @@ function openEdit(record) {
   selectedIndex.value = 0;
   modal.open = true;
 }
-// 方法说明：addNode —— 新增节点
+// 在节点列表末尾追加一个空审批节点，并自动选中新节点方便立即填写属性。
 function addNode() {
   form.nodes.push(emptyNode());
   selectedIndex.value = form.nodes.length - 1;
 }
-// 方法说明：removeNode —— 移除节点
+// 删除指定节点：至少保留一个审批节点，删除后把选中下标收敛到有效范围避免越界。
 function removeNode(index) {
   if (form.nodes.length <= 1) {
     message.warning('至少保留一个审批节点');
@@ -492,7 +514,7 @@ function removeNode(index) {
   form.nodes.splice(index, 1);
   selectedIndex.value = Math.min(selectedIndex.value, form.nodes.length - 1);
 }
-// 方法说明：moveNode —— move 节点
+// 将节点上移/下移一位（offset 为 -1 或 1）：越界直接忽略，移动后选中跟随该节点。
 function moveNode(index, offset) {
   const target = index + offset;
   if (target < 0 || target >= form.nodes.length) return;
@@ -500,7 +522,7 @@ function moveNode(index, offset) {
   form.nodes.splice(target, 0, item);
   selectedIndex.value = target;
 }
-// 方法说明：dropNode —— drop 节点
+// 处理画布节点拖拽放置：把 dragstart 记录的源节点移动到目标下标位置，选中目标节点并重置拖拽状态。
 function dropNode(targetIndex) {
   if (dragIndex.value < 0 || dragIndex.value === targetIndex) return;
   const [item] = form.nodes.splice(dragIndex.value, 1);
@@ -508,11 +530,13 @@ function dropNode(targetIndex) {
   selectedIndex.value = targetIndex;
   dragIndex.value = -1;
 }
-// 方法说明：handleSave —— 处理保存
+// 保存流程定义：先校验基础表单，再逐节点校验名称、审批人、比例通过范围及条件分支完整性；
+// 通过后将节点序列化为 nodesJson，按 create/edit 模式分别调用新增或更新接口并刷新列表。
 async function handleSave() {
   try {
     await formRef.value.validate();
   } catch {
+    // 基础表单校验失败由表单自身提示，终止提交。
     return;
   }
   if (!form.nodes.length) {
@@ -528,6 +552,7 @@ async function handleSave() {
       message.warning(`节点「${node.name}」至少选择一名审批人`);
       return;
     }
+    // 比例通过模式必须配置 (0, 1] 区间内的通过比例。
     if (node.mode === 'ratio' && (!(node.approveRatio > 0) || node.approveRatio > 1)) {
       message.warning(`节点「${node.name}」通过比例必须在 0 到 1 之间`);
       return;
@@ -567,7 +592,7 @@ async function handleSave() {
     modal.saving = false;
   }
 }
-// 方法说明：handleDelete —— 处理删除
+// 删除审批流程：二次确认后调用删除接口并刷新流程列表。
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除审批流程「${record.name}」？`,
@@ -587,6 +612,7 @@ function handleDelete(record) {
 }
 
 onMounted(() => {
+  // 首屏并行加载流程列表与可选用户，保证画布能正确回显审批人/抄送人姓名。
   loadData();
   loadUsers();
 });

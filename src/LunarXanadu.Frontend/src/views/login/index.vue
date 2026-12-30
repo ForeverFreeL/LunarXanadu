@@ -1,9 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/login/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  登录页（login/index.vue）
+  业务定位：系统统一认证入口，支持账号密码（可选图形验证码与独立库租户 ID）、GitHub/Gitee 等 OAuth2 第三方登录、
+  微信 Mock 登录、LDAP/AD 域账号登录以及二维码扫码登录。
+  交互流程：账号密码表单校验后调用 userStore.login，若返回密码过期则写入本地强制改密标记并按 redirect 站内回跳；
+  第三方登录获取授权地址后整页跳转；扫码登录创建票据生成二维码并每 2 秒轮询确认状态，确认后写入令牌关闭弹窗并跳转。
+  页面右上角提供中英文切换与明暗主题切换，卸载时停止扫码轮询。
 -->
 <template>
   <div class="login-page">
+    <!-- 右上角工具区：语言切换与明暗主题切换，不参与登录表单提交 -->
     <div class="login-tools">
       <a-button type="text" data-testid="login-locale" @click="toggleLocale">
         {{ localeStore.isEnglish ? '中文' : 'EN' }}
@@ -13,12 +18,15 @@
         <BulbOutlined v-else />
       </a-button>
     </div>
+    <!-- 主登录卡片：品牌头、账号密码登录表单、其他登录方式按钮 -->
     <div class="login-card">
+      <!-- 品牌标题区 -->
       <div class="login-header">
         <div class="login-logo">L</div>
         <h1>LunarXanadu</h1>
         <p>{{ t('login.subtitle') }}</p>
       </div>
+      <!-- 账号密码登录表单：包含账号、密码、租户 ID 与按开关显示的图形验证码 -->
       <a-form :model="form" :rules="rules" layout="vertical" @finish="onSubmit">
         <a-form-item :label="t('login.account')" name="account">
           <a-input
@@ -44,6 +52,7 @@
             data-testid="login-tenant"
           />
         </a-form-item>
+        <!-- 图形验证码：后端开启时显示，点击验证码图片可重新获取 -->
         <a-form-item v-if="captcha.enabled" :label="t('login.captcha')" name="captchaCode">
           <div class="captcha-row">
             <a-input
@@ -66,16 +75,19 @@
           {{ t('login.submit') }}
         </a-button>
       </a-form>
+      <!-- 第三方 OAuth2 登录按钮：仅渲染后端已启用的 GitHub/Gitee 等提供方 -->
       <div v-if="oauthProviders.length" class="oauth-buttons">
         <a-button v-for="item in oauthProviders" :key="item.name" block @click="onOAuthLogin(item)">
           使用 {{ item.name }} 登录
         </a-button>
       </div>
+      <!-- 微信登录入口：当前仅在 Log 模拟（Mock）模式下展示快捷登录按钮 -->
       <div v-if="wechatConfig.enabled && wechatConfig.mode === 'Mock'" class="oauth-buttons">
         <a-button block data-testid="wechat-login" :loading="wechatLoading" @click="onWechatLogin">
           {{ t('login.wechatLogin') }}
         </a-button>
       </div>
+      <!-- 其他登录方式：LDAP/AD 域账号登录（按配置显示）与扫码登录入口 -->
       <div class="oauth-buttons">
         <a-button v-if="ldapConfig.enabled" block data-testid="ldap-login" :loading="ldapLoading" @click="onLdapLogin">
           LDAP / AD 登录
@@ -84,7 +96,9 @@
       </div>
       <div class="login-tip">{{ t('login.tip') }}</div>
     </div>
+    <!-- 扫码登录弹窗：展示二维码、过期提醒与刷新按钮，关闭或取消时停止轮询 -->
     <a-modal v-model:open="qrModal.open" title="扫码登录" :footer="null" width="320px" destroy-on-close @cancel="closeQrLogin">
+      <!-- 二维码内容区：图片由后端返回的票据内容在前端生成 -->
       <div class="qr-box" data-testid="qr-login-modal">
         <img v-if="qrModal.image" :src="qrModal.image" alt="扫码登录二维码" class="qr-image" data-testid="qr-login-image" />
         <a-alert v-if="qrModal.status === 'expired'" type="warning" show-icon message="二维码已过期，请刷新" style="margin-bottom: 12px" />
@@ -96,7 +110,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
@@ -107,17 +120,21 @@ import { useThemeStore } from '../../stores/theme';
 import { useLocaleStore } from '../../stores/locale';
 import { createQrLogin, getCaptcha, getLdapConfig, getOAuthAuthorizeUrl, getOAuthProviders, getQrLoginStatus, getWechatConfig, ldapLogin, wechatLogin } from '../../api/auth';
 
+// 路由对象用于读取登录成功后的 redirect 回跳地址并执行站内导航。
 const route = useRoute();
 const router = useRouter();
+// 用户 store 负责账号密码登录请求与访问/刷新令牌写入。
 const userStore = useUserStore();
+// 主题 store 控制明暗模式切换。
 const themeStore = useThemeStore();
+// 语言 store 提供多语言文案并维护当前语言。
 const localeStore = useLocaleStore();
-// 方法说明：t —— t 的业务/交互处理
+// 多语言翻译快捷函数：从 localeStore 按 key 取文案，支持兜底文案与插值参数。
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
-// 响应式状态/监听：loading（加载状态）
+// 账号密码登录提交中的按钮加载状态，防止重复提交。
 const loading = ref(false);
 
-// 响应式状态/监听：form（表单数据）
+// 账号密码登录表单：默认账号 admin 方便演示，tenantId 用于独立库多租户登录时指定租户。
 const form = reactive({
   account: 'admin',
   password: '',
@@ -125,20 +142,21 @@ const form = reactive({
   captchaCode: '',
 });
 
-// 响应式状态/监听：captcha（验证码）
+// 图形验证码状态：enabled 控制表单项显隐，id 为服务端验证码标识，image 为验证码图片 Data URL。
 const captcha = reactive({
   enabled: false,
   id: '',
   image: '',
 });
 
-// 响应式状态/监听：rules（校验规则）
+// 表单校验规则：账号密码必填；验证码仅在服务端开启时才校验必填，随语言切换自动更新提示文案。
 const rules = computed(() => ({
   account: [{ required: true, message: t('login.accountRequired'), trigger: 'blur' }],
   password: [{ required: true, message: t('login.passwordRequired'), trigger: 'blur' }],
   captchaCode: [
     {
       validator: (_, value) => {
+        // 验证码功能关闭时不要求填写，直接通过校验。
         if (!captcha.enabled) {
           return Promise.resolve();
         }
@@ -151,12 +169,12 @@ const rules = computed(() => ({
   ],
 }));
 
-// 方法说明：toggleLocale —— 切换 Locale
+// 在中文与英文之间切换界面语言，触发所有使用 t() 的文案重新渲染。
 function toggleLocale() {
   localeStore.setLocale(localeStore.isEnglish ? 'zh-CN' : 'en-US');
 }
 
-// 方法说明：loadCaptcha —— 加载验证码
+// 获取图形验证码：接口返回开启状态、captchaId 与图片；关闭时清空已填写的验证码；请求失败降级为关闭。
 async function loadCaptcha() {
   try {
     const data = await getCaptcha();
@@ -173,7 +191,7 @@ async function loadCaptcha() {
   }
 }
 
-// 方法说明：onSubmit —— 事件 Submit
+// 账号密码登录提交：整理参数（仅验证码启用时携带验证码），登录成功后处理密码过期提示并按站内 redirect 跳转。
 async function onSubmit() {
   loading.value = true;
   try {
@@ -183,16 +201,19 @@ async function onSubmit() {
       captchaId: captcha.enabled ? captcha.id : undefined,
       captchaCode: captcha.enabled ? form.captchaCode.trim() : undefined,
     };
+    // tenantId 为空时不传，走后端默认共享库；有值时按独立库租户登录。
     const data = await userStore.login(payload, form.tenantId.trim() || undefined);
+    // 后端标记密码已过期时写入本地标记，后续路由守卫/页面据此强制提示修改密码。
     if (data?.passwordExpired) {
       localStorage.setItem('lunarxanadu_force_password_change', '1');
       message.warning('密码已过期，请及时修改密码');
     }
     message.success(t('login.success'));
+    // 仅接受以 “/” 开头的站内路径作为回跳目标，防止开放重定向；否则回首页。
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
     router.replace(redirect.startsWith('/') ? redirect : '/');
   } catch {
-    // 登录失败后刷新验证码，错误提示已由 http 拦截器统一展示。
+    // 登录失败后清空并刷新验证码，错误提示已由 http 拦截器统一展示。
     form.captchaCode = '';
     await loadCaptcha();
   } finally {
@@ -200,9 +221,9 @@ async function onSubmit() {
   }
 }
 
-// 响应式状态/监听：oauthProviders（OAuth 提供方）
+// 已启用的第三方 OAuth2 登录提供方列表，用于渲染对应登录按钮。
 const oauthProviders = ref([]);
-// 方法说明：loadOAuthProviders —— 加载 OAuth 提供方
+// 加载 OAuth2 提供方配置并过滤出 enabled 的项；请求失败时展示为空列表，不影响账号登录。
 async function loadOAuthProviders() {
   try {
     const list = (await getOAuthProviders()) || [];
@@ -211,7 +232,7 @@ async function loadOAuthProviders() {
     oauthProviders.value = [];
   }
 }
-// 方法说明：onOAuthLogin —— 事件 OAuth 登录
+// 发起第三方 OAuth2 登录：向服务端请求当前提供方的授权地址，拿到后整页跳转到第三方授权页。
 async function onOAuthLogin(item) {
   try {
     const data = await getOAuthAuthorizeUrl(item.name);
@@ -223,11 +244,11 @@ async function onOAuthLogin(item) {
   }
 }
 
-// 响应式状态/监听：wechatConfig（微信配置）
+// 微信登录配置：enabled 控制入口显示，mode 为 Mock 时前端允许模拟微信授权登录。
 const wechatConfig = reactive({ enabled: false, mode: 'Mock' });
-// 响应式状态/监听：wechatLoading（微信加载状态）
+// 微信 Mock 登录请求中的按钮加载状态。
 const wechatLoading = ref(false);
-// 方法说明：loadWechatConfig —— 加载微信配置
+// 加载微信登录配置；失败时关闭微信入口，避免展示不可用按钮。
 async function loadWechatConfig() {
   try {
     Object.assign(wechatConfig, (await getWechatConfig()) || {});
@@ -235,12 +256,13 @@ async function loadWechatConfig() {
     wechatConfig.enabled = false;
   }
 }
-// 方法说明：onWechatLogin —— 事件微信登录
+// 微信 Mock 登录：生成一次性模拟 code 调用后端换取令牌，写入用户 store 后处理密码过期标记回到首页。
 async function onWechatLogin() {
   wechatLoading.value = true;
   try {
     const data = await wechatLogin({ code: `mock_ui_${Date.now()}`, nickname: '微信用户' });
     userStore.setTokens(data.accessToken, data.refreshToken);
+    // 即使走微信登录，后端仍可能返回本地关联账号密码过期标记。
     if (data?.passwordExpired) localStorage.setItem('lunarxanadu_force_password_change', '1');
     message.success('登录成功');
     router.replace('/');
@@ -251,11 +273,11 @@ async function onWechatLogin() {
   }
 }
 
-// 响应式状态/监听：ldapConfig（LDAP 配置）
+// LDAP/AD 登录配置：仅当后端启用 LDAP 时展示域账号登录按钮。
 const ldapConfig = reactive({ enabled: false });
-// 响应式状态/监听：ldapLoading（LDAP 加载状态）
+// LDAP 登录请求中的按钮加载状态。
 const ldapLoading = ref(false);
-// 方法说明：loadLdapConfig —— 加载 LDAP 配置
+// 加载 LDAP 配置；获取失败则隐藏 LDAP 登录入口。
 async function loadLdapConfig() {
   try {
     Object.assign(ldapConfig, (await getLdapConfig()) || {});
@@ -263,7 +285,7 @@ async function loadLdapConfig() {
     ldapConfig.enabled = false;
   }
 }
-// 方法说明：onLdapLogin —— 事件 LDAP 登录
+// LDAP/AD 登录：复用账号密码表单作为域账号凭据，前端先校验非空，成功后写入双令牌并按 redirect 回跳。
 async function onLdapLogin() {
   if (!form.account.trim() || !form.password) {
     message.warning('请输入 LDAP 账号和密码');
@@ -284,16 +306,17 @@ async function onLdapLogin() {
   }
 }
 
-// 响应式状态/监听：qrModal（二维码弹窗状态）
+// 扫码登录弹窗状态：open 控制弹窗显隐，ticket 为后端票据，image 为前端生成的二维码，
+// status 取 pending/expired，timer 保存轮询定时器句柄。
 const qrModal = reactive({ open: false, ticket: '', image: '', status: 'pending', timer: null });
-// 方法说明：stopQrPolling —— 停止二维码 Polling
+// 停止扫码状态轮询：清除定时器并置空句柄，供刷新、关闭、成功和卸载时复用，避免重复定时器或泄漏。
 function stopQrPolling() {
   if (qrModal.timer) {
     clearInterval(qrModal.timer);
     qrModal.timer = null;
   }
 }
-// 方法说明：startQrLogin —— 启动二维码登录
+// 启动/刷新扫码登录：先停掉旧轮询并清空旧图，向后端申请新票据，用 qrcode 生成 220px Data URL，随后每 2 秒查询确认状态。
 async function startQrLogin() {
   stopQrPolling();
   qrModal.image = '';
@@ -307,7 +330,8 @@ async function startQrLogin() {
     // 错误提示由拦截器处理。
   }
 }
-// 方法说明：pollQrLogin —— poll 二维码登录
+// 轮询扫码票据状态：已确认且返回访问令牌时停止轮询、写入双令牌、处理密码过期标记并关闭弹窗回跳；
+// 票据过期时停止轮询并标记 expired 让弹窗提示刷新；单次网络异常直接忽略等待下一轮。
 async function pollQrLogin() {
   if (!qrModal.ticket || !qrModal.open) return;
   try {
@@ -328,23 +352,25 @@ async function pollQrLogin() {
     // 轮询异常时忽略，等待下一次轮询。
   }
 }
-// 方法说明：openQrLogin —— 打开二维码登录
+// 打开扫码登录弹窗并立即生成一张新二维码开始轮询。
 async function openQrLogin() {
   qrModal.open = true;
   await startQrLogin();
 }
-// 方法说明：closeQrLogin —— 关闭二维码登录
+// 关闭扫码登录弹窗（包括点击遮罩/取消触发）：停止轮询防止后台继续查询票据。
 function closeQrLogin() {
   stopQrPolling();
   qrModal.open = false;
 }
 
 onMounted(() => {
+  // 首屏并行初始化验证码及各类扩展登录方式的可用配置。
   loadCaptcha();
   loadOAuthProviders();
   loadWechatConfig();
   loadLdapConfig();
 });
+// 离开登录页时停止可能仍在运行的扫码轮询，防止定时器泄漏与已卸载组件继续跳转。
 onUnmounted(stopQrPolling);
 </script>
 

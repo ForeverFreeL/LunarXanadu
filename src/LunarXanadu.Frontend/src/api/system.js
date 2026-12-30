@@ -1,155 +1,327 @@
 /**
  * 文件说明：src/LunarXanadu.Frontend/src/api/system.js
- * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ * 模块职责：系统管理基础模块接口封装，对应后端用户、角色、菜单、机构、职位、字典、参数配置、
+ * 文件管理、登录/操作日志、代码生成器及平台工具等控制器。
+ * 主要功能：提供上述资源的增删改查、用户导入导出/重置密码/分配角色/启停状态、
+ * 角色分配菜单、文件上传下载、日志导出清空、代码生成表结构与历史查询、平台 ID 与远程 HTTP 测试。
  */
 import http from './http';
 
-// Users
+// 用户管理：分页查询用户列表。
 export const getUsers = (params) => http.get('/system/users', { params });
-// 方法说明：getUser —— 获取用户
+/**
+ * 查询单个用户详情（含角色、机构等信息）。
+ * @param {string|number} id 用户 ID
+ */
 export const getUser = (id) => http.get(`/system/users/${id}`);
-// 方法说明：createUser —— 创建用户
+/**
+ * 创建新用户。
+ * @param {object} data 用户账号、姓名、机构与初始密码等
+ */
 export const createUser = (data) => http.post('/system/users', data);
-// 方法说明：updateUser —— 更新用户
+/**
+ * 更新指定用户资料。
+ * @param {string|number} id 用户 ID
+ * @param {object} data 用户资料
+ */
 export const updateUser = (id, data) => http.put(`/system/users/${id}`, data);
-// 方法说明：deleteUser —— 删除用户
+/**
+ * 删除指定用户。
+ * @param {string|number} id 用户 ID
+ */
 export const deleteUser = (id) => http.delete(`/system/users/${id}`);
-// 方法说明：resetUserPassword —— 重置用户密码
+/**
+ * 管理员重置指定用户的登录密码。
+ * @param {string|number} id 用户 ID
+ * @param {object} data 新密码等参数
+ */
 export const resetUserPassword = (id, data) => http.post(`/system/users/${id}/reset-password`, data);
-// 方法说明：assignUserRoles —— assign 用户角色
+/**
+ * 为指定用户分配角色集合（覆盖式保存）。
+ * @param {string|number} id 用户 ID
+ * @param {object} data 角色 ID 列表
+ */
 export const assignUserRoles = (id, data) => http.put(`/system/users/${id}/roles`, data);
-// 方法说明：updateUserStatus —— 更新用户状态
+/**
+ * 启用或停用指定用户账号。
+ * @param {string|number} id 用户 ID
+ * @param {object} data 目标状态
+ */
 export const updateUserStatus = (id, data) => http.put(`/system/users/${id}/status`, data);
-// 方法说明：exportUsers —— 导出用户
+/**
+ * 按筛选条件导出用户列表为 Excel 文件流（blob）。
+ * @param {object} [params] 导出筛选条件
+ */
 export const exportUsers = (params) => http.get('/system/users/export', { params, responseType: 'blob' });
-// 方法说明：importUsers —— 导入用户
+/**
+ * 通过 Excel 文件批量导入用户：将文件包装为 FormData 上传，由后端解析并返回成功/失败明细。
+ * @param {File} file 待导入的 .xlsx 文件
+ */
 export const importUsers = (file) => {
   const formData = new FormData();
   formData.append('file', file);
   return http.post('/system/users/import', formData);
 };
 
-// Roles
+// 角色管理：分页查询角色列表。
 export const getRoles = (params) => http.get('/system/roles', { params });
-// 方法说明：getAllRoles —— 获取全部角色
+/**
+ * 获取全部角色（不分页），供用户/角色分配下拉选择。
+ */
 export const getAllRoles = () => http.get('/system/roles/all');
-// 方法说明：getRole —— 获取角色
+/**
+ * 查询单个角色详情。
+ * @param {string|number} id 角色 ID
+ */
 export const getRole = (id) => http.get(`/system/roles/${id}`);
-// 方法说明：createRole —— 创建角色
+/**
+ * 新建角色。
+ * @param {object} data 角色名称、编码与数据权限范围等
+ */
 export const createRole = (data) => http.post('/system/roles', data);
-// 方法说明：updateRole —— 更新角色
+/**
+ * 更新指定角色。
+ * @param {string|number} id 角色 ID
+ * @param {object} data 角色配置
+ */
 export const updateRole = (id, data) => http.put(`/system/roles/${id}`, data);
-// 方法说明：deleteRole —— 删除角色
+/**
+ * 删除指定角色。
+ * @param {string|number} id 角色 ID
+ */
 export const deleteRole = (id) => http.delete(`/system/roles/${id}`);
-// 方法说明：assignRoleMenus —— assign 角色菜单
+/**
+ * 为指定角色分配可访问的菜单权限（覆盖式保存）。
+ * @param {string|number} id 角色 ID
+ * @param {object} data 菜单 ID 列表
+ */
 export const assignRoleMenus = (id, data) => http.put(`/system/roles/${id}/menus`, data);
 
-// Menus
+// 菜单管理：获取完整菜单树（用于菜单管理页与角色授权树）。
 export const getMenuTree = () => http.get('/system/menus/tree');
-// 方法说明：getMenu —— 获取菜单
+/**
+ * 查询单个菜单详情。
+ * @param {string|number} id 菜单 ID
+ */
 export const getMenu = (id) => http.get(`/system/menus/${id}`);
-// 方法说明：createMenu —— 创建菜单
+/**
+ * 新建菜单（目录、菜单或按钮权限）。
+ * @param {object} data 菜单名称、路径、组件、权限码与图标等
+ */
 export const createMenu = (data) => http.post('/system/menus', data);
-// 方法说明：updateMenu —— 更新菜单
+/**
+ * 更新指定菜单。
+ * @param {string|number} id 菜单 ID
+ * @param {object} data 菜单配置
+ */
 export const updateMenu = (id, data) => http.put(`/system/menus/${id}`, data);
-// 方法说明：deleteMenu —— 删除菜单
+/**
+ * 删除指定菜单。
+ * @param {string|number} id 菜单 ID
+ */
 export const deleteMenu = (id) => http.delete(`/system/menus/${id}`);
 
-// Orgs
+// 机构管理：获取组织机构树。
 export const getOrgTree = () => http.get('/system/orgs/tree');
-// 方法说明：getOrg —— 获取机构
+/**
+ * 查询单个机构详情。
+ * @param {string|number} id 机构 ID
+ */
 export const getOrg = (id) => http.get(`/system/orgs/${id}`);
-// 方法说明：createOrg —— 创建机构
+/**
+ * 新建组织机构。
+ * @param {object} data 机构名称、编码、上级机构与负责人等
+ */
 export const createOrg = (data) => http.post('/system/orgs', data);
-// 方法说明：updateOrg —— 更新机构
+/**
+ * 更新指定机构信息。
+ * @param {string|number} id 机构 ID
+ * @param {object} data 机构配置
+ */
 export const updateOrg = (id, data) => http.put(`/system/orgs/${id}`, data);
-// 方法说明：deleteOrg —— 删除机构
+/**
+ * 删除指定机构。
+ * @param {string|number} id 机构 ID
+ */
 export const deleteOrg = (id) => http.delete(`/system/orgs/${id}`);
 
-// Positions
+// 职位管理：分页查询职位列表。
 export const getPositions = (params) => http.get('/system/positions', { params });
-// 方法说明：getAllPositions —— 获取全部 Positions
+/**
+ * 获取全部职位（不分页），供用户任职下拉选择。
+ */
 export const getAllPositions = () => http.get('/system/positions/all');
-// 方法说明：getPosition —— 获取 Position
+/**
+ * 查询单个职位详情。
+ * @param {string|number} id 职位 ID
+ */
 export const getPosition = (id) => http.get(`/system/positions/${id}`);
-// 方法说明：createPosition —— 创建 Position
+/**
+ * 新建职位。
+ * @param {object} data 职位名称、编码与排序等
+ */
 export const createPosition = (data) => http.post('/system/positions', data);
-// 方法说明：updatePosition —— 更新 Position
+/**
+ * 更新指定职位。
+ * @param {string|number} id 职位 ID
+ * @param {object} data 职位配置
+ */
 export const updatePosition = (id, data) => http.put(`/system/positions/${id}`, data);
-// 方法说明：deletePosition —— 删除 Position
+/**
+ * 删除指定职位。
+ * @param {string|number} id 职位 ID
+ */
 export const deletePosition = (id) => http.delete(`/system/positions/${id}`);
 
-// Dictionaries
+// 字典管理：分页查询字典类型。
 export const getDictTypes = (params) => http.get('/system/dicts/types', { params });
-// 方法说明：getAllDictTypes —— 获取全部字典类型
+/**
+ * 获取全部字典类型（不分页），供字典数据管理切换类型。
+ */
 export const getAllDictTypes = () => http.get('/system/dicts/types/all');
-// 方法说明：getDictType —— 获取字典类型
+/**
+ * 查询单个字典类型详情。
+ * @param {string|number} id 字典类型 ID
+ */
 export const getDictType = (id) => http.get(`/system/dicts/types/${id}`);
-// 方法说明：createDictType —— 创建字典类型
+/**
+ * 新建字典类型。
+ * @param {object} data 字典名称、类型编码与状态等
+ */
 export const createDictType = (data) => http.post('/system/dicts/types', data);
-// 方法说明：updateDictType —— 更新字典类型
+/**
+ * 更新指定字典类型。
+ * @param {string|number} id 字典类型 ID
+ * @param {object} data 字典类型配置
+ */
 export const updateDictType = (id, data) => http.put(`/system/dicts/types/${id}`, data);
-// 方法说明：deleteDictType —— 删除字典类型
+/**
+ * 删除指定字典类型。
+ * @param {string|number} id 字典类型 ID
+ */
 export const deleteDictType = (id) => http.delete(`/system/dicts/types/${id}`);
-// 方法说明：getDictDataList —— 获取字典数据列表
+/**
+ * 分页查询字典数据项（按字典类型筛选）。
+ * @param {object} [params] 字典类型、分页与关键字等筛选参数
+ */
 export const getDictDataList = (params) => http.get('/system/dicts/data', { params });
-// 方法说明：getDictData —— 获取字典数据
+/**
+ * 查询单个字典数据项详情。
+ * @param {string|number} id 字典数据 ID
+ */
 export const getDictData = (id) => http.get(`/system/dicts/data/${id}`);
-// 方法说明：createDictData —— 创建字典数据
+/**
+ * 新增字典数据项。
+ * @param {object} data 所属字典类型、标签、值与排序样式等
+ */
 export const createDictData = (data) => http.post('/system/dicts/data', data);
-// 方法说明：updateDictData —— 更新字典数据
+/**
+ * 更新指定字典数据项。
+ * @param {string|number} id 字典数据 ID
+ * @param {object} data 字典数据配置
+ */
 export const updateDictData = (id, data) => http.put(`/system/dicts/data/${id}`, data);
-// 方法说明：deleteDictData —— 删除字典数据
+/**
+ * 删除指定字典数据项。
+ * @param {string|number} id 字典数据 ID
+ */
 export const deleteDictData = (id) => http.delete(`/system/dicts/data/${id}`);
 
-// Configs
+// 参数配置：分页查询系统参数配置。
 export const getConfigs = (params) => http.get('/system/configs', { params });
-// 方法说明：getConfig —— 获取配置
+/**
+ * 查询单个系统参数配置详情。
+ * @param {string|number} id 参数配置 ID
+ */
 export const getConfig = (id) => http.get(`/system/configs/${id}`);
-// 方法说明：createConfig —— 创建配置
+/**
+ * 新增系统参数配置。
+ * @param {object} data 参数名称、键、值与是否内置等
+ */
 export const createConfig = (data) => http.post('/system/configs', data);
-// 方法说明：updateConfig —— 更新配置
+/**
+ * 更新指定系统参数配置。
+ * @param {string|number} id 参数配置 ID
+ * @param {object} data 参数配置
+ */
 export const updateConfig = (id, data) => http.put(`/system/configs/${id}`, data);
-// 方法说明：deleteConfig —— 删除配置
+/**
+ * 删除指定系统参数配置。
+ * @param {string|number} id 参数配置 ID
+ */
 export const deleteConfig = (id) => http.delete(`/system/configs/${id}`);
 
-// Files
+// 文件管理：分页查询已上传文件记录。
 export const getFiles = (params) => http.get('/system/files', { params });
-// 方法说明：uploadFile —— 上传文件
+/**
+ * 上传文件：将浏览器 File 包装为 FormData 提交到文件服务。
+ * @param {File} file 待上传文件
+ */
 export const uploadFile = (file) => {
   const formData = new FormData();
   formData.append('file', file);
   return http.post('/system/files/upload', formData);
 };
-// 方法说明：downloadFile —— 下载文件
+/**
+ * 下载指定文件记录对应的文件内容（二进制 blob 流）。
+ * @param {string|number} id 文件记录 ID
+ */
 export const downloadFile = (id) =>
   http.get(`/system/files/${id}/download`, { responseType: 'blob' });
-// 方法说明：deleteFile —— 删除文件
+/**
+ * 删除指定文件记录及存储文件。
+ * @param {string|number} id 文件记录 ID
+ */
 export const deleteFile = (id) => http.delete(`/system/files/${id}`);
 
-// Logs
+// 日志管理：登录日志分页查询。
 export const getLoginLogs = (params) => http.get('/system/logs/login', { params });
-// 方法说明：exportLoginLogs —— 导出登录日志
+/**
+ * 按筛选条件导出登录日志为 Excel 文件流（blob）。
+ * @param {object} [params] 导出筛选条件
+ */
 export const exportLoginLogs = (params) => http.get('/system/logs/login/export', { params, responseType: 'blob' });
-// 方法说明：clearLoginLogs —— 清空登录日志
+/**
+ * 清空全部登录日志（后端高危操作，需权限校验）。
+ */
 export const clearLoginLogs = () => http.delete('/system/logs/login');
-// 方法说明：getOperationLogs —— 获取操作日志
+/**
+ * 分页查询操作日志（记录用户关键业务操作审计信息）。
+ * @param {object} [params] 操作人、模块、时间范围等筛选参数
+ */
 export const getOperationLogs = (params) => http.get('/system/logs/operation', { params });
-// 方法说明：exportOperationLogs —— 导出操作日志
+/**
+ * 按筛选条件导出操作日志为 Excel 文件流（blob）。
+ * @param {object} [params] 导出筛选条件
+ */
 export const exportOperationLogs = (params) => http.get('/system/logs/operation/export', { params, responseType: 'blob' });
-// 方法说明：clearOperationLogs —— 清空操作日志
+/**
+ * 清空全部操作日志（后端高危操作，需权限校验）。
+ */
 export const clearOperationLogs = () => http.delete('/system/logs/operation');
 
-// Code Generator
+// 代码生成器：获取数据库业务表清单。
 export const getCodeGenTables = () => http.get('/codegen/tables');
-// 方法说明：getCodeGenColumns —— 获取编码 Gen 表格列
+/**
+ * 获取指定数据表的字段元数据（类型、可空、主键等），用于配置生成策略。
+ * 表名经 encodeURIComponent 编码，防止特殊字符破坏路径。
+ * @param {string} tableName 数据库表名
+ */
 export const getCodeGenColumns = (tableName) => http.get(`/codegen/tables/${encodeURIComponent(tableName)}/columns`);
-// 方法说明：getCodeGenHistory —— 获取编码 Gen 历史
+/**
+ * 获取历史代码生成记录列表。
+ */
 export const getCodeGenHistory = () => http.get('/codegen/history');
-// 方法说明：generateCode —— 生成编码
+/**
+ * 按配置生成后端实体/服务/控制器、前端页面/API 与菜单 SQL 等代码文件。
+ * @param {object} data 代码生成配置（表名、实体名、模块名、字段列表等）
+ */
 export const generateCode = (data) => http.post('/codegen/generate', data);
 
-// Platform Tools
+// 平台工具：批量生成平台内部使用的分布式 ID。
 export const generatePlatformIds = (count = 1) => http.get('/system/platform/id', { params: { count } });
-// 方法说明：testRemoteHttp —— 测试 Remote http
+/**
+ * 由后端代发一次远程 HTTP 请求并返回结果，用于联调测试外部接口连通性。
+ * @param {object} data 目标地址、方法、请求头与请求体等
+ */
 export const testRemoteHttp = (data) => http.post('/system/platform/remote-http/test', data);

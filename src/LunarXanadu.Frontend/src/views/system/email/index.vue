@@ -1,9 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/email/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：邮件发送与发送记录页（system/email）。
+  对应后端：EmailsController（接口封装在 src/api/operations 的 getEmailConfig/sendEmail/getEmailLogs）。
+  核心流程：顶部读取邮件发送配置（SMTP 真实发送或 Log 模拟发送）并展示当前模式、发件人与 SMTP 地址；
+  上半部分填写收件人、主题、正文并选择是否 HTML 格式，校验通过后调用发送接口；
+  下半部分按收件人/主题/内容关键字与发送结果分页查询历史发送记录。
 -->
 <template>
   <div>
+    <!-- 邮件发送表单卡片：顶部提示当前发送模式与发件配置，下方为收件人/主题/正文/HTML 格式 -->
     <a-card class="page-card" :bordered="false" title="发送邮件">
       <a-alert
         :type="config.mode === 'Smtp' ? 'info' : 'warning'"
@@ -12,6 +16,7 @@
         :message="`当前发送模式：${config.mode === 'Smtp' ? 'SMTP 真实发送' : 'Log 模拟发送（记录日志，不连接 SMTP）'}`"
         :description="`发件人：${config.fromName || '-'} <${config.fromAddress || '-'}>${config.mode === 'Smtp' ? `，SMTP：${config.host || '-'}:${config.port}` : ''}`"
       />
+      <!-- 发送表单：收件人邮箱格式与主题/正文必填由 rules 校验 -->
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-row :gutter="16">
           <a-col :xs="24" :md="12">
@@ -42,6 +47,7 @@
       </a-form>
     </a-card>
 
+    <!-- 邮件发送记录卡片：支持按收件人/主题/内容关键字与发送结果筛选 -->
     <a-card class="page-card" :bordered="false">
       <div class="toolbar">
         <div class="toolbar-left">
@@ -63,6 +69,7 @@
           </a-button>
         </div>
       </div>
+      <!-- 发送记录表格：结果列用绿/红标签区分成功失败，错误信息列高亮异常详情 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -100,17 +107,18 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断工具：发送邮件按钮需 system:email:send 权限
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：config（配置）
+// 邮件发送配置：mode 为 Smtp（真实连接）或 Log（仅记日志），host/port/fromAddress/fromName 用于顶部展示
 const config = reactive({ mode: 'Log', host: '', port: 25, fromAddress: '', fromName: '' });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 邮件发送表单实例引用，handleSend 提交前调用 validate()
 const formRef = ref();
-// 响应式状态/监听：sending
+// 邮件发送请求进行中标志，控制发送按钮 loading 防止重复发送
 const sending = ref(false);
-// 响应式状态/监听：form（表单数据）
+// 邮件发送表单：to 收件人、subject 主题、body 正文、isHtml 是否按 HTML 发送
 const form = reactive({ to: '', subject: '', body: '', isHtml: false });
+// 发送表单校验规则：收件人必填且为邮箱格式，主题与正文必填
 const rules = {
   to: [
     { required: true, message: '请输入收件人邮箱', trigger: 'blur' },
@@ -120,13 +128,13 @@ const rules = {
   body: [{ required: true, message: '请输入邮件内容', trigger: 'blur' }],
 };
 
-// 响应式状态/监听：loading（加载状态）
+// 发送记录列表加载中标志
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页邮件发送记录列表
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 发送记录筛选条件：keyword 匹配收件人/主题/内容，status 为 1 成功 / 0 失败
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 发送记录分页参数：当前页、每页条数、总条数
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -135,10 +143,12 @@ const pagination = reactive({
   showQuickJumper: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 发送结果筛选项：1 成功、0 失败
 const statusOptions = [
   { value: 1, label: '成功' },
   { value: 0, label: '失败' },
 ];
+// 发送记录表头定义：包含收件人、主题、发送模式、结果、错误信息、发送时间、创建时间
 const columns = [
   { title: '收件人', dataIndex: 'toAddress', key: 'toAddress', width: 200, ellipsis: true },
   { title: '主题', dataIndex: 'subject', key: 'subject', width: 220, ellipsis: true },
@@ -149,7 +159,7 @@ const columns = [
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
 ];
 
-// 方法说明：loadConfig —— 加载配置
+// 加载邮件发送配置，用于顶部报警提示条展示当前模式与发件人信息
 async function loadConfig() {
   try {
     const data = await getEmailConfig();
@@ -159,7 +169,7 @@ async function loadConfig() {
   }
 }
 
-// 方法说明：loadData —— 加载数据
+// 分页加载邮件发送记录，按当前筛选条件请求并更新总数
 async function loadData() {
   loading.value = true;
   try {
@@ -178,20 +188,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 发送记录表格分页变化：更新分页参数后重新拉取记录
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：重置到第一页按筛选条件查询记录
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 重置发送记录筛选条件并刷新列表
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -199,7 +209,7 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：handleSend —— 处理发送
+// 发送邮件：校验表单后提交，成功后清空主题与正文（保留收件人便于连续发送）并回到第一页刷新记录
 async function handleSend() {
   try {
     await formRef.value.validate();
@@ -226,6 +236,7 @@ async function handleSend() {
   }
 }
 
+// 页面挂载时先读取发送配置，再加载第一页发送记录
 onMounted(async () => {
   await loadConfig();
   await loadData();

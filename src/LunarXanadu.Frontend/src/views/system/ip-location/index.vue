@@ -1,9 +1,12 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/ip-location/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - IP 归属地库管理页（src/LunarXanadu.Frontend/src/views/system/ip-location/index.vue）
+  对应后端：Operations API 的 /system/ip-locations 系列接口（分页列表、新增、更新、删除、单 IP 查询）
+  核心流程：顶部输入单个 IPv4 地址即时查询归属地；下方按关键字/状态分页维护 CIDR 网段库；
+           新增/编辑弹窗校验必填项后按模式调用创建或更新接口；操作按钮由 system:ip-location:* 权限码控制。
 -->
 <template>
   <div>
+    <!-- IP 归属地即时查询区：输入单个 IPv4 地址，由后端按最长前缀匹配 CIDR 网段返回归属地与运营商 -->
     <a-card class="page-card" :bordered="false" title="IP 归属地查询">
       <div class="lookup-row">
         <a-input
@@ -18,6 +21,7 @@
           查询
         </a-button>
       </div>
+      <!-- 查询结果提示：found 为真时展示归属地/运营商/匹配网段，否则提示未命中 -->
       <div v-if="lookupResult" class="lookup-result" data-testid="ip-location-lookup-result">
         <a-alert
           :type="lookupResult.found ? 'success' : 'warning'"
@@ -28,7 +32,9 @@
       </div>
     </a-card>
 
+    <!-- IP 网段列表区：筛选、分页维护用于归属地查询的 CIDR 网段数据 -->
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件与操作栏：关键字/状态筛选，新增按钮受 system:ip-location:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -56,6 +62,7 @@
         </div>
       </div>
 
+      <!-- 网段数据表格：展示 CIDR、归属地、运营商、状态、备注与创建时间，操作列按权限显示编辑/删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -80,6 +87,7 @@
       </a-table>
     </a-card>
 
+    <!-- 新增/编辑 IP 段弹窗：同一表单按 modal.mode 区分创建或更新，CIDR 与归属地为必填 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增 IP 段' : '编辑 IP 段'"
@@ -122,7 +130,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：IP 归属地即时查询与 CIDR 网段库的分页增删改 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -137,16 +145,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 网段列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页 IP 网段列表数据，由 loadData 按分页和筛选条件请求后端获得
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 模糊匹配 CIDR/归属地/运营商/备注，status 为启用状态（undefined 表示不限）
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数与快速跳页
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -155,10 +163,12 @@ const pagination = reactive({
   showQuickJumper: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 状态选项：1=启用、0=禁用，列表筛选与编辑表单共用
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
 ];
+// 网段列表列定义：CIDR、归属地、运营商、状态、备注、创建时间与固定右侧操作列
 const columns = [
   { title: 'CIDR 网段', dataIndex: 'cidr', key: 'cidr', width: 180 },
   { title: '归属地', dataIndex: 'location', key: 'location', width: 180 },
@@ -169,10 +179,11 @@ const columns = [
   { title: '操作', key: 'actions', width: 150, fixed: 'right' },
 ];
 
-// 方法说明：loadData —— 加载数据
+// 分页加载 IP 网段：携带当前页码、每页条数和筛选条件，空关键字/未选状态转 undefined 避免误过滤，异常由拦截器统一提示
 async function loadData() {
   loading.value = true;
   try {
+    // 组装查询参数：页码与每页条数来自分页状态，keyword、status 为空时不传
     const data = await getIpLocations({
       pageIndex: pagination.current,
       pageSize: pagination.pageSize,
@@ -188,20 +199,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码与每页条数，并按新分页重新加载数据
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或输入框回车：回到第一页后按当前筛选条件重新加载
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 清空关键字和状态筛选并回到第一页，恢复默认列表
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -209,20 +220,22 @@ function handleReset() {
   loadData();
 }
 
-// 响应式状态/监听：lookupIp
+// 顶部即时查询输入的 IPv4 地址
 const lookupIp = ref('');
-// 响应式状态/监听：lookupLoading（lookup 加载状态）
+// 归属地即时查询请求中标记，用于查询按钮 loading 与防重复提交
 const lookupLoading = ref(false);
-// 响应式状态/监听：lookupResult（lookup 结果）
+// 最近一次归属地查询响应（含 found/ip/location/isp/cidr），null 表示尚未查询或查询失败
 const lookupResult = ref(null);
-// 方法说明：handleLookup —— 处理 Lookup
+// 即时查询归属地：校验输入非空后以 trim 后的 IP 调用后端匹配接口，失败时清空结果由拦截器提示
 async function handleLookup() {
+  // 空输入直接拦截，避免发出无意义请求
   if (!lookupIp.value.trim()) {
     message.warning('请输入 IP 地址');
     return;
   }
   lookupLoading.value = true;
   try {
+    // 请求最长前缀匹配结果并保存，供下方提示条展示归属地、运营商和匹配网段
     lookupResult.value = await lookupIpLocation(lookupIp.value.trim());
   } catch {
     lookupResult.value = null;
@@ -231,20 +244,21 @@ async function handleLookup() {
   }
 }
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 新增/编辑表单实例引用，提交前用于执行 validate 校验
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 生成默认表单值：状态默认启用，供新增打开弹窗和保存后复位使用
 const emptyForm = () => ({ cidr: '', location: '', isp: '', status: 1, remark: '' });
-// 响应式状态/监听：form（表单数据）
+// 新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
+// 表单校验规则：CIDR 网段与归属地为必填项，失焦时触发校验
 const rules = {
   cidr: [{ required: true, message: '请输入 CIDR 网段', trigger: 'blur' }],
   location: [{ required: true, message: '请输入归属地', trigger: 'blur' }],
 };
 
-// 方法说明：openCreate —— 打开创建
+// 以默认空白表单打开新增弹窗，并清空编辑目标 ID
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -252,7 +266,7 @@ function openCreate() {
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 将表格行数据回填到表单并切换为编辑模式，可选字段空值归一为空字符串
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -266,7 +280,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存 IP 段：先校验表单，再按创建/编辑模式调用对应接口，成功后关闭弹窗并刷新当前页列表
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -274,6 +288,7 @@ async function handleSave() {
     return;
   }
   modal.saving = true;
+  // 规整提交数据：字符串统一 trim，运营商与备注为空时传 undefined 表示未填写
   const payload = {
     cidr: form.cidr.trim(),
     location: form.location.trim(),
@@ -282,6 +297,7 @@ async function handleSave() {
     remark: form.remark.trim() || undefined,
   };
   try {
+    // 按弹窗模式选择创建或更新接口，成功后关闭弹窗并刷新列表
     if (modal.mode === 'create') {
       await createIpLocation(payload);
       message.success('新增成功');
@@ -298,7 +314,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除 IP 段：二次确认后调用删除接口并刷新列表；失败时向确认框抛出错误以保持弹窗并交由拦截器提示
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除 IP 段「${record.cidr}」？`,
@@ -317,6 +333,7 @@ function handleDelete(record) {
   });
 }
 
+// 页面挂载后加载第一页 IP 网段数据
 onMounted(loadData);
 </script>
 

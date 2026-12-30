@@ -1,6 +1,10 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs（核心领域模型、DTO、通用配置与抽象接口）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：系统扩展能力管理 DTO 集合，供 ExtensionsController（路由 api/system/extensions）以及
+//           TenantService、PluginService、IntegrationConfigService 使用。
+// 内容分组：
+//   1. 多租户与租户套餐（TenantQuery、TenantDto、SaveTenantRequest、TenantPackageDto、SaveTenantPackageRequest）；
+//   2. 内置/外部插件列表与启停（PluginQuery、PluginDto、TogglePluginRequest）；
+//   3. 文件存储、消息队列、Elasticsearch 集成配置维护（IntegrationQuery、IntegrationDto、SaveIntegrationRequest）。
 // ------------------------------------------------------------
 using System.ComponentModel.DataAnnotations;
 using LunarXanadu.Core.Common;
@@ -8,222 +12,205 @@ using LunarXanadu.Core.Common;
 namespace LunarXanadu.Core.Dtos;
 
 /// <summary>
-/// TenantQuery：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 租户分页查询参数，对应 <c>GET api/system/extensions/tenants</c>。
+/// 继承 PagedQuery 的分页字段，Keyword 可模糊匹配租户名称、编码或备注。
 /// </summary>
-public class TenantQuery : PagedQuery { public int? Status { get; set; } }
+public class TenantQuery : PagedQuery
+{
+    /// <summary>租户状态筛选，可选：1=启用，0=停用；为 null 时不按状态过滤。</summary>
+    public int? Status { get; set; }
+}
 /// <summary>
-/// TenantDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 租户信息响应 DTO（SysTenant），用于租户分页列表、租户详情回显及创建/编辑后的信息展示。
+/// 租户代表一个独立的业务组织，可绑定套餐限制可见菜单，也可配置独立的 SQLite 数据库文件。
 /// </summary>
 public class TenantDto
 {
-    /// <summary>
-    /// Id 属性：编号
-    /// </summary>
+    /// <summary>租户主键编号（SysTenant.Id）。</summary>
     public long Id { get; set; }
-    /// <summary>
-    /// Name 属性：名称
-    /// </summary>
+    /// <summary>租户名称，最长 64 字符。</summary>
     public string Name { get; set; } = string.Empty;
-    /// <summary>
-    /// Code 属性：编码
-    /// </summary>
+    /// <summary>租户唯一编码，最长 64 字符；在未删除租户中唯一，同时用于生成独立数据库文件名。</summary>
     public string Code { get; set; } = string.Empty;
-    /// <summary>
-    /// PackageId 属性：套餐编号
-    /// </summary>
+    /// <summary>关联的租户套餐编号（SysTenantPackage.Id），未绑定套餐时为 null。</summary>
     public long? PackageId { get; set; }
-    /// <summary>
-    /// PackageName 属性：套餐名称
-    /// </summary>
+    /// <summary>关联套餐的名称（服务端按 PackageId 关联未删除套餐回填），未绑定或套餐已删除时为 null。</summary>
     public string? PackageName { get; set; }
-    /// <summary>
-    /// Status 属性：状态
-    /// </summary>
+    /// <summary>租户状态：1=启用，0=停用。</summary>
     public int Status { get; set; }
-    /// <summary>
-    /// ExpireTime 属性：过期时间
-    /// </summary>
+    /// <summary>租户到期时间，为空表示不设置到期限制。</summary>
     public DateTime? ExpireTime { get; set; }
-    /// <summary>
-    /// Remark 属性：备注
-    /// </summary>
+    /// <summary>租户备注说明，最长 256 字符，可为空。</summary>
     public string? Remark { get; set; }
     /// <summary>
-    /// IndependentDatabase 属性：Independent 数据库
+    /// 是否已启用独立数据库：由 SysTenant.DbPath 是否非空推导；为 true 时该租户登录后读写自己的
+    /// SQLite 数据库文件，为 false 时使用共享主库。
     /// </summary>
     public bool IndependentDatabase { get; set; }
     /// <summary>
-    /// DatabasePath 属性：数据库路径
+    /// 独立数据库文件的相对路径（如 <c>Data/tenants/tenant_1_xxx.db</c>），指向主库共享配置时为 null；
+    /// 关闭独立数据库后此字段清空，但磁盘上的数据库文件仍会保留。
     /// </summary>
     public string? DatabasePath { get; set; }
-    /// <summary>
-    /// CreateBy 属性：创建按
-    /// </summary>
+    /// <summary>创建该租户的操作人账号，系统初始化数据时为 system。</summary>
     public string CreateBy { get; set; } = string.Empty;
-    /// <summary>
-    /// CreateTime 属性：创建时间
-    /// </summary>
+    /// <summary>租户创建时间（服务器本地时间）。</summary>
     public DateTime CreateTime { get; set; }
 }
 /// <summary>
-/// SaveTenantRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 新建或编辑租户请求体，对应 <c>POST api/system/extensions/tenants</c> 与
+/// <c>PUT api/system/extensions/tenants/{id}</c>；服务端会 Trim 文本并校验未删除租户编码唯一。
 /// </summary>
 public class SaveTenantRequest
 {
+    /// <summary>租户名称，必填，最长 64 字符。</summary>
     [Required] [StringLength(64)] public string Name { get; set; } = string.Empty;
+    /// <summary>租户唯一编码，必填，最长 64 字符；未删除租户范围内不可重复，保存时会去除首尾空白。</summary>
     [Required] [StringLength(64)] public string Code { get; set; } = string.Empty;
-    /// <summary>
-    /// PackageId 属性：套餐编号
-    /// </summary>
+    /// <summary>绑定的租户套餐编号，可为空；绑定后该租户可见菜单与权限受套餐菜单集合限制。</summary>
     public long? PackageId { get; set; }
+    /// <summary>租户状态：0=停用，1=启用，取值限定 0-1，默认 1（启用）。</summary>
     [Range(0, 1)] public int Status { get; set; } = 1;
-    /// <summary>
-    /// ExpireTime 属性：过期时间
-    /// </summary>
+    /// <summary>租户到期时间，可为空；为空表示不限制到期时间。</summary>
     public DateTime? ExpireTime { get; set; }
+    /// <summary>租户备注，可选，最长 256 字符。</summary>
     [StringLength(256)] public string? Remark { get; set; }
 }
 /// <summary>
-/// TenantPackageDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 租户套餐信息响应 DTO（SysTenantPackage），用于 <c>GET api/system/extensions/packages</c>
+/// 返回全部未删除套餐，供租户绑定套餐时选择以及套餐编辑回显。
 /// </summary>
 public class TenantPackageDto
 {
-    /// <summary>
-    /// Id 属性：编号
-    /// </summary>
+    /// <summary>套餐主键编号。</summary>
     public long Id { get; set; }
-    /// <summary>
-    /// Name 属性：名称
-    /// </summary>
+    /// <summary>套餐名称，最长 64 字符。</summary>
     public string Name { get; set; } = string.Empty;
-    /// <summary>
-    /// Code 属性：编码
-    /// </summary>
+    /// <summary>套餐唯一编码，最长 64 字符；未删除套餐范围内唯一。</summary>
     public string Code { get; set; } = string.Empty;
-    /// <summary>
-    /// Description 属性：描述
-    /// </summary>
+    /// <summary>套餐功能描述，可选，最长 256 字符。</summary>
     public string? Description { get; set; }
     /// <summary>
-    /// MenuIds 属性：菜单编号列表
+    /// 套餐允许访问的菜单编号集合；服务端将实体中以逗号分隔存储的 MenuIds 解析为列表返回（仅保留大于 0 的编号）。
+    /// 租户绑定该套餐后，其用户可见菜单和权限会被限制在此集合范围内。
     /// </summary>
     public List<long> MenuIds { get; set; } = [];
-    /// <summary>
-    /// Status 属性：状态
-    /// </summary>
+    /// <summary>套餐状态：1=启用，0=停用。</summary>
     public int Status { get; set; }
-    /// <summary>
-    /// CreateTime 属性：创建时间
-    /// </summary>
+    /// <summary>套餐创建时间。</summary>
     public DateTime CreateTime { get; set; }
 }
 /// <summary>
-/// SaveTenantPackageRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 新建或编辑租户套餐请求体，对应 <c>POST api/system/extensions/packages</c> 与
+/// <c>PUT api/system/extensions/packages/{id}</c>；未删除套餐中编码唯一，保存后会话权限缓存会失效。
 /// </summary>
 public class SaveTenantPackageRequest
 {
+    /// <summary>套餐名称，必填，最长 64 字符。</summary>
     [Required] [StringLength(64)] public string Name { get; set; } = string.Empty;
+    /// <summary>套餐唯一编码，必填，最长 64 字符；未删除套餐范围内不可重复。</summary>
     [Required] [StringLength(64)] public string Code { get; set; } = string.Empty;
+    /// <summary>套餐描述，可选，最长 256 字符。</summary>
     [StringLength(256)] public string? Description { get; set; }
     /// <summary>
-    /// MenuIds 属性：菜单编号列表
+    /// 套餐包含的菜单编号集合；服务端会过滤掉小于等于 0 的编号并去重，再以逗号拼接存入数据库。
     /// </summary>
     public List<long> MenuIds { get; set; } = [];
+    /// <summary>套餐状态：0=停用，1=启用，取值限定 0-1，默认 1（启用）。</summary>
     [Range(0, 1)] public int Status { get; set; } = 1;
 }
 /// <summary>
-/// PluginQuery：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 插件列表查询参数，对应 <c>GET api/system/extensions/plugins</c>。
+/// 当前接口会先同步系统内置插件，再一次性返回全部未删除插件，PagedQuery 的分页与 Keyword 暂未参与过滤。
 /// </summary>
 public class PluginQuery : PagedQuery { }
 /// <summary>
-/// PluginDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 插件信息响应 DTO（SysPlugin），展示系统内置插件或外部插件包的元数据与当前启停状态。
+/// 内置插件覆盖实时通信、定时任务、邮件服务、IP 归属地、备份、微信、支付宝、MQTT、打印模板、
+/// 金蝶 K3Cloud、ReZero 报表与数据大屏等扩展能力。
 /// </summary>
 public class PluginDto
 {
-    /// <summary>
-    /// Id 属性：编号
-    /// </summary>
+    /// <summary>插件主键编号（SysPlugin.Id）。</summary>
     public long Id { get; set; }
     /// <summary>
-    /// Code 属性：编码
+    /// 插件唯一编码，如 realtime、jobs、email、ip-location、backup、wechat、alipay、mqtt、print、k3cloud、rezero、screen。
     /// </summary>
     public string Code { get; set; } = string.Empty;
-    /// <summary>
-    /// Name 属性：名称
-    /// </summary>
+    /// <summary>插件中文显示名称。</summary>
     public string Name { get; set; } = string.Empty;
-    /// <summary>
-    /// Version 属性：版本
-    /// </summary>
+    /// <summary>插件版本号（语义化版本格式，如 1.0.0、3.4.0）。</summary>
     public string Version { get; set; } = string.Empty;
-    /// <summary>
-    /// Description 属性：描述
-    /// </summary>
+    /// <summary>插件功能说明，可为空，最长 256 字符。</summary>
     public string? Description { get; set; }
-    /// <summary>
-    /// Enabled 属性：已启用
-    /// </summary>
+    /// <summary>是否启用：true=启用，对应功能在运行时可用；false=停用，对应功能被下线。</summary>
     public bool Enabled { get; set; }
 }
 /// <summary>
-/// TogglePluginRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 切换插件启用状态请求体，对应 <c>POST api/system/extensions/plugins/{id}/toggle</c>；
+/// 服务端持久化 Enabled 并同步通知 PluginRuntimeService 更新内存中的运行时状态。
 /// </summary>
-public class TogglePluginRequest { public bool Enabled { get; set; } = true; }
+public class TogglePluginRequest
+{
+    /// <summary>目标启用状态：true=启用（默认），false=停用。</summary>
+    public bool Enabled { get; set; } = true;
+}
 /// <summary>
-/// IntegrationQuery：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 集成配置分页查询参数，对应 <c>GET api/system/extensions/integrations</c>。
+/// 继承 PagedQuery 的分页字段，Keyword 可模糊匹配配置名称、提供方或备注。
 /// </summary>
-public class IntegrationQuery : PagedQuery { public string? Category { get; set; } public int? Status { get; set; } }
+public class IntegrationQuery : PagedQuery
+{
+    /// <summary>配置分类精确筛选，可选：storage=文件存储，mq=消息队列，elasticsearch=检索服务。</summary>
+    public string? Category { get; set; }
+    /// <summary>配置状态筛选，可选：1=启用，0=停用。</summary>
+    public int? Status { get; set; }
+}
 /// <summary>
-/// IntegrationDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 集成配置响应 DTO（SysIntegrationConfig），用于集成配置分页列表展示及运行时按分类读取当前激活配置。
+/// 同一分类下最多只有一个启用配置，新建/编辑启用状态时会自动停用同分类其它配置。
 /// </summary>
 public class IntegrationDto
 {
-    /// <summary>
-    /// Id 属性：编号
-    /// </summary>
+    /// <summary>配置主键编号。</summary>
     public long Id { get; set; }
-    /// <summary>
-    /// Name 属性：名称
-    /// </summary>
+    /// <summary>配置名称，最长 64 字符。</summary>
     public string Name { get; set; } = string.Empty;
-    /// <summary>
-    /// Category 属性：分类
-    /// </summary>
+    /// <summary>配置分类：storage=文件存储，mq=消息队列，elasticsearch=检索服务。</summary>
     public string Category { get; set; } = string.Empty;
-    /// <summary>
-    /// Provider 属性：提供方
-    /// </summary>
+    /// <summary>提供方标识（如 local、minio、rabbitmq、elasticsearch 等），最长 64 字符。</summary>
     public string Provider { get; set; } = string.Empty;
-    /// <summary>
-    /// ConfigJson 属性：配置 json
-    /// </summary>
+    /// <summary>配置内容 JSON 字符串，默认 <c>"{}"</c>，最长 4000 字符；服务端保存前校验必须为合法 JSON。</summary>
     public string ConfigJson { get; set; } = "{}";
-    /// <summary>
-    /// Status 属性：状态
-    /// </summary>
+    /// <summary>配置状态：1=启用（分类内激活配置），0=停用。</summary>
     public int Status { get; set; }
-    /// <summary>
-    /// Remark 属性：备注
-    /// </summary>
+    /// <summary>配置备注，可选，最长 256 字符。</summary>
     public string? Remark { get; set; }
-    /// <summary>
-    /// CreateBy 属性：创建按
-    /// </summary>
+    /// <summary>创建配置的操作人账号。</summary>
     public string CreateBy { get; set; } = string.Empty;
-    /// <summary>
-    /// CreateTime 属性：创建时间
-    /// </summary>
+    /// <summary>配置创建时间。</summary>
     public DateTime CreateTime { get; set; }
 }
 /// <summary>
-/// SaveIntegrationRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/ExtensionDtos.cs）
+/// 新建或编辑集成配置请求体，对应 <c>POST api/system/extensions/integrations</c> 与
+/// <c>PUT api/system/extensions/integrations/{id}</c>；服务端会校验分类合法性与配置 JSON 可解析，
+/// 并在状态为启用时自动停用同分类其它启用配置以保证激活唯一。
 /// </summary>
 public class SaveIntegrationRequest
 {
+    /// <summary>集成配置名称，必填，最长 64 字符。</summary>
     [Required] [StringLength(64)] public string Name { get; set; } = string.Empty;
+    /// <summary>
+    /// 配置分类，必填，最长 32 字符，默认 <c>"storage"</c>；仅支持 storage（文件存储）、mq（消息队列）、
+    /// elasticsearch（检索服务）三种取值（忽略大小写，保存时统一转小写）。
+    /// </summary>
     [Required] [StringLength(32)] public string Category { get; set; } = "storage";
+    /// <summary>提供方标识，必填，最长 64 字符（如 local、minio、rabbitmq、elasticsearch）。</summary>
     [Required] [StringLength(64)] public string Provider { get; set; } = string.Empty;
+    /// <summary>配置内容 JSON，必填，最长 4000 字符，默认 <c>"{}"</c>；必须可被 System.Text.Json 解析，否则报业务异常。</summary>
     [Required] [StringLength(4000)] public string ConfigJson { get; set; } = "{}";
+    /// <summary>配置状态：0=停用，1=启用，取值限定 0-1，默认 1；启用时自动停用同分类下其他配置。</summary>
     [Range(0, 1)] public int Status { get; set; } = 1;
+    /// <summary>配置备注，可选，最长 256 字符。</summary>
     [StringLength(256)] public string? Remark { get; set; }
 }

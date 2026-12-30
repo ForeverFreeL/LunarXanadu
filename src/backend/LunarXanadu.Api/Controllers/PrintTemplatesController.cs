@@ -1,7 +1,6 @@
-// ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Api/Controllers/PrintTemplatesController.cs（Web API 控制器、中间件、过滤器与后台服务）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
-// ------------------------------------------------------------
+// 打印模板控制器：管理可复用的打印模板（名称、编码、HTML 内容、状态等），
+// 支持使用变量字典对模板中的 {{占位符}} 做 HTML 转义渲染，以及把渲染结果在服务端转换为可下载的 A4 PDF。
+// 路由前缀：api/system/print-templates
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using LunarXanadu.Api.Filters;
@@ -13,19 +12,37 @@ using LunarXanadu.Core.Dtos;
 namespace LunarXanadu.Api.Controllers;
 
 /// <summary>
-/// PrintTemplatesController：Web API 控制器（src/backend/LunarXanadu.Api/Controllers/PrintTemplatesController.cs）
+/// 系统管理模块下的打印模板控制器，提供模板的维护、HTML 预览渲染和服务端 PDF 导出能力。
+/// 业务范围覆盖：POST render-pdf（将模板渲染为 PDF 文件流下载）、GET 分页查询模板、
+/// GET {id} 查看模板详情、POST 新增模板、PUT {id} 编辑模板、DELETE {id} 软删除模板、
+/// POST render（按模板编号和变量字典渲染出 HTML 预览结果）。
 /// </summary>
 [ApiController]
 [Route("api/system/print-templates")]
 [Authorize]
 public class PrintTemplatesController : ControllerBase
 {
+    /// <summary>
+    /// 打印模板业务服务，负责模板的增删改查、编码唯一性校验，
+    /// 以及把模板 HTML 中的 {{变量名}} 占位符替换为经过 HTML 编码的变量值并返回渲染结果。
+    /// </summary>
     private readonly PrintTemplateService _service;
+
+    /// <summary>
+    /// PDF 生成服务，先调用模板服务完成 HTML 渲染，再提取纯文本并排版生成支持中文的 A4 PDF，
+    /// 供 RenderPdf 接口直接以文件流形式返回。
+    /// </summary>
     private readonly PdfService _pdfService;
+
+    /// <summary>
+    /// 当前登录用户上下文，用于在新增、编辑、删除模板时提供操作人账号，
+    /// 写入模板记录的创建人、更新人审计字段。
+    /// </summary>
     private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 构造函数：初始化 PrintTemplatesController 实例及其依赖
+    /// 注入打印模板服务、PDF 服务和当前用户上下文：模板服务承担模板持久化与 HTML 变量替换，
+    /// PDF 服务负责将渲染后的模板内容转换为 PDF 字节流，当前用户上下文提供写操作的操作人账号。
     /// </summary>
     public PrintTemplatesController(PrintTemplateService service, PdfService pdfService, ICurrentUser currentUser)
     {
@@ -35,7 +52,9 @@ public class PrintTemplatesController : ControllerBase
     }
 
     /// <summary>
-    /// 渲染 PDF（PrintTemplatesController.RenderPdf）
+    /// 将指定打印模板在服务端导出为 PDF 文件。请求体包含模板编号 TemplateId 和变量字典 Variables，
+    /// 服务先渲染模板 HTML 中的占位符，再去除样式、脚本和 HTML 标签并按 A4 页面分页排版生成 PDF，
+    /// 最终以 application/pdf 附件流返回，文件名格式为“模板编码_时间戳.pdf”。模板不存在时返回 404。
     /// </summary>
     [HttpPost("render-pdf")]
     [Permission(PermissionCodes.PrintTemplate.Render)]
@@ -46,7 +65,9 @@ public class PrintTemplatesController : ControllerBase
     }
 
     /// <summary>
-    /// 分页查询（PrintTemplatesController.GetPage）
+    /// 分页查询打印模板。查询条件来自 PrintTemplateQuery：Keyword 模糊匹配模板名称、编码或备注，
+    /// Status 按启用状态筛选，分页参数控制页码与每页数量；结果仅包含未删除模板，
+    /// 按编号倒序返回当前页数据及总数。
     /// </summary>
     [HttpGet]
     [Permission(PermissionCodes.PrintTemplate.List)]
@@ -54,7 +75,8 @@ public class PrintTemplatesController : ControllerBase
         => ApiResult<PageResult<PrintTemplateDto>>.Ok(await _service.GetPageAsync(query));
 
     /// <summary>
-    /// 获取（PrintTemplatesController.Get）
+    /// 按编号读取单个打印模板的完整定义，包括名称、编码、HTML 模板内容、备注、状态及创建/更新时间；
+    /// 模板不存在或已删除时由服务层抛出 404 业务异常。
     /// </summary>
     [HttpGet("{id:long}")]
     [Permission(PermissionCodes.PrintTemplate.List)]
@@ -62,7 +84,8 @@ public class PrintTemplatesController : ControllerBase
         => ApiResult<PrintTemplateDto>.Ok(await _service.GetAsync(id));
 
     /// <summary>
-    /// 创建（PrintTemplatesController.Create）
+    /// 新增打印模板。请求体包含模板名称、编码、HTML 内容、备注和状态；服务端校验编码在未删除模板中
+    /// 唯一后，使用当前登录账号记录创建人并保存，返回新生成的模板主键编号。
     /// </summary>
     [HttpPost]
     [Permission(PermissionCodes.PrintTemplate.Create)]
@@ -71,7 +94,8 @@ public class PrintTemplatesController : ControllerBase
         => ApiResult<long>.Ok(await _service.CreateAsync(request, _currentUser.Account), "新增成功");
 
     /// <summary>
-    /// 更新（PrintTemplatesController.Update）
+    /// 编辑指定编号的打印模板。请求体字段与新增相同，服务端确认模板存在并排除自身后校验编码唯一性，
+    /// 更新名称、编码、HTML 内容、备注、状态以及更新人和更新时间；成功后返回空数据结果。
     /// </summary>
     [HttpPut("{id:long}")]
     [Permission(PermissionCodes.PrintTemplate.Update)]
@@ -83,7 +107,8 @@ public class PrintTemplatesController : ControllerBase
     }
 
     /// <summary>
-    /// 删除（PrintTemplatesController.Delete）
+    /// 软删除指定编号的打印模板。服务端确认模板存在后标记为已删除，并记录删除操作人与更新时间，
+    /// 不物理移除历史数据；成功后返回空数据结果。
     /// </summary>
     [HttpDelete("{id:long}")]
     [Permission(PermissionCodes.PrintTemplate.Delete)]
@@ -95,7 +120,10 @@ public class PrintTemplatesController : ControllerBase
     }
 
     /// <summary>
-    /// 渲染（PrintTemplatesController.Render）
+    /// 渲染打印模板的 HTML 预览结果。请求体包含模板编号 TemplateId 和变量字典 Variables，
+    /// 服务端将模板内容中匹配 {{变量名}} 的占位符替换为经 HTML 编码后的变量值，
+    /// 未提供对应取值的占位符保持原样，返回模板编码、标题和渲染后的 HTML，
+    /// 用于前端在线预览或浏览器打印，不生成 PDF 文件。
     /// </summary>
     [HttpPost("render")]
     [Permission(PermissionCodes.PrintTemplate.Render)]

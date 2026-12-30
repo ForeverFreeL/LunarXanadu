@@ -1,6 +1,7 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Api/Controllers/OnlineController.cs（Web API 控制器、中间件、过滤器与后台服务）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 在线用户监控控制器：提供当前有效在线会话的分页查询与按会话标识强制下线接口（路由 api/system/online）。
+// 会话数据来自 SysOnlineSession，查询前会清理已过期记录并补充 IP 归属地；
+// 强制下线会同步撤销 Access Token 与 Refresh Token、删除会话并推送实时下线通知。
 // ------------------------------------------------------------
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,19 +14,31 @@ using LunarXanadu.Core.Dtos;
 namespace LunarXanadu.Api.Controllers;
 
 /// <summary>
-/// OnlineController：Web API 控制器（src/backend/LunarXanadu.Api/Controllers/OnlineController.cs）
+/// 在线用户监控模块的 HTTP 入口，面向系统管理员提供在线会话查看和强制下线能力。
+/// 查询接口按关键字过滤未过期会话并返回登录时间、最近活跃时间、过期时间与 IP 归属地；
+/// 强制下线接口使指定会话的访问令牌立即失效并解除刷新令牌，所有接口均需登录及对应监控权限。
 /// </summary>
 [ApiController]
 [Route("api/system/online")]
 [Authorize]
 public class OnlineController : ControllerBase
 {
+    /// <summary>
+    /// 在线会话应用服务：负责清理过期会话、分页检索有效会话并解析 IP 归属地，
+    /// 以及在强制下线时写入会话撤销缓存、撤销关联 Refresh Token、删除会话记录并推送强制下线通知。
+    /// </summary>
     private readonly OnlineSessionService _onlineSessionService;
+
+    /// <summary>
+    /// 当前登录用户上下文：提供执行强制下线的管理员账号，用于服务层记录审计日志。
+    /// </summary>
     private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 构造函数：初始化 OnlineController 实例及其依赖
+    /// 注入在线会话服务与当前登录用户上下文，用于查询在线会话并以当前管理员身份执行强制下线。
     /// </summary>
+    /// <param name="onlineSessionService">在线会话应用服务，负责会话查询、撤销与实时通知。</param>
+    /// <param name="currentUser">当前请求的登录用户信息，用于获取管理员操作账号。</param>
     public OnlineController(OnlineSessionService onlineSessionService, ICurrentUser currentUser)
     {
         _onlineSessionService = onlineSessionService;
@@ -33,16 +46,24 @@ public class OnlineController : ControllerBase
     }
 
     /// <summary>
-    /// 分页查询（OnlineController.GetPage）
+    /// 分页查询当前仍在有效期内的在线会话（过期时间晚于当前时间）。
+    /// 查询前服务层会先删除已过期的会话记录；query 的 Keyword 可模糊匹配账号、用户名、IP 或 UserAgent，
+    /// 结果按登录时间倒序并按页返回，同时为每条会话补充 IP 归属地信息。
     /// </summary>
+    /// <param name="query">分页参数与关键字条件。</param>
+    /// <returns>有效在线会话 DTO 分页结果。</returns>
     [HttpGet]
     [Permission(PermissionCodes.Online.List)]
     public async Task<ApiResult<PageResult<OnlineSessionDto>>> GetPage([FromQuery] OnlineQuery query)
         => ApiResult<PageResult<OnlineSessionDto>>.Ok(await _onlineSessionService.GetPageAsync(query));
 
     /// <summary>
-    /// Force 退出登录（OnlineController.ForceLogout）
+    /// 按会话标识强制下线指定在线用户。
+    /// 服务层会校验会话存在并写入撤销标记，使该会话的 Access Token 立即失效，同时撤销对应 Refresh Token、
+    /// 删除在线会话记录，并通过 SignalR 向客户端推送“被管理员强制下线”的原因；操作管理员账号会写入日志。
     /// </summary>
+    /// <param name="sessionId">待强制下线的在线会话标识。</param>
+    /// <returns>不带业务数据的成功响应。</returns>
     [HttpDelete("{sessionId}")]
     [Permission(PermissionCodes.Online.ForceLogout)]
     [OperationLog("在线用户", "强制下线")]

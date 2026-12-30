@@ -1,6 +1,8 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/IpLocationService.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Application/Services/IpLocationService.cs（IP 归属地查询应用服务）
+// 主要职责：维护 sys_ip_location 中的 IPv4 CIDR 归属地规则（分页、增删改与唯一性校验），
+//           支持按 CIDR 解析出网络地址与起止 IP 数值范围；提供单个 IP 归属地查询与批量解析，
+//           匹配时仅使用启用（Status=1）且未删除的规则，多个命中时取范围最精确（最小）的网段。
 // ------------------------------------------------------------
 using System.Net;
 using System.Net.Sockets;
@@ -12,14 +14,18 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services;
 
 /// <summary>
-/// IpLocationService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/IpLocationService.cs）
+/// IP 归属地应用服务：管理 IPv4 CIDR 规则（sys_ip_location），并将 IP 查询转换为归属地结果。
+/// 规则保存时把 CIDR 规范化为网络地址，并预计算 StartIp/EndIp 的 32 位无符号整数值以便范围比较；
+/// 查询时仅加载启用且未删除的规则，通过整数区间包含判断匹配，区间重叠时选择范围最小（最精确）的一条。
+/// 当前仅支持 IPv4（含 ::ffff: 映射形式），纯 IPv6 地址视为无法解析。
 /// </summary>
 public class IpLocationService
 {
+    /// <summary>SqlSugar 数据库客户端，用于读写 sys_ip_location IP 归属地规则表。</summary>
     private readonly ISqlSugarClient _db;
 
     /// <summary>
-    /// 构造函数：初始化 IpLocationService 实例及其依赖
+    /// 构造函数：注入数据库客户端，所有归属地规则均持久化在 sys_ip_location 表中。
     /// </summary>
     public IpLocationService(ISqlSugarClient db)
     {
@@ -27,7 +33,8 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 分页查询（IpLocationService.GetPageAsync）
+    /// 分页查询未删除的 IP 归属地规则：可按状态过滤，关键字模糊匹配 CIDR、归属地、运营商（Isp）与备注；
+    /// 结果按 Id 倒序返回并映射为 DTO。
     /// </summary>
     public async Task<PageResult<IpLocationDto>> GetPageAsync(IpLocationQuery query)
     {
@@ -54,12 +61,13 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 获取（IpLocationService.GetAsync）
+    /// 按主键查询单条 IP 归属地规则，不存在或已逻辑删除时抛出 404 业务异常。
     /// </summary>
     public async Task<IpLocationDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
     /// <summary>
-    /// 创建（IpLocationService.CreateAsync）
+    /// 创建 IP 归属地规则：校验并解析 IPv4 CIDR（规范化网络地址并计算起止 IP 整数区间），
+    /// 保证未删除规则中 CIDR 不重复，裁剪归属地/运营商/备注后落库并返回自增主键。
     /// </summary>
     public async Task<long> CreateAsync(SaveIpLocationRequest request, string account)
     {
@@ -81,7 +89,8 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 更新（IpLocationService.UpdateAsync）
+    /// 更新 IP 归属地规则：确认记录存在后重新解析 CIDR（允许修改网段），
+    /// 校验新 CIDR 在排除自身后不与其他未删除规则重复，覆盖网段、起止 IP、归属地、运营商、状态与备注，并记录更新审计字段。
     /// </summary>
     public async Task UpdateAsync(long id, SaveIpLocationRequest request, string account)
     {
@@ -101,7 +110,8 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 删除（IpLocationService.DeleteAsync）
+    /// 逻辑删除 IP 归属地规则：确认记录存在后仅更新 IsDeleted=true、UpdateBy 与 UpdateTime，
+    /// 保留历史数据用于审计，且删除后该 CIDR 不再参与归属地匹配、也不阻塞同 CIDR 重新创建。
     /// </summary>
     public async Task DeleteAsync(long id, string account)
     {
@@ -118,7 +128,8 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 处理 LookupAsync 相关业务逻辑（IpLocationService.LookupAsync）
+    /// 查询单个 IP 的归属地：非法/空白/IPv6 地址直接返回 Found=false（Ip 保留去空白后的原值）；
+    /// 合法 IPv4 则加载启用规则进行区间匹配，未命中时返回 Found=false，命中时返回归属地、运营商与命中的 CIDR。
     /// </summary>
     public async Task<IpLookupResultDto> LookupAsync(string? ip)
     {
@@ -132,7 +143,9 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 解析 Many（IpLocationService.ResolveManyAsync）
+    /// 批量解析 IP 归属地：对入参去空白、去重（忽略大小写）后一次性加载启用规则逐条匹配，
+    /// 仅返回命中规则的 IP（键为去空白后的原 IP 字符串，比较器忽略大小写）；无法解析的 IP 不进入结果。
+    /// 适用于日志/审计列表批量补全归属地，避免逐条查询数据库。
     /// </summary>
     public async Task<Dictionary<string, IpLocationDto>> ResolveManyAsync(IEnumerable<string?> ips)
     {
@@ -143,6 +156,7 @@ public class IpLocationService
             return result;
         }
 
+        // 一次加载全部启用规则在内存中匹配，避免 N 次数据库查询
         var locations = await LoadEnabledAsync();
         foreach (var ip in distinctIps)
         {
@@ -151,6 +165,7 @@ public class IpLocationService
                 continue;
             }
 
+            // 命中多个重叠网段时按 (EndIp - StartIp) 升序取最小范围，即最精确的归属地规则
             var match = locations
                 .Where(x => x.StartIp <= value && x.EndIp >= value)
                 .OrderBy(x => x.EndIp - x.StartIp)
@@ -176,7 +191,7 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 加载已启用（IpLocationService.LoadEnabledAsync）
+    /// 加载所有启用且未逻辑删除的归属地规则（Status=1），作为内存匹配的数据源。
     /// </summary>
     private async Task<List<SysIpLocation>> LoadEnabledAsync()
         => await _db.Queryable<SysIpLocation>()
@@ -184,7 +199,8 @@ public class IpLocationService
             .ToListAsync();
 
     /// <summary>
-    /// 处理 Match 相关业务逻辑（IpLocationService.Match）
+    /// 在已加载的启用规则中为整数 IP 查找归属地：按起止区间包含判断，
+    /// 多个规则重叠时选择 (EndIp - StartIp) 最小即掩码最长、范围最精确的规则。
     /// </summary>
     private static IpLookupResultDto Match(long value, string ip, List<SysIpLocation> locations)
     {
@@ -205,7 +221,9 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 尝试解析 ip（IpLocationService.TryParseIp）
+    /// 尝试将输入字符串解析为 IPv4 并转换为 32 位无符号整数值（以 long 承载便于数据库存储与比较）：
+    /// 先去除首尾空白，并剥离常见的 IPv4-mapped IPv6 前缀 "::ffff:"（如代理/双栈场景日志中的地址）；
+    /// 非 IPv4 或无法解析时返回 false 且输出 0。
     /// </summary>
     private static bool TryParseIp(string? ip, out long value)
     {
@@ -231,12 +249,15 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 处理 static 相关业务逻辑（IpLocationService.static）
+    /// 解析并规范化 IPv4 CIDR：要求格式为“IPv4/前缀长度”且前缀在 0~32，
+    /// 通过掩码将起始地址修正为网络地址并推算出广播地址（EndIp），
+    /// 返回规范化的“网络地址/前缀”字符串及起止 IP 的无符号整数值；格式非法时抛出业务异常。
     /// </summary>
     private static (string Cidr, long StartIp, long EndIp) ParseCidr(string? cidrText)
     {
         var text = cidrText?.Trim() ?? string.Empty;
         var parts = text.Split('/');
+        // 严格校验两段式结构、IPv4 地址与 0~32 前缀，拒绝 IPv6 或缺少掩码的输入
         if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var address)
             || address.AddressFamily != AddressFamily.InterNetwork
             || !int.TryParse(parts[1], out var prefix)
@@ -246,14 +267,16 @@ public class IpLocationService
         }
 
         var ip = ToUInt(address);
+        // 前缀为 0 时子网掩码为 0（匹配全部 IPv4），否则左移 (32-prefix) 位生成网络掩码；需特殊处理避免 32 位移位溢出
         var mask = prefix == 0 ? 0u : (uint)(0xFFFFFFFF << (32 - prefix));
         var start = ip & mask;
         var end = start | ~mask;
+        // BitConverter 在小端机器上按小端输出字节，Reverse 后转回网络字节序以生成正确的 IP 字符串
         return ($"{new IPAddress(BitConverter.GetBytes(start).Reverse().ToArray())}/{prefix}", start, end);
     }
 
     /// <summary>
-    /// 转 U Int（IpLocationService.ToUInt）
+    /// 将 IPv4 地址转换为 32 位无符号整数（大端按字节左移拼接），用于 CIDR 掩码计算与区间比较。
     /// </summary>
     private static uint ToUInt(IPAddress address)
     {
@@ -268,7 +291,8 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 确保 Cidr Unique（IpLocationService.EnsureCidrUniqueAsync）
+    /// 校验 CIDR 唯一性：在未删除规则中查找相同 CIDR 字符串，更新场景通过 excludeId 排除自身；
+    /// 存在重复时抛出“该 CIDR 段已存在”业务异常。
     /// </summary>
     private async Task EnsureCidrUniqueAsync(string cidr, long? excludeId)
     {
@@ -283,7 +307,7 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 查找（IpLocationService.FindAsync）
+    /// 按主键查询未逻辑删除的 IP 归属地规则实体，不存在时抛出 404 业务异常，供详情、更新与删除共用。
     /// </summary>
     private async Task<SysIpLocation> FindAsync(long id)
     {
@@ -299,7 +323,7 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 规范化 Text（IpLocationService.NormalizeText）
+    /// 可选文本归一化：去除首尾空白，空字符串或纯空白转为 null，用于运营商与备注等可空字段。
     /// </summary>
     private static string? NormalizeText(string? value)
     {
@@ -308,7 +332,7 @@ public class IpLocationService
     }
 
     /// <summary>
-    /// 转换为 DTO（IpLocationService.ToDto）
+    /// 将 SysIpLocation 实体映射为 IpLocationDto，隐藏 StartIp/EndIp 等内部数值区间字段。
     /// </summary>
     private static IpLocationDto ToDto(SysIpLocation x) => new()
     {

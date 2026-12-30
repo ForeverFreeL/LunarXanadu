@@ -1,6 +1,7 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/PermissionService.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：PermissionService.cs 负责用户权限计算与缓存：按用户生效角色汇总菜单权限码，
+//          叠加租户套餐菜单范围过滤，并以 "perm:user:{userId}" 为键缓存认证条目；
+//          同时提供单用户与全量权限缓存失效方法，供角色/菜单/用户权限变更后调用。
 // ------------------------------------------------------------
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
@@ -11,21 +12,34 @@ using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
 namespace LunarXanadu.Application.Services;
 
 /// <summary>
-/// UserAuthEntry：记录类型（src/backend/LunarXanadu.Application/Services/PermissionService.cs）
+/// 用户认证权限缓存条目。IsValid 表示用户在当前租户下是否有效（存在、启用且租户匹配），无效条目同样会被缓存以避免缓存穿透；
+/// IsSuperAdmin 为 true 时表示拥有全部权限，无需逐项匹配 Permissions；
+/// Permissions 为去重后的权限码集合（通常来自启用菜单的 PermissionCode，忽略大小写比较）。
 /// </summary>
 public sealed record UserAuthEntry(bool IsValid, bool IsSuperAdmin, string[] Permissions);
 
 /// <summary>
-/// PermissionService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/PermissionService.cs）
+/// 权限计算与缓存服务。根据用户有效角色关联的菜单计算权限码，并由租户套餐菜单范围进一步收窄；
+/// 结果以 UserAuthEntry 形式按用户 ID 缓存（TTL 取缓存配置默认过期秒数，最低 10 秒），
+/// 提供单用户精确失效和按前缀全量失效能力，确保角色、菜单、用户或租户权限变更后能及时刷新。
+/// 超级管理员被识别为拥有全部权限；租户不匹配或已禁用的用户返回无效条目。
 /// </summary>
 public class PermissionService
 {
+    /// <summary>用户权限缓存键前缀，完整键为 "perm:user:" + userId，便于按前缀批量失效。</summary>
     private const string CacheKeyPrefix = "perm:user:";
+    /// <summary>数据库访问入口，用于读取用户、用户角色、角色、角色菜单与菜单权限码。</summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>缓存服务，保存用户权限条目并支持按键删除和按前缀批量删除。</summary>
     private readonly CacheService _cache;
+    /// <summary>缓存配置，提供权限缓存默认过期时间。</summary>
     private readonly CacheSettings _cacheSettings;
+    /// <summary>租户菜单范围服务，返回当前租户套餐允许的菜单 ID 集合（null 表示不限制）。</summary>
     private readonly TenantMenuScopeService _tenantMenuScope;
 
+    /// <summary>
+    /// 注入数据库、缓存、缓存配置与租户菜单范围服务；构造阶段不加载任何用户权限也不预热缓存。
+    /// </summary>
     public PermissionService(ISqlSugarClient db, CacheService cache, CacheSettings cacheSettings, TenantMenuScopeService tenantMenuScope)
     {
         _db = db;
@@ -34,12 +48,17 @@ public class PermissionService
         _tenantMenuScope = tenantMenuScope;
     }
 
+    /// <summary>
+    /// 获取用户的认证权限条目，优先读缓存。缓存未命中时执行 LoadAsync 计算角色权限与租户菜单范围，
+    /// 并以至少 10 秒的 TTL 写回缓存；无效用户也会缓存无效条目，防止高频无效请求反复击穿数据库。
+    /// </summary>
     public async Task<UserAuthEntry> GetAuthEntryAsync(long userId)
     {
         var cacheKey = CacheKeyPrefix + userId;
         var cached = await _cache.GetAsync<UserAuthEntry>(cacheKey);
         if (cached is not null)
         {
+            // 命中缓存直接返回，包括 IsValid=false 的负缓存条目。
             return cached;
         }
 
@@ -49,6 +68,10 @@ public class PermissionService
         return entry;
     }
 
+    /// <summary>
+    /// 判断用户是否拥有指定权限码。无效用户一律返回 false；超级管理员短路返回 true；
+    /// 普通用户在缓存的权限码集合中按忽略大小写匹配。permissionCode 为空时不会命中任何权限码。
+    /// </summary>
     public async Task<bool> HasPermissionAsync(long userId, string permissionCode)
     {
         var entry = await GetAuthEntryAsync(userId);
@@ -57,6 +80,7 @@ public class PermissionService
             return false;
         }
 
+        // 超级管理员不依赖菜单授权明细，直接放行全部权限判断。
         if (entry.IsSuperAdmin)
         {
             return true;
@@ -65,6 +89,10 @@ public class PermissionService
         return entry.Permissions.Contains(permissionCode, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 查询用户当前实际生效的角色 ID 列表：先取 SysUserRole 关联的全部角色 ID，
+    /// 再过滤出角色未删除且状态为启用（Status=1）的角色；无关联角色或全部失效时返回空列表。
+    /// </summary>
     public async Task<List<long>> GetActiveRoleIdsAsync(long userId)
     {
         var roleIds = await _db.Queryable<SysUserRole>()
@@ -77,16 +105,29 @@ public class PermissionService
             return [];
         }
 
+        // 仅保留未删除且启用的角色，禁用/软删除角色不再贡献任何权限。
         return await _db.Queryable<SysRole>()
             .Where(r => roleIds.Contains(r.Id) && !r.IsDeleted && r.Status == 1)
             .Select(r => r.Id)
             .ToListAsync();
     }
 
+    /// <summary>
+    /// 失效指定用户的权限缓存（删除 "perm:user:{userId}" 键），在修改该用户角色、状态或直接授权后调用。
+    /// </summary>
     public Task InvalidateUserAsync(long userId) => _cache.RemoveAsync(CacheKeyPrefix + userId);
 
+    /// <summary>
+    /// 按 "perm:user:" 前缀批量移除全部用户权限缓存，用于菜单权限、角色授权或租户套餐等影响面较大的变更。
+    /// </summary>
     public Task InvalidateAllAsync() => _cache.RemoveByPrefixAsync(CacheKeyPrefix);
 
+    /// <summary>
+    /// 从数据库实时计算用户的认证权限条目。先跨租户过滤器读取用户并按“存在且启用、租户匹配”校验有效性，
+    /// 超级管理员直接标记为全权限；普通用户经“角色 -> 角色菜单 -> 租户套餐允许菜单”求交集后，
+    /// 读取启用且未删除菜单上的非空 PermissionCode，去除首尾空白并忽略大小写去重。
+    /// 任意环节无有效数据时返回合法但权限为空的条目（IsValid=true），用户无效或跨租户时返回 IsValid=false。
+    /// </summary>
     private async Task<UserAuthEntry> LoadAsync(long userId)
     {
         // 平台超级管理员可切换租户，需要跨租户按用户 ID 校验身份；普通用户必须与当前租户一致。
@@ -105,6 +146,7 @@ public class PermissionService
             return new UserAuthEntry(true, true, []);
         }
 
+        // 普通用户若与当前请求租户不一致，视为无效身份，防止跨租户越权。
         if (user.TenantId != TenantContext.CurrentTenantId)
         {
             return new UserAuthEntry(false, false, []);
@@ -127,6 +169,7 @@ public class PermissionService
             return new UserAuthEntry(true, false, []);
         }
 
+        // 角色授权菜单需再与当前租户套餐允许的菜单取交集，套餐外的菜单不产生权限。
         var allowedMenuIds = await _tenantMenuScope.GetAllowedMenuIdsAsync();
         if (allowedMenuIds is not null)
         {
@@ -137,6 +180,7 @@ public class PermissionService
             }
         }
 
+        // 只收集未删除且启用菜单上的非空权限码，已禁用菜单不参与授权。
         var permissions = await _db.Queryable<SysMenu>()
             .Where(m => menuIds.Contains(m.Id) && !m.IsDeleted && m.Status == 1 && m.PermissionCode != null && m.PermissionCode != "")
             .Select(m => m.PermissionCode!)

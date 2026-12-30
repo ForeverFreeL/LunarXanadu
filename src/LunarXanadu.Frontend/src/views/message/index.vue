@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/message/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  站内消息中心（message/index.vue）
+  业务定位：管理当前登录用户的站内通知与公告消息，支持关键字/阅读状态/类型筛选分页、标记单条已读、
+  一键全部已读、删除，以及具备发送权限时定向发送新消息和对历史消息重新发送（重发前二次确认）。
+  交互流程：进入页面加载“我的消息”并同步顶栏未读计数；发送弹窗支持远程搜索接收用户（最多 200 人）、
+  填写标题/类型/内容并校验提交；已读、删除、重发操作完成后都会刷新列表与未读角标。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询与操作工具栏：左侧条件筛选，右侧为全部已读和发送消息按钮 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -53,6 +57,7 @@
         </div>
       </div>
 
+      <!-- 消息列表表格：未读消息标题带红点，按权限显示重发按钮，支持分页条数切换 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -106,6 +111,7 @@
       </a-table>
     </a-card>
 
+    <!-- 发送站内消息弹窗：选择接收用户（远程搜索多选）并填写标题、类型与内容 -->
     <a-modal
       v-model:open="sendModal.open"
       title="发送站内消息"
@@ -156,7 +162,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons-vue';
@@ -173,18 +178,20 @@ import { useNotificationStore } from '../../stores/notification';
 import { useUserStore } from '../../stores/user';
 import { formatTime } from '../../utils/format';
 
+// 用户 store 提供权限码校验，控制发送与重发按钮是否可见。
 const userStore = useUserStore();
+// 通知 store 维护顶栏未读消息计数，消息列表加载/已读后需要同步刷新。
 const notificationStore = useNotificationStore();
-// 方法说明：can —— 权限判断
+// 权限判断辅助函数：检查当前用户是否拥有指定权限码。
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 消息列表接口请求中的加载标记，驱动表格 loading 遮罩。
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页“我的消息”列表数据，来自 getMyMessages 返回的 items。
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 匹配标题/内容，isRead 为阅读状态，type 为消息类型（1 通知 / 2 公告）。
 const query = reactive({ keyword: '', isRead: undefined, type: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 列表分页配置：current/pageSize 参与接口查询，total 由接口返回同步，开启每页条数切换与快速跳页。
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -194,15 +201,18 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
+// 阅读状态下拉选项：true 已读、false 未读。
 const readOptions = [
   { value: false, label: '未读' },
   { value: true, label: '已读' },
 ];
+// 消息类型下拉选项：1 通知、2 公告，同时复用于筛选与发送表单。
 const typeOptions = [
   { value: 1, label: '通知' },
   { value: 2, label: '公告' },
 ];
 
+// 消息表格列定义：标题、类型、内容、发送人、阅读状态、发送/阅读时间与右侧固定操作列。
 const columns = [
   { title: '消息标题', dataIndex: 'title', key: 'title', width: 240, ellipsis: true },
   { title: '类型', dataIndex: 'type', key: 'type', width: 80 },
@@ -214,7 +224,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 220, fixed: 'right' },
 ];
 
-// 方法说明：loadData —— 加载数据
+// 加载当前用户消息列表：携带筛选条件与分页参数，成功后更新表格与总条数，并同步顶栏未读数。
 async function loadData() {
   loading.value = true;
   try {
@@ -227,6 +237,7 @@ async function loadData() {
     });
     rows.value = data.items || [];
     pagination.total = data.total || 0;
+    // 列表操作可能改变未读数量（如他人发来新消息、已读操作后），统一重新拉取未读计数保持角标一致。
     await notificationStore.loadUnreadCount();
   } catch {
     // 错误提示由拦截器处理。
@@ -235,20 +246,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页/排序变化时同步分页参数并重新查询当前页数据。
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询按钮或输入框回车：重置到第一页后按当前筛选条件加载。
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 重置筛选条件：清空关键字、阅读状态与消息类型，回到第一页重新加载。
 function handleReset() {
   query.keyword = '';
   query.isRead = undefined;
@@ -257,7 +268,7 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：handleRead —— 处理读取
+// 将单条消息标记为已读：调用接口成功后本地同步 isRead/readTime 避免整表刷新，并刷新顶栏未读数量。
 async function handleRead(record) {
   try {
     await markMessageRead(record.id);
@@ -270,7 +281,7 @@ async function handleRead(record) {
   }
 }
 
-// 方法说明：handleReadAll —— 处理读取全部
+// 一键全部已读：调用批量接口，提示后端实际标记的条数，然后重载列表与未读计数。
 async function handleReadAll() {
   try {
     const count = await markAllMessagesRead();
@@ -281,7 +292,7 @@ async function handleReadAll() {
   }
 }
 
-// 方法说明：handleResend —— 重新发送历史消息（二次确认后调用重发接口）
+// 重新发送历史消息：先弹二次确认说明会向原接收人再发一条未读消息，确认后调用重发接口并刷新列表。
 function handleResend(record) {
   Modal.confirm({
     title: `确认重新发送消息「${record.title}」？`,
@@ -294,13 +305,14 @@ function handleResend(record) {
         message.success('重新发送成功');
         await loadData();
       } catch {
+        // 返回 rejected Promise 让确认弹窗保持打开，便于用户重试。
         return Promise.reject(new Error('重新发送失败'));
       }
     },
   });
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除消息：危险操作二次确认，确认后调用删除接口并刷新当前列表。
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除消息「${record.title}」？`,
@@ -319,23 +331,24 @@ function handleDelete(record) {
   });
 }
 
-// 响应式状态/监听：sendModal（发送弹窗状态）
+// 发送消息弹窗状态：open 控制显隐，saving 控制确定按钮加载并防止重复提交。
 const sendModal = reactive({ open: false, saving: false });
-// 响应式状态/监听：sendFormRef（发送表单数据 Ref）
+// 发送表单实例引用，用于点击确定时触发 Ant Design Vue 表单校验。
 const sendFormRef = ref();
-// 响应式状态/监听：sendForm（发送表单数据）
+// 发送表单数据：receiverIds 为接收用户 ID 数组，type 默认通知，title/content 为消息正文。
 const sendForm = reactive({ receiverIds: [], type: 1, title: '', content: '' });
+// 发送表单校验规则：至少选择一名接收用户，标题与内容必填。
 const sendRules = {
   receiverIds: [{ required: true, type: 'array', min: 1, message: '请选择接收用户' }],
   title: [{ required: true, message: '请输入消息标题', trigger: 'blur' }],
   content: [{ required: true, message: '请输入消息内容', trigger: 'blur' }],
 };
-// 响应式状态/监听：receiverOptions（receiver 选项列表）
+// 接收用户下拉选项列表，由远程搜索接口动态返回“姓名（账号）”形式选项。
 const receiverOptions = ref([]);
-// 响应式状态/监听：receiverLoading（receiver 加载状态）
+// 接收用户远程搜索中的加载标记，驱动下拉框 loading 状态。
 const receiverLoading = ref(false);
 
-// 方法说明：loadReceivers —— 加载 Receivers
+// 按关键字远程加载可选接收用户：将用户列表映射为 value=用户 ID、label=姓名（账号）的下拉选项；失败时清空选项。
 async function loadReceivers(keyword = '') {
   receiverLoading.value = true;
   try {
@@ -351,12 +364,12 @@ async function loadReceivers(keyword = '') {
   }
 }
 
-// 方法说明：handleReceiverSearch —— 处理 Receiver 搜索
+// 接收用户下拉框输入关键字时触发远程搜索，重新加载候选用户。
 function handleReceiverSearch(keyword) {
   loadReceivers(keyword || '');
 }
 
-// 方法说明：openSend —— 打开发送
+// 打开发送消息弹窗：重置表单与候选用户，默认加载首批可选用户。
 function openSend() {
   Object.assign(sendForm, { receiverIds: [], type: 1, title: '', content: '' });
   receiverOptions.value = [];
@@ -364,11 +377,12 @@ function openSend() {
   loadReceivers('');
 }
 
-// 方法说明：handleSend —— 处理发送
+// 提交发送消息：先执行表单校验，通过后裁剪标题/内容空白并调用发送接口，成功后关闭弹窗并刷新列表。
 async function handleSend() {
   try {
     await sendFormRef.value.validate();
   } catch {
+    // 表单校验未通过时直接返回，错误提示由表单自身展示。
     return;
   }
   sendModal.saving = true;

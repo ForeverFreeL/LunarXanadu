@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/menu/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 菜单与权限码管理页（src/LunarXanadu.Frontend/src/views/system/menu/index.vue）
+  对应后端：system API 的 /system/menus 系列接口（菜单树查询、创建、更新、删除）
+  核心流程：树形表格展示目录/菜单/按钮三级结构；支持新增根菜单或指定父级的新增子项、编辑、删除；
+           弹窗维护父级（仅目录/菜单可选）、类型、路由路径、组件路径、图标、权限码及显示/缓存/外链开关。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 页面工具栏：新增根菜单与刷新按钮，提示当前页用于配置目录、页面菜单和按钮权限码 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <span style="font-weight: 600">菜单管理</span>
@@ -22,6 +25,7 @@
         </div>
       </div>
 
+      <!-- 菜单树形表格：按层级展示名称（自动解析图标）、类型、路由、组件、权限码、显示与状态，操作列按权限控制 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -66,6 +70,7 @@
       </a-table>
     </a-card>
 
+    <!-- 菜单编辑弹窗：维护父菜单、类型（目录/菜单/按钮）、路由/组件/图标、权限码、排序、状态及显示/缓存/外链开关 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增菜单' : '编辑菜单'"
@@ -152,7 +157,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：树形菜单维护、父菜单树选择转换与权限码配置 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue';
@@ -161,16 +166,17 @@ import { useUserStore } from '../../../stores/user';
 import { resolveIcon } from '../../../utils/icons';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 菜单树加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 菜单树形列表数据（目录 -> 菜单 -> 按钮的嵌套结构），直接作为表格 dataSource
 const rows = ref([]);
-// 响应式状态/监听：expandedKeys（expanded 密钥）
+// 表格当前展开的行 ID 集合，加载后默认全部展开，用户折叠/展开时由表格事件同步
 const expandedKeys = ref([]);
 
+// 菜单类型元数据：1=目录、2=菜单、3=按钮；标签/颜色用于表格展示，选项用于表单下拉
 const typeLabels = { 1: '目录', 2: '菜单', 3: '按钮' };
 const typeColors = { 1: 'blue', 2: 'green', 3: 'orange' };
 const typeOptions = [
@@ -178,11 +184,13 @@ const typeOptions = [
   { value: 2, label: '菜单' },
   { value: 3, label: '按钮' },
 ];
+// 状态选项：1=启用、0=禁用
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
 ];
 
+// 表格列定义：名称（左侧固定）、类型、路由路径、组件路径、权限码、排序、显示、状态与右侧固定操作列
 const columns = [
   { title: '名称', dataIndex: 'name', key: 'name', width: 220, fixed: 'left' },
   { title: '类型', dataIndex: 'type', key: 'type', width: 80 },
@@ -195,7 +203,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
 
-// 方法说明：mapParentNodes —— 映射父级 Nodes
+// 递归转换菜单树为 TreeSelect 数据：过滤按钮类型（按钮不能作为父级），仅保留目录/菜单并保留 children 层级
 function mapParentNodes(nodes) {
   return (nodes || [])
     .filter((node) => node.type !== 3)
@@ -205,12 +213,12 @@ function mapParentNodes(nodes) {
       ...(node.children?.length ? { children: mapParentNodes(node.children) } : {}),
     }));
 }
-// 响应式状态/监听：menuTreeSelect（菜单树 Select）
+// 父菜单树选择数据：顶层补充“根目录”（value=0），children 为过滤后的目录/菜单树
 const menuTreeSelect = computed(() => [
   { title: '根目录', value: 0, children: mapParentNodes(rows.value) },
 ]);
 
-// 方法说明：collectAllKeys —— collect 全部密钥
+// 深度优先收集树中全部菜单 ID，用于加载后默认展开所有层级
 function collectAllKeys(nodes, result = []) {
   for (const node of nodes || []) {
     result.push(node.id);
@@ -221,11 +229,11 @@ function collectAllKeys(nodes, result = []) {
   return result;
 }
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 菜单表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 生成默认菜单表单：默认类型为菜单、父级为根目录(0)、显示且启用，供新增与复位使用
 const emptyForm = () => ({
   parentId: 0,
   name: '',
@@ -241,19 +249,21 @@ const emptyForm = () => ({
   status: 1,
   remark: '',
 });
-// 响应式状态/监听：form（表单数据）
+// 菜单新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
+// 表单校验规则：菜单名称与类型必填
 const rules = {
   name: [{ required: true, message: '请输入名称' }],
   type: [{ required: true, message: '请选择类型' }],
 };
 
-// 方法说明：loadData —— 加载数据
+// 加载完整菜单树：更新表格数据后自动展开全部节点，失败时由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
     const data = await getMenuTree();
     rows.value = data || [];
+    // 每次重新加载后展开整棵树，便于一次查看完整菜单层级
     expandedKeys.value = collectAllKeys(rows.value);
   } catch {
     // 错误提示由拦截器处理。
@@ -262,11 +272,12 @@ async function loadData() {
   }
 }
 
-// 方法说明：openCreate —— 打开创建
+// 打开新增菜单弹窗：从行内新增子项时继承父级并按父类型推导子类型，从工具栏新增时作为根目录
 function openCreate(parent) {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, emptyForm());
+  // 指定父节点时新增子项：父级为目录默认创建菜单，父级为菜单默认创建按钮；否则默认创建根级目录
   if (parent) {
     form.parentId = parent.id;
     form.type = parent.type === 1 ? 2 : 3;
@@ -277,7 +288,7 @@ function openCreate(parent) {
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 将菜单行数据回填到表单并切换编辑模式，空字段归一为默认值
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -299,7 +310,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存菜单：校验通过后按类型裁剪字段并按创建/编辑模式提交，成功后关闭弹窗并刷新菜单树
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -308,6 +319,7 @@ async function handleSave() {
   }
 
   modal.saving = true;
+  // 按类型裁剪字段：按钮不需要路由/组件/图标，仅菜单类型保留组件路径，空值统一转 null
   const isButton = form.type === 3;
   const payload = {
     parentId: form.parentId ?? 0,
@@ -325,6 +337,7 @@ async function handleSave() {
     remark: form.remark?.trim() || null,
   };
   try {
+    // 按弹窗模式调用创建或更新接口，成功后关闭弹窗并刷新树
     if (modal.mode === 'create') {
       await createMenu(payload);
       message.success('新增成功');
@@ -341,7 +354,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除菜单：二次确认并提示存在子菜单不可删及角色关联会被清理，成功后刷新菜单树
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除「${record.name}」？`,
@@ -361,5 +374,6 @@ function handleDelete(record) {
   });
 }
 
+// 页面挂载后加载菜单树
 onMounted(loadData);
 </script>

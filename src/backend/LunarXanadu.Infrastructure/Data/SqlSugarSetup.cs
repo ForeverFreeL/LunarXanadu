@@ -1,6 +1,7 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Infrastructure/Data/SqlSugarSetup.cs（基础设施：数据库、缓存、迁移、安全实现）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Data/SqlSugarSetup.cs
+// 主要职责：负责 SqlSugar 客户端创建与配置：解析数据库类型和连接字符串、将 SQLite 相对路径解析为内容根目录下的绝对路径、
+//           按当前租户解析独立（或默认）数据库连接串，并注册开发环境 SQL 日志、TenantId 自动填充与全局租户查询过滤等 AOP 设置。
 // ------------------------------------------------------------
 using System.Data.Common;
 using Microsoft.AspNetCore.Hosting;
@@ -15,12 +16,18 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Infrastructure.Data;
 
 /// <summary>
-/// SqlSugarSetup：类型定义（src/backend/LunarXanadu.Infrastructure/Data/SqlSugarSetup.cs）
+/// SqlSugar 配置与创建工具：从 DI 读取 Database:DbType、ConnectionStrings:Default 等配置创建 ISqlSugarClient。
+/// 支持 SQLite 路径规范化、按 TenantContext 当前租户切换到 sys_tenant 中登记的独立库连接串（SQLite 路径受租户库根目录约束），
+/// 并在客户端上启用多租户数据自动填充与查询过滤、开发环境 SQL 调试日志。
 /// </summary>
 public static class SqlSugarSetup
 {
     /// <summary>
-    /// 创建（SqlSugarSetup.Create）
+    /// 从 DI 容器解析 IConfiguration、IWebHostEnvironment、ILoggerFactory 并创建 SqlSugarClient。
+    /// 数据库类型取自 Database:DbType（默认 Sqlite，不支持的值抛出 InvalidOperationException）；
+    /// 连接字符串取自 ConnectionStrings:Default（缺失或空白抛出 InvalidOperationException）。
+    /// SQLite 连接串会先把相对 Data Source 解析到内容根目录并创建目录；随后结合 TenantContext.CurrentTenantId
+    /// 决定使用默认库还是租户独立库，最后按环境（是否开发环境决定 SQL 日志）创建客户端。
     /// </summary>
     public static ISqlSugarClient Create(IServiceProvider serviceProvider)
     {
@@ -50,7 +57,10 @@ public static class SqlSugarSetup
     }
 
     /// <summary>
-    /// 创建客户端（SqlSugarSetup.CreateClient）
+    /// 按给定连接串与数据库类型创建 SqlSugarClient。配置自动关闭连接与实体特性主键映射；
+    /// SQLite 下将自增主键列类型修正为 INTEGER 以兼容 AUTOINCREMENT 语法要求（默认会生成 bigint）；
+    /// 同时挂载 AOP：开发环境输出执行 SQL 的 Debug 日志、写入实体时自动填充 TenantId 字段，
+    /// 并为实现 ITenantEntity 的实体添加 TenantId 等于当前租户的全局查询过滤。
     /// </summary>
     public static SqlSugarClient CreateClient(string connectionString, DbType dbType, bool isDevelopment, ILogger logger)
     {
@@ -64,7 +74,8 @@ public static class SqlSugarSetup
             {
                 EntityService = (_, column) =>
                 {
-                    // SQLite 的 AUTOINCREMENT 只允许用于 INTEGER PRIMARY KEY，CodeFirst 默认给 long 生成 bigint。
+                    // SQLite 的 AUTOINCREMENT 只允许用于 INTEGER PRIMARY KEY，而 CodeFirst 默认把 long 生成为 bigint；
+                    // 这里在 SQLite 下把自增主键列类型统一修正为 INTEGER，保证建表语句与自增行为正确。
                     if (dbType == DbType.Sqlite && column.IsPrimarykey && column.IsIdentity)
                     {
                         column.DataType = "INTEGER";
@@ -79,6 +90,7 @@ public static class SqlSugarSetup
 
         db.Aop.OnLogExecuting = (sql, _) =>
         {
+            // 仅在开发环境输出执行的 SQL，避免生产环境日志量膨胀以及敏感参数/数据泄漏。
             if (isDevelopment)
             {
                 logger.LogDebug("SQL: {Sql}", sql);
@@ -86,26 +98,37 @@ public static class SqlSugarSetup
         };
         db.Aop.DataExecuting = (_, entityInfo) =>
         {
+            // 插入/更新实体时自动把当前请求租户写入 TenantId 字段，防止调用方漏填导致跨租户数据污染。
             if (entityInfo.PropertyName == "TenantId")
             {
                 entityInfo.SetValue(TenantContext.CurrentTenantId);
             }
         };
+        // 查询实现 ITenantEntity 的表时自动追加 TenantId 等于当前租户的全局条件，实现租户间数据隔离。
         db.QueryFilter.AddTableFilter<ITenantEntity>(x => x.TenantId == TenantContext.CurrentTenantId);
         return db;
     }
 
     /// <summary>
-    /// 解析租户 Connection String（SqlSugarSetup.ResolveTenantConnectionString）
+    /// 根据 TenantContext.CurrentTenantId 解析当前租户应使用的连接字符串。
+    /// 租户 ID 小于等于 1（未设置租户或平台默认租户）时直接返回默认连接串；
+    /// 否则使用默认库查询 sys_tenant 中未删除、已启用（Status=1）且 DbPath 非空的记录：
+    /// 非 SQLite 库将 DbPath 视为该租户的完整连接字符串直接返回；
+    /// SQLite 库将 DbPath 解析为受 TenantDatabase:RootPath（缺省为内容根目录）约束的文件路径，
+    /// 校验路径未越出租户库根目录且数据库文件已存在后，替换默认连接串中的 Data Source。
+    /// 租户不存在、已停用或未配置 DbPath 时回退默认连接串；
+    /// 路径逃逸根目录或租户独立库文件不存在时抛出 InvalidOperationException。
     /// </summary>
     private static string ResolveTenantConnectionString(string baseConnectionString, DbType dbType, IWebHostEnvironment environment, string? tenantRootPath)
     {
         var tenantId = TenantContext.CurrentTenantId;
+        // 租户 0 表示未设置租户上下文，租户 1 视为平台默认租户，二者均使用默认连接串。
         if (tenantId <= 1)
         {
             return baseConnectionString;
         }
 
+        // 通过默认库读取租户元数据，以定位该租户是否配置了独立数据库。
         using var control = new SqlSugarClient(new ConnectionConfig
         {
             ConnectionString = baseConnectionString,
@@ -117,6 +140,7 @@ public static class SqlSugarSetup
             .Where(x => x.Id == tenantId && !x.IsDeleted)
             .Select(x => new { x.DbPath, x.Status })
             .First();
+        // 租户不存在、已停用或未配置独立库时回退默认库，保持系统租户与单库部署场景兼容。
         if (tenant is null || tenant.Status != 1 || string.IsNullOrWhiteSpace(tenant.DbPath))
         {
             return baseConnectionString;
@@ -134,23 +158,28 @@ public static class SqlSugarSetup
         var fullPath = Path.IsPathRooted(tenant.DbPath)
             ? Path.GetFullPath(tenant.DbPath)
             : Path.GetFullPath(Path.Combine(contentRoot, tenant.DbPath));
+        // 对规范化后的完整路径做前缀校验，阻断通过 .. 或绝对路径逃逸出租户库根目录。
         if (!fullPath.StartsWith(contentRoot, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("租户独立数据库路径超出允许范围");
         }
 
+        // 租户独立库应由初始化流程预先创建，缺失时拒绝静默回退到默认库，避免数据被写入错误数据库。
         if (!File.Exists(fullPath))
         {
             throw new InvalidOperationException("租户独立数据库文件不存在，请重新初始化租户独立数据库");
         }
 
         var builder = new DbConnectionStringBuilder { ConnectionString = baseConnectionString };
+        // 仅替换 Data Source，保留基础连接串中的其他 SQLite 参数（如 Mode、Cache 等）。
         builder["Data Source"] = fullPath;
         return builder.ConnectionString;
     }
 
     /// <summary>
-    /// 解析 Sqlite 路径（SqlSugarSetup.ResolveSqlitePath）
+    /// 将 SQLite 连接字符串中的相对 Data Source 解析为相对于 contentRootPath 的绝对路径，
+    /// 并自动创建数据库文件所在目录，最后回写解析后的连接字符串。
+    /// Data Source 缺失、为 :memory:（内存库）或已是绝对路径时原样返回连接字符串。
     /// </summary>
     private static string ResolveSqlitePath(string connectionString, string contentRootPath)
     {
@@ -160,6 +189,7 @@ public static class SqlSugarSetup
             return connectionString;
         }
 
+        // 内存库与已绝对路径无需改写，直接沿用原连接串。
         if (string.Equals(dataSource, ":memory:", StringComparison.OrdinalIgnoreCase) || Path.IsPathRooted(dataSource))
         {
             return connectionString;
@@ -169,6 +199,7 @@ public static class SqlSugarSetup
         var directory = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(directory))
         {
+            // 首次启动时数据库所在目录可能尚未创建，提前建目录避免 SQLite 打开连接失败。
             Directory.CreateDirectory(directory);
         }
 

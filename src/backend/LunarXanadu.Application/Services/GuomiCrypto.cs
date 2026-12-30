@@ -1,12 +1,18 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/GuomiCrypto.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Application/Services/GuomiCrypto.cs（国密 SM3/SM4 纯托管实现）
+// 主要职责：提供不依赖第三方密码库的 SM3 杂凑算法（GB/T 32905-2016）与
+//           SM4 分组密码算法（GB/T 32907-2016），支持单分组加解密以及 ECB/CBC 模式的 PKCS7 填充加解密。
 // ------------------------------------------------------------
 namespace LunarXanadu.Application.Services;
 
-/// <summary>SM3 国密杂凑算法（GB/T 32905-2016）。</summary>
+/// <summary>
+/// SM3 国密杂凑算法（GB/T 32905-2016）：对任意字节数组计算 256 位（32 字节）摘要。
+/// 流程包含标准填充（追加 0x80、补零至 56 字节余数、末尾 8 字节大端比特长度）、
+/// 64 字节分组扩展与 64 轮压缩迭代，输出固定 32 字节哈希值，供 SM2 签名/加密与完整性校验使用。
+/// </summary>
 public static class Sm3
 {
+    /// <summary>SM3 初始向量 IV（8 个 32 位常量，取自 GB/T 32905-2016），每个分组压缩前克隆为其工作状态。</summary>
     private static readonly uint[] InitialVector =
     [
         0x7380166fu, 0x4914b2b9u, 0x172442d7u, 0xda8a0600u,
@@ -14,7 +20,7 @@ public static class Sm3
     ];
 
     /// <summary>
-    /// 处理 Rotl 相关业务逻辑（Sm3.Rotl）
+    /// 32 位循环左移：先将位移量对 32 取模（n &amp;= 31），为 0 时直接返回原值，避免移位 32 位产生未定义结果。
     /// </summary>
     private static uint Rotl(uint x, int n)
     {
@@ -23,25 +29,29 @@ public static class Sm3
     }
 
     /// <summary>
-    /// 处理 P0 相关业务逻辑（Sm3.P0）
+    /// SM3 置换函数 P0(X) = X XOR (X&lt;&lt;&lt;9) XOR (X&lt;&lt;&lt;17)，用于压缩函数中更新状态字 e。
     /// </summary>
     private static uint P0(uint x) => x ^ Rotl(x, 9) ^ Rotl(x, 17);
     /// <summary>
-    /// 处理 P1 相关业务逻辑（Sm3.P1）
+    /// SM3 置换函数 P1(X) = X XOR (X&lt;&lt;&lt;15) XOR (X&lt;&lt;&lt;23)，用于消息扩展生成 W[16..67]。
     /// </summary>
     private static uint P1(uint x) => x ^ Rotl(x, 15) ^ Rotl(x, 23);
 
     /// <summary>
-    /// 哈希（Sm3.Hash）
+    /// 计算输入数据的 SM3 摘要：data 为 null 时抛出 ArgumentNullException；
+    /// 按标准填充为 64 字节整数倍分组并逐块压缩，返回 32 字节（256 位）杂凑值，字节序为大端输出。
+    /// 该方法为无状态纯计算，可安全并发调用。
     /// </summary>
     public static byte[] Hash(byte[] data)
     {
         ArgumentNullException.ThrowIfNull(data);
         var bitLength = (ulong)data.Length * 8;
+        // 填充规则：至少追加 1 字节 0x80 与 8 字节长度字段，向上取整到 64 字节分组边界
         var paddedLength = ((data.Length + 9 + 63) / 64) * 64;
         var message = new byte[paddedLength];
         Buffer.BlockCopy(data, 0, message, 0, data.Length);
         message[data.Length] = 0x80;
+        // 末尾 8 字节以大端写入原始消息比特长度（576 位以内不会溢出 ulong）
         for (var i = 0; i < 8; i++)
         {
             message[paddedLength - 1 - i] = (byte)(bitLength >> (8 * i));
@@ -52,6 +62,7 @@ public static class Sm3
         var w1 = new uint[64];
         for (var block = 0; block < paddedLength; block += 64)
         {
+            // 将 64 字节分组按大端解析为 16 个 32 位字 W[0..15]
             for (var i = 0; i < 16; i++)
             {
                 var offset = block + i * 4;
@@ -59,14 +70,17 @@ public static class Sm3
                     | ((uint)message[offset + 2] << 8) | message[offset + 3];
             }
 
+            // 消息扩展：生成 W[16..67]
             for (var j = 16; j < 68; j++)
             {
                 w[j] = P1(w[j - 16] ^ w[j - 9] ^ Rotl(w[j - 3], 15)) ^ Rotl(w[j - 13], 7) ^ w[j - 6];
             }
 
+            // 生成 W'[j] = W[j] XOR W[j+4]
             for (var j = 0; j < 64; j++) w1[j] = w[j] ^ w[j + 4];
 
             uint a = v[0], b = v[1], c = v[2], d = v[3], e = v[4], f = v[5], g = v[6], h = v[7];
+            // 64 轮压缩：前 16 轮使用常量 Tj=0x79CC4519 与异或型 FF/GG，后 48 轮切换为 0x7A879D8A 与多数/选择函数
             for (var j = 0; j < 64; j++)
             {
                 var tj = j < 16 ? 0x79cc4519u : 0x7a879d8au;
@@ -86,10 +100,12 @@ public static class Sm3
                 e = P0(tt2);
             }
 
+            // 压缩结果与当前状态向量异或（Davies-Meyer 结构）
             v[0] ^= a; v[1] ^= b; v[2] ^= c; v[3] ^= d;
             v[4] ^= e; v[5] ^= f; v[6] ^= g; v[7] ^= h;
         }
 
+        // 将 8 个 32 位状态字按大端序列化为 32 字节摘要
         var result = new byte[32];
         for (var i = 0; i < 8; i++)
         {
@@ -103,9 +119,14 @@ public static class Sm3
     }
 }
 
-/// <summary>SM4 分组密码算法（GB/T 32907-2016），ECB/CBC + PKCS7 填充。</summary>
+/// <summary>
+/// SM4 分组密码算法（GB/T 32907-2016）：分组长度与密钥长度均为 128 位（16 字节），32 轮非线性迭代。
+/// 提供单分组 EncryptBlock/DecryptBlock 原语，以及带 PKCS7 填充的 ECB、CBC 模式便捷加解密方法。
+/// 属于纯托管无状态计算实现，调用方需自行保证密钥与 IV 的随机性和保密性。
+/// </summary>
 public static class Sm4
 {
+    /// <summary>SM4 官方 S 盒（256 项字节替换表，GB/T 32907-2016），用于 Tau 非线性变换。</summary>
     private static readonly byte[] Sbox =
     [
         0xd6, 0x90, 0xe9, 0xfe, 0xcc, 0xe1, 0x3d, 0xb7, 0x16, 0xb6, 0x14, 0xc2, 0x28, 0xfb, 0x2c, 0x05,
@@ -126,11 +147,13 @@ public static class Sm4
         0x18, 0xf0, 0x7d, 0xec, 0x3a, 0xdc, 0x4d, 0x20, 0x79, 0xee, 0x5f, 0x3e, 0xd7, 0xcb, 0x39, 0x48
     ];
 
+    /// <summary>SM4 系统参数 FK（4 个 32 位常量），在密钥扩展初始化时与原始密钥字异或。</summary>
     private static readonly uint[] Fk = [0xa3b1bac6u, 0x56aa3350u, 0x677d9197u, 0xb27022dcu];
+    /// <summary>SM4 固定参数 CK（32 个 32 位常量），在密钥扩展轮函数中参与运算，由 BuildCk 按标准公式生成。</summary>
     private static readonly uint[] Ck = BuildCk();
 
     /// <summary>
-    /// 构建 Ck（Sm4.BuildCk）
+    /// 按 GB/T 32907-2016 公式生成 32 个轮常量 CK：ck[i] 的 4 个字节依次取 (4i+k)*7 mod 256（k=0..3），大端拼接。
     /// </summary>
     private static uint[] BuildCk()
     {
@@ -145,7 +168,7 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 处理 Rotl 相关业务逻辑（Sm4.Rotl）
+    /// 32 位循环左移：位移量先对 32 取模，为 0 时直接返回原值，避免移位 32 位导致结果异常。
     /// </summary>
     private static uint Rotl(uint x, int n)
     {
@@ -154,13 +177,13 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 读取 U Int（Sm4.ReadUInt）
+    /// 从字节数组指定偏移按大端读取 4 字节组成一个 32 位无符号整数。
     /// </summary>
     private static uint ReadUInt(byte[] data, int offset)
         => ((uint)data[offset] << 24) | ((uint)data[offset + 1] << 16) | ((uint)data[offset + 2] << 8) | data[offset + 3];
 
     /// <summary>
-    /// 写入 U Int（Sm4.WriteUInt）
+    /// 将一个 32 位无符号整数按大端写入字节数组指定偏移的 4 个字节。
     /// </summary>
     private static void WriteUInt(byte[] data, int offset, uint value)
     {
@@ -171,23 +194,24 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 处理 Tau 相关业务逻辑（Sm4.Tau）
+    /// 非线性字节代换 Tau：将 32 位字的 4 个字节分别通过 Sbox 替换后按原位置重组。
     /// </summary>
     private static uint Tau(uint value)
         => ((uint)Sbox[(value >> 24) & 0xff] << 24) | ((uint)Sbox[(value >> 16) & 0xff] << 16)
             | ((uint)Sbox[(value >> 8) & 0xff] << 8) | Sbox[value & 0xff];
 
     /// <summary>
-    /// 处理 L 相关业务逻辑（Sm4.L）
+    /// 轮函数线性变换 L(B) = B XOR (B&lt;&lt;&lt;2) XOR (B&lt;&lt;&lt;10) XOR (B&lt;&lt;&lt;18) XOR (B&lt;&lt;&lt;24)，用于 32 轮加密迭代。
     /// </summary>
     private static uint L(uint value) => value ^ Rotl(value, 2) ^ Rotl(value, 10) ^ Rotl(value, 18) ^ Rotl(value, 24);
     /// <summary>
-    /// 处理 Lp 相关业务逻辑（Sm4.Lp）
+    /// 密钥扩展线性变换 L'(B) = B XOR (B&lt;&lt;&lt;13) XOR (B&lt;&lt;&lt;23)，用于由主密钥派生 32 个轮密钥。
     /// </summary>
     private static uint Lp(uint value) => value ^ Rotl(value, 13) ^ Rotl(value, 23);
 
     /// <summary>
-    /// Expand Round 密钥（Sm4.ExpandRoundKeys）
+    /// 扩展 SM4 轮密钥：主密钥必须为 16 字节（否则抛出 ArgumentException），
+    /// 先与系统参数 FK 异或得到 K[0..3]，再经 32 轮含 CK 与 L' 的迭代得到轮密钥 rk[0..31]。
     /// </summary>
     private static uint[] ExpandRoundKeys(byte[] key)
     {
@@ -201,13 +225,15 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 处理 CryptBlock 相关业务逻辑（Sm4.CryptBlock）
+    /// 对单个 16 字节分组执行 32 轮 SM4 核心变换：轮密钥顺序决定加密（正序）或解密（逆序），
+    /// 最后反转 4 个输出字顺序写入 output，体现 SM4 加解密结构相同的设计。
     /// </summary>
     private static void CryptBlock(byte[] input, byte[] output, uint[] roundKeys)
     {
         var x = new uint[36];
         for (var i = 0; i < 4; i++) x[i] = ReadUInt(input, i * 4);
         for (var i = 0; i < 32; i++) x[i + 4] = x[i] ^ L(Tau(x[i + 1] ^ x[i + 2] ^ x[i + 3] ^ roundKeys[i]));
+        // 输出为 (X35, X34, X33, X32) 逆序，即标准定义的反序变换
         WriteUInt(output, 0, x[35]);
         WriteUInt(output, 4, x[34]);
         WriteUInt(output, 8, x[33]);
@@ -215,7 +241,7 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 加密 Block（Sm4.EncryptBlock）
+    /// 使用 16 字节密钥加密单个 16 字节明文分组，返回 16 字节密文；分组或密钥长度不合法时抛出 ArgumentException。
     /// </summary>
     public static byte[] EncryptBlock(byte[] block, byte[] key)
     {
@@ -226,7 +252,8 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 解密 Block（Sm4.DecryptBlock）
+    /// 使用 16 字节密钥解密单个 16 字节密文分组，返回 16 字节明文；
+    /// 解密通过将轮密钥逆序排列后复用 CryptBlock 实现。
     /// </summary>
     public static byte[] DecryptBlock(byte[] block, byte[] key)
     {
@@ -238,7 +265,8 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 加密 Ecb Pkcs7（Sm4.EncryptEcbPkcs7）
+    /// ECB 模式加密并填充：先对明文执行 PKCS7 填充到 16 字节整数倍，再逐分组独立加密，
+    /// 相同明文分组会得到相同密文分组（仅适用于兼容旧协议或短随机数据场景）。
     /// </summary>
     public static byte[] EncryptEcbPkcs7(byte[] data, byte[] key)
     {
@@ -258,7 +286,8 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 解密 Ecb Pkcs7（Sm4.DecryptEcbPkcs7）
+    /// ECB 模式解密并去填充：校验密文非空且长度为 16 的倍数后逐分组解密，
+    /// 最后执行并校验 PKCS7 填充；密文长度非法或填充损坏时抛出 ArgumentException。
     /// </summary>
     public static byte[] DecryptEcbPkcs7(byte[] data, byte[] key)
     {
@@ -278,7 +307,8 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 加密 Cbc Pkcs7（Sm4.EncryptCbcPkcs7）
+    /// CBC 模式加密并填充：校验 IV 必须为 16 字节，PKCS7 填充后每个明文分组先与前一密文分组（首块为 IV）异或再加密，
+    /// 使相同明文分组产生不同密文并具备错误传播特性；输出不附加 IV，调用方需自行保存和管理 IV。
     /// </summary>
     public static byte[] EncryptCbcPkcs7(byte[] data, byte[] key, byte[] iv)
     {
@@ -286,6 +316,7 @@ public static class Sm4
         var roundKeys = ExpandRoundKeys(key);
         var padded = PadPkcs7(data);
         var output = new byte[padded.Length];
+        // previous 保存前一密文分组用于链式异或，初始为 IV 的副本避免修改调用方数组
         var previous = (byte[])iv.Clone();
         var block = new byte[16];
         var encrypted = new byte[16];
@@ -301,7 +332,8 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 解密 Cbc Pkcs7（Sm4.DecryptCbcPkcs7）
+    /// CBC 模式解密并去填充：校验 IV 为 16 字节且密文非空、长度为 16 的倍数；
+    /// 逐分组解密后与前一密文分组（首块为 IV）异或还原明文，最后校验并移除 PKCS7 填充。
     /// </summary>
     public static byte[] DecryptCbcPkcs7(byte[] data, byte[] key, byte[] iv)
     {
@@ -317,6 +349,7 @@ public static class Sm4
             Buffer.BlockCopy(data, offset, block, 0, 16);
             CryptBlock(block, decrypted, keySchedule);
             for (var i = 0; i < 16; i++) plain[offset + i] = (byte)(decrypted[i] ^ previous[i]);
+            // 解密下一块需使用当前密文块作为链值，block 已被读入密文，克隆保存避免后续覆盖
             previous = (byte[])block.Clone();
         }
 
@@ -324,7 +357,8 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 处理 PadPkcs7 相关业务逻辑（Sm4.PadPkcs7）
+    /// PKCS7 填充：计算需补齐的字节数（1~16，明文恰为整块时补满一整块 16 字节），
+    /// 在明文末尾追加该数量个相同字节值，使总长度为 16 的倍数。
     /// </summary>
     private static byte[] PadPkcs7(byte[] data)
     {
@@ -336,7 +370,8 @@ public static class Sm4
     }
 
     /// <summary>
-    /// 处理 UnpadPkcs7 相关业务逻辑（Sm4.UnpadPkcs7）
+    /// PKCS7 去填充并严格校验：取出末字节作为填充长度，要求其在 1~16 且不超过数据长度，
+    /// 并检查末尾所有填充字节值一致，任一条件不满足即抛出 ArgumentException 防止填充预言类错误被忽略。
     /// </summary>
     private static byte[] UnpadPkcs7(byte[] data)
     {

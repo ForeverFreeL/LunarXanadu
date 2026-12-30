@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/role/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 角色管理与菜单授权页（src/LunarXanadu.Frontend/src/views/system/role/index.vue）
+  对应后端：system API 的 /system/roles 系列接口（分页列表、详情、创建、更新、删除）与 /system/roles/{id}/menus 菜单授权接口
+  核心流程：分页维护角色编码/名称/排序/状态/数据范围；数据范围为“自定义”时通过机构树多选可见机构；
+           分配菜单权限时并行加载菜单树与角色详情，仅回填已授权叶子节点，提交时合并全选/半选并补齐祖先菜单；
+           super_admin 超级管理员角色禁止删除且编辑时锁定角色编码。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件与操作栏：角色编码/名称关键字与状态筛选，新增按钮受 system:role:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -38,6 +42,7 @@
         </div>
       </div>
 
+      <!-- 角色分页表格：数据范围翻译为中文展示，super_admin 禁用删除，操作列含编辑/分配菜单/删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -77,6 +82,7 @@
       </a-table>
     </a-card>
 
+    <!-- 角色编辑弹窗：维护角色编码/名称/排序/状态/数据范围；选择“自定义”时展示机构树多选，super_admin 编辑时禁用编码 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增角色' : '编辑角色'"
@@ -123,6 +129,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 分配菜单权限弹窗：以可勾选菜单树展示角色已有权限，支持父子联动勾选 -->
     <a-modal
       v-model:open="assignModal.open"
       :title="`分配菜单权限 - ${assignModal.roleName}`"
@@ -131,6 +138,7 @@
       destroy-on-close
       @ok="handleAssignSave"
     >
+      <!-- 菜单树加载遮罩：菜单树与角色详情并行请求期间阻止操作 -->
       <a-spin :spinning="assignModal.loading">
         <div style="max-height: 480px; overflow: auto; border: 1px solid #f0f0f0; border-radius: 6px; padding: 8px">
           <a-tree
@@ -148,7 +156,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：角色维护、数据范围机构树与菜单权限树授权 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -166,18 +174,18 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 角色列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页角色列表数据，由 loadData 按分页与筛选条件获取
 const rows = ref([]);
-// 响应式状态/监听：orgTree（机构树）
+// 完整机构树数据，用于“自定义数据范围”时的机构树选择
 const orgTree = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 模糊匹配角色编码/名称，status 为启用状态（undefined 表示不限）
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数与快速跳页
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -187,10 +195,12 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
+// 角色状态下拉选项：1=启用、0=禁用
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
 ];
+// 数据范围选项：1 全部数据、2 本机构及下级、3 本机构、4 仅本人、5 自定义机构；dataScopeLabels 供表格回显
 const dataScopeOptions = [
   { value: 1, label: '全部数据' },
   { value: 2, label: '本机构及下级' },
@@ -200,7 +210,7 @@ const dataScopeOptions = [
 ];
 const dataScopeLabels = Object.fromEntries(dataScopeOptions.map((item) => [item.value, item.label]));
 
-// 方法说明：mapOrgNodes —— 映射机构 Nodes
+// 递归将机构树转换为 TreeSelect 数据：名称映射为 title、ID 映射为 value，并保留 children 层级
 function mapOrgNodes(nodes) {
   return (nodes || []).map((node) => ({
     title: node.name,
@@ -208,9 +218,10 @@ function mapOrgNodes(nodes) {
     ...(node.children?.length ? { children: mapOrgNodes(node.children) } : {}),
   }));
 }
-// 响应式状态/监听：orgTreeSelect（机构树 Select）
+// 自定义数据范围使用的机构选择树：基于已加载的 orgTree 计算得到
 const orgTreeSelect = computed(() => mapOrgNodes(orgTree.value));
 
+// 表格列定义：角色编码、名称、排序、数据范围、状态、备注、创建时间与操作列
 const columns = [
   { title: '角色编码', dataIndex: 'code', key: 'code', width: 160 },
   { title: '角色名称', dataIndex: 'name', key: 'name', width: 150 },
@@ -222,14 +233,15 @@ const columns = [
   { title: '操作', key: 'actions', width: 200, fixed: 'right' },
 ];
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID、isSuperAdminRole 标记超级管理员角色
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null, isSuperAdminRole: false });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 角色表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 生成默认角色表单：默认启用、数据范围为全部数据(1)，自定义机构 ID 数组为空
 const emptyForm = () => ({ code: '', name: '', sort: 0, status: 1, dataScope: 1, dataScopeOrgIds: [], remark: '' });
-// 响应式状态/监听：form（表单数据）
+// 角色新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
+// 校验规则：角色编码必填并限制 2-64 位字母、数字、下划线、冒号或短横线；角色名称必填
 const rules = {
   code: [
     { required: true, message: '请输入角色编码' },
@@ -238,16 +250,16 @@ const rules = {
   name: [{ required: true, message: '请输入角色名称' }],
 };
 
-// 响应式状态/监听：assignModal（assign 弹窗状态）
+// 分配菜单弹窗状态：open 显隐、loading 菜单树加载遮罩、saving 保存中标记、roleId/roleName 记录目标角色
 const assignModal = reactive({ open: false, loading: false, saving: false, roleId: null, roleName: '' });
-// 响应式状态/监听：menuTree（菜单树）
+// 后端返回的完整菜单树原始数据（包含全部目录/菜单/按钮节点）
 const menuTree = ref([]);
-// 响应式状态/监听：checkedKeys（checked 密钥）
+// 菜单树当前勾选的节点 key 集合，初始只回填角色已有权限中的叶子节点
 const checkedKeys = ref([]);
-// 响应式状态/监听：halfCheckedKeys（half Checked 密钥）
+// 菜单树当前半选的父节点 key 集合（子节点部分勾选时由 a-tree 计算）
 const halfCheckedKeys = ref([]);
 
-// 方法说明：mapMenuNodes —— 映射菜单 Nodes
+// 递归把菜单树转换为 a-tree 所需结构：key=节点 ID、title=节点名称、children 递归子节点
 function mapMenuNodes(nodes) {
   return (nodes || []).map((node) => ({
     key: node.id,
@@ -255,10 +267,10 @@ function mapMenuNodes(nodes) {
     children: node.children?.length ? mapMenuNodes(node.children) : undefined,
   }));
 }
-// 响应式状态/监听：menuTreeData（菜单树数据）
+// 分配权限弹窗使用的菜单树数据：由 menuTree 递归转换得到的计算属性
 const menuTreeData = computed(() => mapMenuNodes(menuTree.value));
 
-// 方法说明：collectLeafKeys —— collect Leaf 密钥
+// 仅从角色已授权 menuIds 中筛选出叶子节点 key：父节点由 a-tree 根据子节点自动推导勾选状态，避免父级全选误授权
 function collectLeafKeys(nodes, allowed, result = []) {
   for (const node of nodes || []) {
     if (node.children?.length) {
@@ -270,7 +282,7 @@ function collectLeafKeys(nodes, allowed, result = []) {
   return result;
 }
 
-// 方法说明：buildParentMap —— 构建父级映射
+// 递归构建“子菜单 ID -> 父菜单 ID”映射表，用于提交授权时向上追溯全部祖先节点
 function buildParentMap(nodes, map = new Map()) {
   for (const node of nodes || []) {
     for (const child of node.children || []) {
@@ -281,7 +293,7 @@ function buildParentMap(nodes, map = new Map()) {
   return map;
 }
 
-// 方法说明：expandWithAncestors —— expand 带 Ancestors
+// 将勾选/半选节点集合向上补齐所有祖先节点：后端要求保存完整菜单链路，防止仅提交叶子导致父菜单权限缺失
 function expandWithAncestors(keys) {
   const parentMap = buildParentMap(menuTree.value);
   const result = new Set(keys);
@@ -295,7 +307,7 @@ function expandWithAncestors(keys) {
   return [...result];
 }
 
-// 方法说明：loadOrgs —— 加载 Orgs
+// 加载完整机构树，供角色“自定义数据范围”的机构下拉选择使用
 async function loadOrgs() {
   try {
     orgTree.value = (await getOrgTree()) || [];
@@ -304,7 +316,7 @@ async function loadOrgs() {
   }
 }
 
-// 方法说明：loadData —— 加载数据
+// 分页加载角色列表：携带页码、每页条数与筛选条件，空值转 undefined，异常由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
@@ -323,20 +335,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码与每页条数并重新加载
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按当前条件重新加载角色列表
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 清空关键字和状态筛选并回到第一页，重新加载默认列表
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -344,7 +356,7 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：openCreate —— 打开创建
+// 以默认空白表单打开新增角色弹窗，并清除超级管理员标记与编辑目标 ID
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -353,16 +365,18 @@ function openCreate() {
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 打开编辑角色弹窗：优先请求角色详情回填完整字段，失败时退回列表行数据，并识别 super_admin 以锁定编码
 async function openEdit(record) {
   let detail = record;
   try {
+    // 先按 ID 获取角色详情，确保拿到 dataScopeOrgIds 等列表未返回字段；失败时静默退回列表行数据
     detail = await getRole(record.id);
   } catch {
     // 获取详情失败时使用列表数据。
   }
   modal.mode = 'edit';
   modal.editingId = detail.id;
+  // 标记超级管理员角色：编辑时禁止修改角色编码，列表中也禁止删除
   modal.isSuperAdminRole = detail.code === 'super_admin';
   Object.assign(form, {
     code: detail.code,
@@ -376,7 +390,7 @@ async function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存角色：校验通过后按创建/编辑模式提交，成功后关闭弹窗并刷新角色列表
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -385,6 +399,7 @@ async function handleSave() {
   }
 
   modal.saving = true;
+  // 组装提交数据：仅当数据范围为自定义(5)时提交自定义机构 ID，其余范围清空该数组
   const payload = {
     code: form.code.trim(),
     name: form.name.trim(),
@@ -395,6 +410,7 @@ async function handleSave() {
     remark: form.remark?.trim() || null,
   };
   try {
+    // 按弹窗模式选择创建或更新接口，成功后关闭弹窗并刷新列表
     if (modal.mode === 'create') {
       await createRole(payload);
       message.success('新增成功');
@@ -411,7 +427,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除角色：二次确认并提示已分配给用户的角色不可删除，成功后刷新列表
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除角色「${record.name}」？`,
@@ -431,16 +447,18 @@ function handleDelete(record) {
   });
 }
 
-// 方法说明：openAssign —— 打开 Assign
+// 打开分配菜单权限弹窗：并行加载菜单树与角色详情，计算角色已授权的叶子勾选节点
 async function openAssign(record) {
   assignModal.roleId = record.id;
   assignModal.roleName = record.name;
   assignModal.open = true;
   assignModal.loading = true;
   try {
+    // 并行请求完整菜单树与角色详情，缩短等待时间并拿到角色已有 menuIds
     const [tree, detail] = await Promise.all([getMenuTree(), getRole(record.id)]);
     menuTree.value = tree || [];
     const allowed = new Set(detail.menuIds || []);
+    // 仅勾选角色已授权的叶子节点；父节点由 a-tree 自动呈现为全选或半选
     checkedKeys.value = collectLeafKeys(menuTree.value, allowed);
     halfCheckedKeys.value = [];
   } catch {
@@ -450,16 +468,17 @@ async function openAssign(record) {
   }
 }
 
-// 方法说明：handleMenuCheck —— 处理菜单检查
+// 菜单树勾选变化时同步全选节点与半选父节点，供提交时合并完整菜单 ID
 function handleMenuCheck(keys, info) {
   checkedKeys.value = keys;
   halfCheckedKeys.value = info.halfCheckedKeys || [];
 }
 
-// 方法说明：handleAssignSave —— 处理 Assign 保存
+// 保存菜单授权：合并全选与半选节点并向上补全祖先菜单后提交后端，成功后关闭弹窗
 async function handleAssignSave() {
   assignModal.saving = true;
   try {
+    // 合并全选与半选节点并递归补全祖先，形成完整菜单 ID 集合提交
     const menuIds = expandWithAncestors([...checkedKeys.value, ...halfCheckedKeys.value]);
     await assignRoleMenus(assignModal.roleId, { menuIds });
     message.success('分配权限成功');
@@ -471,6 +490,7 @@ async function handleAssignSave() {
   }
 }
 
+// 页面挂载后先加载机构树（角色自定义数据范围依赖），再加载角色列表
 onMounted(async () => {
   await loadOrgs();
   await loadData();

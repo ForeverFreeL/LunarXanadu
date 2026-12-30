@@ -1,6 +1,10 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/tools/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  小工具集页面（tools/index.vue）
+  业务定位：集中提供 9 个常用开发/安全工具标签页：Base64 编解码、URL 编解码、MD5/SHA 系列哈希、
+  国密 SM3 摘要、SM4 CBC/ECB 加解密、SM2 密钥对/签名验签/加解密、UUID 与雪花 ID 生成、
+  二维码 SVG 生成以及 APIJSON 白名单查询。
+  交互流程：每个工具拥有独立输入/输出响应式状态，点击操作按钮调用对应后端接口并将结果写入只读输出框；
+  前端负责空输入拦截、APIJSON 请求 JSON 解析校验、二维码内容非空提示与错误时清空输出，错误提示统一由拦截器展示。
 -->
 <template>
   <div data-testid="tools-page" class="tools-page">
@@ -238,6 +242,7 @@
               <a-button type="primary" data-testid="tool-uuid-btn" @click="doUuid">生成 UUID</a-button>
               <a-button @click="doSnowflake">生成雪花 ID</a-button>
             </div>
+            <!-- ID 生成结果区：按行展示批量生成的 UUID 或雪花 ID -->
             <div class="field-label">生成结果</div>
             <a-textarea :value="idTool.output" :rows="10" readonly placeholder="生成结果" />
           </div>
@@ -253,11 +258,13 @@
               <div class="tool-panel-title">二维码生成</div>
               <div class="tool-panel-desc">将文本或链接生成 SVG 二维码，可用于扫码登录、分享链接等场景</div>
             </div>
+            <!-- 二维码内容输入与生成操作区 -->
             <div class="field-label">二维码内容</div>
             <a-textarea v-model:value="qrTool.input" :rows="4" placeholder="输入二维码内容，如 https://example.com" data-testid="tool-qr-input" />
             <div class="tool-actions">
               <a-button type="primary" data-testid="tool-qr-btn" @click="doQrCode">生成二维码</a-button>
             </div>
+            <!-- 二维码预览区：接口返回 SVG 后直接渲染，未生成时展示占位提示 -->
             <div v-if="qrTool.svg" class="qr-preview" data-testid="tool-qr-output" v-html="qrTool.svg" />
             <div v-else class="qr-empty">生成后在此预览二维码</div>
           </div>
@@ -273,6 +280,7 @@
               <div class="tool-panel-title">APIJSON 查询</div>
               <div class="tool-panel-desc">按 APIJSON 语法查询白名单表，支持 @column、@order、分页与条件过滤</div>
             </div>
+            <!-- APIJSON 查询区分栏：左侧编辑请求 JSON，右侧查看格式化查询结果 -->
             <a-row :gutter="[16, 16]">
               <a-col :xs="24" :lg="10">
                 <div class="field-label">请求 JSON</div>
@@ -299,7 +307,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import {
@@ -322,20 +329,21 @@ import {
   sm4Encrypt,
 } from '../../api/operations';
 
-// 当前激活的工具标签页：默认打开 Base64 编解码
+// 当前激活的工具标签页 key：默认打开 Base64 编解码，切换时仅渲染对应当前工具面板。
 const activeToolTab = ref('base64');
 
-// 响应式状态/监听：base64
+// Base64 工具状态：input 为待编码文本或待解码 Base64，output 为接口计算结果。
 const base64 = reactive({ input: 'LunarXanadu', output: '' });
-// 响应式状态/监听：urlTool（链接工具）
+// URL 编解码工具状态：input 为原文或 URL 编码串，output 为编解码结果。
 const urlTool = reactive({ input: '', output: '' });
-// 响应式状态/监听：hash（哈希）
+// 哈希工具状态：algorithm 为所选摘要算法（默认 SHA256），output 为十六进制摘要。
 const hash = reactive({ input: '', algorithm: 'SHA256', output: '' });
-// 响应式状态/监听：idTool（编号工具）
+// ID 生成工具状态：count 为批量数量（1-100），output 为换行拼接的 UUID 或雪花 ID。
 const idTool = reactive({ count: 3, output: '' });
-// 响应式状态/监听：sm3Tool（SM 3 工具）
+// SM3 摘要工具状态：input 为待摘要文本，output 为十六进制 SM3 摘要。
 const sm3Tool = reactive({ input: '', output: '' });
-// 响应式状态/监听：sm4Tool（SM 4 工具）
+// SM4 加解密工具状态：mode 选择 CBC/ECB，key/iv 支持 32 位十六进制或 16 字符，
+// 示例默认值用于演示，output 为十六进制密文或解密明文。
 const sm4Tool = reactive({
   input: '',
   mode: 'CBC',
@@ -343,14 +351,14 @@ const sm4Tool = reactive({
   iv: '00000000000000000000000000000000',
   output: '',
 });
-// 响应式状态/监听：qrTool（二维码工具）
+// 二维码工具状态：input 为二维码文本/链接，svg 为后端生成的 SVG 字符串用于预览渲染。
 const qrTool = reactive({ input: 'https://example.com', svg: '' });
-// 响应式状态/监听：apiJsonTool（接口 json 工具）
+// APIJSON 查询工具状态：input 为请求 JSON 文本，output 为查询结果格式化 JSON 文本。
 const apiJsonTool = reactive({
   input: '{"[]":{"count":5,"sys_notice":{"@column":"id,title,status","@order":"id-"}}}',
   output: '',
 });
-// 响应式状态/监听：sm2Tool（SM 2 工具）
+// SM2 工具状态：包含待处理文本、十六进制私钥/公钥、签名结果、C1C3C2 密文及验签/解密输出。
 const sm2Tool = reactive({
   text: 'LunarXanadu SM2',
   privateKey: '',
@@ -359,6 +367,7 @@ const sm2Tool = reactive({
   cipher: '',
   output: '',
 });
+// 哈希算法下拉选项：MD5、SHA1、SHA256、SHA512。
 const hashOptions = [
   { value: 'MD5', label: 'MD5' },
   { value: 'SHA1', label: 'SHA1' },
@@ -366,7 +375,7 @@ const hashOptions = [
   { value: 'SHA512', label: 'SHA512' },
 ];
 
-// 方法说明：doBase64Encode —— doBase64Encode 的业务/交互处理
+// Base64 编码：输入非空时调用后端编码接口，结果写入输出框；异常时清空输出（错误由拦截器提示）。
 async function doBase64Encode() {
   if (!base64.input) {
     return;
@@ -379,7 +388,7 @@ async function doBase64Encode() {
   }
 }
 
-// 方法说明：doBase64Decode —— doBase64Decode 的业务/交互处理
+// Base64 解码：将输入当作 Base64 字符串调用后端解码为原文；异常时清空输出避免展示旧结果。
 async function doBase64Decode() {
   if (!base64.input) {
     return;
@@ -392,7 +401,7 @@ async function doBase64Decode() {
   }
 }
 
-// 方法说明：doUrlEncode —— do 链接 Encode
+// URL 编码：使用 encodeURIComponent 语义对输入文本编码并写入输出框。
 async function doUrlEncode() {
   if (!urlTool.input) {
     return;
@@ -405,7 +414,7 @@ async function doUrlEncode() {
   }
 }
 
-// 方法说明：doUrlDecode —— do 链接 Decode
+// URL 解码：对 URL 编码字符串执行 decodeURIComponent 解码并写入输出框。
 async function doUrlDecode() {
   if (!urlTool.input) {
     return;
@@ -418,7 +427,7 @@ async function doUrlDecode() {
   }
 }
 
-// 方法说明：doHash —— do 哈希
+// 哈希计算：按当前选择的算法（MD5/SHA1/SHA256/SHA512）计算输入文本的十六进制摘要。
 async function doHash() {
   if (!hash.input) {
     return;
@@ -431,7 +440,7 @@ async function doHash() {
   }
 }
 
-// 方法说明：doUuid —— doUuid 的业务/交互处理
+// 批量生成标准 UUID：按 idTool.count 请求后端生成，返回数组逐行展示。
 async function doUuid() {
   try {
     const data = await getUuids(idTool.count);
@@ -441,7 +450,7 @@ async function doUuid() {
   }
 }
 
-// 方法说明：doSnowflake —— doSnowflake 的业务/交互处理
+// 批量生成后端分布式雪花 ID：按 idTool.count 请求并逐行展示结果。
 async function doSnowflake() {
   try {
     const data = await getSnowflakeIds(idTool.count);
@@ -451,7 +460,7 @@ async function doSnowflake() {
   }
 }
 
-// 方法说明：doSm3 —— do SM 3
+// 计算国密 SM3 摘要：输入非空时调用后端 sm3Hash 并输出十六进制摘要。
 async function doSm3() {
   if (!sm3Tool.input) {
     return;
@@ -464,7 +473,7 @@ async function doSm3() {
   }
 }
 
-// 方法说明：doSm4Encrypt —— do SM 4 加密
+// SM4 加密：按所选 CBC/ECB 模式与密钥加密输入；仅 CBC 模式需要传初始向量 iv，ECB 时显式置空不传。
 async function doSm4Encrypt() {
   if (!sm4Tool.input) {
     return;
@@ -482,7 +491,7 @@ async function doSm4Encrypt() {
   }
 }
 
-// 方法说明：doSm4Decrypt —— do SM 4 解密
+// SM4 解密：按所选模式与密钥解密输入（明文或十六进制密文），仅 CBC 模式携带 iv 参数。
 async function doSm4Decrypt() {
   if (!sm4Tool.input) {
     return;
@@ -500,7 +509,7 @@ async function doSm4Decrypt() {
   }
 }
 
-// 方法说明：doQrCode —— do 二维码编码
+// 生成二维码：先拦截空白内容并提示，再以 240px 尺寸调用后端生成 SVG，写入预览区；失败清空旧二维码。
 async function doQrCode() {
   if (!qrTool.input.trim()) {
     message.warning('请输入二维码内容');
@@ -514,7 +523,8 @@ async function doQrCode() {
   }
 }
 
-// 方法说明：doApiJson —— do 接口 json
+// 执行 APIJSON 查询：先在前端将请求文本解析为 JSON（非法 JSON 直接提示并终止），
+// 解析成功后调用 apiJsonQuery，把返回对象以两空格缩进格式化展示；失败清空结果。
 async function doApiJson() {
   let payload;
   try {
@@ -531,7 +541,8 @@ async function doApiJson() {
   }
 }
 
-// 方法说明：doSm2KeyPair —— do SM 2 密钥 Pair
+// 生成 SM2 密钥对：保存后端返回的十六进制私钥/公钥，同时清空旧的签名与密文避免与新密钥不匹配，
+// 输出“密钥对已生成”作为状态反馈。
 async function doSm2KeyPair() {
   try {
     const data = await sm2KeyPair();
@@ -545,7 +556,7 @@ async function doSm2KeyPair() {
   }
 }
 
-// 方法说明：doSm2Sign —— do SM 2 签名
+// SM2 签名：需要待签名文本与私钥，调用后端用私钥签名，将签名结果写入 signature 并提示签名成功。
 async function doSm2Sign() {
   if (!sm2Tool.text || !sm2Tool.privateKey) {
     return;
@@ -559,7 +570,7 @@ async function doSm2Sign() {
   }
 }
 
-// 方法说明：doSm2Verify —— do SM 2 验证
+// SM2 验签：需要文本、公钥与已有签名，调用后端校验签名有效性，在输出框显示“验签通过/验签失败”。
 async function doSm2Verify() {
   if (!sm2Tool.text || !sm2Tool.publicKey || !sm2Tool.signature) {
     return;
@@ -576,7 +587,7 @@ async function doSm2Verify() {
   }
 }
 
-// 方法说明：doSm2Encrypt —— do SM 2 加密
+// SM2 加密：需要待加密文本与公钥，调用后端加密后将 C1C3C2 密文写入 cipher 输入框并提示加密成功。
 async function doSm2Encrypt() {
   if (!sm2Tool.text || !sm2Tool.publicKey) {
     return;
@@ -590,7 +601,7 @@ async function doSm2Encrypt() {
   }
 }
 
-// 方法说明：doSm2Decrypt —— do SM 2 解密
+// SM2 解密：需要密文与私钥，调用后端解密后在输出框展示明文结果。
 async function doSm2Decrypt() {
   if (!sm2Tool.cipher || !sm2Tool.privateKey) {
     return;

@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/job/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 定时任务管理页（src/LunarXanadu.Frontend/src/views/system/job/index.vue）
+  对应后端：Operations API 的 /system/jobs 系列接口（列表、处理器列表、Cron 预览、创建、更新、删除、立即执行、暂停、恢复、执行日志）
+  核心流程：按名称/Cron/处理器关键字与状态分页查看任务；新增/编辑弹窗维护名称、Cron、处理器、参数与状态，
+           并可调用后端预览 Cron 最近执行时间；支持立即执行、暂停/恢复、删除及分页查看任务执行日志（成功/失败与错误详情）。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件与操作栏：任务名称/Cron/处理器关键字与任务状态筛选，新增按钮受 system:job:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -38,6 +41,7 @@
         </div>
       </div>
 
+      <!-- 定时任务分页表格：展示名称、Cron、处理器（名称+说明）、状态、下次/上次执行、执行次数及操作列 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -86,6 +90,7 @@
       </a-table>
     </a-card>
 
+    <!-- 新增/编辑任务弹窗：维护任务名称、处理器、Cron 表达式（可预览下次执行时间）、状态、备注与任务参数 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增定时任务' : '编辑定时任务'"
@@ -140,6 +145,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 任务执行日志弹窗：分页展示该任务每次执行的状态、开始时间、耗时、处理器与结果/错误信息 -->
     <a-modal v-model:open="logModal.open" :title="`任务日志 - ${logModal.jobName}`" :width="960" :footer="null" destroy-on-close>
       <a-table
         row-key="id"
@@ -166,7 +172,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：定时任务调度配置、Cron 预览与执行日志查询 =====
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -186,18 +192,18 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 任务列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页定时任务列表数据，由 loadData 按分页与筛选条件获取
 const rows = ref([]);
-// 响应式状态/监听：handlers
+// 后端可用的任务处理器列表（name 与 description），用于处理器下拉选项与表格展示说明
 const handlers = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 模糊匹配任务名称/Cron/处理器，status 为启用状态（undefined 表示不限）
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数与快速跳页
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -206,22 +212,24 @@ const pagination = reactive({
   showQuickJumper: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 任务状态选项：1=启用（正常调度）、0=暂停
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '暂停' },
 ];
-// 响应式状态/监听：handlerOptions（处理器选项列表）
+// 处理器下拉选项：将后端处理器列表转换为 { value: name, label: name - description }
 const handlerOptions = computed(() =>
   handlers.value.map((item) => ({ value: item.name, label: `${item.name} - ${item.description}` })),
 );
-// 响应式状态/监听：handlerMap（处理器映射）
+// 处理器名称到说明文字的映射表，供表格列把 handler 渲染为“名称（说明）”
 const handlerMap = computed(() => Object.fromEntries(handlers.value.map((item) => [item.name, item.description])));
-// 方法说明：handlerLabel —— 处理器标签
+// 格式化处理器展示文本：能找到说明时拼接为“名称（说明）”，否则原样返回名称
 const handlerLabel = (name) => {
   const desc = handlerMap.value[name];
   return desc ? `${name}（${desc}）` : name;
 };
 
+// 表格列定义：任务名称、Cron、处理器、状态、下次执行、上次执行、执行次数与固定右侧操作列
 const columns = [
   { title: '任务名称', dataIndex: 'name', key: 'name', width: 180, ellipsis: true },
   { title: 'Cron', dataIndex: 'cron', key: 'cron', width: 150 },
@@ -233,26 +241,28 @@ const columns = [
   { title: '操作', key: 'actions', width: 300, fixed: 'right' },
 ];
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 任务表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 响应式状态/监听：cronPreview（cron 预览）
+// Cron 表达式预览结果：调用后端预览接口返回的最近若干次执行时间（已格式化为可读时间）
 const cronPreview = ref([]);
-// 方法说明：emptyForm —— empty 表单数据
+// 生成默认任务表单：默认处理器 noop、状态启用，供新增与复位使用
 const emptyForm = () => ({ name: '', cron: '', handler: 'noop', payload: '', status: 1, remark: '' });
-// 响应式状态/监听：form（表单数据）
+// 定时任务新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
+// 表单校验规则：任务名称、Cron 表达式与任务处理器均必填
 const rules = {
   name: [{ required: true, message: '请输入任务名称', trigger: 'blur' }],
   cron: [{ required: true, message: '请输入 Cron 表达式', trigger: 'blur' }],
   handler: [{ required: true, message: '请选择任务处理器', trigger: 'change' }],
 };
 
-// 方法说明：loadHandlers —— 加载 Handlers
+// 加载可选任务处理器；若当前表单处理器不在列表中则回退为第一个可用处理器，失败时清空列表
 async function loadHandlers() {
   try {
     handlers.value = (await getJobHandlers()) || [];
+    // 当前默认处理器 noop 不在后端列表中时，自动切换为第一个可用处理器
     if (!handlers.value.some((item) => item.name === form.handler) && handlers.value.length) {
       form.handler = handlers.value[0].name;
     }
@@ -261,7 +271,7 @@ async function loadHandlers() {
   }
 }
 
-// 方法说明：loadData —— 加载数据
+// 分页加载定时任务：携带页码、每页条数与筛选条件，空值转 undefined，异常由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
@@ -280,20 +290,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码与每页条数并重新加载
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按当前条件重新加载任务列表
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 清空关键字和状态筛选并回到第一页，重新加载默认列表
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -301,19 +311,20 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：openCreate —— 打开创建
+// 打开新增任务弹窗：重置表单与 Cron 预览，若默认处理器不可用则选择第一个可用处理器
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
   cronPreview.value = [];
   Object.assign(form, emptyForm());
+  // 默认处理器 noop 不存在时自动选择第一个可用处理器，避免下拉显示空值
   if (handlers.value.length && !handlers.value.some((item) => item.name === 'noop')) {
     form.handler = handlers.value[0].name;
   }
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 打开编辑任务弹窗：清空上次 Cron 预览并把任务行数据回填到表单
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -329,13 +340,15 @@ function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handlePreviewCron —— 处理预览 Cron
+// 预览 Cron 表达式：校验非空后请求后端计算最近执行时间，格式化后展示在弹窗内
 async function handlePreviewCron() {
+  // Cron 为空时先提示，不发起预览请求
   if (!form.cron.trim()) {
     message.warning('请先输入 Cron 表达式');
     return;
   }
   try {
+    // 调用后端解析 Cron 并返回下次执行时间列表，这里统一格式化为可读日期展示
     const data = await previewJobCron({ cron: form.cron.trim() });
     cronPreview.value = (data.nextRuns || []).map((item) => formatTime(item));
   } catch {
@@ -343,7 +356,7 @@ async function handlePreviewCron() {
   }
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存定时任务：校验通过后按创建/编辑模式提交，成功后关闭弹窗并刷新列表
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -351,6 +364,7 @@ async function handleSave() {
     return;
   }
   modal.saving = true;
+  // 组装提交数据：名称/Cron 去首尾空白，payload 与备注为空传 undefined
   const payload = {
     name: form.name.trim(),
     cron: form.cron.trim(),
@@ -360,6 +374,7 @@ async function handleSave() {
     remark: form.remark.trim() || undefined,
   };
   try {
+    // 按弹窗模式选择创建或更新接口，成功后关闭弹窗并刷新列表
     if (modal.mode === 'create') {
       await createJob(payload);
       message.success('新增成功');
@@ -376,7 +391,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleRun —— 处理运行
+// 立即执行一次任务：调用运行接口后提示并刷新列表，以更新执行次数与执行时间
 async function handleRun(record) {
   try {
     await runJob(record.id);
@@ -387,7 +402,7 @@ async function handleRun(record) {
   }
 }
 
-// 方法说明：handlePause —— 处理 Pause
+// 暂停任务调度：调用暂停接口后提示并刷新列表状态
 async function handlePause(record) {
   try {
     await pauseJob(record.id);
@@ -398,7 +413,7 @@ async function handlePause(record) {
   }
 }
 
-// 方法说明：handleResume —— 处理 Resume
+// 恢复已暂停任务的调度：调用恢复接口后提示并刷新列表状态
 async function handleResume(record) {
   try {
     await resumeJob(record.id);
@@ -409,7 +424,7 @@ async function handleResume(record) {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除定时任务：二次确认后调用删除接口并刷新任务列表
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除任务「${record.name}」？`,
@@ -428,9 +443,9 @@ function handleDelete(record) {
   });
 }
 
-// 响应式状态/监听：logModal（日志弹窗状态）
+// 任务日志弹窗状态：open 显隐、loading 加载中、items 日志列表、jobId/jobName 记录查看目标
 const logModal = reactive({ open: false, loading: false, items: [], jobId: null, jobName: '' });
-// 响应式状态/监听：logPagination（日志分页参数）
+// 日志弹窗分页配置：固定每页条数不支持切换，total 为接口返回的总日志数
 const logPagination = reactive({
   current: 1,
   pageSize: 10,
@@ -438,6 +453,7 @@ const logPagination = reactive({
   showSizeChanger: false,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 任务日志列定义：状态、开始时间、耗时(ms)、处理器与结果/错误详情
 const logColumns = [
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
   { title: '开始时间', dataIndex: 'startTime', key: 'startTime', width: 170 },
@@ -446,7 +462,7 @@ const logColumns = [
   { title: '结果/错误', dataIndex: 'detail', key: 'detail', ellipsis: true },
 ];
 
-// 方法说明：loadLogs —— 加载日志
+// 按任务 ID 与日志分页参数加载任务执行日志，异常由拦截器提示
 async function loadLogs() {
   logModal.loading = true;
   try {
@@ -464,7 +480,7 @@ async function loadLogs() {
   }
 }
 
-// 方法说明：openLogs —— 打开日志
+// 打开指定任务的日志弹窗：记录任务 ID/名称，重置到第一页并加载日志
 function openLogs(record) {
   logModal.jobId = record.id;
   logModal.jobName = record.name;
@@ -473,12 +489,13 @@ function openLogs(record) {
   loadLogs();
 }
 
-// 方法说明：handleLogTableChange —— 处理日志表修改
+// 日志弹窗翻页时同步页码并重新加载当前任务的执行日志
 function handleLogTableChange(pager) {
   logPagination.current = pager.current;
   loadLogs();
 }
 
+// 页面挂载后先加载处理器选项，再加载任务列表
 onMounted(async () => {
   await loadHandlers();
   await loadData();

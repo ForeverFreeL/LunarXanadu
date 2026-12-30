@@ -1,9 +1,12 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/about/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  关于页面（about/index.vue）
+  业务定位：以只读方式展示 LunarXanadu 通用权限开发框架的项目概况、技术栈、已交付能力清单与许可证说明。
+  页面内容：顶部为项目元信息描述列表，中部按 V3/V2 分组列出功能交付项与设计原则，底部说明第三方依赖许可证策略。
+  交互流程：本页为纯静态展示页，无接口请求与用户操作，数据全部来自脚本内定义的常量数组。
 -->
 <template>
   <div>
+    <!-- 项目概况区：展示框架版本、前后端技术栈、认证与授权模型等基础信息 -->
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
@@ -17,6 +20,7 @@
       </a-descriptions>
     </a-card>
 
+    <!-- V3 能力清单：展示实时通信、运维监控、安全与生态集成等已交付特性 -->
     <a-card title="V3 已交付能力（实时通信 + 系统运维）" class="page-card">
       <a-list :data-source="v3Features" size="small">
         <template #renderItem="{ item }">
@@ -25,6 +29,7 @@
       </a-list>
     </a-card>
 
+    <!-- V2 能力清单：展示数据库迁移、账号安全、文件与代码生成等平台增强能力 -->
     <a-card title="V2 已交付能力" class="page-card">
       <a-list :data-source="v2Features" size="small">
         <template #renderItem="{ item }">
@@ -33,6 +38,7 @@
       </a-list>
     </a-card>
 
+    <!-- 设计原则：说明分层架构、许可证控制、默认安全与可观测性约定 -->
     <a-card title="设计原则" class="page-card">
       <a-list :data-source="principles" size="small">
         <template #renderItem="{ item }">
@@ -41,6 +47,7 @@
       </a-list>
     </a-card>
 
+    <!-- 许可证说明区：强调项目仅使用 MIT/Apache-2.0/BSD/ISC 等宽松开源许可证依赖 -->
     <a-card title="依赖许可证说明">
       <p>
         本项目完全自研，不引入 Furion、SixLabors.ImageSharp 等存在额外授权注意事项的依赖。
@@ -52,7 +59,9 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// 本页不包含响应式状态和接口调用，仅维护三组静态说明文案供模板列表渲染。
+
+// V3 版本已交付能力清单：覆盖实时通知、定时任务、审批流、开放平台、多租户等企业级功能。
 const v3Features = [
   '公告管理：草稿、编辑、发布、关闭、删除，支持置顶与类型筛选',
   '站内消息：个人消息列表、未读计数、标记已读、全部已读、定向发送',
@@ -106,6 +115,7 @@ const v3Features = [
   '接口文档切换为 Swagger UI，数据库迁移 V003-V013 与菜单权限幂等补齐',
 ];
 
+// V2 版本已交付能力清单：覆盖迁移脚本、账号安全增强、Excel 导入导出与代码生成器等基础能力。
 const v2Features = [
   '数据库迁移脚本体系（V001、V002）与迁移历史校验',
   '账号安全增强：修改密码、密码策略、登录失败锁定、图形验证码、接口限流、安全响应头',
@@ -117,6 +127,7 @@ const v2Features = [
   '前端主题设置（暗色模式、主题色、紧凑模式）与中英文多语言基础框架',
 ];
 
+// 项目设计原则清单：用于向使用者说明架构分层、许可证策略、安全基线与分阶段交付思路。
 const principles = [
   '代码结构清晰：Core / Application / Infrastructure / Api 四层分离',
   '许可证可控：只选择宽松开源许可证依赖',

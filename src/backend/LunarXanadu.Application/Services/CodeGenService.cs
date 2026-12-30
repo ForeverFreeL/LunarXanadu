@@ -1,6 +1,8 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/CodeGenService.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Application/Services/CodeGenService.cs（单表代码生成应用服务）
+// 主要职责：读取 SQLite 数据库表及字段元数据，校验实体/模块/菜单命名与整型单主键限制，
+// 按模板生成后端实体、DTO、服务、控制器，前端 API 与 Vue 页面以及菜单/权限 SQL，记录生成历史，
+// 并按配置安全写入输出目录。
 // ------------------------------------------------------------
 using System.Text;
 using System.Text.RegularExpressions;
@@ -14,18 +16,38 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services;
 
 /// <summary>
-/// 单表代码生成器：读取 SQLite 表结构，生成实体、DTO、服务、控制器、前端页面、API 与菜单 SQL。
+/// 单表代码生成应用服务：围绕 SQLite 单表生成一套前后端 CRUD 脚手架。
+/// 服务负责枚举可生成表、读取字段类型与主键信息、将数据库类型映射为 C# 类型和校验命名规范，
+/// 生成实体、DTO、SqlSugar 服务、ASP.NET 控制器、前端 API JS、Vue3/Ant Design Vue 页面与幂等菜单 SQL，
+/// 落库生成历史并按配置将文件写入受 OutputPath 约束的目录。
 /// </summary>
 public class CodeGenService
 {
+    /// <summary>
+    /// 实体名格式规则：必须以大写字母开头，仅含字母和数字，长度 2-64（PascalCase），
+    /// 用于生成 C# 类名、路由段和前端文件路径，避免非法标识符或路径字符。
+    /// </summary>
     private static readonly Regex EntityNameRegex = new("^[A-Z][A-Za-z0-9]{1,63}$", RegexOptions.Compiled);
+    /// <summary>
+    /// 模块名格式规则：必须以小写字母开头，仅含小写字母、数字和下划线，长度 2-32，
+    /// 用于生成权限前缀、API 路径和前端目录段，保证跨端路由与权限码命名统一。
+    /// </summary>
     private static readonly Regex ModuleNameRegex = new("^[a-z][a-z0-9_]{1,31}$", RegexOptions.Compiled);
+    /// <summary>
+    /// SqlSugar 数据库客户端：查询 SQLite 系统目录与表字段元数据，并写入 SysCodegenHistory 生成历史。
+    /// </summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>
+    /// 代码生成配置：WriteFiles 控制是否落盘，OutputPath 指定生成文件输出根目录。
+    /// </summary>
     private readonly CodeGenSettings _settings;
+    /// <summary>
+    /// 日志记录器：在文件成功写入输出目录后记录输出路径与生成文件数量，便于审计与排障。
+    /// </summary>
     private readonly ILogger<CodeGenService> _logger;
 
     /// <summary>
-    /// 构造函数：初始化 CodeGenService 实例及其依赖
+    /// 构造函数：注入数据库客户端、代码生成配置与日志记录器，分别用于表结构读取/历史落库、输出落盘策略与写入日志。
     /// </summary>
     public CodeGenService(ISqlSugarClient db, CodeGenSettings settings, ILogger<CodeGenService> logger)
     {
@@ -35,7 +57,8 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 获取表（CodeGenService.GetTablesAsync）
+    /// 获取可生成的数据库表清单：枚举 SQLite 中排除系统表和迁移历史表后的全部表，
+    /// 逐表读取字段数量，并根据表名生成 PascalCase 实体名建议，返回表名、字段数和建议实体名列表。
     /// </summary>
     public async Task<List<CodeGenTableDto>> GetTablesAsync()
     {
@@ -56,7 +79,8 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 获取表格列（CodeGenService.GetColumnsAsync）
+    /// 查询指定数据表的字段元数据：先按 SQLite 实际表名解析并校验表存在（忽略大小写），
+    /// 再读取每列的名称、数据类型、可空性和主键标记并映射为 DTO 列表。
     /// </summary>
     public async Task<List<CodeGenColumnDto>> GetColumnsAsync(string tableName)
     {
@@ -65,7 +89,7 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 获取历史（CodeGenService.GetHistoryAsync）
+    /// 查询最近 20 条代码生成历史记录，按主键倒序返回表名、实体名、模块名、生成文件数及操作人和时间。
     /// </summary>
     public async Task<List<CodeGenHistoryDto>> GetHistoryAsync()
     {
@@ -86,7 +110,11 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 生成（CodeGenService.GenerateAsync）
+    /// 生成单表代码脚手架：校验请求非空、数据表存在、实体名为 PascalCase 字母数字、模块名为小写字母/数字/下划线、
+    /// 菜单名非空不超过 64 字符；读取字段模型并要求存在整型主键（单主键单表生成），
+    /// 据此派生权限前缀 module:snake(entity)、路由段 kebab(entity)、Vue 组件路径、菜单路径和前端 API 文件名；
+    /// 依次生成实体、DTO、服务、控制器、前端 API、Vue 页面共 6 个文件以及菜单 SQL 文件，写入 SysCodegenHistory 历史记录；
+    /// 当配置开启 WriteFiles 且 OutputPath 非空时把全部文件写入输出目录，最终返回文件内容、菜单 SQL 与历史主键。
     /// </summary>
     public async Task<CodeGenResultDto> GenerateAsync(CodeGenRequest request, string currentAccount)
     {
@@ -118,6 +146,7 @@ public class CodeGenService
             throw new BusinessException("仅支持整型主键表");
         }
 
+        // 统一从实体名派生权限码、路由、组件路径和 API 文件名，保证前后端与菜单权限一致。
         var permissionPrefix = $"{moduleName}:{ToSnake(entityName)}";
         var routeSegment = ToKebab(entityName);
         var vueComponent = $"{moduleName}/{routeSegment}/index";
@@ -200,7 +229,10 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 写入文件（CodeGenService.WriteFilesAsync）
+    /// 将生成的文件写入 OutputPath 根目录：先规范化输出根路径并保持末尾目录分隔符，
+    /// 对每个文件的相对路径统一分隔符、去掉前导分隔符后与根路径组合并 GetFullPath，
+    /// 强制校验最终路径仍位于输出根目录内（阻止 ../ 或绝对路径越界写入），随后自动创建父目录并以
+    /// 无 BOM UTF-8 编码覆盖写入，最后记录输出根路径和写入文件数量日志。
     /// </summary>
     private async Task WriteFilesAsync(IEnumerable<CodeGenFileDto> files)
     {
@@ -216,6 +248,7 @@ public class CodeGenService
                 .Replace('\\', Path.DirectorySeparatorChar)
                 .TrimStart(Path.DirectorySeparatorChar);
             var fullPath = Path.GetFullPath(Path.Combine(root, relative));
+            // 双层路径边界校验：任何生成文件规范路径都必须落在 OutputPath 之内，防止路径穿越写文件。
             if (!fullPath.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException($"代码生成输出路径越界：{file.Path}");
@@ -235,7 +268,8 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 获取表 Names（CodeGenService.GetTableNamesAsync）
+    /// 查询 SQLite 用户表名称清单：从 sqlite_master 读取 type 为 table 的实体表，
+    /// 排除 sqlite_ 前缀内部表和 sys_migration_history 迁移历史表，按名称排序并去掉空白名称。
     /// </summary>
     private async Task<List<string>> GetTableNamesAsync()
     {
@@ -245,7 +279,8 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 解析表名称（CodeGenService.ResolveTableNameAsync）
+    /// 将用户输入表名解析为 SQLite 中的真实表名：要求输入非空，读取允许表名后按忽略大小写精确匹配；
+    /// 未命中时抛出 404 业务异常，防止对不存在表或系统表进行元数据探测和代码生成。
     /// </summary>
     private async Task<string> ResolveTableNameAsync(string tableName)
     {
@@ -265,7 +300,9 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 获取表格列 Internal（CodeGenService.GetColumnsInternalAsync）
+    /// 通过 SQLite 参数化表值函数 pragma_table_info(@TableName) 读取指定表字段列表，
+    /// 将列名、声明类型、notnull 标志和主键序号映射为字段 DTO；仅当非空且非主键时才标记为可空，
+    /// 主键任意排列值均视为非空主键。
     /// </summary>
     private async Task<List<CodeGenColumnDto>> GetColumnsInternalAsync(string tableName)
     {
@@ -282,7 +319,9 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 构建列模型（CodeGenService.BuildColumnModelsAsync）
+    /// 构建供模板使用的列模型列表：读取表字段并要求至少存在一列；将每个列名经 ToPascal 转为 C# 属性名
+    /// （无法转换时回退为 Column），校验转换后的属性名在忽略大小写意义下不重复；随后映射 C# 类型、
+    /// 判断是否可空、主键、自增标识主键（整型主键）并解析字符串长度约束，生成 ColumnModel 集合。
     /// </summary>
     private async Task<List<ColumnModel>> BuildColumnModelsAsync(string tableName)
     {
@@ -302,6 +341,7 @@ public class CodeGenService
                 propertyName = "Column";
             }
 
+            // 防止不同列名转换为相同 PascalCase 属性名导致生成代码编译冲突。
             if (!usedNames.Add(propertyName))
             {
                 throw new BusinessException($"字段 {column.ColumnName} 转换后的属性名 {propertyName} 重复");
@@ -322,7 +362,9 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 构建实体（CodeGenService.BuildEntity）
+    /// 生成后端 SqlSugar 实体类源码：输出 using、Entities 命名空间、带转义表名的 SugarTable 特性以及
+    /// 以实体名命名的类；按列模型逐个输出 SugarColumn 特性（列名、主键、自增、可空）和对应 C# 类型属性，
+    /// 非可空字符串属性默认初始化为 string.Empty。返回完整 C# 文件文本。
     /// </summary>
     private static string BuildEntity(string entityName, string tableName, IReadOnlyList<ColumnModel> columns, ColumnModel primaryKey)
     {
@@ -347,7 +389,9 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 构建 Dtos（CodeGenService.BuildDtos）
+    /// 生成配套 DTO 源码：包含继承 PagedQuery 的空查询类 Query、包含全部列的 Dto、
+    /// 排除主键列的创建请求 CreateRequest（非空字符串加 Required 特性，解析出字符串长度时追加 StringLength 特性），
+    /// 以及继承 CreateRequest 的空更新请求类，用于控制器入参和对象映射。返回完整 C# 文件文本。
     /// </summary>
     private static string BuildDtos(string entityName, IReadOnlyList<ColumnModel> columns, ColumnModel primaryKey)
     {
@@ -397,10 +441,14 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 构建服务（CodeGenService.BuildService）
+    /// 生成后端 CRUD 服务源码：注入 ISqlSugarClient 与 IObjectMapper，包含按关键字模糊查询的分页 GetPageAsync
+    /// （从非空非主键字符串列中取前 3 列参与 Contains 匹配，按主键倒序）、按主键详情 GetAsync、
+    /// 映射创建 CreateAsync、加载后覆盖非主键列更新 UpdateAsync、校验存在后按主键删除 DeleteAsync，
+    /// 以及不存在时抛 404 业务异常的私有 GetEntityAsync。返回完整 C# 文件文本。
     /// </summary>
     private static string BuildService(string entityName, IReadOnlyList<ColumnModel> columns, ColumnModel primaryKey)
     {
+        // 仅取前 3 个非空字符串业务列拼接关键字 OR 条件，避免生成过长的搜索表达式。
         var stringColumns = columns
             .Where(x => !x.Nullable && x.CSharpType == "string" && !x.IsPrimaryKey)
             .Take(3)
@@ -496,7 +544,10 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 构建控制器（CodeGenService.BuildController）
+    /// 生成 ASP.NET Web API 控制器源码：类标注 ApiController、Route 为 api/{moduleName}/{routeSegment}、
+    /// Authorize，并注入对应服务；提供 GetPage（列表权限）、Get（列表权限）、Create（新增权限+操作日志）、
+    /// Update（修改权限+操作日志）、Delete（删除权限+操作日志）五个接口，统一用 ApiResult 包装返回。
+    /// 权限码由 permissionPrefix 拼接 list/create/update/delete 生成，操作日志使用转义后的菜单名。
     /// </summary>
     private static string BuildController(
         string entityName,
@@ -565,7 +616,9 @@ public class CodeGenService
     }
 
     /// <summary>
-    /// 构建 Frontend 接口（CodeGenService.BuildFrontendApi）
+    /// 生成前端 API 请求模块源码：引入统一 http 封装，以 /{moduleName}/{routeSegment} 为基础路径，
+    /// 导出 getPage（传入查询参数）、getOne（按 id 获取详情）、create、update、remove 五个 CRUD 请求函数，
+    /// 路由与后端控制器保持一致。
     /// </summary>
     private static string BuildFrontendApi(string moduleName, string routeSegment)
     {
@@ -583,7 +636,10 @@ export const remove = (id) => http.delete(`${base}/${id}`);
     }
 
     /// <summary>
-    /// 构建 Frontend 视图（CodeGenService.BuildFrontendView）
+    /// 生成前端 Vue3 单文件页面源码：使用 Ant Design Vue 实现带关键字搜索、分页表格和新增/编辑弹窗的 CRUD 页面；
+    /// 表格默认展示前 8 个字段列加操作列，弹窗表单项覆盖所有非主键列并依据 C# 类型选择控件
+    /// （布尔用 switch、整型/浮点用 input-number、其余用 input），同时生成对应表单默认值；
+    /// 脚本引入生成的 API 模块并按主键字段执行查询、分页、保存和删除操作。返回完整 Vue 文件文本。
     /// </summary>
     private static string BuildFrontendView(
         string entityName,
@@ -592,12 +648,14 @@ export const remove = (id) => http.delete(`${base}/${id}`);
         string apiFileName,
         string menuName)
     {
+        // 主键列不允许在编辑表单中修改；表格仅展示前 8 列以免页面过宽。
         var editableColumns = columns.Where(x => !x.IsPrimaryKey).ToList();
         var tableColumns = string.Join(",\n  ", columns.Take(8).Select(c => $"{{ title: '{EscapeJs(c.PropertyName)}', dataIndex: '{ToCamel(c.PropertyName)}', key: '{ToCamel(c.PropertyName)}' }}"));
         var formItems = new StringBuilder();
         foreach (var column in editableColumns)
         {
             var camel = ToCamel(column.PropertyName);
+            // 按映射后的 C# 类型生成匹配的表单控件，避免数值/布尔字段被渲染为普通文本框。
             var control = column.CSharpType switch
             {
                 "bool" or "bool?" => $"<a-switch v-model:checked=\"form.{camel}\" />",
@@ -748,7 +806,11 @@ onMounted(loadData);
     }
 
     /// <summary>
-    /// 构建菜单 SQL（CodeGenService.BuildMenuSql）
+    /// 生成幂等的 SQLite 菜单与权限初始化脚本：向 sys_menu 插入菜单目录/页面（type 2，权限为 list，
+    /// 路径与 Vue 组件路径来自生成路由，父菜单 ID 取请求值且不为负），并插入新增/编辑/删除三个按钮权限
+    /// （type 3，分别对应 create/update/delete，挂在菜单权限节点下）；菜单与按钮 INSERT 均带按权限码的
+    /// NOT EXISTS 条件避免重复插入，最后将这四个权限菜单赋给 super_admin 角色（sys_role_menu 按角色与菜单
+    /// NOT EXISTS 去重）。菜单名称与权限前缀先经 SQL 字面量转义，防止单引号破坏语句。
     /// </summary>
     private static string BuildMenuSql(
         string tableName,
@@ -761,6 +823,7 @@ onMounted(loadData);
         string menuName,
         long parentMenuId)
     {
+        // 外部传入的菜单名与权限前缀拼入 SQL 字符串字面量前必须转义单引号。
         var menuNameSql = SqlLiteral(menuName);
         var permission = SqlLiteral(permissionPrefix);
         var comment = $"-- 代码生成菜单：表 {tableName}，实体 {entityName}，模块 {moduleName}";
@@ -800,7 +863,10 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
     }
 
     /// <summary>
-    /// 映射 C Sharp 类型（CodeGenService.MapCSharpType）
+    /// 将 SQLite 列声明类型映射为生成代码使用的 C# 类型：包含 INT 映射为 long，
+    /// 包含 CHAR/CLOB/TEXT 或类型为空映射为 string，包含 REAL/FLOA/DOUB 映射为 double，
+    /// 包含 DEC/NUM 映射为 decimal，包含 DATE/TIME 映射为 DateTime，包含 BLOB 映射为 byte[]，
+    /// 其余回退为 string；可空值类型统一追加 ?，string 与 byte[] 保持引用类型可空语义不追加。
     /// </summary>
     private static string MapCSharpType(CodeGenColumnDto column)
     {
@@ -844,7 +910,8 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
     }
 
     /// <summary>
-    /// Is Integer 类型（CodeGenService.IsIntegerType）
+    /// 判断 SQLite 列类型是否属于整型：将类型名统一转大写后检查是否包含 INT 子串，
+    /// 用于限制仅整型主键表可生成代码并标记整型主键为自增标识列。
     /// </summary>
     private static bool IsIntegerType(string? dataType)
     {
@@ -853,7 +920,8 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
     }
 
     /// <summary>
-    /// 解析 String Length（CodeGenService.ParseStringLength）
+    /// 从 SQL 类型声明中解析字符串最大长度：用正则提取左括号后的第一段数字，
+    /// 仅当成功解析且在 1 到 4000 范围内时返回该长度（用于生成 StringLength 校验特性），否则返回 null。
     /// </summary>
     private static int? ParseStringLength(string? dataType)
     {
@@ -869,7 +937,8 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
     }
 
     /// <summary>
-    /// 转 Pascal（CodeGenService.ToPascal）
+    /// 将任意命名文本转换为 PascalCase 标识符：按非字母数字字符切分，逐段将首字符大写并保留其余字符，
+    /// 再拼接为结果；无有效片段返回空字符串，若结果以数字开头则前置字母 T，满足 C# 标识符和实体名规则。
     /// </summary>
     private static string ToPascal(string name)
     {
@@ -901,7 +970,8 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
     }
 
     /// <summary>
-    /// 转 Camel（CodeGenService.ToCamel）
+    /// 将 PascalCase 属性名转换为 camelCase 前端字段名：把首字符转为小写，其余字符保持不变；
+    /// 输入为空时原样返回，用于 Vue 模板、表格 dataIndex、表单绑定和主键 row-key 与后端 JSON 命名对齐。
     /// </summary>
     private static string ToCamel(string name)
     {
@@ -914,7 +984,9 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
     }
 
     /// <summary>
-    /// 转 Snake（CodeGenService.ToSnake）
+    /// 将 PascalCase 实体名转换为 snake_case 权限码片段：连字符、空格、点号转为下划线并合并连续分隔，
+    /// 大写字母转小写，且当前面是小写字母或数字时插入下划线以分隔单词边界（如 UserRole 转为 user_role），
+    /// 最后去掉首尾下划线；常用于拼接模块:权限动作前缀。
     /// </summary>
     private static string ToSnake(string name)
     {
@@ -956,7 +1028,8 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
     }
 
     /// <summary>
-    /// 转 Kebab（CodeGenService.ToKebab）
+    /// 将 PascalCase 实体名转换为 kebab-case 路由段：遇到大写字母或下划线时在非开头位置插入连字符并转小写，
+    /// 其余字符转小写，最后去除首尾连字符；用于生成 URL 路由、Vue 目录名和前端 API 文件名。
     /// </summary>
     private static string ToKebab(string name)
     {
@@ -990,65 +1063,71 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
     }
 
     /// <summary>
-    /// 转义 C Sharp（CodeGenService.EscapeCSharp）
+    /// 转义 C# 字符串字面量内容：把反斜杠替换为双反斜杠、双引号替换为反斜杠加双引号，
+    /// 用于生成代码中的表名、列名、菜单名等字符串与特性参数，避免破坏生成源码语法。
     /// </summary>
     private static string EscapeCSharp(string? value)
         => (value ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
 
     /// <summary>
-    /// 转义 Js（CodeGenService.EscapeJs）
+    /// 转义 JavaScript 单引号字符串内容：反斜杠替换为双反斜杠、单引号替换为反斜杠加单引号，
+    /// 用于生成 Vue 表格列标题、字段键等 JS 单引号字面量，避免语法错误。
     /// </summary>
     private static string EscapeJs(string? value)
         => (value ?? string.Empty).Replace("\\", "\\\\").Replace("'", "\\'");
 
     /// <summary>
-    /// 转义 Vue（CodeGenService.EscapeVue）
+    /// 转义生成 Vue 模板中的文本与字符串内容：复用 C# 字符串转义规则处理反斜杠与双引号，
+    /// 用于菜单名称、表单标签和弹窗标题等模板文本，避免引号截断代码或标签属性。
     /// </summary>
     private static string EscapeVue(string? value)
         => EscapeCSharp(value);
 
     /// <summary>
-    /// SQL Literal（CodeGenService.SqlLiteral）
+    /// 转义 SQL 字符串字面量：将单引号替换为两个连续单引号，防止菜单名、权限码等外部输入
+    /// 在生成的 SQLite 菜单 SQL 中造成语法错误或 SQL 注入。
     /// </summary>
     private static string SqlLiteral(string? value)
         => (value ?? string.Empty).Replace("'", "''");
 
     /// <summary>
-    /// TableNameRow：类型定义（src/backend/LunarXanadu.Application/Services/CodeGenService.cs）
+    /// sqlite_master 表名查询结果行模型，仅映射 Name 字段用于提取用户表名称。
     /// </summary>
     private sealed class TableNameRow
     {
         /// <summary>
-        /// Name 属性：名称
+        /// SQLite 中查询到的表名称。
         /// </summary>
         public string Name { get; set; } = string.Empty;
     }
 
     /// <summary>
-    /// ColumnRow：类型定义（src/backend/LunarXanadu.Application/Services/CodeGenService.cs）
+    /// pragma_table_info 字段元数据查询结果行模型，映射列名、声明类型、notnull 标志和主键序号。
     /// </summary>
     private sealed class ColumnRow
     {
         /// <summary>
-        /// Name 属性：名称
+        /// 数据列名称。
         /// </summary>
         public string Name { get; set; } = string.Empty;
         /// <summary>
-        /// DataType 属性：数据类型
+        /// SQLite 列声明类型（如 INTEGER、TEXT、VARCHAR(64)），用于映射 C# 类型和解析长度。
         /// </summary>
         public string? DataType { get; set; }
         /// <summary>
-        /// NotNullFlag 属性：Not Null 标志
+        /// notnull 约束标志：0 表示允许为空，非 0 表示非空。
         /// </summary>
         public int NotNullFlag { get; set; }
         /// <summary>
-        /// PrimaryKey 属性：Primary 密钥
+        /// 主键序号：0 表示非主键，大于 0 表示主键（复合主键时每个主键列序号不同）。
         /// </summary>
         public int PrimaryKey { get; set; }
     }
 
     /// <summary>
-    /// ColumnModel：记录类型（src/backend/LunarXanadu.Application/Services/CodeGenService.cs）
+    /// 生成模板使用的列模型：在原始列 DTO 基础上附带转换后的 C# 属性名、C# 类型、是否可空、
+    /// 是否主键、是否整型主键（生成实体时作为 IsIdentity 标识列）以及解析出的字符串长度，
+    /// 供实体、DTO、服务和前端模板共同使用。
     /// </summary>
     private sealed record ColumnModel(
         CodeGenColumnDto Source,

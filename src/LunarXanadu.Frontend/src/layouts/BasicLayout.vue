@@ -1,9 +1,18 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/layouts/BasicLayout.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  文件说明：src/LunarXanadu.Frontend/src/layouts/BasicLayout.vue
+  模块职责：后台管理系统的基础布局壳，承载侧边栏菜单、顶部工具栏、页面内容区以及全局交互弹层。
+  主要功能：
+  - 左侧可折叠侧边栏：Logo 返回工作台、SideMenu 渲染后端菜单、点击菜单路由跳转、响应式断点自动收起；
+  - 顶部栏：面包屑、消息中心铃铛（未读数角标 + 消息抽屉）、中英文切换、亮暗主题切换、
+    主题设置面板（主色/侧边栏背景色与文字色/紧凑模式/恢复默认）、超级管理员租户切换、用户菜单（改密/关于/退出）；
+  - 内容区 router-view 渲染业务页面；支持按用户配置叠加防截屏水印层；
+  - 修改密码弹窗：校验原密码/新密码/确认密码，成功后强制退出重新登录；
+  - 消息抽屉：拉取最近 10 条站内消息，支持单条已读、全部已读、跳转消息中心；
+  - 生命周期：挂载时建立 SignalR 实时通知连接、加载租户列表、处理强制改密标记；卸载时断开实时连接。
 -->
 <template>
   <a-layout class="layout">
+    <!-- 侧边栏：受控折叠（trigger 置空由顶栏按钮控制），屏幕宽度小于 md 断点时自动收起 -->
     <a-layout-sider
       v-model:collapsed="collapsed"
       :trigger="null"
@@ -174,6 +183,7 @@
             </a-button>
           </a-popover>
 
+          <!-- 租户切换器：仅超级管理员且存在可切换租户时显示，切换后写入本地租户 ID 并整页刷新以切换租户上下文 -->
           <a-select
             v-if="userStore.isSuperAdmin && tenants.length"
             :value="currentTenantId"
@@ -222,10 +232,12 @@
     </a-layout>
   </a-layout>
 
+  <!-- 安全水印层：仅当当前用户启用 watermarkEnabled 时渲染，重复 24 次用户名水印并禁用鼠标事件穿透操作 -->
   <div v-if="watermarkEnabled" class="watermark-layer" data-testid="watermark-layer" aria-hidden="true">
     <span v-for="n in 24" :key="n" class="watermark-item">{{ watermarkText }}</span>
   </div>
 
+  <!-- 修改密码弹窗：destroy-on-close 保证每次打开重建表单，确认时触发 handleChangePasswordOk 校验并提交 -->
   <a-modal
     v-model:open="passwordModal.open"
     :title="t('layout.changePassword')"
@@ -254,6 +266,7 @@
     <div class="password-tip">{{ t('layout.passwordTip') }}</div>
   </a-modal>
 
+  <!-- 消息中心抽屉：展示最近 10 条站内消息，支持单条标记已读、全部已读，按菜单权限决定是否显示“查看全部消息”入口 -->
   <a-drawer
     v-model:open="messageDrawer.open"
     :title="t('layout.messageCenter', '消息中心')"
@@ -307,7 +320,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// 脚本逻辑区：布局壳的响应式状态、权限/租户加载、消息抽屉、主题与语言切换、用户菜单与改密流程。
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message, Modal } from 'ant-design-vue';
@@ -335,18 +348,29 @@ import { getTenants } from '../api/operations';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
 import { formatTime } from '../utils/format';
 
+// 当前路由对象：用于读取路由 meta 标题与同步菜单选中状态。
 const route = useRoute();
+// 路由实例：用于菜单跳转、关于页跳转与退出后重定向。
 const router = useRouter();
+// 用户仓库：提供登录令牌、用户资料、角色/权限与菜单树。
 const userStore = useUserStore();
+// 通知仓库：管理未读消息数、SignalR 实时连接与强制下线处理。
 const notificationStore = useNotificationStore();
+// 主题仓库：管理亮暗模式、主色、紧凑模式与侧边栏配色。
 const themeStore = useThemeStore();
+// 语言仓库：提供当前语言、Ant Design 语言包与翻译方法。
 const localeStore = useLocaleStore();
-// 方法说明：t —— t 的业务/交互处理
+// 布局内翻译快捷方法：等价于 localeStore.t(key, fallback, params)。
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
-// 响应式状态/监听：collapsed
+// 侧边栏是否收起：false 展开显示完整菜单，true 仅显示图标；由顶栏按钮或响应式断点控制。
 const collapsed = ref(false);
 
-// 方法说明：hasMenuPath —— has 菜单路径
+/**
+ * 递归判断菜单树中是否存在指定路径的菜单节点（用于决定是否展示消息中心入口）。
+ * @param {Array} menus 菜单树
+ * @param {string} path 目标路由路径
+ * @returns {boolean} 是否存在
+ */
 function hasMenuPath(menus, path) {
   for (const menu of menus || []) {
     if (menu.path === path) {
@@ -359,13 +383,16 @@ function hasMenuPath(menus, path) {
   return false;
 }
 
-// 响应式状态/监听：hasMessageMenu（has 消息菜单）
+// 当前用户菜单中是否包含 /message（消息中心）：无权限时不显示抽屉底部的“查看全部消息”按钮。
 const hasMessageMenu = computed(() => hasMenuPath(userStore.menus, '/message'));
 
-// 响应式状态/监听：messageDrawer（消息 Drawer）
+// 消息抽屉状态：open 控制抽屉显隐，loading 控制列表加载中遮罩，items 保存最近 10 条站内消息。
 const messageDrawer = reactive({ open: false, loading: false, items: [] });
 
-// 方法说明：loadDrawerMessages —— 加载 Drawer 消息
+/**
+ * 加载消息抽屉列表：请求当前用户最新 10 条站内消息并写入 messageDrawer.items。
+ * 请求异常由 http 响应拦截器统一提示；finally 确保加载状态复位。
+ */
 async function loadDrawerMessages() {
   messageDrawer.loading = true;
   try {
@@ -378,14 +405,19 @@ async function loadDrawerMessages() {
   }
 }
 
-// 方法说明：openMessageDrawer —— 打开消息 Drawer
+/**
+ * 点击页头消息铃铛：打开消息抽屉、加载最新消息列表，并同时刷新未读数量角标。
+ */
 async function openMessageDrawer() {
   messageDrawer.open = true;
   await loadDrawerMessages();
   notificationStore.loadUnreadCount();
 }
 
-// 方法说明：handleReadMessage —— 处理读取消息
+/**
+ * 将单条消息标记为已读：已读消息直接忽略；成功后本地更新该条 isRead 并重新拉取未读数以刷新角标。
+ * @param {object} item 消息列表项
+ */
 async function handleReadMessage(item) {
   if (item.isRead) {
     return;
@@ -399,7 +431,9 @@ async function handleReadMessage(item) {
   }
 }
 
-// 方法说明：handleReadAll —— 处理读取全部
+/**
+ * 一键全部已读：调用后端批量已读接口，成功后把抽屉内所有消息标记已读并将未读角标清零。
+ */
 async function handleReadAll() {
   try {
     await markAllMessagesRead();
@@ -412,22 +446,27 @@ async function handleReadAll() {
   }
 }
 
-// 方法说明：goMessageCenter —— go 消息居中
+/**
+ * 关闭消息抽屉并跳转到消息中心完整页面。
+ */
 function goMessageCenter() {
   messageDrawer.open = false;
   router.push('/message');
 }
 
-// 响应式状态/监听：tenants（租户）
+// 租户列表：仅超级管理员在布局挂载时加载，用于顶栏租户切换下拉框。
 const tenants = ref([]);
-// 响应式状态/监听：currentTenantId（当前页租户编号）
+// 当前租户 ID：从 localStorage 读取，默认 1（平台默认租户），决定后续请求的 X-Tenant-Id 请求头。
 const currentTenantId = ref(Number(localStorage.getItem(TENANT_ID_KEY)) || 1);
-// 响应式状态/监听：tenantOptions（租户选项列表）
+// 租户下拉选项：将租户记录映射为“名称（编码）”格式的 options 数据。
 const tenantOptions = computed(() =>
   tenants.value.map((item) => ({ value: item.id, label: `${item.name}（${item.code}）` })),
 );
 
-// 方法说明：loadTenants —— 加载租户
+/**
+ * 加载可切换的租户列表（最多 200 条）。
+ * 仅超级管理员有权限且界面展示切换器；请求失败时降级为空列表，不影响布局其他功能。
+ */
 async function loadTenants() {
   if (!userStore.isSuperAdmin) {
     return;
@@ -440,42 +479,54 @@ async function loadTenants() {
   }
 }
 
-// 方法说明：onTenantChange —— 事件租户修改
+/**
+ * 切换当前租户：更新本地状态与 localStorage 中的租户 ID，然后整页刷新，
+ * 使所有已注册动态路由、权限菜单与业务数据按新租户上下文重新加载（避免残留上一租户的内存状态）。
+ * @param {number} value 目标租户 ID
+ */
 function onTenantChange(value) {
   currentTenantId.value = value;
   localStorage.setItem(TENANT_ID_KEY, String(value));
   window.location.reload();
 }
 
+// 布局挂载：建立实时通知连接、加载租户选项，并检查是否需要强制弹出修改密码框。
 onMounted(() => {
   notificationStore.connect();
   loadTenants();
+  // 登录接口在密码过期/首次登录等场景会写入该标记，这里读取后立即清除，防止刷新后重复弹窗。
   if (localStorage.getItem('lunarxanadu_force_password_change') === '1') {
     localStorage.removeItem('lunarxanadu_force_password_change');
     openChangePassword();
   }
 });
 
+// 布局卸载：断开实时通知长连接，释放网络与重试定时器资源。
 onUnmounted(() => {
   notificationStore.disconnect();
 });
 
-// 响应式状态/监听：breadcrumbTitle（breadcrumb 标题）
+// 顶栏面包屑标题：优先按 menu.<当前路径> 国际化翻译，找不到时回退路由 meta.title 或“工作台”。
 const breadcrumbTitle = computed(() => {
   const fallback = route.meta.title || t('layout.workbench');
   return localeStore.t(`menu.${route.path}`, fallback);
 });
 
-// 响应式状态/监听：watermarkEnabled（watermark 已启用）
+// 是否启用页面水印：由当前用户资料中的 watermarkEnabled 配置决定。
 const watermarkEnabled = computed(() => !!userStore.userInfo?.watermarkEnabled);
-// 响应式状态/监听：watermarkText
+// 水印文本：拼接“用户名 · 水印扩展文本”，无用户名时仅展示扩展文本，扩展文本缺省为 LunarXanadu。
 const watermarkText = computed(() => {
   const user = userStore.userInfo?.name || userStore.userInfo?.account || '';
   const extra = userStore.userInfo?.watermarkText || 'LunarXanadu';
   return user ? `${user} · ${extra}` : extra;
 });
 
-// 方法说明：collectDirKeys —— collect Dir 密钥
+/**
+ * 收集菜单树中所有含子节点目录的展开 key（格式 dir-<菜单ID>），与 SideMenu 中 a-sub-menu 的 key 规则一致。
+ * @param {Array} menus 菜单树
+ * @param {Array} [result=[]] 结果数组
+ * @returns {Array<string>} 目录 key 列表
+ */
 function collectDirKeys(menus, result = []) {
   for (const menu of menus || []) {
     if (menu.children?.length) {
@@ -486,29 +537,44 @@ function collectDirKeys(menus, result = []) {
   return result;
 }
 
-// 响应式状态/监听：openKeys（打开密钥）
+// 侧边栏当前展开的目录 key 列表：初始化时默认展开所有目录，便于用户直接看到全部菜单项。
 const openKeys = ref(collectDirKeys(userStore.menus));
 
-// 方法说明：onMenuClick —— 事件菜单 Click
+/**
+ * 侧边栏菜单点击：仅当 key 为以 '/' 开头的路由路径（页面菜单）时执行路由跳转，目录节点 key 不处理。
+ * @param {{key: string}} param0 Ant Design 菜单点击事件
+ */
 function onMenuClick({ key }) {
   if (typeof key === 'string' && key.startsWith('/')) {
     router.push(key);
   }
 }
 
-// 方法说明：onSiderBreakpoint —— 事件 Sider Breakpoint
+/**
+ * 侧边栏响应式断点回调：窗口宽度进入小屏断点（broken=true）时自动收起侧边栏，避免遮挡内容区。
+ * @param {boolean} broken 是否触发断点折叠
+ */
 function onSiderBreakpoint(broken) {
   if (broken) {
     collapsed.value = true;
   }
 }
 
-// 方法说明：onLocaleClick —— 事件 Locale Click
+/**
+ * 语言下拉菜单点击：根据所选 key（zh-CN / en-US）切换全局语言并持久化。
+ * @param {{key: string}} param0 菜单点击事件
+ */
 function onLocaleClick({ key }) {
   localeStore.setLocale(key);
 }
 
-// 方法说明：onUserMenuClick —— 事件用户菜单 Click
+/**
+ * 用户下拉菜单点击分发：
+ * - changePassword：打开修改密码弹窗；
+ * - about：跳转关于项目页面；
+ * - logout：弹出二次确认框，确认后断开实时连接、调用后端退出并清理本地状态，最后跳转登录页。
+ * @param {{key: string}} param0 菜单点击事件
+ */
 function onUserMenuClick({ key }) {
   if (key === 'changePassword') {
     openChangePassword();
@@ -534,18 +600,18 @@ function onUserMenuClick({ key }) {
   }
 }
 
-// 响应式状态/监听：passwordModal（密码弹窗状态）
+// 修改密码弹窗状态：open 控制弹窗显隐，saving 控制确定按钮 loading 并防止重复提交。
 const passwordModal = reactive({ open: false, saving: false });
-// 响应式状态/监听：passwordFormRef（密码表单数据 Ref）
+// 修改密码表单实例引用：用于提交前 validate 校验与打开时 clearValidate 清空校验状态。
 const passwordFormRef = ref();
-// 响应式状态/监听：passwordForm（密码表单数据）
+// 修改密码表单数据：原密码、新密码、确认新密码。
 const passwordForm = reactive({
   oldPassword: '',
   newPassword: '',
   confirmPassword: '',
 });
 
-// 响应式状态/监听：passwordRules（密码校验规则）
+// 修改密码表单校验规则：原密码/新密码必填，新密码长度 8-64 位，确认密码需与新密码一致；文案随语言切换响应式翻译。
 const passwordRules = computed(() => ({
   oldPassword: [{ required: true, message: t('layout.oldPasswordRequired'), trigger: 'blur' }],
   newPassword: [
@@ -568,7 +634,9 @@ const passwordRules = computed(() => ({
   ],
 }));
 
-// 方法说明：openChangePassword —— 打开修改密码
+/**
+ * 打开修改密码弹窗：清空上一次输入内容，打开弹窗后在下一帧清除表单校验提示（destroy-on-close 重建表单后避免残留）。
+ */
 function openChangePassword() {
   passwordForm.oldPassword = '';
   passwordForm.newPassword = '';
@@ -577,7 +645,11 @@ function openChangePassword() {
   nextTick(() => passwordFormRef.value?.clearValidate());
 }
 
-// 方法说明：handleChangePasswordOk —— 处理修改密码 Ok
+/**
+ * 提交修改密码：先执行表单校验（不通过直接返回），再调用修改密码接口。
+ * 修改成功后提示并关闭弹窗，随后断开实时连接、注销当前会话并重置通知仓库，强制用户使用新密码重新登录。
+ * 接口异常由响应拦截器提示；finally 复位保存中状态。
+ */
 async function handleChangePasswordOk() {
   try {
     await passwordFormRef.value.validate();

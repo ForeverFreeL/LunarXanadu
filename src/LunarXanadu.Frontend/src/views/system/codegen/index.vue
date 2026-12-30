@@ -1,6 +1,9 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/codegen/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：代码生成器页（system/codegen）。
+  对应后端：CodeGenController（接口封装在 src/api/system 的 getCodeGenTables、getCodeGenColumns、generateCode 等）。
+  核心流程：① 左侧展示数据库表清单并支持关键字过滤，点击表行选中；② 右侧配置实体名、模块名、菜单名与父级菜单，
+  并展示所选表的字段列；③ 点击生成调用后端按模板输出实体/控制器/前端页面等文件内容与菜单 SQL，
+  结果以文件标签页形式预览并支持一键复制，历史表记录每次生成结果。
 -->
 <template>
   <div class="codegen-page">
@@ -12,8 +15,10 @@
         </a-button>
       </template>
 
+      <!-- 主体左右分栏：左侧选择数据库表，右侧配置生成参数并预览字段 -->
       <a-row :gutter="16">
         <a-col :xs="24" :lg="8">
+          <!-- 数据库表选择区：支持按表名过滤，点击行触发 selectTable 加载该表字段 -->
           <div class="panel-title">{{ t('codegen.tables') }} ({{ filteredTables.length }})</div>
           <a-input
             v-model:value="tableFilter"
@@ -34,6 +39,7 @@
         </a-col>
 
         <a-col :xs="24" :lg="16">
+          <!-- 代码生成配置区：实体名/模块名/菜单名/父级菜单及所选表字段列表 -->
           <div class="panel-title">{{ t('codegen.config') }}</div>
           <a-form layout="vertical" :model="form">
             <a-row :gutter="16">
@@ -80,6 +86,7 @@
               :pagination="{ pageSize: 5, size: 'small' }"
             />
 
+            <!-- 生成操作区：未选择表或缺少生成权限时禁用按钮，提示文字说明生成所需条件 -->
             <div class="generate-actions">
               <a-button
                 type="primary"
@@ -97,6 +104,7 @@
       </a-row>
     </a-card>
 
+    <!-- 生成结果区：按文件路径分标签展示生成代码，并单独展示待执行的菜单 SQL -->
     <a-card
       v-if="result"
       class="page-card"
@@ -127,6 +135,7 @@
       <pre class="code-block" data-testid="codegen-menu-sql">{{ result.menuSql }}</pre>
     </a-card>
 
+    <!-- 生成历史区：记录最近各次生成的实体、表名、模块与产出文件数 -->
     <a-card class="page-card" :bordered="false" :title="t('codegen.history')">
       <a-table
         row-key="id"
@@ -157,31 +166,31 @@ import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
 const localeStore = useLocaleStore();
-// 方法说明：t —— t 的业务/交互处理
+// 国际化翻译快捷方法：按语言包 key 取文案，缺失时回退到 fallback 并支持 {占位符} 参数替换
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
-// 响应式状态/监听：canGenerate（can 生成）
+// 是否拥有代码生成权限（system:codegen:generate），无权限时“生成”按钮置灰
 const canGenerate = computed(() => userStore.hasPermission('system:codegen:generate'));
 
-// 响应式状态/监听：loading（加载状态）
+// 页面基础数据（表、历史、菜单）加载中标志
 const loading = ref(false);
-// 响应式状态/监听：generating
+// 代码生成请求处理中标志，控制“生成”按钮 loading 并防止重复提交
 const generating = ref(false);
-// 响应式状态/监听：tables（表）
+// 数据库表清单，每项含 tableName、columnCount、entityNameSuggestion
 const tables = ref([]);
-// 响应式状态/监听：columns（表格列）
+// 当前选中表的字段列信息（columnName、dataType、isNullable、isPrimaryKey 等）
 const columns = ref([]);
-// 响应式状态/监听：history（历史）
+// 代码生成历史记录列表
 const history = ref([]);
-// 响应式状态/监听：menus（菜单）
+// 后端菜单树原始数据，用于构建“父级菜单”下拉树
 const menus = ref([]);
-// 响应式状态/监听：result（结果）
+// 最近一次生成结果：含 entityName、files（path/language/content）、menuSql
 const result = ref(null);
-// 响应式状态/监听：activeFileKey（激活状态文件密钥）
+// 生成结果区当前激活的文件标签页 key（对应 file.path）
 const activeFileKey = ref('');
-// 响应式状态/监听：tableFilter（表过滤器）
+// 表清单本地过滤关键字（按表名模糊匹配，仅前端过滤已加载的表）
 const tableFilter = ref('');
 
-// 响应式状态/监听：form（表单数据）
+// 生成参数表单：tableName 为只读选中表名，entityName/moduleName/menuName 为生成目标命名，parentMenuId 指定生成菜单挂载位置
 const form = reactive({
   tableName: '',
   entityName: '',
@@ -190,7 +199,7 @@ const form = reactive({
   parentMenuId: undefined,
 });
 
-// 响应式状态/监听：filteredTables（filtered 表）
+// 根据 tableFilter 实时过滤后的表列表：空关键字返回全部表，否则按表名不区分大小写包含匹配
 const filteredTables = computed(() => {
   const keyword = tableFilter.value.trim().toLowerCase();
   if (!keyword) {
@@ -199,13 +208,13 @@ const filteredTables = computed(() => {
   return tables.value.filter((item) => item.tableName.toLowerCase().includes(keyword));
 });
 
-// 响应式状态/监听：tableColumns（表表格列）
+// 左侧表清单表格列（表名 + 字段数），列标题随语言切换
 const tableColumns = computed(() => [
   { title: t('codegen.tableName'), dataIndex: 'tableName', key: 'tableName' },
   { title: t('codegen.columnCount'), dataIndex: 'columnCount', key: 'columnCount', width: 64 },
 ]);
 
-// 响应式状态/监听：columnColumns（列表格列）
+// 右侧字段列表表格列：展示字段名、数据类型、是否可空、是否主键
 const columnColumns = computed(() => [
   { title: t('codegen.columnName'), dataIndex: 'columnName', key: 'columnName' },
   { title: t('codegen.dataType'), dataIndex: 'dataType', key: 'dataType', width: 110 },
@@ -213,7 +222,7 @@ const columnColumns = computed(() => [
   { title: t('codegen.primaryKey'), dataIndex: 'isPrimaryKey', key: 'isPrimaryKey', width: 70 },
 ]);
 
-// 响应式状态/监听：historyColumns（历史表格列）
+// 生成历史表格列：实体名、表名、模块、产出文件数、生成时间
 const historyColumns = computed(() => [
   { title: t('codegen.entityName'), dataIndex: 'entityName', key: 'entityName' },
   { title: t('codegen.tableName'), dataIndex: 'tableName', key: 'tableName' },
@@ -222,7 +231,7 @@ const historyColumns = computed(() => [
   { title: t('codegen.historyTime'), dataIndex: 'createTime', key: 'createTime', width: 170 },
 ]);
 
-// 方法说明：buildMenuOptions —— 构建菜单选项列表
+// 递归把后端菜单树转换为 TreeSelect 数据：过滤按钮类型菜单（type === 3），节点标题优先取国际化菜单名
 function buildMenuOptions(nodes) {
   return (nodes || [])
     .filter((node) => node.type !== 3)
@@ -233,10 +242,10 @@ function buildMenuOptions(nodes) {
     }));
 }
 
-// 响应式状态/监听：menuTreeSelect（菜单树 Select）
+// “父级菜单”TreeSelect 使用的树形选项，随菜单数据或语言切换自动重算
 const menuTreeSelect = computed(() => buildMenuOptions(menus.value));
 
-// 方法说明：findMenuIdByName —— 查找菜单编号按名称
+// 在菜单树中按菜单名称递归查找节点 id，用于默认把生成菜单挂到“系统管理”下
 function findMenuIdByName(nodes, name) {
   for (const node of nodes || []) {
     if (node.name === name) {
@@ -250,19 +259,19 @@ function findMenuIdByName(nodes, name) {
   return undefined;
 }
 
-// 方法说明：customTableRow —— custom 表 Row
+// a-table 自定义行属性：点击整行即选中该表并加载字段
 function customTableRow(record) {
   return {
     onClick: () => selectTable(record),
   };
 }
 
-// 方法说明：rowClassName —— row Class 名称
+// 为当前选中的表所在行追加高亮样式类 selected-row
 function rowClassName(record) {
   return record.tableName === form.tableName ? 'selected-row' : '';
 }
 
-// 方法说明：selectTable —— select 表
+// 选中某张数据库表：记录表名、带出后端建议的实体名，并请求该表字段列表；失败时清空字段
 async function selectTable(record) {
   form.tableName = record.tableName;
   form.entityName = record.entityNameSuggestion || '';
@@ -273,7 +282,7 @@ async function selectTable(record) {
   }
 }
 
-// 方法说明：reloadAll —— 重载全部
+// 刷新页面全部基础数据：并行加载表清单、生成历史、菜单树，并设置默认父菜单与默认选中表
 async function reloadAll() {
   loading.value = true;
   try {
@@ -285,9 +294,11 @@ async function reloadAll() {
     tables.value = tableData || [];
     history.value = historyData || [];
     menus.value = menuData || [];
+    // 首次加载时默认将父级菜单定位到“系统管理”，用户已选择则不覆盖
     if (form.parentMenuId === undefined) {
       form.parentMenuId = findMenuIdByName(menus.value, '系统管理');
     }
+    // 首次加载且尚未选表时，优先选中 sys_config，否则选表清单第一张表
     if (!form.tableName && tables.value.length > 0) {
       const preferred = tables.value.find((item) => item.tableName === 'sys_config') || tables.value[0];
       await selectTable(preferred);
@@ -299,7 +310,7 @@ async function reloadAll() {
   }
 }
 
-// 方法说明：handleGenerate —— 处理生成
+// 提交代码生成：校验表与必填命名后调用 generateCode，保存返回文件与菜单 SQL 并刷新历史列表
 async function handleGenerate() {
   if (!form.tableName) {
     message.warning(t('codegen.selectTableFirst'));
@@ -320,6 +331,7 @@ async function handleGenerate() {
       parentMenuId: form.parentMenuId ?? null,
     });
     result.value = data;
+    // 默认激活生成结果中的第一个文件标签页
     activeFileKey.value = data.files?.[0]?.path || '';
     message.success(t('codegen.generateSuccess'));
     history.value = (await getCodeGenHistory()) || [];
@@ -330,7 +342,7 @@ async function handleGenerate() {
   }
 }
 
-// 方法说明：copyText —— 复制 Text
+// 复制代码/SQL 文本：优先使用 Clipboard API，非安全上下文下回退到临时 textarea + execCommand
 async function copyText(text) {
   try {
     if (navigator.clipboard?.writeText) {
@@ -351,6 +363,7 @@ async function copyText(text) {
   }
 }
 
+// 页面挂载时加载表清单、历史、菜单树并自动选中默认表
 onMounted(reloadAll);
 </script>
 

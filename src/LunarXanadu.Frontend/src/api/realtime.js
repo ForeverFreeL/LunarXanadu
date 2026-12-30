@@ -1,44 +1,88 @@
 /**
  * 文件说明：src/LunarXanadu.Frontend/src/api/realtime.js
- * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ * 模块职责：站内实时通知与在线会话相关后端接口封装，对应后端公告、站内消息与在线用户控制器。
+ * 主要功能：系统公告的增删改查/发布/关闭；当前用户站内消息分页、未读数、单条/全部已读、删除、发送与重发；
+ * 在线会话列表查询与强制下线。页头消息抽屉和公告/消息管理页均调用本模块。
  */
 import http from './http';
 
-// 公告管理
+// 公告管理：分页查询系统公告列表。
 export const getNotices = (params) => http.get('/system/notices', { params });
-// 方法说明：getNotice —— 获取公告
+/**
+ * 查询单条公告详情。
+ * @param {string|number} id 公告 ID
+ */
 export const getNotice = (id) => http.get(`/system/notices/${id}`);
-// 方法说明：createNotice —— 创建公告
+/**
+ * 新建公告。
+ * @param {object} data 公告标题、正文、目标范围与发布时间等
+ */
 export const createNotice = (data) => http.post('/system/notices', data);
-// 方法说明：updateNotice —— 更新公告
+/**
+ * 更新指定公告。
+ * @param {string|number} id 公告 ID
+ * @param {object} data 公告内容
+ */
 export const updateNotice = (id, data) => http.put(`/system/notices/${id}`, data);
-// 方法说明：deleteNotice —— 删除公告
+/**
+ * 删除指定公告。
+ * @param {string|number} id 公告 ID
+ */
 export const deleteNotice = (id) => http.delete(`/system/notices/${id}`);
-// 方法说明：publishNotice —— 发布公告
+/**
+ * 发布指定公告，发布后可能通过 SignalR 向在线用户推送。
+ * @param {string|number} id 公告 ID
+ */
 export const publishNotice = (id) => http.post(`/system/notices/${id}/publish`);
-// 方法说明：closeNotice —— 关闭公告
+/**
+ * 关闭（下线）已发布的公告。
+ * @param {string|number} id 公告 ID
+ */
 export const closeNotice = (id) => http.post(`/system/notices/${id}/close`);
 
-// 站内消息
+// 站内消息：分页查询当前登录用户的站内消息（收件箱）。
 export const getMyMessages = (params) => http.get('/system/messages/my', { params });
-// 方法说明：getUnreadMessageCount —— 获取 Unread 消息数量
+/**
+ * 获取当前用户未读站内消息数量，用于页头消息铃铛角标。
+ */
 export const getUnreadMessageCount = () => http.get('/system/messages/unread-count');
-// 方法说明：markMessageRead —— mark 消息读取
+/**
+ * 将指定站内消息标记为已读。
+ * @param {string|number} id 消息 ID
+ */
 export const markMessageRead = (id) => http.post(`/system/messages/${id}/read`);
-// 方法说明：markAllMessagesRead —— mark 全部消息读取
+/**
+ * 将当前用户全部未读消息批量标记为已读。
+ */
 export const markAllMessagesRead = () => http.post('/system/messages/read-all');
-// 方法说明：deleteMyMessage —— 删除 My 消息
+/**
+ * 删除当前用户收件箱中的指定消息。
+ * @param {string|number} id 消息 ID
+ */
 export const deleteMyMessage = (id) => http.delete(`/system/messages/${id}`);
-// 方法说明：getMessageReceivers —— 获取消息 Receivers
+/**
+ * 按关键字搜索可作为消息接收人的用户列表。
+ * @param {string} [keyword] 用户名/账号关键字；为空时不带关键词查询
+ */
 export const getMessageReceivers = (keyword) =>
   http.get('/system/messages/receivers', { params: keyword ? { keyword } : {} });
-// 方法说明：sendMessage —— 发送消息
+/**
+ * 向指定接收人发送站内消息。
+ * @param {object} data 接收人、标题与正文
+ */
 export const sendMessage = (data) => http.post('/system/messages/send', data);
-// 方法说明：resendMessage —— 重新发送历史消息（生成新的未读消息）
+/**
+ * 重发一条历史消息：后端会生成新的未读消息记录，而非修改原消息。
+ * @param {string|number} id 被重发的历史消息 ID
+ */
 export const resendMessage = (id) => http.post(`/system/messages/${id}/resend`);
 
-// 在线用户
+// 在线用户：分页查询当前在线会话列表。
 export const getOnlineSessions = (params) => http.get('/system/online', { params });
-// 方法说明：forceLogoutSession —— force 退出登录 Session
+/**
+ * 强制指定在线会话下线（后端会清理会话并可通过实时通道通知被踢用户）。
+ * 会话 ID 可能包含特殊字符，因此使用 encodeURIComponent 编码后再拼入路径。
+ * @param {string} sessionId 在线会话标识
+ */
 export const forceLogoutSession = (sessionId) =>
   http.delete(`/system/online/${encodeURIComponent(sessionId)}`);

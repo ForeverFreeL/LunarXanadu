@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/dict/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：数据字典管理页（system/dict）。
+  对应后端：DictsController（接口封装在 src/api/system 的 getDictTypes/getDictDataList/createDictType 等）。
+  核心流程：左侧维护字典类型（按名称/编码与状态分页查询、新增、编辑、删除，删除类型会级联删除其下字典数据），
+  点击某类型行后在右侧加载该类型的字典数据（按标签/值本地关键字筛选）；右侧可新增、编辑、删除字典项，
+  维护标签、值、排序、是否默认、启用状态与样式类名。页面采用左右联动的主从布局。
 -->
 <template>
   <a-row :gutter="16">
     <a-col :xs="24" :xl="10">
+      <!-- 左侧字典类型面板：卡片右上角新增类型，工具栏按名称/编码与状态筛选 -->
       <a-card :bordered="false">
         <template #title>字典类型</template>
         <template #extra>
@@ -14,6 +18,7 @@
           </a-button>
         </template>
 
+        <!-- 类型查询条件区：名称/编码关键字与启用状态，支持回车查询 -->
         <div class="toolbar">
           <div class="toolbar-left">
             <a-input
@@ -35,6 +40,7 @@
           </div>
         </div>
 
+        <!-- 字典类型表格：点击任意行切换选中类型并联动右侧数据；操作列按钮使用 @click.stop 阻止触发行选中 -->
         <a-table
           row-key="id"
           size="small"
@@ -60,6 +66,7 @@
     </a-col>
 
     <a-col :xs="24" :xl="14">
+      <!-- 右侧字典数据面板：标题显示当前选中类型名称与编码，未选类型时禁用新增数据按钮 -->
       <a-card :bordered="false">
         <template #title>
           字典数据
@@ -80,6 +87,7 @@
           </a-button>
         </template>
 
+        <!-- 字典数据筛选区：按标签或值关键字过滤当前选中类型的字典项 -->
         <div class="toolbar">
           <div class="toolbar-left">
             <a-input
@@ -93,6 +101,7 @@
           </div>
         </div>
 
+        <!-- 字典数据表格：不分页展示，空数据时提示先选择左侧字典类型 -->
         <a-table
           row-key="id"
           size="small"
@@ -120,6 +129,7 @@
     </a-col>
   </a-row>
 
+  <!-- 字典类型新增/编辑弹窗：包含字典名称、编码、状态与备注校验 -->
   <a-modal
     v-model:open="typeModal.open"
     :title="typeModal.mode === 'create' ? '新增字典类型' : '编辑字典类型'"
@@ -143,6 +153,7 @@
     </a-form>
   </a-modal>
 
+  <!-- 字典数据新增/编辑弹窗：所属字典类型只读展示，可配置标签、值、排序、状态、默认标记、样式类与备注 -->
   <a-modal
     v-model:open="dataModal.open"
     :title="dataModal.mode === 'create' ? '新增字典数据' : '编辑字典数据'"
@@ -213,23 +224,24 @@ import {
 import { useUserStore } from '../../../stores/user';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断工具：字典类型/数据的增删改分别校验 system:dict:create/update/delete 权限
 const can = (code) => userStore.hasPermission(code);
 
+// 字典状态选项：1 启用、0 禁用，用于类型/数据筛选及弹窗下拉
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
 ];
 
-// Types
+// 左侧字典类型列表加载中标志（兼作右侧数据表格 loading 由 loadDataList 单独控制）
 const typeLoading = ref(false);
-// 响应式状态/监听：types（类型）
+// 字典类型列表数据
 const types = ref([]);
-// 响应式状态/监听：selectedType（selected 类型）
+// 当前选中的字典类型记录，用于联动右侧字典数据及新增数据时的 typeCode
 const selectedType = ref(null);
-// 响应式状态/监听：typeQuery（类型查询）
+// 字典类型筛选条件：keyword 匹配名称/编码，status 为启用状态
 const typeQuery = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：typePagination（类型分页参数）
+// 字典类型分页配置：当前页、每页条数、总条数
 const typePagination = reactive({
   current: 1,
   pageSize: 10,
@@ -237,6 +249,7 @@ const typePagination = reactive({
   showSizeChanger: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 字典类型表格列：名称、编码、状态、操作
 const typeColumns = [
   { title: '名称', dataIndex: 'name', key: 'name' },
   { title: '编码', dataIndex: 'code', key: 'code' },
@@ -244,12 +257,13 @@ const typeColumns = [
   { title: '操作', key: 'actions', width: 120 },
 ];
 
-// Data
+// 右侧字典数据列表加载中标志
 const dataLoading = ref(false);
-// 响应式状态/监听：dataList（数据列表）
+// 当前选中字典类型下的字典项列表
 const dataList = ref([]);
-// 响应式状态/监听：dataKeyword（数据关键字）
+// 字典数据本地筛选关键字，按标签或值过滤（传给 getDictDataList 的 keyword 参数）
 const dataKeyword = ref('');
+// 字典数据表格列：标签、值、排序、默认标记、状态、备注、操作
 const dataColumns = [
   { title: '标签', dataIndex: 'label', key: 'label', width: 120 },
   { title: '值', dataIndex: 'value', key: 'value', width: 100 },
@@ -260,14 +274,15 @@ const dataColumns = [
   { title: '操作', key: 'actions', width: 130 },
 ];
 
-// Type modal
+// 字典类型弹窗状态：open 显隐、saving 提交 loading、mode 新增/编辑、editingId 被编辑类型 id
 const typeModal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：typeFormRef（类型表单数据 Ref）
+// 字典类型表单实例引用，用于保存前执行 validate()
 const typeFormRef = ref();
-// 方法说明：emptyTypeForm —— empty 类型表单数据
+// 返回一份空白字典类型表单，默认启用
 const emptyTypeForm = () => ({ name: '', code: '', status: 1, remark: '' });
-// 响应式状态/监听：typeForm（类型表单数据）
+// 字典类型表单数据：名称、编码、状态、备注
 const typeForm = reactive(emptyTypeForm());
+// 字典类型校验规则：名称必填，编码需 2-64 位字母、数字、下划线、冒号或短横线
 const typeRules = {
   name: [{ required: true, message: '请输入字典名称' }],
   code: [
@@ -276,11 +291,11 @@ const typeRules = {
   ],
 };
 
-// Data modal
+// 字典数据弹窗状态：open 显隐、saving 提交 loading、mode 新增/编辑、editingId 被编辑字典项 id
 const dataModal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：dataFormRef（数据表单数据 Ref）
+// 字典数据表单实例引用，用于保存前执行 validate()
 const dataFormRef = ref();
-// 方法说明：emptyDataForm —— empty 数据表单数据
+// 返回一份空白字典数据表单：排序默认 0、启用、非默认
 const emptyDataForm = () => ({
   label: '',
   value: '',
@@ -290,14 +305,15 @@ const emptyDataForm = () => ({
   cssClass: '',
   remark: '',
 });
-// 响应式状态/监听：dataForm（数据表单数据）
+// 字典数据表单数据：标签、值、排序、状态、是否默认、样式类名、备注
 const dataForm = reactive(emptyDataForm());
+// 字典数据校验规则：标签和值必填
 const dataRules = {
   label: [{ required: true, message: '请输入标签' }],
   value: [{ required: true, message: '请输入值' }],
 };
 
-// 方法说明：loadTypes —— 加载类型
+// 加载字典类型列表并保持主从联动：重新拉取后优先保留原选中类型，若已不在当前页则选中第一条，随后刷新右侧数据
 async function loadTypes() {
   typeLoading.value = true;
   try {
@@ -313,6 +329,7 @@ async function loadTypes() {
     const current = selectedType.value
       ? types.value.find((item) => item.id === selectedType.value.id)
       : null;
+    // 若原选中类型因筛选/翻页不在当前结果中，则回退选中当前页第一条
     selectedType.value = current || types.value[0] || null;
     await loadDataList();
   } catch {
@@ -322,7 +339,7 @@ async function loadTypes() {
   }
 }
 
-// 方法说明：loadDataList —— 加载数据列表
+// 加载当前选中字典类型下的字典数据：未选类型时清空列表；onlyEnabled=false 表示管理端同时查看启用与禁用项
 async function loadDataList() {
   if (!selectedType.value) {
     dataList.value = [];
@@ -342,26 +359,26 @@ async function loadDataList() {
   }
 }
 
-// 方法说明：selectType —— select 类型
+// 点击左侧字典类型行：切换选中类型并立即加载其字典数据
 function selectType(record) {
   selectedType.value = record;
   loadDataList();
 }
 
-// 方法说明：handleTypeTableChange —— 处理类型表修改
+// 字典类型表格分页变化：同步页码/每页条数后重新加载类型及右侧数据
 function handleTypeTableChange(pager) {
   typePagination.current = pager.current;
   typePagination.pageSize = pager.pageSize;
   loadTypes();
 }
 
-// 方法说明：handleTypeSearch —— 处理类型搜索
+// 字典类型查询：回到第一页并按关键字/状态重新加载类型
 function handleTypeSearch() {
   typePagination.current = 1;
   loadTypes();
 }
 
-// 方法说明：handleTypeReset —— 处理类型重置
+// 字典类型重置：清空筛选条件，回到第一页重新加载
 function handleTypeReset() {
   typeQuery.keyword = '';
   typeQuery.status = undefined;
@@ -369,7 +386,7 @@ function handleTypeReset() {
   loadTypes();
 }
 
-// 方法说明：openCreateType —— 打开创建类型
+// 打开新增字典类型弹窗：清空校验数据并填入默认启用表单
 function openCreateType() {
   typeModal.mode = 'create';
   typeModal.editingId = null;
@@ -377,7 +394,7 @@ function openCreateType() {
   typeModal.open = true;
 }
 
-// 方法说明：openEditType —— 打开编辑类型
+// 打开编辑字典类型弹窗：将所选类型字段回填到表单
 function openEditType(record) {
   typeModal.mode = 'edit';
   typeModal.editingId = record.id;
@@ -390,7 +407,7 @@ function openEditType(record) {
   typeModal.open = true;
 }
 
-// 方法说明：handleSaveType —— 处理保存类型
+// 保存字典类型：表单校验通过后按新增/编辑调用接口，成功关闭弹窗并刷新类型列表
 async function handleSaveType() {
   try {
     await typeFormRef.value.validate();
@@ -421,7 +438,7 @@ async function handleSaveType() {
   }
 }
 
-// 方法说明：handleDeleteType —— 处理删除类型
+// 删除字典类型：二次确认（提示会级联删除字典数据），删除后若删除的是当前选中类型则先清空选中再重载列表
 function handleDeleteType(record) {
   Modal.confirm({
     title: `确认删除字典类型「${record.name}」？`,
@@ -444,7 +461,7 @@ function handleDeleteType(record) {
   });
 }
 
-// 方法说明：openCreateData —— 打开创建数据
+// 打开新增字典数据弹窗：必须先选中左侧字典类型，新增时自动归属该类型的 typeCode
 function openCreateData() {
   if (!selectedType.value) {
     return;
@@ -455,7 +472,7 @@ function openCreateData() {
   dataModal.open = true;
 }
 
-// 方法说明：openEditData —— 打开编辑数据
+// 打开编辑字典数据弹窗：将当前字典项回填表单，isDefault 转为布尔值避免出现 undefined
 function openEditData(record) {
   dataModal.mode = 'edit';
   dataModal.editingId = record.id;
@@ -471,7 +488,7 @@ function openEditData(record) {
   dataModal.open = true;
 }
 
-// 方法说明：handleSaveData —— 处理保存数据
+// 保存字典数据：校验表单后组装包含所属类型编码的 payload，新增/编辑后刷新右侧数据列表
 async function handleSaveData() {
   if (!selectedType.value) {
     return;
@@ -509,7 +526,7 @@ async function handleSaveData() {
   }
 }
 
-// 方法说明：handleDeleteData —— 处理删除数据
+// 删除字典数据：确认后调用删除接口并刷新当前类型的字典项列表
 function handleDeleteData(record) {
   Modal.confirm({
     title: `确认删除字典数据「${record.label}」？`,
@@ -528,6 +545,7 @@ function handleDeleteData(record) {
   });
 }
 
+// 页面首次挂载时加载字典类型，并联动加载默认选中类型的数据
 onMounted(loadTypes);
 </script>
 

@@ -1,7 +1,4 @@
-// ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/EcosystemServices.cs（应用服务、业务逻辑与集成适配）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
-// ------------------------------------------------------------
+// 外部生态系统集成服务：封装金蝶 K3Cloud 业务服务调用与 ReZero 报表清单/渲染能力，支持 Mock 演示模式与 Real 真实协议模式。
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -14,16 +11,16 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services;
 
 /// <summary>
-/// K3CloudService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/EcosystemServices.cs）
+/// 金蝶 K3Cloud 集成服务：读取 K3Cloud 配置，提供启用状态/连接配置概览、
+/// 登录连通性测试以及按服务名调用 K3Cloud WebAPI（ValidateUser 登录换 Cookie 后以 parameters JSON 调用 .common.kdsvc 接口）。
+/// Mode=Mock 时返回模拟结果不访问网络，Mode=Real 时使用真实 HTTP 调用并统一捕获非成功状态码。
 /// </summary>
 public class K3CloudService
 {
     private readonly K3CloudSettings _settings;
     private readonly ILogger<K3CloudService> _logger;
 
-    /// <summary>
-    /// 构造函数：初始化 K3CloudService 实例及其依赖
-    /// </summary>
+    /// <summary>注入 K3Cloud 配置（服务地址、账套、账号密码、应用凭证、模式）与日志器，用于真实调用失败时记录告警。</summary>
     public K3CloudService(K3CloudSettings settings, ILogger<K3CloudService> logger)
     {
         _settings = settings;
@@ -31,7 +28,7 @@ public class K3CloudService
     }
 
     /// <summary>
-    /// 获取状态（K3CloudService.GetStatus）
+    /// 获取 K3Cloud 集成状态：返回是否启用、规范化后的运行模式（Mock/Real）、关键配置是否齐全以及 BaseUrl，不触发网络请求。
     /// </summary>
     public K3CloudStatusDto GetStatus() => new()
     {
@@ -42,7 +39,8 @@ public class K3CloudService
     };
 
     /// <summary>
-    /// 测试 Connection（K3CloudService.TestConnectionAsync）
+    /// 测试 K3Cloud 连通性：未启用时抛出业务异常；Mock 模式直接返回模拟成功说明；
+    /// Real 模式调用 ValidateUser 登录接口并以返回结果判断连接与账套账号是否可用。
     /// </summary>
     public async Task<K3ExecuteResultDto> TestConnectionAsync()
     {
@@ -70,7 +68,9 @@ public class K3CloudService
     }
 
     /// <summary>
-    /// 执行（K3CloudService.ExecuteAsync）
+    /// 执行 K3Cloud 业务服务：校验插件启用与 serviceName，解析 ParametersJson（必须为合法 JSON）；
+    /// Mock 模式回显参数并返回模拟 JSON；Real 模式先调用 ValidateUser 获取会话 Cookie，再 POST 到
+    /// {BaseUrl}/k3cloud/{serviceName}.common.kdsvc，返回响应文本（超过 20000 字符截断）。
     /// </summary>
     public async Task<K3ExecuteResultDto> ExecuteAsync(K3ExecuteRequest request)
     {
@@ -111,6 +111,7 @@ public class K3CloudService
             throw new BusinessException("K3Cloud 配置不完整，需配置 BaseUrl、AcctId、UserName、Password");
         var (cookie, _, loginSuccess) = await ValidateLoginAsync();
         if (!loginSuccess) throw new BusinessException("K3Cloud 登录验证失败，无法执行业务服务");
+        // K3Cloud 的 parameters 必须是数组：输入为数组时直接透传，为对象/其他值时包装为单元素数组
         var parametersJson = parametersDoc is null ? "[]" : parametersElement.ValueKind == JsonValueKind.Array ? parametersElement.GetRawText() : $"[{parametersElement.GetRawText()}]";
         parametersDoc?.Dispose();
         var body = $"{{\"parameters\":{parametersJson}}}";
@@ -137,6 +138,10 @@ public class K3CloudService
         };
     }
 
+    /// <summary>
+    /// 调用 K3Cloud ValidateUser 登录接口校验账套账号：校验必填配置，POST 账套/用户名/密码/lcid 及可选 appId/appSecret，
+    /// 从响应 JSON 的 LoginResultType（=1 成功）或 IsSuccess 字段判断登录结果，并拼装 Set-Cookie 会话字符串供后续业务调用复用。
+    /// </summary>
     private async Task<(string? Cookie, string Body, bool Success)> ValidateLoginAsync()
     {
         if (string.IsNullOrWhiteSpace(_settings.BaseUrl) || string.IsNullOrWhiteSpace(_settings.AcctId)
@@ -173,6 +178,7 @@ public class K3CloudService
         }
         catch (JsonException)
         {
+            // 非 JSON 响应时回退为关键字判断，兼容部分 K3Cloud 版本返回纯文本结果
             success = body.Contains("true", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -182,23 +188,22 @@ public class K3CloudService
     }
 
     /// <summary>
-    /// 规范化模式（K3CloudService.NormalizeMode）
+    /// 规范化运行模式：仅识别 Real（忽略大小写），其余值一律按 Mock 处理，避免配置误填导致意外访问真实第三方系统。
     /// </summary>
     private static string NormalizeMode(string? mode)
         => string.Equals(mode, "Real", StringComparison.OrdinalIgnoreCase) ? "Real" : "Mock";
 }
 
 /// <summary>
-/// ReZeroService：应用服务/处理器（src/backend/LunarXanadu.Application/Services/EcosystemServices.cs）
+/// ReZero 报表集成服务：提供启用/配置状态查询、报表清单拉取与报表渲染结果获取；
+/// Mock 模式使用本地数据库实时统计生成三张内置报表（用户统计、登录趋势、审批概览），Real 模式通过 HTTP 调用 ReZero 报表网关并支持 Bearer ApiKey。
 /// </summary>
 public class ReZeroService
 {
     private readonly ISqlSugarClient _db;
     private readonly ReZeroSettings _settings;
 
-    /// <summary>
-    /// 构造函数：初始化 ReZeroService 实例及其依赖
-    /// </summary>
+    /// <summary>注入数据库客户端（Mock 报表数据查询）与 ReZero 配置（地址、ApiKey、报表路径、模式）。</summary>
     public ReZeroService(ISqlSugarClient db, ReZeroSettings settings)
     {
         _db = db;
@@ -206,7 +211,7 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 获取状态（ReZeroService.GetStatus）
+    /// 获取 ReZero 报表集成状态：返回是否启用、运行模式、是否配置 BaseUrl 及服务地址。
     /// </summary>
     public ReZeroStatusDto GetStatus() => new()
     {
@@ -217,7 +222,8 @@ public class ReZeroService
     };
 
     /// <summary>
-    /// 获取 Reports（ReZeroService.GetReportsAsync）
+    /// 获取报表清单：未启用时抛业务异常；Mock 模式返回内置的三张示例报表；
+    /// Real 模式 GET {BaseUrl}{ListPath}，兼容响应为数组或包含 data/items/reports/result 包装对象，并解析 code/name/description（含常见别名）。
     /// </summary>
     public async Task<ReportListDto> GetReportsAsync()
     {
@@ -262,6 +268,7 @@ public class ReZeroService
         }
         catch (JsonException)
         {
+            // 响应不是 JSON 时返回原始文本供调用方排查，而不是让整个接口失败
             return new ReportListDto { Mode = "Real", Reports = [], Raw = body };
         }
 
@@ -269,7 +276,8 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 渲染（ReZeroService.RenderAsync）
+    /// 渲染指定报表：未启用时抛业务异常；Mock 模式委托 RenderMockAsync 查询本地数据生成表格；
+    /// Real 模式 POST {BaseUrl}{RenderPath}，请求体包含 reportCode 与 params，返回原始渲染结果。
     /// </summary>
     public async Task<ReportRenderResultDto> RenderAsync(ReportRenderRequest request)
     {
@@ -288,7 +296,9 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 渲染模拟（ReZeroService.RenderMockAsync）
+    /// Mock 模式渲染内置报表：user_stats 查询前 20 个未删除用户并格式化状态/创建时间；
+    /// login_trend 统计最近 7 天每天登录成功与失败次数；approval_overview 按状态（进行中/通过/驳回/撤回）统计审批实例数量。
+    /// 其他编码返回 404 业务异常。
     /// </summary>
     private async Task<ReportRenderResultDto> RenderMockAsync(string code)
     {
@@ -363,7 +373,7 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 确保 Configured（ReZeroService.EnsureConfigured）
+    /// 校验 Real 模式必需的 BaseUrl 配置，缺失时抛出业务异常提示运维补齐。
     /// </summary>
     private void EnsureConfigured()
     {
@@ -371,7 +381,7 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 创建客户端（ReZeroService.CreateClient）
+    /// 创建 ReZero HTTP 客户端：设置 15 秒超时，配置了 ApiKey 时附加 Bearer Authorization 请求头。
     /// </summary>
     private HttpClient CreateClient()
     {
@@ -382,7 +392,7 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 新增 Reports（ReZeroService.AddReports）
+    /// 解析报表数组节点：兼容 code/reportCode/id、name/title、description/remark 三种字段别名，忽略缺少编码或非对象元素。
     /// </summary>
     private static void AddReports(JsonElement array, List<ReportItemDto> reports)
     {
@@ -401,7 +411,7 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 获取 String（ReZeroService.GetString）
+    /// 从 JSON 对象中按不区分大小写的属性名读取字符串值；非字符串值使用其原始文本形式，不存在时返回 null。
     /// </summary>
     private static string? GetString(JsonElement element, string name)
     {
@@ -415,7 +425,7 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 查找 Property（ReZeroService.FindProperty）
+    /// 在 JSON 对象中按不区分大小写查找指定属性，存在时返回属性值，不存在返回 null。
     /// </summary>
     private static JsonElement? FindProperty(JsonElement element, string name)
     {
@@ -428,7 +438,7 @@ public class ReZeroService
     }
 
     /// <summary>
-    /// 规范化模式（ReZeroService.NormalizeMode）
+    /// 规范化运行模式：仅识别 Real（忽略大小写），其余值一律按 Mock 处理。
     /// </summary>
     private static string NormalizeMode(string? mode)
         => string.Equals(mode, "Real", StringComparison.OrdinalIgnoreCase) ? "Real" : "Mock";

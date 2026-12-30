@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/notice/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 公告通知管理页（src/LunarXanadu.Frontend/src/views/system/notice/index.vue）
+  对应后端：Realtime API 的 /system/notices 系列接口（分页列表、创建、更新、删除、发布、关闭）
+  核心流程：按标题/内容关键字、类型与发布状态分页筛选公告；新增/编辑弹窗维护标题、类型、正文与置顶；
+           草稿或已关闭的公告可编辑/发布，已发布公告可关闭；支持删除并展示置顶标记。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件与操作栏：标题/内容关键字、公告类型与发布状态筛选，新增按钮受 system:notice:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -50,6 +53,7 @@
         </div>
       </div>
 
+      <!-- 公告分页表格：标题列附带置顶标签，展示类型、状态、内容摘要、发布人/发布时间与创建时间，操作列按权限和状态显示 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -119,6 +123,7 @@
       </a-table>
     </a-card>
 
+    <!-- 公告编辑弹窗：维护公告标题、类型（通知/公告）、正文内容与是否置顶 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增公告' : '编辑公告'"
@@ -163,7 +168,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：公告分页管理、草稿编辑与发布/关闭状态流转 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -179,16 +184,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 公告列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页公告列表数据，由 loadData 按分页与筛选条件获取
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 模糊匹配标题/内容，type 为公告类型，status 为发布状态
 const query = reactive({ keyword: '', type: undefined, status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数与快速跳页
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -198,25 +203,28 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
+// 公告类型选项：1=通知、2=公告
 const typeOptions = [
   { value: 1, label: '通知' },
   { value: 2, label: '公告' },
 ];
+// 发布状态选项：0=草稿、1=已发布、2=已关闭
 const statusOptions = [
   { value: 0, label: '草稿' },
   { value: 1, label: '已发布' },
   { value: 2, label: '已关闭' },
 ];
 
-// 方法说明：statusLabel —— 状态标签
+// 将发布状态码翻译为中文标签（草稿/已发布/已关闭），未知状态回退为“未知”
 function statusLabel(status) {
   return { 0: '草稿', 1: '已发布', 2: '已关闭' }[status] || '未知';
 }
-// 方法说明：statusColor —— 状态颜色
+// 返回发布状态对应的标签颜色：草稿默认灰、已发布绿色、已关闭红色
 function statusColor(status) {
   return { 0: 'default', 1: 'green', 2: 'red' }[status] || 'default';
 }
 
+// 表格列定义：公告标题、类型、状态、内容、发布人、发布时间、创建时间与固定右侧操作列
 const columns = [
   { title: '公告标题', dataIndex: 'title', key: 'title', width: 250, ellipsis: true },
   { title: '类型', dataIndex: 'type', key: 'type', width: 90 },
@@ -228,20 +236,21 @@ const columns = [
   { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 公告表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 生成默认公告表单：默认类型为通知、不置顶，供新增和复位使用
 const emptyForm = () => ({ title: '', type: 1, content: '', isPinned: false });
-// 响应式状态/监听：form（表单数据）
+// 公告新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
+// 表单校验规则：公告标题与公告内容必填，失焦触发
 const rules = {
   title: [{ required: true, message: '请输入公告标题', trigger: 'blur' }],
   content: [{ required: true, message: '请输入公告内容', trigger: 'blur' }],
 };
 
-// 方法说明：loadData —— 加载数据
+// 分页加载公告：携带页码、每页条数与筛选条件，空值转 undefined，异常由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
@@ -261,20 +270,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码与每页条数并重新加载
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按当前条件重新加载公告列表
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 清空关键字、类型与状态筛选并回到第一页，重新加载默认列表
 function handleReset() {
   query.keyword = '';
   query.type = undefined;
@@ -283,7 +292,7 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：openCreate —— 打开创建
+// 以默认空白表单打开新增公告弹窗，并清空编辑目标 ID
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -291,7 +300,7 @@ function openCreate() {
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 将公告行数据回填到表单并切换编辑模式（仅非已发布公告可编辑）
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -304,7 +313,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存公告：校验通过后按创建/编辑模式提交，成功后关闭弹窗并刷新列表
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -312,6 +321,7 @@ async function handleSave() {
     return;
   }
   modal.saving = true;
+  // 组装提交数据：标题与正文去除首尾空白后提交
   const payload = {
     title: form.title.trim(),
     type: form.type,
@@ -319,6 +329,7 @@ async function handleSave() {
     isPinned: form.isPinned,
   };
   try {
+    // 按弹窗模式选择创建或更新接口，成功后关闭弹窗并刷新列表
     if (modal.mode === 'create') {
       await createNotice(payload);
       message.success('新增成功');
@@ -335,7 +346,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handlePublish —— 处理发布
+// 发布公告：调用发布接口把草稿或已关闭公告置为已发布，成功后刷新列表
 async function handlePublish(record) {
   try {
     await publishNotice(record.id);
@@ -346,7 +357,7 @@ async function handlePublish(record) {
   }
 }
 
-// 方法说明：handleClose —— 处理关闭
+// 关闭公告：调用关闭接口让已发布公告下线，成功后刷新列表
 async function handleClose(record) {
   try {
     await closeNotice(record.id);
@@ -357,7 +368,7 @@ async function handleClose(record) {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除公告：二次确认后调用删除接口并刷新列表
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除公告「${record.title}」？`,
@@ -376,6 +387,7 @@ function handleDelete(record) {
   });
 }
 
+// 页面挂载后加载第一页公告列表
 onMounted(loadData);
 </script>
 

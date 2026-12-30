@@ -1,6 +1,9 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs（核心领域模型、DTO、通用配置与抽象接口）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 协同办公 · 审批流与在线表单 DTO（V4WorkflowDtos.cs）
+// 审批流分组（Approval* / SaveApprovalFlowRequest / StartApprovalRequest / HandleApprovalRequest /
+// TransferTaskRequest）对应 api/approval 下的流程定义、实例、待办、处理、撤回、转交与加签接口；
+// 在线表单分组（Form* / SubmitFormDataRequest）对应 api/system/forms 下的表单定义与数据提交/查询/导出接口；
+// 分别由 ApprovalService 与 FormService 使用。
 // ------------------------------------------------------------
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
@@ -11,73 +14,73 @@ namespace LunarXanadu.Core.Dtos;
 #region 审批流
 
 /// <summary>
-/// ApprovalFlowQuery：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 审批流程定义分页查询条件（GET api/approval/flows）。继承 PagedQuery 的分页与 Keyword 能力（关键字模糊匹配流程名称、编码或说明），并可按流程状态筛选，结果按编号倒序。
 /// </summary>
 public class ApprovalFlowQuery : PagedQuery
 {
     /// <summary>
-    /// Status 属性：状态
+    /// 按流程启用状态精确筛选：0 停用、1 启用；为空时不过滤。
     /// </summary>
     public int? Status { get; set; }
 }
 
 /// <summary>
-/// ApprovalFlowDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 审批流程定义响应模型，用于流程定义分页、启用流程清单（GET api/approval/flows/enabled）、流程详情与保存回显。流程以 NodesJson 描述顺序审批节点，节点可配置多人签核方式、审批人、抄送人与条件表达式；流程编码在未删除流程中唯一。
 /// </summary>
 public class ApprovalFlowDto
 {
     /// <summary>
-    /// Id 属性：编号
+    /// 审批流程主键编号（SysApprovalFlow.Id）。
     /// </summary>
     public long Id { get; set; }
     /// <summary>
-    /// Name 属性：名称
+    /// 流程名称，最长 128 个字符；发起申请与待办消息中会展示该名称。
     /// </summary>
     public string Name { get; set; } = string.Empty;
     /// <summary>
-    /// Code 属性：编码
+    /// 流程业务编码，最长 64 个字符，仅允许字母、数字、下划线和短横线，在未删除流程中唯一，用于流程标识。
     /// </summary>
     public string Code { get; set; } = string.Empty;
     /// <summary>
-    /// Description 属性：描述
+    /// 流程文字说明，可选，最长 500 个字符。
     /// </summary>
     public string? Description { get; set; }
     /// <summary>
-    /// NodesJson 属性：NodesJson
+    /// 审批节点配置 JSON 数组，元素字段包括：name（节点名称）、mode（签核方式 any/all/ratio）、approveRatio（比例签核通过比例，0 到 1，默认 0.6）、approvers（审批人用户 Id 列表）、cc（抄送人用户 Id 列表）、condition（可选执行条件，含 field、operator、value，operator 支持 eq/ne/gt/gte/lt/lte/contains/in）；节点数量 1-20 个，且每个节点至少一名审批人。保存时会规范化并校验。
     /// </summary>
     public string NodesJson { get; set; } = "[]";
     /// <summary>
-    /// Status 属性：状态
+    /// 流程定义状态：0 停用（不可发起新申请）、1 启用。
     /// </summary>
     public int Status { get; set; }
     /// <summary>
-    /// CreateBy 属性：创建按
+    /// 创建该流程的操作人账号，由服务端写入。
     /// </summary>
     public string CreateBy { get; set; } = string.Empty;
     /// <summary>
-    /// CreateTime 属性：创建时间
+    /// 流程定义创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
     /// <summary>
-    /// UpdateTime 属性：更新时间
+    /// 流程定义最近一次修改时间，未修改时为 null。
     /// </summary>
     public DateTime? UpdateTime { get; set; }
 }
 
 /// <summary>
-/// SaveApprovalFlowRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 新增或编辑审批流程定义请求体（POST /api/approval/flows 或 PUT /api/approval/flows/{id}）。服务端校验流程编码在未删除流程中唯一，并对 NodesJson 进行 JSON 解析、节点结构、签核方式、条件字段/运算符、用户有效性（存在且启用）等校验，保存时序列化为规范化 JSON。
 /// </summary>
 public class SaveApprovalFlowRequest
 {
     /// <summary>
-    /// Name 属性：名称
+    /// 流程名称，必填，最长 128 个字符，保存时去除首尾空白。
     /// </summary>
     [Required(ErrorMessage = "流程名称不能为空")]
     [StringLength(128, ErrorMessage = "流程名称长度不能超过 128")]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// Code 属性：编码
+    /// 流程编码，必填，最长 64 个字符，需匹配 ^[a-zA-Z0-9_-]+$（仅字母、数字、下划线和短横线），保存时去除首尾空白，未删除流程内唯一，重复时报错。
     /// </summary>
     [Required(ErrorMessage = "流程编码不能为空")]
     [StringLength(64, ErrorMessage = "流程编码长度不能超过 64")]
@@ -85,278 +88,280 @@ public class SaveApprovalFlowRequest
     public string Code { get; set; } = string.Empty;
 
     /// <summary>
-    /// Description 属性：描述
+    /// 流程说明，可选，最长 500 个字符，保存时去除首尾空白。
     /// </summary>
     [StringLength(500, ErrorMessage = "流程说明长度不能超过 500")]
     public string? Description { get; set; }
 
     /// <summary>
-    /// NodesJson 属性：NodesJson
+    /// 审批节点配置 JSON 数组字符串，必填；必须为非空数组且节点数不超过 20，每个节点 name 必填且不超过 128 个字符，mode 仅支持 any（任一审批人通过即可）、all（全部审批人通过）或 ratio（通过人数达到 approveRatio 比例，默认 0.6），approvers 至少 1 人且所有 approvers/cc 用户均需存在、未删除且启用；condition 可选，operator 支持 eq/ne/gt/gte/lt/lte/contains/in，in 的值必须为数组。
     /// </summary>
     [Required(ErrorMessage = "流程节点不能为空")]
     public string NodesJson { get; set; } = "[]";
 
     /// <summary>
-    /// Status 属性：状态
+    /// 流程状态：0 停用、1 启用，取值范围 0-1，默认 1；停用流程不可发起申请。
     /// </summary>
     [Range(0, 1, ErrorMessage = "状态仅支持 0（停用）或 1（启用）")]
     public int Status { get; set; } = 1;
 }
 
 /// <summary>
-/// ApprovalInstanceQuery：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 审批申请实例分页查询条件，用于“我的申请”（GET api/approval/instances/mine）和“我的待办任务”（GET api/approval/tasks/mine）。继承 PagedQuery 的 Keyword（“我的申请”匹配标题或流程名称，“我的待办”匹配所属实例标题或流程名称）与分页参数，并可按实例状态筛选。
 /// </summary>
 public class ApprovalInstanceQuery : PagedQuery
 {
     /// <summary>
-    /// Status 属性：状态
+    /// 按审批实例状态精确筛选：0 审批中、1 已通过、2 已驳回、3 已撤回；为空时不过滤。
     /// </summary>
     public int? Status { get; set; }
 }
 
 /// <summary>
-/// ApprovalInstanceDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 审批申请实例响应模型，用于发起申请返回、我的申请分页和审批详情中的实例基础信息。记录流程快照名称、申请标题/内容、条件变量、当前节点索引、申请人及审批状态；申请人可撤回、审批人可查看详情。
 /// </summary>
 public class ApprovalInstanceDto
 {
     /// <summary>
-    /// Id 属性：编号
+    /// 审批实例主键编号（SysApprovalInstance.Id）。
     /// </summary>
     public long Id { get; set; }
     /// <summary>
-    /// FlowId 属性：流程编号
+    /// 所属审批流程定义主键（SysApprovalFlow.Id）。
     /// </summary>
     public long FlowId { get; set; }
     /// <summary>
-    /// FlowName 属性：流程名称
+    /// 流程名称快照，发起申请时从流程定义复制保存，避免流程改名影响历史申请展示。
     /// </summary>
     public string FlowName { get; set; } = string.Empty;
     /// <summary>
-    /// Title 属性：标题
+    /// 申请标题，最长 200 个字符，用于列表、待办和消息通知标题。
     /// </summary>
     public string Title { get; set; } = string.Empty;
     /// <summary>
-    /// Content 属性：内容
+    /// 申请说明/正文，最长 4000 个字符，可为空；也会作为发起节点审批记录的初始意见。
     /// </summary>
     public string? Content { get; set; }
     /// <summary>
-    /// VariablesJson 属性：VariablesJson
+    /// 申请变量 JSON 对象字符串（如 {"days": 5}），可为空；用于计算节点 condition 条件是否满足、决定节点是否执行或跳过，键名匹配忽略大小写。
     /// </summary>
     public string? VariablesJson { get; set; }
     /// <summary>
-    /// Status 属性：状态
+    /// 审批实例状态：0 审批中、1 已通过、2 已驳回、3 已撤回；审批中实例才可处理任务或撤回。
     /// </summary>
     public int Status { get; set; }
     /// <summary>
-    /// CurrentNode 属性：当前页节点
+    /// 当前生效节点在流程节点数组中的 0 基索引，用于标识当前所处节点；无满足条件节点而自动通过时保持初始索引 0。
     /// </summary>
     public int CurrentNode { get; set; }
     /// <summary>
-    /// ApplicantId 属性：Applicant 编号
+    /// 发起申请的用户主键（SysUser.Id）；只有申请人本人可撤回申请，非超级管理员查看详情时需为申请人或任务参与人。
     /// </summary>
     public long ApplicantId { get; set; }
     /// <summary>
-    /// ApplicantName 属性：Applicant 名称
+    /// 申请人显示名称快照，优先取用户姓名，为空时回退账号。
     /// </summary>
     public string ApplicantName { get; set; } = string.Empty;
     /// <summary>
-    /// CreateTime 属性：创建时间
+    /// 申请实例创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
     /// <summary>
-    /// UpdateTime 属性：更新时间
+    /// 申请实例最近一次状态/节点流转更新时间，未更新时为 null。
     /// </summary>
     public DateTime? UpdateTime { get; set; }
 }
 
 /// <summary>
-/// ApprovalTaskDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 审批任务响应模型，表示某审批节点分配给一位审批人的待办事项；用于“我的待办”分页（GET api/approval/tasks/mine）及审批详情中的任务列表。附带所属实例的标题、流程名称、申请人和实例状态，便于无需二次查询即可渲染待办列表。
 /// </summary>
 public class ApprovalTaskDto
 {
     /// <summary>
-    /// Id 属性：编号
+    /// 审批任务主键编号（SysApprovalTask.Id），用于处理、转交、加签接口的路径参数。
     /// </summary>
     public long Id { get; set; }
     /// <summary>
-    /// InstanceId 属性：实例编号
+    /// 所属审批实例主键（SysApprovalInstance.Id）。
     /// </summary>
     public long InstanceId { get; set; }
     /// <summary>
-    /// NodeIndex 属性：节点 Index
+    /// 所属审批节点在流程节点数组中的 0 基索引，同一实例同一节点可生成多个审批人任务。
     /// </summary>
     public int NodeIndex { get; set; }
     /// <summary>
-    /// NodeName 属性：节点名称
+    /// 审批节点名称快照，来自流程节点配置的 name。
     /// </summary>
     public string NodeName { get; set; } = string.Empty;
     /// <summary>
-    /// AssigneeId 属性：Assignee 编号
+    /// 任务当前处理人（审批人）用户主键；只有该用户本人可处理、转交或加签自己的待办任务。
     /// </summary>
     public long AssigneeId { get; set; }
     /// <summary>
-    /// AssigneeName 属性：Assignee 名称
+    /// 任务处理人显示名称快照，优先取用户姓名，为空时回退账号。
     /// </summary>
     public string AssigneeName { get; set; } = string.Empty;
     /// <summary>
-    /// Status 属性：状态
+    /// 任务状态：0 待处理、1 已通过、2 已驳回、3 已关闭（流程流转、撤回或驳回时系统自动关闭尚未处理的任务）。
     /// </summary>
     public int Status { get; set; }
     /// <summary>
-    /// Mode 属性：模式
+    /// 所属节点的签核方式：any（任一审批人通过即推进）、all（全部审批人通过后推进）、ratio（通过人数达到比例后推进）；默认 any，加签生成的任务沿用原任务 Mode。
     /// </summary>
     public string Mode { get; set; } = "any";
     /// <summary>
-    /// Comment 属性：Comment
+    /// 审批处理意见，最长 1000 个字符；任务关闭时由系统写入自动关闭说明，待处理时为 null。
     /// </summary>
     public string? Comment { get; set; }
     /// <summary>
-    /// HandleTime 属性：处理时间
+    /// 任务处理或自动关闭时间；待处理时为 null。
     /// </summary>
     public DateTime? HandleTime { get; set; }
     /// <summary>
-    /// CreateTime 属性：创建时间
+    /// 任务创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
     /// <summary>
-    /// InstanceTitle 属性：实例标题
+    /// 所属审批实例的申请标题，仅用于待办列表展示，非任务表持久化字段。
     /// </summary>
     public string InstanceTitle { get; set; } = string.Empty;
     /// <summary>
-    /// FlowName 属性：流程名称
+    /// 所属审批实例的流程名称快照，仅用于待办列表展示。
     /// </summary>
     public string FlowName { get; set; } = string.Empty;
     /// <summary>
-    /// ApplicantName 属性：Applicant 名称
+    /// 所属审批实例的申请人显示名称快照，仅用于待办列表展示。
     /// </summary>
     public string ApplicantName { get; set; } = string.Empty;
     /// <summary>
-    /// InstanceStatus 属性：实例状态
+    /// 所属审批实例的当前状态（0 审批中、1 已通过、2 已驳回、3 已撤回），用于待办列表提示整体进度。
     /// </summary>
     public int InstanceStatus { get; set; }
 }
 
 /// <summary>
-/// ApprovalRecordDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 审批操作记录响应模型，按时间顺序记录审批实例的全部流转轨迹（提交、通过、驳回、转交、加签、撤回、条件跳过），用于审批详情页时间线展示。
 /// </summary>
 public class ApprovalRecordDto
 {
     /// <summary>
-    /// Id 属性：编号
+    /// 审批记录主键编号（SysApprovalRecord.Id）。
     /// </summary>
     public long Id { get; set; }
     /// <summary>
-    /// InstanceId 属性：实例编号
+    /// 所属审批实例主键。
     /// </summary>
     public long InstanceId { get; set; }
     /// <summary>
-    /// NodeIndex 属性：节点 Index
+    /// 操作发生时对应的流程节点 0 基索引；发起/撤回等记录使用 0 或当前节点索引。
     /// </summary>
     public int NodeIndex { get; set; }
     /// <summary>
-    /// NodeName 属性：节点名称
+    /// 节点名称或操作环节名称（如“发起申请”“撤回申请”或流程节点名称）。
     /// </summary>
     public string NodeName { get; set; } = string.Empty;
     /// <summary>
-    /// OperatorId 属性：Operator 编号
+    /// 操作人用户主键；条件跳过等系统自动记录使用 0 表示系统。
     /// </summary>
     public long OperatorId { get; set; }
     /// <summary>
-    /// OperatorName 属性：Operator 名称
+    /// 操作人显示名称（姓名或账号）；系统自动记录为“系统”。
     /// </summary>
     public string OperatorName { get; set; } = string.Empty;
     /// <summary>
-    /// Action 属性：动作
+    /// 操作类型：submit（提交申请）、approve（通过）、reject（驳回）、transfer（转交）、add_sign（加签）、withdraw（撤回）、skip（条件不满足自动跳过）。
     /// </summary>
     public string Action { get; set; } = string.Empty;
     /// <summary>
-    /// Comment 属性：Comment
+    /// 操作说明或审批意见：审批时为审批意见；转交/加签时记录目标用户及附加说明；跳过时记录原因；发起时记录申请内容。
     /// </summary>
     public string? Comment { get; set; }
     /// <summary>
-    /// ActionTime 属性：动作时间
+    /// 操作发生时间，由服务端写入；详情中按 ActionTime、Id 升序展示。
     /// </summary>
     public DateTime ActionTime { get; set; }
 }
 
 /// <summary>
-/// ApprovalDetailDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 审批申请详情响应模型（GET api/approval/instances/{id} 以及处理任务返回），聚合实例基础信息、全部审批任务与操作记录时间线；非申请人/非任务参与人且非超级管理员查看会被 403 拒绝。
 /// </summary>
 public class ApprovalDetailDto
 {
     /// <summary>
-    /// Instance 属性：实例
+    /// 审批实例基础信息，包含流程名称、标题、内容、状态、当前节点与申请人等。
     /// </summary>
     public ApprovalInstanceDto Instance { get; set; } = new();
     /// <summary>
-    /// Tasks 属性：任务
+    /// 该实例下的全部审批任务（含待处理、已处理与已关闭任务），按节点索引和编号升序排列。
     /// </summary>
     public List<ApprovalTaskDto> Tasks { get; set; } = [];
     /// <summary>
-    /// Records 属性：记录
+    /// 该实例的全部审批操作记录时间线，按操作时间和编号升序排列。
     /// </summary>
     public List<ApprovalRecordDto> Records { get; set; } = [];
 }
 
 /// <summary>
-/// StartApprovalRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 发起审批申请请求体（POST api/approval/instances）。服务端校验流程存在且启用，解析并规范化申请变量 JSON，按流程节点条件从第一个可执行节点开始创建审批任务，并写入提交记录与待办/抄送消息通知；若无满足条件的节点则自动通过。
 /// </summary>
 public class StartApprovalRequest
 {
     /// <summary>
-    /// FlowId 属性：流程编号
+    /// 发起的审批流程主键，必填且必须大于 0；流程不存在或已停用时会拒绝发起。
     /// </summary>
     [Range(1, long.MaxValue, ErrorMessage = "流程不能为空")]
     public long FlowId { get; set; }
 
     /// <summary>
-    /// Title 属性：标题
+    /// 申请标题，必填，最长 200 个字符，保存时去除首尾空白。
     /// </summary>
     [Required(ErrorMessage = "申请标题不能为空")]
     [StringLength(200, ErrorMessage = "申请标题长度不能超过 200")]
     public string Title { get; set; } = string.Empty;
 
     /// <summary>
-    /// Content 属性：内容
+    /// 申请正文/说明，可选，最长 4000 个字符，保存时去除首尾空白，并作为提交记录的评论内容。
     /// </summary>
     [StringLength(4000, ErrorMessage = "申请内容长度不能超过 4000")]
     public string? Content { get; set; }
 
-    /// <summary>可选审批变量 JSON 对象，用于节点条件判断，如 {"days": 5}。</summary>
+    /// <summary>
+    /// 可选审批变量 JSON 对象字符串，长度不超过 4000，用于节点 condition 条件判断（如 {"days": 5}）；必须是合法 JSON 对象，服务端会重新序列化保存，空字符串按 null 处理。
+    /// </summary>
     [StringLength(4000, ErrorMessage = "申请变量长度不能超过 4000")]
     public string? VariablesJson { get; set; }
 }
 
 /// <summary>
-/// HandleApprovalRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 处理审批任务请求体（POST api/approval/tasks/{id}/handle）。审批人只能处理分配给自己的待处理任务；通过时按节点签核方式判断是否推进下一节点或整单通过，驳回时按签核方式判断是否整单驳回并关闭其它待办。
 /// </summary>
 public class HandleApprovalRequest
 {
     /// <summary>
-    /// Approved 属性：Approved
+    /// 审批结论：true 表示通过，false 表示驳回；任务状态相应更新为 1 或 2，并写入 approve/reject 审批记录。
     /// </summary>
     public bool Approved { get; set; }
 
     /// <summary>
-    /// Comment 属性：Comment
+    /// 审批意见，可选，最长 1000 个字符，去除首尾空白后写入任务与审批记录；驳回并通知申请人时会附带展示。
     /// </summary>
     [StringLength(1000, ErrorMessage = "审批意见长度不能超过 1000")]
     public string? Comment { get; set; }
 }
 
 /// <summary>
-/// TransferTaskRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 任务转交与加签请求体，同时用于 POST api/approval/tasks/{id}/transfer（转交）与 POST api/approval/tasks/{id}/add-sign（加签）。服务端校验目标用户不能是自己、需为存在且启用的用户，且不能已经是当前节点的待处理审批人。
 /// </summary>
 public class TransferTaskRequest
 {
     /// <summary>
-    /// UserId 属性：用户编号
+    /// 目标用户主键，必填且必须大于 0；转交时将当前任务的处理人改为该用户（原审批人不再持有该任务），加签时为其新增一条同节点待处理任务。
     /// </summary>
     [Range(1, long.MaxValue, ErrorMessage = "目标用户不能为空")]
     public long UserId { get; set; }
 
     /// <summary>
-    /// Comment 属性：Comment
+    /// 转交/加签说明，可选，最长 1000 个字符；会拼接在审批记录的 Comment 中便于追溯。
     /// </summary>
     [StringLength(1000, ErrorMessage = "说明长度不能超过 1000")]
     public string? Comment { get; set; }
@@ -367,73 +372,73 @@ public class TransferTaskRequest
 #region 在线表单
 
 /// <summary>
-/// FormDefQuery：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 在线表单定义分页查询条件（GET api/system/forms）。继承 PagedQuery 的分页与 Keyword 能力（关键字模糊匹配表单名称、编码或说明），并可按状态筛选，结果按编号倒序。
 /// </summary>
 public class FormDefQuery : PagedQuery
 {
     /// <summary>
-    /// Status 属性：状态
+    /// 按表单定义状态精确筛选：0 停用、1 启用；为空时不过滤。
     /// </summary>
     public int? Status { get; set; }
 }
 
 /// <summary>
-/// FormDefDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 在线表单定义响应模型，用于表单定义分页、启用表单清单（GET api/system/forms/enabled）、表单详情与保存回显。表单以 SchemaJson 描述字段集合，提交数据时按字段 Key、类型与必填规则校验；已有提交数据的表单不允许删除，只能停用。
 /// </summary>
 public class FormDefDto
 {
     /// <summary>
-    /// Id 属性：编号
+    /// 表单定义主键编号（SysFormDef.Id）。
     /// </summary>
     public long Id { get; set; }
     /// <summary>
-    /// Name 属性：名称
+    /// 表单显示名称，最长 128 个字符。
     /// </summary>
     public string Name { get; set; } = string.Empty;
     /// <summary>
-    /// Code 属性：编码
+    /// 表单业务编码，最长 64 个字符，仅允许字母、数字、下划线和短横线，在未删除表单中唯一；同步冗余到提交数据 FormCode 并用于 CSV 导出文件名。
     /// </summary>
     public string Code { get; set; } = string.Empty;
     /// <summary>
-    /// Description 属性：描述
+    /// 表单说明文字，可选，最长 500 个字符。
     /// </summary>
     public string? Description { get; set; }
     /// <summary>
-    /// SchemaJson 属性：结构 json
+    /// 表单字段定义 JSON 数组，每个元素对应 FormFieldDto（key 字段标识、label 显示标签、type 控件类型、required 是否必填、options 下拉选项）；空数组表示无字段。服务端在保存和提交时都会校验并规范化该结构。
     /// </summary>
     public string SchemaJson { get; set; } = "[]";
     /// <summary>
-    /// Status 属性：状态
+    /// 表单定义状态：0 停用（不可提交或修改数据）、1 启用。
     /// </summary>
     public int Status { get; set; }
     /// <summary>
-    /// CreateBy 属性：创建按
+    /// 创建该表单的操作人账号，由服务端写入。
     /// </summary>
     public string CreateBy { get; set; } = string.Empty;
     /// <summary>
-    /// CreateTime 属性：创建时间
+    /// 表单定义创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
     /// <summary>
-    /// UpdateTime 属性：更新时间
+    /// 表单定义最近一次修改时间，未修改时为 null。
     /// </summary>
     public DateTime? UpdateTime { get; set; }
 }
 
 /// <summary>
-/// SaveFormDefRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 新增或编辑在线表单定义请求体（POST /api/system/forms 或 PUT /api/system/forms/{id}）。服务端校验表单编码在未删除表单中唯一，并对 SchemaJson 做 JSON 解析与字段结构校验（字段 Key 需匹配 ^[a-zA-Z][a-zA-Z0-9_]{1,31}$ 且在表单内唯一等）。
 /// </summary>
 public class SaveFormDefRequest
 {
     /// <summary>
-    /// Name 属性：名称
+    /// 表单名称，必填，最长 128 个字符，保存时去除首尾空白。
     /// </summary>
     [Required(ErrorMessage = "表单名称不能为空")]
     [StringLength(128, ErrorMessage = "表单名称长度不能超过 128")]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// Code 属性：编码
+    /// 表单编码，必填，最长 64 个字符，需匹配 ^[a-zA-Z0-9_-]+$（仅字母、数字、下划线和短横线），保存时去除首尾空白，未删除表单内唯一，重复时报错。
     /// </summary>
     [Required(ErrorMessage = "表单编码不能为空")]
     [StringLength(64, ErrorMessage = "表单编码长度不能超过 64")]
@@ -441,108 +446,108 @@ public class SaveFormDefRequest
     public string Code { get; set; } = string.Empty;
 
     /// <summary>
-    /// Description 属性：描述
+    /// 表单说明，可选，最长 500 个字符，保存时去除首尾空白。
     /// </summary>
     [StringLength(500, ErrorMessage = "表单说明长度不能超过 500")]
     public string? Description { get; set; }
 
     /// <summary>
-    /// SchemaJson 属性：结构 json
+    /// 表单字段定义 JSON 数组字符串，必填；数组元素包含 key（字段标识，须匹配 ^[a-zA-Z][a-zA-Z0-9_]{1,31}$ 且不能重复）、label（显示名称，必填）、type（控件类型，仅支持 text、textarea、number、select、date、switch，默认 text）、required（是否必填）、options（select 类型的选项字符串数组）。服务端会规范化后保存。
     /// </summary>
     [Required(ErrorMessage = "表单字段定义不能为空")]
     public string SchemaJson { get; set; } = "[]";
 
     /// <summary>
-    /// Status 属性：状态
+    /// 表单状态：0 停用、1 启用，取值范围 0-1，默认 1。
     /// </summary>
     [Range(0, 1, ErrorMessage = "状态仅支持 0（停用）或 1（启用）")]
     public int Status { get; set; } = 1;
 }
 
 /// <summary>
-/// FormFieldDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 在线表单字段定义项模型，对应 SchemaJson 数组中的单个字段描述；也用于提交数据校验与 CSV 导出时按字段顺序输出表头和值。
 /// </summary>
 public class FormFieldDto
 {
     /// <summary>
-    /// Key 属性：密钥
+    /// 字段标识（提交数据 JSON 的键名），需匹配 ^[a-zA-Z][a-zA-Z0-9_]{1,31}$（字母开头、2-32 位字母/数字/下划线），在所属表单内唯一。
     /// </summary>
     public string Key { get; set; } = string.Empty;
     /// <summary>
-    /// Label 属性：标签
+    /// 字段显示标签，最长 128 个字符，用于表单渲染、必填提示和 CSV 导出表头。
     /// </summary>
     public string Label { get; set; } = string.Empty;
     /// <summary>
-    /// Type 属性：类型
+    /// 字段控件类型，仅支持 text（单行文本，默认）、textarea（多行文本）、number（数字）、select（下拉选择）、date（日期文本）、switch（开关，布尔值）；提交数据按该类型校验与存储。
     /// </summary>
     public string Type { get; set; } = "text";
     /// <summary>
-    /// Required 属性：必填
+    /// 是否必填：true 时提交或编辑数据该字段不能为空（null、空白字符串、空数组均视为空），否则返回业务异常。
     /// </summary>
     public bool Required { get; set; }
     /// <summary>
-    /// Options 属性：选项列表
+    /// select 下拉类型的可选值字符串列表，可为空；非 select 类型字段该值可为空。
     /// </summary>
     public List<string>? Options { get; set; }
 }
 
 /// <summary>
-/// FormDataQuery：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 在线表单提交数据分页查询条件（GET api/system/forms/data 及 CSV 导出接口）。继承 PagedQuery 的分页与 Keyword 能力（关键字模糊匹配表单编码、提交人或 DataJson 内容），可按所属表单筛选；导出时要求必须指定 FormId，最多导出 5000 条。
 /// </summary>
 public class FormDataQuery : PagedQuery
 {
     /// <summary>
-    /// FormId 属性：表单数据编号
+    /// 按所属表单定义主键精确筛选提交数据；编辑查询时可为空表示查询全部表单数据，CSV 导出时必填，否则返回业务异常。
     /// </summary>
     public long? FormId { get; set; }
 }
 
 /// <summary>
-/// FormDataDto：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 在线表单提交数据响应模型，用于提交（POST api/system/forms/{id}/data）、分页查询、编辑与删除回显。DataJson 为按表单 Schema 校验后的键值对象 JSON。
 /// </summary>
 public class FormDataDto
 {
     /// <summary>
-    /// Id 属性：编号
+    /// 提交数据主键编号（SysFormData.Id）。
     /// </summary>
     public long Id { get; set; }
     /// <summary>
-    /// FormId 属性：表单数据编号
+    /// 所属表单定义主键（SysFormDef.Id）。
     /// </summary>
     public long FormId { get; set; }
     /// <summary>
-    /// FormCode 属性：表单数据编码
+    /// 所属表单的业务编码快照（SysFormDef.Code），用于按表单编码检索和导出。
     /// </summary>
     public string FormCode { get; set; } = string.Empty;
     /// <summary>
-    /// FormName 属性：表单数据名称
+    /// 所属表单名称，由服务层查询关联表单后回填，仅用于列表与详情展示，非持久化字段。
     /// </summary>
     public string? FormName { get; set; }
     /// <summary>
-    /// DataJson 属性：数据 json
+    /// 提交数据 JSON 对象字符串，键为字段 Key：number 类型存为数字，switch 存为布尔值，select/date/text/textarea 存为字符串，未填字段为 null；提交与修改时均会按当前表单 Schema 校验类型与必填。
     /// </summary>
     public string DataJson { get; set; } = "{}";
     /// <summary>
-    /// SubmitBy 属性：Submit 按
+    /// 数据提交人显示名称，优先取当前用户姓名，为空时回退登录账号。
     /// </summary>
     public string SubmitBy { get; set; } = string.Empty;
     /// <summary>
-    /// SubmitTime 属性：Submit 时间
+    /// 数据提交时间，由服务端写入；修改数据时保持不变，更新时间记录在审计字段中。
     /// </summary>
     public DateTime SubmitTime { get; set; }
     /// <summary>
-    /// CreateTime 属性：创建时间
+    /// 提交数据记录创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
 }
 
 /// <summary>
-/// SubmitFormDataRequest：数据传输对象（src/backend/LunarXanadu.Core/Dtos/V4WorkflowDtos.cs）
+/// 提交或修改在线表单数据请求体（POST api/system/forms/{id}/data 与 PUT api/system/forms/data/{id}）。服务端会校验表单存在且启用，并按表单字段定义校验数据类型、必填项及 select 选项合法性后保存规范化 JSON。
 /// </summary>
 public class SubmitFormDataRequest
 {
     /// <summary>
-    /// Data 属性：数据
+    /// 表单数据 JSON 对象，必填；属性名为字段 Key，值按表单字段类型校验：number 必须为 JSON 数字，switch 需为布尔值，select 值必须在对应 options 中，date/text/textarea 需为字符串；必填字段缺省或为空会报错。
     /// </summary>
     [Required(ErrorMessage = "表单数据不能为空")]
     public JsonElement Data { get; set; }

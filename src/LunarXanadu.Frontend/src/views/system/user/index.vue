@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/user/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 用户管理页（src/LunarXanadu.Frontend/src/views/system/user/index.vue）
+  对应后端：system API 的 /system/users 系列接口（分页列表、详情、创建、更新、删除、分配角色、重置密码、导入、导出）
+  核心流程：按关键字/状态/所属机构分页筛选用户；新增/编辑弹窗维护账号、姓名、联系方式、性别、状态、机构、角色、职位；
+           支持单独分配角色、重置密码、删除（admin 与超级管理员禁用）；支持按当前筛选条件导出 Excel，
+           以及上传 .xlsx 批量导入并展示成功/失败统计与前 50 条失败明细。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件与操作栏：关键字/状态/所属机构筛选，导出、导入与新增按钮按对应权限码显隐 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -47,6 +51,7 @@
             <template #icon><DownloadOutlined /></template>
             {{ t('user.export') }}
           </a-button>
+          <!-- 用户导入：仅接受 .xlsx 文件，通过自定义上传请求调用后端并展示导入结果 -->
           <a-upload
             v-if="can('system:user:import')"
             :show-upload-list="false"
@@ -65,6 +70,7 @@
         </div>
       </div>
 
+      <!-- 用户分页表格：展示账号、姓名、机构、角色/职位、状态、最后登录与创建时间；admin/超级管理员禁用删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -111,6 +117,7 @@
       </a-table>
     </a-card>
 
+    <!-- 用户新增/编辑弹窗：新增时展示密码字段并应用创建校验规则，编辑时账号不可修改 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增用户' : '编辑用户'"
@@ -185,6 +192,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 分配角色弹窗：多选角色并调用分配接口覆盖用户现有角色 -->
     <a-modal
       v-model:open="assignModal.open"
       :title="`分配角色 - ${assignModal.userName}`"
@@ -205,6 +213,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 重置密码弹窗：输入不少于 6 位的新密码并提交后端重置 -->
     <a-modal
       v-model:open="resetModal.open"
       :title="`重置密码 - ${resetModal.userName}`"
@@ -222,7 +231,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：用户分页管理、角色分配、密码重置与 Excel 导入导出 =====
 import { computed, h, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons-vue';
@@ -246,28 +255,28 @@ import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
 const localeStore = useLocaleStore();
-// 方法说明：t —— t 的业务/交互处理
+// 国际化辅助方法：按 key 从语言包取文案，缺失时回退 fallback，并支持参数插值
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 用户列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：exporting
+// 导出中标记：控制导出按钮 loading，防止重复下载
 const exporting = ref(false);
-// 响应式状态/监听：importing
+// 导入中标记：控制导入按钮 loading，避免同时发起多次上传
 const importing = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页用户列表数据，由 loadData 按分页与筛选条件获取
 const rows = ref([]);
-// 响应式状态/监听：orgTree（机构树）
+// 完整机构树数据，用于查询条件与用户表单中的“所属机构”树选择
 const orgTree = ref([]);
-// 响应式状态/监听：roles（角色）
+// 全部角色列表，用于角色下拉选项与分配角色弹窗
 const roles = ref([]);
-// 响应式状态/监听：positions
+// 全部职位列表，用于用户表单中的职位多选
 const positions = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 模糊匹配账号/姓名/手机号/邮箱，status 为启用状态，orgId 为所属机构筛选
 const query = reactive({ keyword: '', status: undefined, orgId: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数与快速跳页
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -277,6 +286,7 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
+// 状态与性别选项：状态 1=启用、0=禁用；性别 0=未知、1=男、2=女
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
@@ -286,13 +296,14 @@ const genderOptions = [
   { value: 1, label: '男' },
   { value: 2, label: '女' },
 ];
-// 响应式状态/监听：roleOptions（角色选项列表）
+// 角色下拉选项：由角色列表计算为 { value: 角色 ID, label: 角色名称(编码) }
 const roleOptions = computed(() => roles.value.map((role) => ({ value: role.id, label: `${role.name} (${role.code})` })));
-// 响应式状态/监听：positionOptions（position 选项列表）
+// 职位下拉选项：由职位列表计算为 { value: 职位 ID, label: 职位名称(编码) }
 const positionOptions = computed(() =>
   positions.value.map((position) => ({ value: position.id, label: `${position.name} (${position.code})` })),
 );
 
+// 表格列定义：账号、姓名、所属机构、角色、职位、状态、最后登录、创建时间与操作列
 const columns = [
   { title: '账号', dataIndex: 'account', key: 'account', width: 130 },
   { title: '姓名', dataIndex: 'name', key: 'name', width: 110 },
@@ -305,7 +316,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 250, fixed: 'right' },
 ];
 
-// 方法说明：mapOrgNodes —— 映射机构 Nodes
+// 递归把机构树转换为 TreeSelect 结构：名称映射为 title、ID 映射为 value，并保留 children 层级
 function mapOrgNodes(nodes) {
   return (nodes || []).map((node) => ({
     title: node.name,
@@ -313,14 +324,14 @@ function mapOrgNodes(nodes) {
     ...(node.children?.length ? { children: mapOrgNodes(node.children) } : {}),
   }));
 }
-// 响应式状态/监听：orgTreeSelect（机构树 Select）
+// 查询条件与用户表单共用的机构树选择数据：由 orgTree 递归转换得到
 const orgTreeSelect = computed(() => mapOrgNodes(orgTree.value));
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 用户表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 生成默认用户表单：状态默认启用、性别未知、机构未选择，角色与职位为空数组
 const emptyForm = () => ({
   account: '',
   password: '',
@@ -334,8 +345,9 @@ const emptyForm = () => ({
   positionIds: [],
   remark: '',
 });
-// 响应式状态/监听：form（表单数据）
+// 用户新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
+// 新增用户校验规则：账号必填且为 3-32 位字母/数字/下划线/点/短横线，密码必填且长度 6-64 位，姓名必填
 const createRules = {
   account: [
     { required: true, message: '请输入账号' },
@@ -347,20 +359,21 @@ const createRules = {
   ],
   name: [{ required: true, message: '请输入姓名' }],
 };
+// 编辑用户校验规则：账号不可修改，仅校验姓名必填
 const updateRules = {
   name: [{ required: true, message: '请输入姓名' }],
 };
 
-// 响应式状态/监听：assignModal（assign 弹窗状态）
+// 分配角色弹窗状态：open 显隐、saving 保存中标记、userId/userName 记录目标用户
 const assignModal = reactive({ open: false, saving: false, userId: null, userName: '' });
-// 响应式状态/监听：assignForm（assign 表单数据）
+// 分配角色弹窗表单：保存目标用户选中的角色 ID 列表
 const assignForm = reactive({ roleIds: [] });
-// 响应式状态/监听：resetModal（重置弹窗状态）
+// 重置密码弹窗状态：open 显隐、saving 保存中标记、userId/userName 记录目标用户
 const resetModal = reactive({ open: false, saving: false, userId: null, userName: '' });
-// 响应式状态/监听：resetForm（重置表单数据）
+// 重置密码弹窗表单：保存新密码明文供提交后端加密更新
 const resetForm = reactive({ newPassword: '' });
 
-// 方法说明：loadData —— 加载数据
+// 分页加载用户列表：携带页码、每页条数与筛选条件，空值转 undefined，异常由 http 拦截器统一提示
 async function loadData() {
   loading.value = true;
   try {
@@ -380,7 +393,7 @@ async function loadData() {
   }
 }
 
-// 方法说明：loadOptions —— 加载选项列表
+// 并行加载机构树、全部角色与全部职位，一次填充筛选与表单所需的下拉数据源
 async function loadOptions() {
   try {
     const [orgData, roleData, positionData] = await Promise.all([getOrgTree(), getAllRoles(), getAllPositions()]);
@@ -392,20 +405,20 @@ async function loadOptions() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码与每页条数并重新加载
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按当前筛选条件重新加载用户列表
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 清空关键字/状态/机构筛选并回到第一页，重新加载默认列表
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -414,12 +427,12 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：resetFormObject —— 重置表单数据 Object
+// 将表单重置为默认空白值并合并传入数据，统一新增与编辑回填逻辑
 function resetFormObject(values = {}) {
   Object.assign(form, emptyForm(), values);
 }
 
-// 方法说明：openCreate —— 打开创建
+// 以默认空白表单打开新增用户弹窗，并清空编辑目标 ID
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -427,12 +440,14 @@ function openCreate() {
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 打开编辑用户弹窗：先按 ID 拉取用户详情，再拷贝字段到表单并切换编辑模式
 async function openEdit(record) {
   try {
+    // 先获取用户详情，确保 roleIds/positionIds/orgId 等完整字段可用于回填
     const detail = await getUser(record.id);
     modal.mode = 'edit';
     modal.editingId = detail.id;
+    // 回填详情数据：数组做浅拷贝避免直接引用接口对象，空值归一为表单默认值
     resetFormObject({
       account: detail.account,
       name: detail.name || '',
@@ -451,7 +466,7 @@ async function openEdit(record) {
   }
 }
 
-// 方法说明：buildPayload —— 构建负载
+// 组装新增/更新共用载荷：可选文本 trim 后为空转 null，角色与职位以 ID 数组提交
 function buildPayload() {
   return {
     name: form.name.trim(),
@@ -466,7 +481,7 @@ function buildPayload() {
   };
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存用户：校验通过后按创建/编辑模式提交，成功后关闭弹窗并刷新列表
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -477,6 +492,7 @@ async function handleSave() {
   modal.saving = true;
   try {
     if (modal.mode === 'create') {
+      // 新增时额外提交账号与初始密码，再展开公共资料字段
       await createUser({
         account: form.account.trim(),
         password: form.password,
@@ -484,9 +500,11 @@ async function handleSave() {
       });
       message.success('新增成功');
     } else {
+      // 编辑仅提交可修改资料，账号与密码不随更新提交
       await updateUser(modal.editingId, buildPayload());
       message.success('修改成功');
     }
+    // 保存成功后关闭弹窗并刷新当前列表
     modal.open = false;
     loadData();
   } catch {
@@ -496,7 +514,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除用户：二次确认并提示删除后无法登录及角色关联清理，成功后刷新列表
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除用户「${record.name}」？`,
@@ -516,7 +534,7 @@ function handleDelete(record) {
   });
 }
 
-// 方法说明：openAssign —— 打开 Assign
+// 打开分配角色弹窗：记录目标用户并复制其现有角色 ID 作为初始选中值
 function openAssign(record) {
   assignModal.userId = record.id;
   assignModal.userName = record.name || record.account;
@@ -524,7 +542,7 @@ function openAssign(record) {
   assignModal.open = true;
 }
 
-// 方法说明：handleAssignSave —— 处理 Assign 保存
+// 提交用户角色分配：以选中的角色 ID 列表覆盖用户现有角色，成功后关闭弹窗并刷新列表
 async function handleAssignSave() {
   assignModal.saving = true;
   try {
@@ -539,7 +557,7 @@ async function handleAssignSave() {
   }
 }
 
-// 方法说明：openReset —— 打开重置
+// 打开重置密码弹窗：记录目标用户并清空上次输入的新密码
 function openReset(record) {
   resetModal.userId = record.id;
   resetModal.userName = record.name || record.account;
@@ -547,8 +565,9 @@ function openReset(record) {
   resetModal.open = true;
 }
 
-// 方法说明：handleResetSave —— 处理重置保存
+// 重置用户密码：前端校验新密码非空且不少于 6 位，提交成功后关闭弹窗
 async function handleResetSave() {
+  // 前端先校验新密码非空且不少于 6 位，减少无效请求
   if (!resetForm.newPassword || resetForm.newPassword.length < 6) {
     message.warning('新密码长度不能少于 6 位');
     return;
@@ -565,7 +584,7 @@ async function handleResetSave() {
   }
 }
 
-// 方法说明：buildQueryParams —— 构建查询参数
+// 复用列表筛选参数用于导出：空值统一转 undefined，保证导出结果与当前查询条件一致
 function buildQueryParams() {
   return {
     keyword: query.keyword || undefined,
@@ -574,13 +593,14 @@ function buildQueryParams() {
   };
 }
 
-// 方法说明：handleExport —— 处理导出
+// 导出用户 Excel：按当前筛选条件请求二进制文件流并通过临时链接触发浏览器下载
 async function handleExport() {
   exporting.value = true;
   try {
     const blob = await exportUsers(buildQueryParams());
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
+    // 生成到秒的紧凑时间戳作为下载文件名后缀，避免多次导出重名
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
     link.href = url;
     link.download = `users-${stamp}.xlsx`;
@@ -595,9 +615,10 @@ async function handleExport() {
   }
 }
 
-// 方法说明：handleImport —— 处理导入
+// 导入用户 Excel：校验文件类型后提交后端解析，统计成功/失败数量并展示失败明细，最后刷新列表
 async function handleImport(options) {
   const file = options.file;
+  // 仅允许 .xlsx 文件，类型不符时提示并回调 onError 结束上传状态
   if (!file || !file.name.toLowerCase().endsWith('.xlsx')) {
     message.warning(t('user.importFileTypeError'));
     options.onError?.(new Error('invalid file type'));
@@ -606,8 +627,10 @@ async function handleImport(options) {
 
   importing.value = true;
   try {
+    // 将原始 File 对象提交后端解析导入，成功后回调上传组件 onSuccess
     const result = await importUsers(file);
     options.onSuccess?.('ok');
+    // 存在失败行时弹窗展示总数/成功/失败统计及前 50 条按行号的失败原因，否则直接提示全部成功
     if (result.failedCount > 0) {
       Modal.warning({
         title: t('user.importFailedTitle'),
@@ -634,12 +657,14 @@ async function handleImport(options) {
     pagination.current = 1;
     await loadData();
   } catch (error) {
+    // 接口异常时回调上传组件 onError 标记失败，错误提示由拦截器统一处理
     options.onError?.(error);
   } finally {
     importing.value = false;
   }
 }
 
+// 页面挂载后先并行加载机构/角色/职位数据源，再加载用户列表
 onMounted(async () => {
   await loadOptions();
   await loadData();

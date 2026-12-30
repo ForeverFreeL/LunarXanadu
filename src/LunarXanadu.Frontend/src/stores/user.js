@@ -1,25 +1,43 @@
 /**
  * 文件说明：src/LunarXanadu.Frontend/src/stores/user.js
- * 功能概述：Vue 3 管理端页面、组件与接口封装。
+ * 模块职责：当前登录用户状态仓库（Pinia），管理访问/刷新令牌、用户资料、权限码与动态菜单。
+ * 主要功能：
+ * - 初始化时从 localStorage 恢复令牌；
+ * - 登录时规范化多租户 ID（仅大于 1 的独立库租户才持久化并附带 X-Tenant-Id），调用认证接口并保存令牌；
+ * - 加载用户上下文时并行请求个人资料与菜单，记录权限码并标记动态路由已加载；
+ * - 提供 hasPermission 权限判断（空权限码放行、超级管理员全放行）；
+ * - 退出登录时调用后端注销并清理本地令牌、用户信息、权限、菜单与路由加载标记。
  */
 import { defineStore } from 'pinia';
 import * as authApi from '../api/auth';
 import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, TENANT_ID_KEY } from '../api/http';
 
-// 初始化组件/模块：useUserStore —— 使用用户 Store
 export const useUserStore = defineStore('user', {
   state: () => ({
+    // 访问令牌：从 localStorage 恢复，避免刷新页面后丢失登录态。
     accessToken: localStorage.getItem(ACCESS_TOKEN_KEY) || '',
+    // 刷新令牌：供 http 层令牌过期自动刷新使用。
     refreshToken: localStorage.getItem(REFRESH_TOKEN_KEY) || '',
+    // 当前用户资料（账号、姓名、角色、水印配置等），未加载时为 null。
     userInfo: null,
+    // 当前用户拥有的权限码集合，用于按钮/操作级权限控制。
     permissions: [],
+    // 后端返回的菜单树，用于侧边栏渲染和动态路由注册。
     menus: [],
+    // 动态路由是否已注册；路由守卫据此决定是否拉取用户上下文并安装动态路由。
     routesLoaded: false,
   }),
   getters: {
+    // 是否为超级管理员：以用户资料中的 isSuperAdmin 标记为准，超级管理员拥有全部权限。
     isSuperAdmin: (state) => !!state.userInfo?.isSuperAdmin,
   },
   actions: {
+    /**
+     * 判断当前用户是否具备指定权限码。
+     * 规则：未传权限码视为无需权限直接放行；超级管理员放行；否则检查权限码是否在 permissions 中。
+     * @param {string} code 权限码
+     * @returns {boolean} 是否有权限
+     */
     hasPermission(code) {
       if (!code) {
         return true;
@@ -29,6 +47,12 @@ export const useUserStore = defineStore('user', {
       }
       return this.permissions.includes(code);
     },
+    /**
+     * 保存登录返回的令牌到 store 与 localStorage。
+     * refreshToken 为空时保留原有刷新令牌；accessToken 为空时写入空串以清除旧令牌。
+     * @param {string} accessToken 访问令牌
+     * @param {string} [refreshToken] 刷新令牌
+     */
     setTokens(accessToken, refreshToken) {
       this.accessToken = accessToken || '';
       this.refreshToken = refreshToken || this.refreshToken;
@@ -37,6 +61,15 @@ export const useUserStore = defineStore('user', {
         localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
       }
     },
+    /**
+     * 执行账号密码登录。
+     * 多租户处理：仅当租户 ID 为大于 1 的整数时才视为独立库租户，会被规范化写入 TENANT_ID_KEY 并随登录请求发送；
+     * 默认平台租户（1 或空）不持久化租户键，避免影响默认租户登录与后续请求头。
+     * 登录成功后保存返回的访问/刷新令牌。
+     * @param {object} form 登录表单（账号、密码、验证码等）
+     * @param {string|number} [tenantId] 用户输入的租户 ID
+     * @returns {Promise<object>} 后端登录响应数据
+     */
     async login(form, tenantId) {
       const normalizedTenantId = tenantId && Number(tenantId) > 1 ? String(Number(tenantId)) : '';
       if (normalizedTenantId) {
@@ -50,6 +83,12 @@ export const useUserStore = defineStore('user', {
       this.setTokens(data.accessToken, data.refreshToken);
       return data;
     },
+    /**
+     * 加载当前用户上下文：并行请求个人资料与权限菜单。
+     * 成功后写入 userInfo/permissions/menus，并将 routesLoaded 置为 true；
+     * 路由守卫在首次进入受保护页面时调用本方法，随后依据 menus 注册动态路由。
+     * 任一请求失败会抛出异常，由路由守卫清理登录态并跳转登录页。
+     */
     async loadUserContext() {
       const [profile, menus] = await Promise.all([authApi.getProfile(), authApi.getMenus()]);
       this.userInfo = profile;
@@ -57,6 +96,9 @@ export const useUserStore = defineStore('user', {
       this.menus = menus || [];
       this.routesLoaded = true;
     },
+    /**
+     * 退出登录：先请求后端注销会话，即使后端失败也继续清理本地登录状态与缓存数据。
+     */
     async logout() {
       try {
         await authApi.logout();
@@ -65,6 +107,10 @@ export const useUserStore = defineStore('user', {
       }
       this.clearAuth();
     },
+    /**
+     * 清理本地认证信息与内存状态：移除访问令牌、刷新令牌、租户 ID，
+     * 并重置用户资料、权限、菜单及动态路由加载标记（下次登录需重新加载）。
+     */
     clearAuth() {
       localStorage.removeItem(ACCESS_TOKEN_KEY);
       localStorage.removeItem(REFRESH_TOKEN_KEY);

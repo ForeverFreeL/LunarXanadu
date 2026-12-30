@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/db-view/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：数据库视图管理页（system/db-view）。
+  对应后端：DbViewsController（接口封装在 src/api/operations 的 getDbViews/createDbView/updateDbView/deleteDbView/previewDbView）。
+  核心流程：维护以单条 SELECT / WITH 查询定义的数据库视图，支持按名称/编码与状态分页筛选、新增视图（后端校验 SQL
+  并同步创建数据库视图）、编辑、删除（同时移除数据库视图），以及按视图 id 预览最多 100 条查询结果。
 -->
 <template>
   <div data-testid="dbview-page">
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件区与工具栏：按视图名称/编码与状态筛选，右侧为受 system:dbview:manage 权限控制的新增视图入口 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input v-model:value="query.keyword" placeholder="视图名称 / 编码" allow-clear style="width: 220px" @press-enter="handleSearch" />
@@ -26,6 +29,7 @@
         </div>
       </div>
 
+      <!-- 视图列表：展示视图名称/编码/SQL 定义/说明/状态/创建时间，操作列按权限提供预览、编辑、删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -36,6 +40,7 @@
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record }">
+          <!-- 状态列：1 启用、0 停用 -->
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '停用' }}</a-tag>
           </template>
@@ -43,6 +48,7 @@
             <code class="sql-cell">{{ record.sqlDefinition }}</code>
           </template>
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
+          <!-- 操作列：预览需执行权限 system:dbview:execute，编辑/删除需管理权限 system:dbview:manage -->
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
               <a-button v-if="can('system:dbview:execute')" type="link" size="small" data-testid="dbview-preview-btn" @click="handlePreview(record)">预览</a-button>
@@ -54,6 +60,7 @@
       </a-table>
     </a-card>
 
+    <!-- 新增/编辑数据库视图弹窗：填写视图名称、编码、单条 SELECT/WITH 查询 SQL、状态与说明 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增数据库视图' : '编辑数据库视图'"
@@ -93,6 +100,7 @@
       </a-form>
     </a-modal>
 
+    <!-- 视图预览弹窗：动态列渲染后端返回的查询结果，最多展示 100 条 -->
     <a-modal v-model:open="preview.open" :title="`视图预览：${preview.viewName || ''}`" width="860px" :footer="null" destroy-on-close>
       <a-alert v-if="preview.data" type="info" show-icon :message="`共返回 ${preview.data.returnedCount} 条（最多 100 条）`" style="margin-bottom: 12px" />
       <a-table
@@ -125,16 +133,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断工具：按权限码判断当前用户能否新增/编辑/删除（manage）或预览执行（execute）
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 视图列表加载中标志
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页数据库视图列表数据
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 视图筛选条件：keyword 匹配视图名称/编码，status 为 1 启用 / 0 停用
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 视图列表分页配置：页码、每页条数与后端返回总数
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -142,10 +150,12 @@ const pagination = reactive({
   showSizeChanger: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 视图启用状态选项，对应后端 status 字段
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
 ];
+// 视图列表表头定义：SQL 定义列以等宽代码样式省略展示
 const columns = [
   { title: '视图名称', dataIndex: 'name', key: 'name', width: 160 },
   { title: '视图编码', dataIndex: 'code', key: 'code', width: 150 },
@@ -155,12 +165,12 @@ const columns = [
   { title: '创建时间', key: 'createTime', width: 160 },
   { title: '操作', key: 'actions', width: 180, fixed: 'right' },
 ];
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐，saving 控制确定按钮 loading，mode 区分 create/edit，editingId 为编辑目标 id
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：form（表单数据）
+// 视图表单数据：name 名称、code 编码、sqlDefinition 查询 SQL、description 说明、status 状态
 const form = reactive({ name: '', code: '', sqlDefinition: '', description: '', status: 1 });
 
-// 方法说明：loadData —— 加载数据
+// 分页加载数据库视图列表，携带当前筛选条件并更新总条数
 async function loadData() {
   loading.value = true;
   try {
@@ -178,32 +188,32 @@ async function loadData() {
     loading.value = false;
   }
 }
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化回调：同步页码/每页条数并重新加载列表
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车触发：回到第一页按筛选条件查询
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
-// 方法说明：handleReset —— 处理重置
+// 重置筛选条件：清空名称/编码关键字与状态，回到第一页重新查询
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
   pagination.current = 1;
   loadData();
 }
-// 方法说明：openCreate —— 打开创建
+// 打开新增视图弹窗：重置表单为默认启用状态
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, { name: '', code: '', sqlDefinition: '', description: '', status: 1 });
   modal.open = true;
 }
-// 方法说明：openEdit —— 打开编辑
+// 打开编辑视图弹窗：回填当前视图的名称、编码、SQL、说明与状态
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -216,7 +226,7 @@ function openEdit(record) {
   });
   modal.open = true;
 }
-// 方法说明：handleSave —— 处理保存
+// 保存视图定义：前端先做必填校验，后端负责校验 SQL 仅为单条 SELECT/WITH 并创建或更新数据库中的视图
 async function handleSave() {
   if (!form.name.trim() || !form.code.trim() || !form.sqlDefinition.trim()) {
     message.warning('请填写视图名称、编码和查询 SQL');
@@ -246,7 +256,7 @@ async function handleSave() {
     modal.saving = false;
   }
 }
-// 方法说明：handleDelete —— 处理删除
+// 删除数据库视图：确认后调用删除接口（后端会同步 DROP 数据库视图）并刷新列表
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除数据库视图「${record.name}」？删除后将同时移除数据库中的视图。`,
@@ -264,9 +274,9 @@ function handleDelete(record) {
     },
   });
 }
-// 响应式状态/监听：preview（预览）
+// 预览弹窗状态：viewName 为数据库视图名，data 为接口原始响应，columns/rows 为表格渲染数据
 const preview = reactive({ open: false, loading: false, viewName: '', data: null, columns: [], rows: [] });
-// 方法说明：handlePreview —— 处理预览
+// 打开预览弹窗并请求视图数据：先清空上次结果，再按后端返回的列名动态生成表格列，行数据补充 __rowKey
 async function handlePreview(record) {
   preview.open = true;
   preview.loading = true;
@@ -287,6 +297,7 @@ async function handlePreview(record) {
   }
 }
 
+// 页面首次挂载时加载第一页视图列表
 onMounted(loadData);
 </script>
 

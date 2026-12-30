@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/monitor/online/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  在线用户监控页（monitor/online/index.vue）
+  业务定位：查看当前生效的登录会话列表，包括账号、姓名、登录 IP 与归属地、User-Agent、登录/最近活跃/过期时间。
+  交互流程：支持关键字（账号/姓名/IP/UA）分页查询与手动刷新；具备 monitor:online:force-logout 权限时，
+  可对指定会话执行强制下线，二次确认后后端撤销该会话的访问令牌与刷新令牌并立即刷新列表。
+  表格行通过 data-session-id 输出会话标识，便于前端 E2E 定位具体会话。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询工具栏：左侧关键字搜索，右侧手动刷新在线会话列表 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -31,6 +35,7 @@
         </div>
       </div>
 
+      <!-- 在线会话表格：以 sessionId 为行键，按权限在操作列展示强制下线按钮 -->
       <a-table
         row-key="sessionId"
         :columns="columns"
@@ -74,7 +79,6 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -82,17 +86,18 @@ import { forceLogoutSession, getOnlineSessions } from '../../../api/realtime';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
+// 用户 store：用于校验强制下线按钮所需的 monitor:online:force-logout 权限。
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断辅助函数：传入权限码返回布尔值。
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 在线会话列表请求中的加载标记，同时驱动刷新按钮与表格 loading。
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页在线会话数据，每条记录唯一键为 sessionId。
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 会话筛选条件：keyword 可模糊匹配账号、姓名、IP 或 User-Agent。
 const query = reactive({ keyword: '' });
-// 响应式状态/监听：pagination（分页参数）
+// 在线会话分页配置：维护当前页、每页条数、总数，支持切换每页条数与快速跳页。
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -102,6 +107,7 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
+// 在线会话表格列：账号、姓名、登录 IP、IP 归属地、User-Agent、登录/活跃/过期时间与操作列。
 const columns = [
   { title: '账号', dataIndex: 'account', key: 'account', width: 130 },
   { title: '姓名', dataIndex: 'userName', key: 'userName', width: 120 },
@@ -114,12 +120,12 @@ const columns = [
   { title: '操作', key: 'actions', width: 110, fixed: 'right' },
 ];
 
-// 方法说明：customRow —— customRow 的业务/交互处理
+// 为每行附加 data-session-id 自定义属性，供自动化测试与调试按会话标识定位表格行。
 function customRow(record) {
   return { 'data-session-id': record.sessionId };
 }
 
-// 方法说明：loadData —— 加载数据
+// 按当前关键字与分页参数查询在线会话，并同步列表数据与分页总数。
 async function loadData() {
   loading.value = true;
   try {
@@ -137,27 +143,27 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 会话表格页码或每页条数变化时同步分页参数并重新加载。
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 执行关键字搜索：回到第一页后重新查询。
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 重置搜索条件：清空关键字并回到第一页重新加载。
 function handleReset() {
   query.keyword = '';
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleForceLogout —— 处理 Force 退出登录
+// 强制指定会话下线：危险操作二次确认，说明令牌将立即失效，确认后调用接口撤销会话并刷新列表。
 function handleForceLogout(record) {
   Modal.confirm({
     title: `确认强制下线用户「${record.userName}（${record.account}）」？`,
@@ -171,6 +177,7 @@ function handleForceLogout(record) {
         message.success('强制下线成功');
         loadData();
       } catch {
+        // 返回 rejected Promise 保持确认框打开，便于用户重试。
         return Promise.reject(new Error('强制下线失败'));
       }
     },

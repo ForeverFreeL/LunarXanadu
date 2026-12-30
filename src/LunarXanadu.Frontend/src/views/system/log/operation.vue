@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/log/operation.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 操作日志查看页（src/LunarXanadu.Frontend/src/views/system/log/operation.vue）
+  对应后端：system API 的 /system/logs/operation 系列接口（分页查询、导出 CSV、清空日志）
+  核心流程：按账号/模块/动作/路径关键字、模块名与执行结果分页筛选接口操作审计记录，
+           展示 HTTP 方法、路径、状态码、耗时、IP、错误信息与 TraceId；支持按当前筛选导出 CSV 与清空全部操作日志。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询条件与操作栏：关键字/模块/执行结果筛选，导出与清空按钮按 system:log:operation、system:log:clear 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -49,6 +52,7 @@
         </div>
       </div>
 
+      <!-- 操作日志分页表格：展示账号、模块、动作、HTTP 方法、路径、结果、状态码、耗时、IP、错误信息、操作时间与 TraceId -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -72,7 +76,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：操作日志分页筛选、CSV 导出与全部清空 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { DeleteOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -81,16 +85,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制导出/清空按钮显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 操作日志加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页操作日志列表数据，由 loadData 按分页与筛选条件获取
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 模糊匹配账号/模块/动作/路径，module 精确筛选模块，success 为执行结果
 const query = reactive({ keyword: '', module: '', success: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数与快速跳页
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -100,10 +104,12 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
+// 执行结果筛选选项：true=成功、false=失败
 const successOptions = [
   { value: true, label: '成功' },
   { value: false, label: '失败' },
 ];
+// 操作日志列定义：账号、模块、动作、方法、路径、结果、状态码、耗时、IP、错误信息、操作时间与 TraceId
 const columns = [
   { title: '账号', dataIndex: 'account', key: 'account', width: 110 },
   { title: '模块', dataIndex: 'module', key: 'module', width: 110 },
@@ -119,7 +125,7 @@ const columns = [
   { title: 'TraceId', dataIndex: 'traceId', key: 'traceId', width: 200, ellipsis: true },
 ];
 
-// 方法说明：loadData —— 加载数据
+// 分页加载操作日志：携带页码、每页条数与筛选条件，空值转 undefined，异常由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
@@ -139,20 +145,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码与每页条数并重新加载
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按当前条件重新加载操作日志
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 清空关键字、模块与执行结果筛选并回到第一页，重新加载默认列表
 function handleReset() {
   query.keyword = '';
   query.module = '';
@@ -161,10 +167,12 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：handleExport —— 处理导出
+// 导出操作日志：按当前筛选条件请求 CSV Blob，通过临时链接触发浏览器下载
 async function handleExport() {
   try {
+    // 将当前关键字、模块与结果筛选传给导出接口，保证导出范围与列表一致
     const blob = await exportOperationLogs({ keyword: query.keyword || undefined, module: query.module || undefined, success: query.success ?? undefined });
+    // 根据 Blob 生成临时下载地址并自动点击链接触发保存，随后释放 URL
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -178,7 +186,7 @@ async function handleExport() {
   }
 }
 
-// 方法说明：handleClear —— 处理清空
+// 清空全部操作日志：弹出不可恢复的二次确认，确认后调用清空接口并回到第一页刷新列表
 function handleClear() {
   Modal.confirm({
     title: '确认清空全部操作日志？',
@@ -199,6 +207,7 @@ function handleClear() {
   });
 }
 
+// 页面挂载后加载第一页操作日志
 onMounted(loadData);
 </script>
 

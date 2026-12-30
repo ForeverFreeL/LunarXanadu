@@ -1,10 +1,14 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/file/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：文件管理页（system/file）。
+  对应后端：FilesController（接口封装在 src/api/system 的 getFiles/uploadFile/downloadFile/deleteFile）。
+  核心流程：按文件名关键字分页查询已上传文件，展示原始文件名、扩展名、大小、MIME 类型、上传人与上传时间；
+  通过上传按钮选择文件直接调用上传接口（自定义请求，关闭默认上传列表）；表格操作列支持权限控制下的
+  文件下载（请求接口获取 Blob 后触发浏览器保存）与删除（会同时移除服务器物理文件）。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 查询工具栏：按文件名关键字检索；右侧上传组件通过 custom-request 接管上传逻辑并按权限显示 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -24,6 +28,7 @@
           </a-button>
         </div>
         <div>
+          <!-- 上传入口：限制可选扩展名，隐藏默认文件列表，由 handleUpload 触发上传成功后刷新第一页 -->
           <a-upload
             v-if="can('system:file:upload')"
             :show-upload-list="false"
@@ -38,6 +43,7 @@
         </div>
       </div>
 
+      <!-- 文件列表表格：大小列格式化为 B/KB/MB，时间列统一格式化；操作列提供下载与删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -53,6 +59,7 @@
           <template v-else-if="column.key === 'createTime'">
             {{ formatTime(record.createTime) }}
           </template>
+          <!-- 操作列：下载需 system:file:list 权限，删除需 system:file:delete 权限 -->
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
               <a-button v-if="can('system:file:list')" type="link" size="small" @click="handleDownload(record)">
@@ -79,16 +86,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断工具：上传/下载/删除分别校验 system:file:upload/list/delete
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 文件列表加载中标志
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页文件列表数据
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 文件查询条件：keyword 按原始文件名模糊搜索
 const query = reactive({ keyword: '' });
-// 响应式状态/监听：pagination（分页参数）
+// 文件列表分页参数：当前页、每页条数、总条数
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -98,6 +105,7 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 条`,
 });
 
+// 文件列表表头定义：原始文件名、扩展名、大小、MIME 类型、上传人、上传时间与操作列
 const columns = [
   { title: '原始文件名', dataIndex: 'originalName', key: 'originalName', ellipsis: true },
   { title: '扩展名', dataIndex: 'extension', key: 'extension', width: 90 },
@@ -108,7 +116,7 @@ const columns = [
   { title: '操作', key: 'actions', width: 140, fixed: 'right' },
 ];
 
-// 方法说明：formatSize —— 格式化尺寸
+// 将后端返回的字节数格式化为易读单位：小于 1KB 显示 B，小于 1MB 显示 KB（保留 1 位小数），否则显示 MB（保留 2 位小数）
 function formatSize(size) {
   if (size === null || size === undefined) {
     return '-';
@@ -122,7 +130,7 @@ function formatSize(size) {
   return `${(size / 1024 / 1024).toFixed(2)} MB`;
 }
 
-// 方法说明：loadData —— 加载数据
+// 分页加载文件列表：携带当前页与文件名关键字，回填列表与总条数
 async function loadData() {
   loading.value = true;
   try {
@@ -140,27 +148,28 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 文件表格分页变化：同步页码/每页条数并重新拉取列表
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按文件名关键字查询
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 重置查询：清空文件名关键字并回到第一页刷新列表
 function handleReset() {
   query.keyword = '';
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleUpload —— 处理上传
+// a-upload 自定义上传请求：把选中的 File 提交给后端，成功后回调 onSuccess 并切到第一页刷新列表；
+// 失败时回调 onError，由拦截器统一提示错误
 async function handleUpload(options) {
   try {
     await uploadFile(options.file);
@@ -173,10 +182,11 @@ async function handleUpload(options) {
   }
 }
 
-// 方法说明：handleDownload —— 处理下载
+// 下载文件：请求后端拿到 Blob 后创建临时对象 URL，通过隐藏 <a> 触发浏览器另存为，并释放对象 URL
 async function handleDownload(record) {
   try {
     const blob = await downloadFile(record.id);
+    // 用 Blob 生成本地下载地址，文件名优先使用原始文件名，缺失时用 file-{id} 兜底
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -184,13 +194,14 @@ async function handleDownload(record) {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    // 下载触发后释放 Blob URL，避免内存泄漏
     window.URL.revokeObjectURL(url);
   } catch {
     // 错误提示由拦截器处理。
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除文件：二次确认（提示会同时删除物理文件）后调用删除接口并刷新列表，失败时保留确认框
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除文件「${record.originalName}」？`,
@@ -210,5 +221,6 @@ function handleDelete(record) {
   });
 }
 
+// 页面首次挂载时加载第一页文件列表
 onMounted(loadData);
 </script>

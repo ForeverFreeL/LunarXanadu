@@ -1,10 +1,13 @@
 <!--
-  页面/组件说明：src/LunarXanadu.Frontend/src/views/system/sensitive/index.vue
-  功能概述：Vue 3 管理端页面、组件与接口封装（负责模板展示、脚本状态管理、接口调用与用户交互处理）。
+  页面说明：系统管理 - 敏感词管理与文本检测页（src/LunarXanadu.Frontend/src/views/system/sensitive/index.vue）
+  对应后端：Operations API 的敏感词接口（分页列表、创建、更新、删除）与文本检测接口
+  核心流程：按关键字与状态分页维护敏感词（词、分类、状态、备注），支持新增、编辑、删除；
+           具备 system:sensitive:check 权限时展示敏感词检测区，输入文本调用后端检测是否命中并展示命中词与过滤后文本。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
+      <!-- 敏感词查询栏：敏感词/分类/备注关键字与状态筛选，新增按钮受 system:sensitive:create 权限控制 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -38,6 +41,7 @@
         </div>
       </div>
 
+      <!-- 敏感词分页表格：展示敏感词、分类、状态、备注与创建时间，操作列按权限显示编辑/删除 -->
       <a-table
         row-key="id"
         :columns="columns"
@@ -61,7 +65,9 @@
       </a-table>
     </a-card>
 
+    <!-- 敏感词检测区：仅具备 system:sensitive:check 权限时展示，用于在线检测文本并查看过滤结果 -->
     <a-card v-if="can('system:sensitive:check')" title="敏感词检测" class="page-card" :bordered="false">
+      <!-- 待检测文本输入与检测按钮：提交后展示是否命中、命中词列表及替换后的过滤文本 -->
       <a-textarea
         v-model:value="checkText"
         :rows="3"
@@ -72,6 +78,7 @@
       <div class="check-actions">
         <a-button type="primary" data-testid="sensitive-check-btn" @click="handleCheck">检测</a-button>
       </div>
+      <!-- 检测结果区：命中时警告展示命中词并附过滤后文本，未命中时成功提示 -->
       <div v-if="checkResult" class="check-result" data-testid="sensitive-check-result">
         <a-alert
           :type="checkResult.hit ? 'warning' : 'success'"
@@ -82,6 +89,7 @@
       </div>
     </a-card>
 
+    <!-- 敏感词编辑弹窗：维护敏感词、分类、启用状态与备注 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增敏感词' : '编辑敏感词'"
@@ -119,7 +127,7 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
+// ===== 脚本逻辑：敏感词分页维护与在线文本敏感词检测 =====
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -134,16 +142,16 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
-// 方法说明：can —— 权限判断
+// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮与检测区显隐
 const can = (code) => userStore.hasPermission(code);
 
-// 响应式状态/监听：loading（加载状态）
+// 敏感词列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
-// 响应式状态/监听：rows（表格数据）
+// 当前页敏感词列表数据，由 loadData 按分页与筛选条件获取
 const rows = ref([]);
-// 响应式状态/监听：query（查询）
+// 列表筛选条件：keyword 模糊匹配敏感词/分类/备注，status 为启用状态（undefined 表示不限）
 const query = reactive({ keyword: '', status: undefined });
-// 响应式状态/监听：pagination（分页参数）
+// 表格分页配置：current/pageSize 传给后端分页接口，total 由接口返回，支持切换每页条数与快速跳页
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -152,6 +160,7 @@ const pagination = reactive({
   showQuickJumper: true,
   showTotal: (total) => `共 ${total} 条`,
 });
+// 状态选项与表格列定义：1=启用、0=禁用；表格展示敏感词、分类、状态、备注、创建时间与操作列
 const statusOptions = [
   { value: 1, label: '启用' },
   { value: 0, label: '禁用' },
@@ -165,19 +174,20 @@ const columns = [
   { title: '操作', key: 'actions', width: 150, fixed: 'right' },
 ];
 
-// 响应式状态/监听：modal（弹窗状态）
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
-// 响应式状态/监听：formRef（表单数据 Ref）
+// 敏感词表单实例引用，提交前用于 validate 校验
 const formRef = ref();
-// 方法说明：emptyForm —— empty 表单数据
+// 生成默认敏感词表单：状态默认启用，供新增和复位使用
 const emptyForm = () => ({ word: '', category: '', status: 1, remark: '' });
-// 响应式状态/监听：form（表单数据）
+// 敏感词新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
+// 表单校验规则：敏感词必填，失焦触发
 const rules = {
   word: [{ required: true, message: '请输入敏感词', trigger: 'blur' }],
 };
 
-// 方法说明：loadData —— 加载数据
+// 分页加载敏感词：携带页码、每页条数与筛选条件，空值转 undefined，异常由拦截器提示
 async function loadData() {
   loading.value = true;
   try {
@@ -196,20 +206,20 @@ async function loadData() {
   }
 }
 
-// 方法说明：handleTableChange —— 处理表修改
+// 表格分页变化时同步页码与每页条数并重新加载
 function handleTableChange(pager) {
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadData();
 }
 
-// 方法说明：handleSearch —— 处理搜索
+// 点击查询或回车：回到第一页按当前条件重新加载敏感词列表
 function handleSearch() {
   pagination.current = 1;
   loadData();
 }
 
-// 方法说明：handleReset —— 处理重置
+// 清空关键字与状态筛选并回到第一页，重新加载默认列表
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
@@ -217,7 +227,7 @@ function handleReset() {
   loadData();
 }
 
-// 方法说明：openCreate —— 打开创建
+// 以默认空白表单打开新增敏感词弹窗，并清空编辑目标 ID
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
@@ -225,7 +235,7 @@ function openCreate() {
   modal.open = true;
 }
 
-// 方法说明：openEdit —— 打开编辑
+// 将敏感词行数据回填到表单并切换编辑模式，空字段归一为空字符串
 function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
@@ -238,7 +248,7 @@ function openEdit(record) {
   modal.open = true;
 }
 
-// 方法说明：handleSave —— 处理保存
+// 保存敏感词：校验通过后按创建/编辑模式提交，成功后关闭弹窗并刷新列表
 async function handleSave() {
   try {
     await formRef.value.validate();
@@ -246,6 +256,7 @@ async function handleSave() {
     return;
   }
   modal.saving = true;
+  // 组装提交数据：敏感词 trim，分类与备注为空传 undefined
   const payload = {
     word: form.word.trim(),
     category: form.category.trim() || undefined,
@@ -253,6 +264,7 @@ async function handleSave() {
     remark: form.remark.trim() || undefined,
   };
   try {
+    // 按弹窗模式选择创建或更新接口，成功后关闭弹窗并刷新列表
     if (modal.mode === 'create') {
       await createSensitiveWord(payload);
       message.success('新增成功');
@@ -269,7 +281,7 @@ async function handleSave() {
   }
 }
 
-// 方法说明：handleDelete —— 处理删除
+// 删除敏感词：二次确认后调用删除接口并刷新列表
 function handleDelete(record) {
   Modal.confirm({
     title: `确认删除敏感词「${record.word}」？`,
@@ -288,23 +300,26 @@ function handleDelete(record) {
   });
 }
 
-// 响应式状态/监听：checkText（检查 Text）
+// 敏感词检测区输入的待检测文本
 const checkText = ref('');
-// 响应式状态/监听：checkResult（检查结果）
+// 最近一次敏感词检测结果：包含 hit 是否命中、matchedWords 命中词列表与 filteredText 过滤后文本
 const checkResult = ref(null);
-// 方法说明：handleCheck —— 处理检查
+// 执行敏感词检测：校验文本非空后调用后端检测接口，保存命中结果与过滤文本供结果区展示
 async function handleCheck() {
+  // 空文本直接提示，避免无意义检测请求
   if (!checkText.value.trim()) {
     message.warning('请输入需要检测的文本');
     return;
   }
   try {
+    // 提交原始文本调用后端检测（不做 trim，保持与业务内容一致）
     checkResult.value = await checkSensitiveText({ text: checkText.value });
   } catch {
     checkResult.value = null;
   }
 }
 
+// 页面挂载后加载第一页敏感词列表
 onMounted(loadData);
 </script>
 

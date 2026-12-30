@@ -1,6 +1,8 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Infrastructure/Data/DbInitializer.cs（基础设施：数据库、缓存、迁移、安全实现）
-// 主要职责：本文件中的类型、方法、接口与数据模型用于实现对应模块的业务/接口/基础设施逻辑。
+// 文件说明：src/backend/LunarXanadu.Infrastructure/Data/DbInitializer.cs
+// 主要职责：负责应用启动时的数据库初始化与数据补齐：按配置选择执行内嵌 SQL 迁移或开发用 CodeFirst 建表，
+//           在空库时写入基础种子（默认管理员、超管角色、基础菜单、字典与系统配置），并依次执行 V2~V14 的幂等增量种子
+//           以补齐各版本新增的菜单、按钮权限、系统配置和演示数据；同时支持为独立库租户初始化专属数据库。
 // ------------------------------------------------------------
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -15,21 +17,28 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Infrastructure.Data;
 
 /// <summary>
-/// DbInitializer：应用服务/处理器（src/backend/LunarXanadu.Infrastructure/Data/DbInitializer.cs）
+/// 数据库初始化器：集中管理应用启动与租户独立库初始化所需的数据库结构与初始数据。
+/// 默认使用 DatabaseMigrationRunner 执行版本化内嵌 SQL 迁移，可通过 Database:UseMigrations=false 回退到 SqlSugar CodeFirst 建表（仅建议开发环境使用）；
+/// 首次建库时写入基础种子数据，之后每次启动执行 V2~V14 的幂等增量种子（菜单/按钮权限/系统配置/演示数据）。
 /// </summary>
 public static class DbInitializer
 {
     /// <summary>
-    /// DefaultAdminAccount 字段：Default 管理员账号
+    /// 首次初始化时创建的内置超级管理员登录账号（admin），用于系统初次启动后的登录与初始化配置。
     /// </summary>
     public const string DefaultAdminAccount = "admin";
     /// <summary>
-    /// DefaultAdminPassword 字段：Default 管理员密码
+    /// 内置超级管理员的初始明文密码，仅在首次种子时经 IPasswordHasher 哈希后落库；
+    /// 默认密码属于公开约定，部署后应立即修改（种子用户备注中也已提示）。
     /// </summary>
     public const string DefaultAdminPassword = "Admin@123456";
 
     /// <summary>
-    /// 初始化（DbInitializer.InitializeAsync）
+    /// 应用启动时的数据库初始化入口。创建独立 DI 作用域解析 ISqlSugarClient、IPasswordHasher、IConfiguration 与日志器：
+    /// 1）根据 Database:UseMigrations（默认 true）选择执行全部未应用的内嵌 SQL 迁移，或回退为对全部实体表执行 CodeFirst 建表；
+    /// 2）当 SysUser 表为空（首次初始化）时，在单个事务中调用 SeedAsync 写入基础种子，失败回滚并抛出异常；
+    /// 3）依次执行 EnsureV2SeedAsync 至 EnsureV14SeedAsync 补齐各版本新增菜单、权限、配置与演示数据（每个方法内部各自使用事务并保证幂等）。
+    /// 初始化异常会向上抛出，从而阻止应用以不完整的数据状态启动。
     /// </summary>
     public static async Task InitializeAsync(IServiceProvider serviceProvider)
     {
@@ -47,6 +56,7 @@ public static class DbInitializer
         else
         {
             logger.LogWarning("Database:UseMigrations=false，使用 CodeFirst 初始化数据库（仅建议开发环境使用）。");
+            // CodeFirst 仅按实体特性建表/补列，不具备版本化脚本与校验和约束，生产环境应保持 UseMigrations=true。
             db.CodeFirst.InitTables<SysUser>();
             db.CodeFirst.InitTables<SysRole>();
             db.CodeFirst.InitTables<SysMenu>();
@@ -98,6 +108,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysDbView>();
         }
 
+        // 仅在用户表为空（首次初始化）时写入基础种子，避免覆盖或重复创建已初始化过的数据。
         if (!await db.Queryable<SysUser>().AnyAsync())
         {
             await db.Ado.BeginTranAsync();
@@ -113,6 +124,7 @@ public static class DbInitializer
             }
         }
 
+        // 版本化增量种子均为幂等操作：每次启动都会执行，用于给已有数据库补齐新版本新增的菜单、权限与配置。
         await EnsureV2SeedAsync(db);
         await EnsureV3SeedAsync(db);
         await EnsureV4SeedAsync(db);
@@ -129,7 +141,8 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V14 种子（DbInitializer.EnsureV14SeedAsync）
+    /// V14 幂等增量种子：在“系统管理”目录下补齐“数据库视图”菜单（含“管理视图”“预览视图”按钮）与“企业通讯录”菜单，
+    /// 将其关联到超级管理员角色，并把 system.version 配置同步为 5.5.0。整体在事务中执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV14SeedAsync(ISqlSugarClient db)
     {
@@ -140,6 +153,7 @@ public static class DbInitializer
             var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
             var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
 
+            // 将新建菜单/按钮绑定到超级管理员角色：先检查关联是否已存在，保证重复启动不会产生重复授权。
             async Task BindAsync(long menuId)
             {
                 if (superRole is null) return;
@@ -147,6 +161,7 @@ public static class DbInitializer
                 await db.Insertable(new SysRoleMenu { RoleId = superRole.Id, MenuId = menuId, CreateTime = now }).ExecuteCommandAsync();
             }
 
+            // 按权限码幂等创建隐藏按钮（Type=3）并授权给超级管理员；已存在同权限码未删除按钮时直接跳过。
             async Task AddButtonAsync(long parentId, string name, string permissionCode, int sort)
             {
                 if (await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == permissionCode && !x.IsDeleted)) return;
@@ -158,6 +173,7 @@ public static class DbInitializer
                 await BindAsync(id);
             }
 
+            // 以菜单路由 path 作为存在性判断依据，避免重复启动时重复插入菜单。
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.Path == "/system/db-view" && !x.IsDeleted))
             {
                 var menuId = await db.Insertable(new SysMenu
@@ -182,6 +198,7 @@ public static class DbInitializer
                 await BindAsync(contactsMenu);
             }
 
+            // 版本配置仅在存在且值不同时更新，作为当前种子数据最后补齐到的版本标记。
             var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
             if (versionConfig is not null && versionConfig.ConfigValue != "5.5.0")
             {
@@ -198,7 +215,12 @@ public static class DbInitializer
         }
     }
 
-    /// <summary>初始化独立库租户的数据库：执行完整迁移、基础种子与各版本幂等菜单/权限种子。</summary>
+    /// <summary>
+    /// 初始化独立库租户的专属数据库。根据传入的连接字符串与数据库类型创建独立 SqlSugar 客户端，
+    /// 临时把 TenantContext 切换到目标 tenantId 后执行完整内嵌 SQL 迁移；若用户表为空则在事务中写入基础种子；
+    /// 随后依次执行 EnsureV2~EnsureV13 幂等种子补齐菜单、权限与配置。
+    /// 无论成功与否都会释放独立客户端并恢复调用前的租户上下文；迁移或种子失败时异常向上抛出（事务内已回滚）。
+    /// </summary>
     public static async Task InitializeIndependentTenantDatabaseAsync(
         long tenantId,
         string connectionString,
@@ -209,10 +231,12 @@ public static class DbInitializer
     {
         var previousTenant = TenantContext.CurrentTenantId;
         var db = SqlSugarSetup.CreateClient(connectionString, dbType, environment.IsDevelopment(), logger);
+        // 切换到目标租户上下文，使迁移/种子写入的数据 TenantId 以及查询过滤都归属该独立库租户。
         TenantContext.Set(tenantId);
         try
         {
             await DatabaseMigrationRunner.RunAsync(db, logger);
+            // 仅空库执行基础种子，防止重复初始化覆盖租户已有用户数据。
             if (!await db.Queryable<SysUser>().AnyAsync())
             {
                 await db.Ado.BeginTranAsync();
@@ -243,13 +267,15 @@ public static class DbInitializer
         }
         finally
         {
+            // 独立客户端持有连接资源必须释放，同时恢复租户上下文，避免影响当前请求线程后续使用默认库。
             db.Dispose();
             TenantContext.Set(previousTenant);
         }
     }
 
     /// <summary>
-    /// 确保 V13 种子（DbInitializer.EnsureV13SeedAsync）
+    /// V13 幂等增量种子：在“系统管理”下新增“开放平台”菜单及其“管理 API Key”按钮、“插件市场”菜单，
+    /// 并绑定到超级管理员角色，最后把 system.version 同步为 5.3.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV13SeedAsync(ISqlSugarClient db)
     {
@@ -260,6 +286,7 @@ public static class DbInitializer
             var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
             var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
 
+            // 幂等绑定超级管理员角色：已存在角色-菜单关联则跳过。
             async Task BindAsync(long menuId)
             {
                 if (superRole is null) return;
@@ -267,6 +294,7 @@ public static class DbInitializer
                 await db.Insertable(new SysRoleMenu { RoleId = superRole.Id, MenuId = menuId, CreateTime = now }).ExecuteCommandAsync();
             }
 
+            // 幂等创建系统管理下的页面菜单（Type=2）并绑定超管；若 path 已存在返回 0，供调用方决定是否继续补子按钮。
             async Task<long> AddMenuAsync(string name, string path, string component, string code, string icon, int sort)
             {
                 if (await db.Queryable<SysMenu>().AnyAsync(x => x.Path == path && !x.IsDeleted)) return 0;
@@ -281,6 +309,7 @@ public static class DbInitializer
             }
 
             var apiKeyMenu = await AddMenuAsync("开放平台", "/system/api-key", "system/api-key/index", PermissionCodes.ApiKey.List, "KeyOutlined", 24);
+            // 仅当本次新建了“开放平台”菜单且管理权限按钮尚不存在时，才补充“管理 API Key”按钮。
             if (apiKeyMenu > 0 && !await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.ApiKey.Manage && !x.IsDeleted))
             {
                 var btn = await db.Insertable(new SysMenu
@@ -310,7 +339,9 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V12 种子（DbInitializer.EnsureV12SeedAsync）
+    /// V12 幂等增量种子：新增“支付管理”（含“支付操作”按钮）、“打印模板”（含新增/编辑/删除/渲染四个按钮）、
+    /// “生态集成”三个系统管理子菜单，以及顶级“数据大屏”菜单，全部绑定超级管理员角色，并把 system.version 同步为 4.5.0。
+    /// 每项菜单/按钮均按 path 或权限码判重；整体在事务中执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV12SeedAsync(ISqlSugarClient db)
     {
@@ -321,6 +352,7 @@ public static class DbInitializer
             var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
             var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
 
+            // 幂等绑定超级管理员角色：已存在角色-菜单关联则跳过。
             async Task BindMenuAsync(long menuId)
             {
                 if (superRole is null) return;
@@ -328,6 +360,7 @@ public static class DbInitializer
                 await db.Insertable(new SysRoleMenu { RoleId = superRole.Id, MenuId = menuId, CreateTime = now }).ExecuteCommandAsync();
             }
 
+            // 按权限码幂等创建隐藏按钮（Type=3）并授权超管。
             async Task AddButtonAsync(long parentId, string name, string permissionCode, int sort)
             {
                 if (await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == permissionCode && !x.IsDeleted)) return;
@@ -339,6 +372,7 @@ public static class DbInitializer
                 await BindMenuAsync(buttonId);
             }
 
+            // 按 path 或权限码任一已存在即视为菜单已初始化，返回 0 供调用方跳过后续按钮创建。
             async Task<long> AddMenuAsync(long parentId, string name, string path, string component, string permissionCode, string icon, int sort)
             {
                 if (await db.Queryable<SysMenu>().AnyAsync(x => (x.Path == path || x.PermissionCode == permissionCode) && !x.IsDeleted))
@@ -376,6 +410,7 @@ public static class DbInitializer
                 await BindMenuAsync(ecoMenu);
             }
 
+            // 数据大屏是顶级菜单（ParentId=0），不放在“系统管理”目录下。
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.Path == "/screen" && !x.IsDeleted))
             {
                 var screenMenu = await db.Insertable(new SysMenu
@@ -404,7 +439,9 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V11 种子（DbInitializer.EnsureV11SeedAsync）
+    /// V11 幂等增量种子：以“审批流程”“审批中心”“在线表单”的列表权限码判重，分别补齐三组菜单及其操作按钮
+    /// （审批流程：新增/编辑/删除；审批中心：发起申请/审批处理；在线表单：新增/编辑/删除/提交/查看），
+    /// 菜单与按钮均直接授权给超级管理员角色，并把 system.version 同步为 4.4.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV11SeedAsync(ISqlSugarClient db)
     {
@@ -415,6 +452,7 @@ public static class DbInitializer
             var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
             var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
 
+            // 创建按钮菜单（Type=3，隐藏）并在超管角色存在时立即授予该权限。
             async Task AddButtonAsync(long parentId, string name, string code, int sort)
             {
                 var buttonId = await db.Insertable(new SysMenu
@@ -428,6 +466,7 @@ public static class DbInitializer
                 }
             }
 
+            // 创建页面菜单（Type=2）并立即授权超管，返回新菜单 ID 供后续挂接按钮。
             async Task<long> AddMenuAsync(string name, string path, string component, string permissionCode, string icon, int sort)
             {
                 var menuId = await db.Insertable(new SysMenu
@@ -444,6 +483,7 @@ public static class DbInitializer
                 return menuId;
             }
 
+            // 以各功能列表权限码作为整组菜单是否已初始化的判断依据。
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.FlowList && !x.IsDeleted))
             {
                 var flowMenu = await AddMenuAsync("审批流程", "/approval/flow", "approval/flow/index", PermissionCodes.Approval.FlowList, "ApartmentOutlined", 18);
@@ -486,7 +526,8 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V10 种子（DbInitializer.EnsureV10SeedAsync）
+    /// V10 幂等增量种子：当机器人通知列表权限码不存在时，在“系统管理”下新增“机器人通知”菜单及“发送测试”按钮，
+    /// 并一次性授权给超级管理员角色；同时把 system.version 同步为 4.1.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV10SeedAsync(ISqlSugarClient db)
     {
@@ -494,6 +535,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 以列表权限码判断整组“菜单+按钮”是否已初始化。
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Robot.List && !x.IsDeleted))
             {
                 var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
@@ -530,7 +572,8 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V9 种子（DbInitializer.EnsureV9SeedAsync）
+    /// V9 幂等增量种子：当短信列表权限码不存在时，在“系统管理”下新增“短信发送”菜单及“发送短信”按钮，
+    /// 并一次性授权给超级管理员角色；同时把 system.version 同步为 4.0.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV9SeedAsync(ISqlSugarClient db)
     {
@@ -538,6 +581,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 以列表权限码判断整组“菜单+按钮”是否已初始化。
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Sms.List && !x.IsDeleted))
             {
                 var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
@@ -576,7 +620,9 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V8 种子（DbInitializer.EnsureV8SeedAsync）
+    /// V8 幂等增量种子：当平台扩展列表权限码不存在时，在“系统管理”下新增“平台扩展”菜单，
+    /// 并创建租户管理、插件列表、插件更新、集成列表、集成管理五个隐藏按钮权限，统一授权给超级管理员角色；
+    /// 同时把 system.version 同步为 3.5.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV8SeedAsync(ISqlSugarClient db)
     {
@@ -584,6 +630,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 以租户列表权限码判断“平台扩展”整组菜单与按钮是否已初始化。
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Extension.TenantList && !x.IsDeleted))
             {
                 var systemDir = await db.Queryable<SysMenu>()
@@ -651,7 +698,9 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V7 种子（DbInitializer.EnsureV7SeedAsync）
+    /// V7 幂等增量种子：当数据备份列表权限码不存在时，在顶级“系统监控”（/monitor）目录下新增“数据备份”菜单，
+    /// 并创建“创建备份”“恢复备份”“删除备份”三个隐藏按钮权限，统一授权给超级管理员角色；
+    /// 同时把 system.version 同步为 3.4.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV7SeedAsync(ISqlSugarClient db)
     {
@@ -659,6 +708,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 以数据备份列表权限码判断整组“菜单+按钮”是否已初始化。
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Backup.List && !x.IsDeleted))
             {
                 var monitorDir = await db.Queryable<SysMenu>()
@@ -740,7 +790,9 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V6 种子（DbInitializer.EnsureV6SeedAsync）
+    /// V6 幂等增量种子：按列表权限码判重，分别补齐“邮件模板”（新增/编辑/删除按钮）与“IP归属地”（新增/编辑/删除按钮）
+    /// 两组系统管理菜单并授权超管；当 IP 归属地表为空时写入回环与私有网段的默认演示数据，便于本地联调；
+    /// 最后把 system.version 同步为 3.3.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV6SeedAsync(ISqlSugarClient db)
     {
@@ -748,6 +800,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 逐条检查超级管理员角色与菜单的关联，避免重复授权。
             async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
             {
                 var superRole = await db.Queryable<SysRole>()
@@ -847,9 +900,10 @@ public static class DbInitializer
                 await BindSuperRoleAsync(ids);
             }
 
-            // 内置私有/回环 IP 段，便于本地联调
+            // 内置私有/回环 IP 段，便于本地联调：仅在表内无任何未删除记录时写入，避免覆盖用户维护的 IP 库。
             if (!await db.Queryable<SysIpLocation>().AnyAsync(x => !x.IsDeleted))
             {
+                // Start/End 为 CIDR 网段对应的 IPv4 无符号整数区间，用于后续按 IP 数值范围查询归属地。
                 var defaults = new (string Cidr, uint Start, uint End, string Location, string Isp)[]
                 {
                     ("127.0.0.0/8", 0x7F000000, 0x7FFFFFFF, "本机回环", "Local"),
@@ -893,7 +947,9 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V5 种子（DbInitializer.EnsureV5SeedAsync）
+    /// V5 幂等增量种子：按权限码判重补齐“邮件发送”（含发送按钮）、“日志归档”、“事件日志”三个菜单并授权超管；
+    /// 补齐页面水印开关（system.watermark.enabled）与水印文本（system.watermark.text）两项内置系统配置；
+    /// 最后把 system.version 同步为 3.2.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV5SeedAsync(ISqlSugarClient db)
     {
@@ -901,6 +957,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 逐条检查超级管理员角色与菜单的关联，避免重复授权。
             async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
             {
                 var superRole = await db.Queryable<SysRole>()
@@ -1065,7 +1122,10 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V4 种子（DbInitializer.EnsureV4SeedAsync）
+    /// V4 幂等增量种子：按权限码判重补齐“定时任务”（新增/编辑/删除/立即执行按钮）、“敏感词管理”（新增/编辑/删除/检测按钮）
+    /// 两个系统管理菜单及顶级“小工具”菜单；如顶级“系统监控”目录不存在则先创建，再补齐“服务监控”和
+    /// “后台任务”（创建/取消/重试按钮）菜单，全部授权超管；最后把 system.version 同步为 3.1.0。
+    /// 整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV4SeedAsync(ISqlSugarClient db)
     {
@@ -1073,6 +1133,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 逐条检查超级管理员角色与菜单的关联，避免重复授权。
             async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
             {
                 var superRole = await db.Queryable<SysRole>()
@@ -1099,6 +1160,7 @@ public static class DbInitializer
                 }
             }
 
+            // 创建隐藏按钮菜单（Type=3），调用方负责在外层按权限码判重。
             async Task<long> AddButtonAsync(long parentId, string name, string permissionCode, int sort)
             {
                 return await db.Insertable(new SysMenu
@@ -1115,6 +1177,7 @@ public static class DbInitializer
                 }).ExecuteReturnBigIdentityAsync();
             }
 
+            // 创建可见页面菜单（Type=2，启用 KeepAlive），调用方负责在外层按权限码判重。
             async Task<long> AddMenuAsync(
                 long parentId,
                 string name,
@@ -1190,6 +1253,7 @@ public static class DbInitializer
                 .Where(x => x.ParentId == 0 && x.Type == 1 && x.Path == "/monitor" && !x.IsDeleted)
                 .FirstAsync();
             var monitorDirId = monitorDir?.Id ?? 0;
+            // 老库可能尚无顶级“系统监控”目录，按需创建并授权超管，保证下面的子菜单有合法父级。
             if (monitorDir is null)
             {
                 monitorDirId = await db.Insertable(new SysMenu
@@ -1253,7 +1317,9 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V3 种子（DbInitializer.EnsureV3SeedAsync）
+    /// V3 幂等增量种子：分别以公告、消息、在线用户列表权限码判重，补齐“公告管理”（新增/编辑/删除/发布按钮）、
+    /// “消息中心”（发送消息按钮）与“系统监控”目录下的“在线用户”（强制下线按钮）菜单组；如“系统监控”目录不存在会先创建，
+    /// 所有新增菜单/按钮授权超管；最后把 system.version 同步为 3.0.0。整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV3SeedAsync(ISqlSugarClient db)
     {
@@ -1261,6 +1327,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 逐条检查超级管理员角色与菜单的关联，避免重复授权。
             async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
             {
                 var superRole = await db.Queryable<SysRole>()
@@ -1287,6 +1354,7 @@ public static class DbInitializer
                 }
             }
 
+            // 创建隐藏按钮菜单（Type=3），调用方负责在外层按权限码判重。
             async Task<long> AddButtonAsync(long parentId, string name, string permissionCode, int sort)
             {
                 return await db.Insertable(new SysMenu
@@ -1358,7 +1426,7 @@ public static class DbInitializer
                 await BindSuperRoleAsync([messageMenuId, sendButtonId]);
             }
 
-            // V3：系统监控目录与在线用户
+            // V3：系统监控目录与在线用户（目录不存在时一并创建，保证在线用户菜单挂载位置正确）
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Online.List && !x.IsDeleted))
             {
                 var monitorDir = await db.Queryable<SysMenu>()
@@ -1436,7 +1504,10 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 确保 V2 种子（DbInitializer.EnsureV2SeedAsync）
+    /// V2 幂等增量种子：补齐内置职位（admin 系统管理员、staff 普通员工）并把默认管理员关联到系统管理员职位；
+    /// 按列表权限码判重新增“职位管理”“文件管理”“代码生成”菜单及其按钮，为“用户管理”补充导出/导入按钮，
+    /// 为“系统配置”补充分布式 ID 生成与远程请求测试按钮，新增菜单/按钮均授权超管；本版本不更新 system.version。
+    /// 整体事务执行，失败回滚并抛出异常。
     /// </summary>
     private static async Task EnsureV2SeedAsync(ISqlSugarClient db)
     {
@@ -1444,6 +1515,7 @@ public static class DbInitializer
         await db.Ado.BeginTranAsync();
         try
         {
+            // 逐条检查超级管理员角色与菜单的关联，避免重复授权。
             async Task BindSuperRoleAsync(IEnumerable<long> menuIds)
             {
                 var superRole = await db.Queryable<SysRole>()
@@ -1470,6 +1542,7 @@ public static class DbInitializer
                 }
             }
 
+            // 创建隐藏按钮菜单（Type=3），调用方负责在外层按权限码判重。
             async Task<long> AddButtonAsync(long parentId, string name, string permissionCode, int sort)
             {
                 return await db.Insertable(new SysMenu
@@ -1486,6 +1559,7 @@ public static class DbInitializer
                 }).ExecuteReturnBigIdentityAsync();
             }
 
+            // 确保内置职位存在：优先复用已有 admin 职位，不存在（FirstAsync 返回默认 0）时再创建。
             var adminPositionId = await db.Queryable<SysPosition>()
                 .Where(x => x.Code == "admin")
                 .Select(x => x.Id)
@@ -1523,6 +1597,7 @@ public static class DbInitializer
                 .Where(x => x.Account == DefaultAdminAccount && !x.IsDeleted)
                 .FirstAsync();
 
+            // 将默认管理员关联到“系统管理员”职位，已存在关联则跳过，避免重复插入用户职位关系。
             if (adminUser is not null && !await db.Queryable<SysUserPosition>()
                     .AnyAsync(x => x.UserId == adminUser.Id && x.PositionId == adminPositionId))
             {
@@ -1751,13 +1826,18 @@ public static class DbInitializer
     }
 
     /// <summary>
-    /// 种子（DbInitializer.SeedAsync）
+    /// 首次建库时写入的基础种子数据：创建根机构“总公司”与内置超级管理员角色（RoleCodes.SuperAdmin）；
+    /// 构建基础菜单树（首页、系统管理及其用户/角色/菜单/机构/字典/配置子菜单与按钮、日志管理及其登录/操作日志子菜单、
+    /// 关于项目）并记录所有菜单 ID 一次性授权给超管角色；创建默认管理员账号（密码经 IPasswordHasher 哈希保存）、
+    /// 关联超管角色；写入用户状态/性别/菜单类型/数据范围四类字典及系统名称、系统版本 1.0.0、登录验证码开关三项系统配置。
+    /// 仅在空库初始化时由调用方包裹在事务中执行；passwordHasher 为 null 或写库失败时异常向上抛出并由外层回滚。
     /// </summary>
     private static async Task SeedAsync(ISqlSugarClient db, IPasswordHasher passwordHasher)
     {
         var now = DateTime.Now;
         var allMenuIds = new List<long>();
 
+        // 根机构作为管理员与后续业务数据的默认组织归属。
         var rootOrgId = await db.Insertable(new SysOrg
         {
             ParentId = 0,
@@ -1783,6 +1863,7 @@ public static class DbInitializer
             CreateTime = now
         }).ExecuteReturnBigIdentityAsync();
 
+        // 统一创建基础菜单/按钮并收集 ID，便于最后一次性生成超管角色的菜单授权关系。
         async Task<long> AddMenu(
             string name,
             long parentId,
@@ -1865,6 +1946,7 @@ public static class DbInitializer
 
         await AddMenu("关于项目", 0, 2, "/about", "about/index", null, "InfoCircleOutlined", 4, keepAlive: true);
 
+        // 默认密码只保存 PBKDF2 哈希，不写入明文；种子用户备注提示部署后尽快修改初始密码。
         var adminId = await db.Insertable(new SysUser
         {
             Account = DefaultAdminAccount,
@@ -1887,6 +1969,7 @@ public static class DbInitializer
             CreateTime = now
         }).ExecuteCommandAsync();
 
+        // 将基础种子阶段创建的全部菜单/按钮一次性授权给超级管理员角色，确保初始管理员拥有完整菜单权限。
         var roleMenus = allMenuIds.Select(menuId => new SysRoleMenu
         {
             RoleId = superRoleId,
@@ -1895,6 +1978,7 @@ public static class DbInitializer
         }).ToList();
         await db.Insertable(roleMenus).ExecuteCommandAsync();
 
+        // 创建字典类型及其明细项：Sort 按传入顺序递增，首项设为默认值（IsDefault）。
         async Task AddDictAsync(string code, string name, (string Label, string Value)[] items)
         {
             await db.Insertable(new SysDictType
