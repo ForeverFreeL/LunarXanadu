@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using SqlSugar;
 using LunarXanadu.Application.Common;
+using LunarXanadu.Application.Services.Framework.Auth;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
@@ -33,17 +34,26 @@ public class RoleService
     /// <summary>菜单编码规则服务：用于查询 sys_role.code 是否配置自动编码并在新增时生成角色编码。</summary>
     private readonly MenuCodeRuleService _menuCodeRuleService;
 
+    /// <summary>租户套餐菜单范围服务：角色可配置菜单只能来自当前租户套餐允许的菜单集合。</summary>
+    private readonly TenantMenuScopeService _tenantMenuScope;
+
     /// <summary>角色编码格式正则：仅允许 2-64 位字母、数字、下划线、冒号或短横线。</summary>
     private static readonly Regex RoleCodeRegex = new("^[a-zA-Z0-9_:-]{2,64}$", RegexOptions.Compiled);
 
     /// <summary>
-    /// 注入数据库访问客户端、权限服务与菜单编码规则服务；权限服务用于缓存失效，编码规则服务用于角色编码自动生成。
+    /// 注入数据库访问客户端、权限服务、菜单编码规则服务与租户套餐菜单范围服务；
+    /// 权限服务用于缓存失效，编码规则服务用于角色编码自动生成，租户套餐范围服务用于限制角色可选菜单。
     /// </summary>
-    public RoleService(ISqlSugarClient db, PermissionService permissionService, MenuCodeRuleService menuCodeRuleService)
+    public RoleService(
+        ISqlSugarClient db,
+        PermissionService permissionService,
+        MenuCodeRuleService menuCodeRuleService,
+        TenantMenuScopeService tenantMenuScope)
     {
         _db = db;
         _permissionService = permissionService;
         _menuCodeRuleService = menuCodeRuleService;
+        _tenantMenuScope = tenantMenuScope;
     }
 
     /// <summary>
@@ -257,8 +267,34 @@ public class RoleService
     }
 
     /// <summary>
+    /// 查询当前租户角色可分配的菜单树：先读取当前租户套餐允许的菜单 ID 集合（null 表示不限制），
+    /// 再查询全部未删除菜单并按套餐范围过滤，最后组装为菜单树；租户套餐存在但未配置任何有效菜单时返回空列表，
+    /// 确保角色配置界面只能选择租户套餐授权范围内的菜单。
+    /// </summary>
+    public async Task<List<MenuDto>> GetAssignableMenusAsync()
+    {
+        var allowedMenuIds = await _tenantMenuScope.GetAllowedMenuIdsAsync();
+        if (allowedMenuIds is not null && allowedMenuIds.Count == 0)
+        {
+            return [];
+        }
+
+        var menus = await _db.Queryable<SysMenu>()
+            .Where(x => !x.IsDeleted)
+            .OrderBy(x => x.Sort, OrderByType.Asc)
+            .OrderBy(x => x.Id, OrderByType.Asc)
+            .ToListAsync();
+        if (allowedMenuIds is not null)
+        {
+            menus = menus.Where(x => allowedMenuIds.Contains(x.Id)).ToList();
+        }
+
+        return TreeBuilder.BuildMenuTree(menus);
+    }
+
+    /// <summary>
     /// 全量替换角色菜单授权：确认角色存在后，对入参 MenuIds 过滤非正数并去重；
-    /// 非空时校验所有菜单均存在且未软删除（否则抛出“包含无效的菜单”）；
+    /// 非空时校验所有菜单均存在且未软删除（否则抛出“包含无效的菜单”），并校验所有菜单均在当前租户套餐允许范围内；
     /// 在一个事务内先删除该角色旧的 SysRoleMenu 记录，再批量插入新绑定（空集合表示清空授权）；
     /// 事务成功后清空全部用户权限缓存。未校验菜单的父级链是否完整，调用方需自行保证。
     /// </summary>
@@ -276,6 +312,13 @@ public class RoleService
             if (existingCount != menuIds.Count)
             {
                 throw new BusinessException("包含无效的菜单");
+            }
+
+            // 角色菜单不得超过当前租户套餐允许的菜单范围，防止绕过前端限制写入套餐外菜单权限
+            var allowedMenuIds = await _tenantMenuScope.GetAllowedMenuIdsAsync();
+            if (allowedMenuIds is not null && menuIds.Any(menuId => !allowedMenuIds.Contains(menuId)))
+            {
+                throw new BusinessException("包含当前租户套餐未授权的菜单");
             }
         }
 

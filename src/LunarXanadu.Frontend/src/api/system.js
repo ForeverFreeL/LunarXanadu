@@ -108,6 +108,10 @@ export const deleteRole = (id) => http.delete(`/system/roles/${id}`);
  */
 export const assignRoleMenus = (id, data) => http.put(`/system/roles/${id}/menus`, data);
 /**
+ * 查询当前租户角色可分配的菜单树：按当前租户套餐允许的菜单范围过滤，供角色分配菜单弹窗只展示可选菜单。
+ */
+export const getRoleAssignableMenus = () => http.get('/system/roles/assignable-menus');
+/**
  * 查询指定角色的接口级数据范围配置（返回受支持接口目录与当前覆盖范围）。
  * @param {string|number} id 角色 ID
  */

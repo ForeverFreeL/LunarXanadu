@@ -181,6 +181,10 @@
     >
       <!-- 菜单树加载遮罩：菜单树与角色详情并行请求期间阻止操作 -->
       <a-spin :spinning="assignModal.loading">
+        <!-- 提示角色可选菜单仅限当前租户套餐已授权范围，与后端保存校验保持一致 -->
+        <div class="api-scope-tip" style="margin-bottom: 10px">
+          仅展示当前租户套餐允许的菜单，套餐范围外的菜单不可分配。
+        </div>
         <div style="max-height: 480px; overflow: auto; border: 1px solid #f0f0f0; border-radius: 6px; padding: 8px">
           <a-tree
             :tree-data="menuTreeData"
@@ -251,9 +255,9 @@ import {
   createRole,
   deleteRole,
   getMenuCodeRuleConfig,
-  getMenuTree,
   getOrgTree,
   getRole,
+  getRoleAssignableMenus,
   getRoleApiScopes,
   getRoles,
   saveRoleApiScopes,
@@ -578,15 +582,15 @@ function handleDelete(record) {
   });
 }
 
-// 打开分配菜单权限弹窗：并行加载菜单树与角色详情，计算角色已授权的叶子勾选节点
+// 打开分配菜单权限弹窗：并行加载当前租户套餐允许的菜单树与角色详情，计算角色已授权的叶子勾选节点
 async function openAssign(record) {
   assignModal.roleId = record.id;
   assignModal.roleName = record.name;
   assignModal.open = true;
   assignModal.loading = true;
   try {
-    // 并行请求完整菜单树与角色详情，缩短等待时间并拿到角色已有 menuIds
-    const [tree, detail] = await Promise.all([getMenuTree(), getRole(record.id)]);
+    // 并行请求当前租户套餐范围内的可选菜单树与角色详情，缩短等待时间并拿到角色已有 menuIds
+    const [tree, detail] = await Promise.all([getRoleAssignableMenus(), getRole(record.id)]);
     menuTree.value = tree || [];
     const allowed = new Set(detail.menuIds || []);
     // 仅勾选角色已授权的叶子节点；父节点由 a-tree 自动呈现为全选或半选

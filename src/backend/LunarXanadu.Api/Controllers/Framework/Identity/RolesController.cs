@@ -113,6 +113,15 @@ public class RolesController : ControllerBase
     }
 
     /// <summary>
+    /// 查询当前租户角色可分配的菜单树：按当前租户套餐允许的菜单范围过滤未删除菜单并组装树形结构，
+    /// 供角色管理“分配菜单”弹窗只展示租户套餐已授权的可选菜单；默认租户或未绑定套餐时返回全部菜单。
+    /// </summary>
+    [HttpGet("assignable-menus")]
+    [Permission(PermissionCodes.Role.AssignMenu)]
+    public async Task<ApiResult<List<MenuDto>>> GetAssignableMenus()
+        => ApiResult<List<MenuDto>>.Ok(await _roleService.GetAssignableMenusAsync());
+
+    /// <summary>
     /// 为指定角色重新分配菜单权限。请求体 AssignMenusRequest 的 MenuIds 为菜单编号集合，
     /// 服务端会过滤非正数并去重，校验所有菜单存在且未删除后，在事务中先清空该角色原有菜单关联
     /// 再批量写入新关联（传入空集合表示回收全部菜单权限），最后失效权限缓存使权限变更立即生效。

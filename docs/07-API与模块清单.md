@@ -124,7 +124,8 @@
 | POST | `` | `system:role:create` | 新增角色（`orgId` 必填，校验当前租户内有效机构；dataScope=5 时传 dataScopeOrgIds） |
 | PUT | `/{id}` | `system:role:update` | 修改角色（`orgId` 必填可调整绑定机构；dataScope=5 时传 dataScopeOrgIds） |
 | DELETE | `/{id}` | `system:role:delete` | 删除角色 |
-| PUT | `/{id}/menus` | `system:role:assign-menu` | 分配菜单权限 |
+| GET | `/assignable-menus` | `system:role:assign-menu` | 查询当前租户角色可分配菜单树：按当前租户套餐允许的菜单范围过滤，套餐外菜单不在可选列表中 |
+| PUT | `/{id}/menus` | `system:role:assign-menu` | 分配菜单权限（服务端校验所有菜单存在且位于当前租户套餐允许范围内，提交套餐外菜单返回 400） |
 
 数据范围取值：1 全部，2 本机构及下级，3 本机构，4 仅本人，5 自定义机构（`dataScopeOrgIds`）。
 
