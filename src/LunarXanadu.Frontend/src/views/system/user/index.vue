@@ -313,7 +313,7 @@ const columns = [
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
   { title: '最后登录', dataIndex: 'lastLoginTime', key: 'lastLoginTime', width: 165 },
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 250, fixed: 'right' },
+  { title: '操作', key: 'actions', width: 300, fixed: 'right' },
 ];
 
 // 递归把机构树转换为 TreeSelect 结构：名称映射为 title、ID 映射为 value，并保留 children 层级

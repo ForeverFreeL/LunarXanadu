@@ -262,6 +262,17 @@ async function clickRowAction(page, anchorRow, action) {
     .first()
     .evaluate((el) => getComputedStyle(el).gap);
   check(userToolbarGap === '12px', 'table toolbar left action buttons have 12px spacing');
+  // 表格操作列按钮不应在列宽充足时换行：取第一条可见操作列的按钮，验证顶部坐标一致（同一行）
+  const userActionButtonTops = await page
+    .locator('.app-data-table tbody .table-actions')
+    .filter({ visible: true })
+    .first()
+    .locator('.ant-btn')
+    .evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().top)));
+  check(
+    userActionButtonTops.length > 0 && new Set(userActionButtonTops).size === 1,
+    'user table action buttons stay on one line',
+  );
   await page.getByRole('button', { name: /新增用户/ }).click();
   await page.waitForTimeout(500);
   const userModalText = await page.locator('.ant-modal').first().innerText();
