@@ -608,6 +608,11 @@ function check(condition, name, detail = '') {
   try {
     await page.goto(`${frontendUrl}/tools`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(500);
+    // 小工具已改为标签页模式：每个标签页只展示一个工具，测试需先切换到对应标签页
+    const switchToolTab = async (tabKey) => {
+      await page.locator(`[data-testid="tool-tab-${tabKey}"]`).click();
+      await page.waitForTimeout(250);
+    };
     await page.locator('[data-testid="tool-base64-input"]').fill('hello');
     await page.locator('[data-testid="tool-base64-encode"]').click();
     await page.waitForTimeout(500);
@@ -618,11 +623,13 @@ function check(condition, name, detail = '') {
     await page.waitForTimeout(500);
     const decoded = await page.locator('[data-testid="tool-base64-output"]').inputValue();
     check(decoded === 'hello', 'tools base64 decode via UI', decoded);
+    await switchToolTab('sm3');
     await page.locator('[data-testid="tool-sm3-input"]').fill('abc');
     await page.locator('[data-testid="tool-sm3-btn"]').click();
     await page.waitForTimeout(500);
     const sm3 = await page.locator('[data-testid="tool-sm3-output"]').inputValue();
     check(sm3 === '66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0', 'tools sm3 via UI', sm3);
+    await switchToolTab('sm4');
     await page.locator('[data-testid="tool-sm4-input"]').fill('LunarXanadu SM4 UI');
     await page.locator('[data-testid="tool-sm4-encrypt"]').click();
     await page.waitForTimeout(500);
@@ -633,6 +640,7 @@ function check(condition, name, detail = '') {
     await page.waitForTimeout(500);
     const sm4Plain = await page.locator('[data-testid="tool-sm4-output"]').inputValue();
     check(sm4Plain === 'LunarXanadu SM4 UI', 'tools sm4 decrypt via UI', sm4Plain);
+    await switchToolTab('sm2');
     await page.locator('[data-testid="tool-sm2-keypair"]').click();
     await page.waitForTimeout(600);
     const sm2KeyLen = (await page.locator('[data-testid="tool-sm2-private"]').inputValue()).length;
@@ -654,10 +662,12 @@ function check(condition, name, detail = '') {
     await page.waitForTimeout(700);
     const sm2Plain = await page.locator('[data-testid="tool-sm2-output"]').inputValue();
     check(sm2Plain === 'LunarXanadu SM2 UI', 'tools sm2 decrypt via UI', sm2Plain);
+    await switchToolTab('qr');
     await page.locator('[data-testid="tool-qr-input"]').fill('https://example.com/e2e');
     await page.locator('[data-testid="tool-qr-btn"]').click();
     await page.locator('[data-testid="tool-qr-output"] svg').waitFor({ state: 'visible', timeout: 5000 });
     check((await page.locator('[data-testid="tool-qr-output"] svg').count()) === 1, 'tools qrcode generated via UI');
+    await switchToolTab('apijson');
     await page.locator('[data-testid="tool-apijson-input"]').fill('{"[]":{"count":3,"sys_notice":{"@column":"id,title","@order":"id-"}}}');
     await page.locator('[data-testid="tool-apijson-btn"]').click();
     await page.waitForTimeout(700);
