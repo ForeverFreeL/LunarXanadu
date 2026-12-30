@@ -404,17 +404,18 @@ function handleTreeExpandChange() {
   gap: 16px;
 }
 
-/* 工具栏左侧业务操作按钮组：按钮之间保留 12px 间距，视觉上更舒展并与右侧图标垂直居中 */
+/* 工具栏左侧业务操作按钮组：vxe 会把按钮插槽内容包在 .vxe-button--item-wrapper 内，间距必须作用在该实际容器 */
 .app-data-table :deep(.vxe-toolbar .vxe-buttons--wrapper) {
+  display: flex;
+  align-items: center;
+}
+
+/* 左侧自定义按钮（导出、导入、新增等）之间保留 12px 间距，视觉上更舒展并与右侧图标垂直居中 */
+.app-data-table :deep(.vxe-toolbar .vxe-button--item-wrapper) {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-}
-
-/* 工具栏右侧 vxe 内置圆形图标按钮之间补充 8px 间距，避免刷新/导入/导出/打印/放大/列设置图标贴得过紧 */
-.app-data-table :deep(.vxe-toolbar .vxe-tools--operate) {
-  gap: 8px;
 }
 
 /* 覆盖原 Ant 选中行样式：字典类型与代码生成表列表通过 selected-row 类高亮当前选中行 */

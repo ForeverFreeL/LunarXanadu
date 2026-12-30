@@ -256,6 +256,12 @@ async function clickRowAction(page, anchorRow, action) {
       (await userToolbarButtons.locator('[data-testid="user-import"]').count()) === 1,
     'page action buttons moved into table toolbar left',
   );
+  // 左侧自定义按钮实际包裹在 .vxe-button--item-wrapper 中，校验其计算样式存在 12px 间距
+  const userToolbarGap = await page
+    .locator('.app-data-table .vxe-toolbar .vxe-button--item-wrapper')
+    .first()
+    .evaluate((el) => getComputedStyle(el).gap);
+  check(userToolbarGap === '12px', 'table toolbar left action buttons have 12px spacing');
   await page.getByRole('button', { name: /新增用户/ }).click();
   await page.waitForTimeout(500);
   const userModalText = await page.locator('.ant-modal').first().innerText();
