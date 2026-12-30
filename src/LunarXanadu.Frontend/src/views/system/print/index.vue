@@ -104,6 +104,20 @@
           </a-col>
         </a-row>
 
+        <!-- 状态与备注：紧跟模板基础信息行下方、位于设计器上方，保存时随模板一并提交 -->
+        <a-row :gutter="16">
+          <a-col :span="12">
+            <a-form-item label="状态">
+              <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="备注">
+              <a-input v-model:value="form.remark" :maxlength="500" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+
         <!-- 可视化设计器：左侧字段面板、中间布局配置、右侧实时预览 -->
         <div v-if="form.mode === 'design'" class="designer" data-testid="print-designer">
           <div class="designer-head">
@@ -263,19 +277,6 @@
             />
           </a-form-item>
         </template>
-
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item label="状态">
-              <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="备注">
-              <a-input v-model:value="form.remark" :maxlength="500" />
-            </a-form-item>
-          </a-col>
-        </a-row>
       </a-form>
     </a-modal>
 
