@@ -35,8 +35,8 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V019`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`；生产环境 Swagger 默认关闭，可通过 `Swagger:Enabled=true` 显式开启
-- 租户独立库：`TenantDatabase:RootPath` 可配置独立库文件根目录（默认内容根目录 `Data/tenants/`），独立租户登录/刷新需携带 `X-Tenant-Id` 请求头（前端登录页已提供可选租户 ID 输入）
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V024`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`；生产环境 Swagger 默认关闭，可通过 `Swagger:Enabled=true` 显式开启
+- 多租户登录与账号规则：账号在创建时自动归属当前登录账号租户（仅超级管理员可手动选择目标租户并支持共享库租户间迁移）；登录无需选择租户，后端按账号+密码跨共享库/独立库解析唯一所属租户并写入 JWT `tid` 与登录结果 `tenantId`；账号允许同租户内唯一、跨租户可重名，但“账号+密码”组合全租户唯一（新增/重置/修改密码均校验）；独立库租户初始化会生成专属初始管理员密码并在初始化接口返回，刷新令牌由前端携带登录返回的 `tenantId` 作为 `X-Tenant-Id` 请求头；租户独立库：`TenantDatabase:RootPath` 可配置独立库文件根目录（默认内容根目录 `Data/tenants/`）
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
 - Swagger UI 接口文档：`http://localhost:5080/swagger`
@@ -102,7 +102,7 @@ npm run dev
 - 首页统计（Apache ECharts 数据概览图表、vxe-table 最近登录表格）
 - 前端主题设置（14 种主题色预设、菜单栏背景色与字体颜色预设/自定义、暗色模式、紧凑模式，本地持久化；左侧菜单固定不随内容滚动）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
-- 平台能力：数据库迁移脚本体系（`V001`-`V023`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 平台能力：数据库迁移脚本体系（`V001`-`V024`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
 - 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
 - SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
@@ -136,7 +136,7 @@ npm run dev
 - 插件市场（`/system/plugin-market`）：内置市场目录、安装/升级/卸载、版本历史、内置插件版本同步
 - 安全加固：CSV 导出公式注入防护、Swagger 生产环境默认关闭、安全响应头增强（X-Permitted-Cross-Domain-Policies / HTTPS HSTS）、`scripts/security-scan.ps1` 安全基线扫描已纳入全量回归
 - 性能与移动端：`scripts/load-test.cjs` 并发压测脚本与 `docs/11-性能压测与容量规划.md`；窄屏断点自动折叠侧栏的移动端响应式适配与移动端 E2E 验证
-- 独立库多租户：`sys_tenant.db_path` 记录独立 SQLite 数据库路径，`/api/system/extensions/tenants/{id}/database/init` 在线初始化（完整迁移 + 完整种子），独立租户通过 `X-Tenant-Id` 登录/刷新，JWT `tid` 决定请求数据库路由，已通过独立租户登录、数据写入与共享租户不可见隔离验证
+- 独立库多租户：`sys_tenant.db_path` 记录独立 SQLite 数据库路径，`/api/system/extensions/tenants/{id}/database/init` 在线初始化（完整迁移 + 完整种子，管理员初始密码按 `Admin@{租户Id}123456` 唯一生成并在响应返回），独立租户按账号+密码自动解析登录（刷新令牌由前端携带 `tenantId` 作为 `X-Tenant-Id`），JWT `tid` 决定请求数据库路由，已通过独立租户登录、数据写入与共享租户不可见隔离验证
 - 水平分表：领域事件按月分表 `sys_domain_event_yyyyMM`（`Sharding:Enabled` 默认开启），首次写入自动建表，查询自动合并基础表与所有月分表，`/api/monitor/events/sharding` 查看分表状态
 - 移动端 uni-app：仓库 `mobile/` 为 uni-app Vue3 工程（登录/工作台/公告/个人中心，支持 JWT、独立库租户头、401 跳转），`scripts/check-mobile-project.cjs` 结构校验已接入全量回归
 - 安全合规：安全基线扫描扩展至 19 项，新增 `docs/12-安全渗透测试与合规加固报告.md`（OWASP Top 10 对照、发现与整改跟踪、合规加固清单）

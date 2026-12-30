@@ -158,12 +158,15 @@ public class ExtensionsController : ControllerBase
         await DbInitializer.InitializeIndependentTenantDatabaseAsync(
             id, builder.ConnectionString, dbType, _environment, _passwordHasher, logger);
         await _tenantService.SetIndependentDatabaseAsync(id, relativePath, _currentUser.Account);
+        var initialAdminPassword = DbInitializer.BuildInitialTenantAdminPassword(id);
         return ApiResult<TenantDatabaseInitDto>.Ok(new TenantDatabaseInitDto
         {
             TenantId = id,
             DatabasePath = relativePath,
             Initialized = true,
-            Message = "独立数据库已初始化，该租户登录后将读写独立数据库文件"
+            Message = "独立数据库已初始化，该租户登录后将读写独立数据库文件",
+            InitialAdminAccount = DbInitializer.DefaultAdminAccount,
+            InitialAdminPassword = initialAdminPassword
         }, "初始化成功");
     }
 

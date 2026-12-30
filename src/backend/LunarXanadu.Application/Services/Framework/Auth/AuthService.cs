@@ -47,6 +47,10 @@ public class AuthService
     private readonly TotpService _totpService;
     /// <summary>租户菜单范围服务，按租户套餐限制当前租户可访问的菜单及权限集合。</summary>
     private readonly TenantMenuScopeService _tenantMenuScope;
+    /// <summary>租户目录：用于校验当前租户状态、查询租户名称并回填登录结果/个人资料中的租户信息。</summary>
+    private readonly ITenantDirectory _tenantDirectory;
+    /// <summary>账号密码组合全局唯一校验服务：修改密码前确保新密码不与其它租户同名账号重复。</summary>
+    private readonly AccountUniquenessService _accountUniqueness;
 
     /// <summary>
     /// 注入认证流程所需的数据库、密码/令牌/权限/日志/会话/验证码/TOTP 等服务与安全配置，
@@ -65,11 +69,15 @@ public class AuthService
         OnlineSessionService onlineSessionService,
         IEventBus eventBus,
         TotpService totpService,
-        TenantMenuScopeService tenantMenuScope)
+        TenantMenuScopeService tenantMenuScope,
+        ITenantDirectory tenantDirectory,
+        AccountUniquenessService accountUniqueness)
     {
         _eventBus = eventBus;
         _totpService = totpService;
         _tenantMenuScope = tenantMenuScope;
+        _tenantDirectory = tenantDirectory;
+        _accountUniqueness = accountUniqueness;
         _db = db;
         _passwordHasher = passwordHasher;
         _tokenService = tokenService;
@@ -104,6 +112,16 @@ public class AuthService
         {
             await _logService.WriteLoginAsync(account, null, ip, userAgent, false, "验证码错误或已过期", traceId);
             throw new BusinessException("验证码错误或已过期");
+        }
+
+        // 登录租户由账号+密码在中间件解析得到并写入 TenantContext；这里再校验租户存在、启用且未过期，
+        // 防止已停用/过期/已删除租户的账号在旧令牌或显式租户请求头下继续登录。
+        var loginTenantId = TenantContext.CurrentTenantId;
+        var tenant = await _tenantDirectory.GetTenantAsync(loginTenantId);
+        if (tenant is null || tenant.Status != 1 || (tenant.ExpireTime.HasValue && tenant.ExpireTime.Value <= DateTime.Now))
+        {
+            await _logService.WriteLoginAsync(account, null, ip, userAgent, false, "账号所属租户不可用", traceId);
+            throw new BusinessException("账号所属租户不存在、已停用或已过期", 403);
         }
 
         var user = await _db.Queryable<SysUser>()
@@ -340,6 +358,8 @@ public class AuthService
         }
 
         _passwordPolicy.ValidateOrThrow(request.NewPassword);
+        // 账号可跨租户重复，但“账号+密码”组合必须全租户唯一，改密前需排除自身后校验其他租户同名账号。
+        await _accountUniqueness.EnsureUniqueAsync(user.Account, request.NewPassword, user.TenantId, user.Id);
 
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
         user.PasswordChangedTime = DateTime.Now;
@@ -420,6 +440,7 @@ public class AuthService
             ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
         var watermarkText = watermarkConfigs
             .FirstOrDefault(x => x.ConfigKey == "system.watermark.text")?.ConfigValue;
+        var tenantInfo = await _tenantDirectory.GetTenantAsync(user.TenantId);
 
         return new UserProfileDto
         {
@@ -435,7 +456,9 @@ public class AuthService
             Roles = roles.Select(r => new RoleSimpleDto { Id = r.Id, Code = r.Code, Name = r.Name }).ToList(),
             Permissions = permissionArray.ToList(),
             WatermarkEnabled = watermarkEnabled,
-            WatermarkText = string.IsNullOrWhiteSpace(watermarkText) ? "LunarXanadu" : watermarkText
+            WatermarkText = string.IsNullOrWhiteSpace(watermarkText) ? "LunarXanadu" : watermarkText,
+            TenantId = user.TenantId,
+            TenantName = tenantInfo?.Name ?? string.Empty
         };
     }
 
@@ -542,12 +565,16 @@ public class AuthService
             CreatedAt = now
         }).ExecuteCommandAsync();
 
+        // 登录结果回填租户编号与名称，前端据此保存当前租户上下文（独立库刷新令牌需携带 X-Tenant-Id）。
+        var tenant = await _tenantDirectory.GetTenantAsync(user.TenantId);
         return new LoginResult
         {
             AccessToken = accessToken,
             RefreshToken = refreshToken,
             ExpiresIn = expiresInSeconds,
-            TokenType = "Bearer"
+            TokenType = "Bearer",
+            TenantId = user.TenantId,
+            TenantName = tenant?.Name ?? string.Empty
         };
     }
 

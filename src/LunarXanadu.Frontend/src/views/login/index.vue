@@ -1,6 +1,6 @@
 <!--
   登录页（login/index.vue）
-  业务定位：系统统一认证入口，支持账号密码（可选图形验证码与独立库租户 ID）、GitHub/Gitee 等 OAuth2 第三方登录、
+  业务定位：系统统一认证入口，支持账号密码（可选图形验证码）、GitHub/Gitee 等 OAuth2 第三方登录、
   微信 Mock 登录、LDAP/AD 域账号登录以及二维码扫码登录。
   交互流程：账号密码表单校验后调用 userStore.login，若返回密码过期则写入本地强制改密标记并按 redirect 站内回跳；
   第三方登录获取授权地址后整页跳转；扫码登录创建票据生成二维码并每 2 秒轮询确认状态，确认后写入令牌关闭弹窗并跳转。
@@ -36,7 +36,7 @@
         description="该账号已完成认证，但尚未分配任何可登录的页面菜单，请联系管理员分配角色后再登录。"
         data-testid="login-no-menu-alert"
       />
-      <!-- 账号密码登录表单：包含账号、密码、租户 ID 与按开关显示的图形验证码 -->
+      <!-- 账号密码登录表单：包含账号、密码与按开关显示的图形验证码；租户由后端按账号自动解析，无需用户选择 -->
       <a-form :model="form" :rules="rules" layout="vertical" @finish="onSubmit">
         <a-form-item :label="t('login.account')" name="account">
           <a-input
@@ -52,15 +52,6 @@
           <a-input-password v-model:value="form.password" size="large" :placeholder="t('login.passwordPlaceholder')">
             <template #prefix><LockOutlined /></template>
           </a-input-password>
-        </a-form-item>
-        <a-form-item :label="t('login.tenantIdLabel')" name="tenantId">
-          <a-input
-            v-model:value="form.tenantId"
-            size="large"
-            :placeholder="t('login.tenantIdPlaceholder')"
-            allow-clear
-            data-testid="login-tenant"
-          />
         </a-form-item>
         <!-- 图形验证码：后端开启时显示，点击验证码图片可重新获取 -->
         <a-form-item v-if="captcha.enabled" :label="t('login.captcha')" name="captchaCode">
@@ -146,11 +137,10 @@ const noMenuNotice = computed(() => route.query.reason === 'no-menu');
 // 账号密码登录提交中的按钮加载状态，防止重复提交。
 const loading = ref(false);
 
-// 账号密码登录表单：默认账号 admin 方便演示，tenantId 用于独立库多租户登录时指定租户。
+// 账号密码登录表单：默认账号 admin 方便演示；租户由后端根据账号自动解析，表单不再收集租户。
 const form = reactive({
   account: 'admin',
   password: '',
-  tenantId: '',
   captchaCode: '',
 });
 
@@ -213,8 +203,8 @@ async function onSubmit() {
       captchaId: captcha.enabled ? captcha.id : undefined,
       captchaCode: captcha.enabled ? form.captchaCode.trim() : undefined,
     };
-    // tenantId 为空时不传，走后端默认共享库；有值时按独立库租户登录。
-    const data = await userStore.login(payload, form.tenantId.trim() || undefined);
+    // 账号密码直接提交，后端按账号+密码自动匹配账号所属租户并在登录结果中返回 tenantId。
+    const data = await userStore.login(payload);
     // 后端标记密码已过期时写入本地标记，后续路由守卫/页面据此强制提示修改密码。
     if (data?.passwordExpired) {
       localStorage.setItem('lunarxanadu_force_password_change', '1');

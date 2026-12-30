@@ -2205,11 +2205,13 @@ Assert-True ($indepTenant.Status -eq 200 -and $indepTenant.Json.data -gt 0) "cre
 $indepTenantId = [long]$indepTenant.Json.data
 $initDb = Invoke-Api -Method POST -Path "/api/system/extensions/tenants/$indepTenantId/database/init" -Token $adminToken
 Assert-True ($initDb.Status -eq 200 -and $initDb.Json.data.initialized -eq $true -and $initDb.Json.data.databasePath -like "Data/tenants/*") "initialize independent tenant database" ("status=$($initDb.Status) content=$($initDb.Content)")
+# 独立库租户管理员初始密码按租户编号唯一生成，登录请求不带 X-Tenant-Id，由后端按账号+密码自动解析所属租户
+$indepAdminPassword = $initDb.Json.data.initialAdminPassword
 $tenantListAfterInit = Invoke-Api -Method GET -Path "/api/system/extensions/tenants?pageIndex=1&pageSize=50&keyword=smoke_indep" -Token $adminToken
 $indepRow = $tenantListAfterInit.Json.data.items | Where-Object { $_.id -eq $indepTenantId } | Select-Object -First 1
 Assert-True ($tenantListAfterInit.Status -eq 200 -and $indepRow.independentDatabase -eq $true) "tenant list shows independent database"
-$indepLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = "admin"; password = "Admin@123456" } -ExtraHeaders @{ "X-Tenant-Id" = [string]$indepTenantId }
-Assert-True ($indepLogin.Status -eq 200 -and $indepLogin.Json.data.accessToken) "login independent tenant database" ("status=$($indepLogin.Status) content=$($indepLogin.Content)")
+$indepLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = "admin"; password = $indepAdminPassword }
+Assert-True ($indepLogin.Status -eq 200 -and $indepLogin.Json.data.accessToken -and $indepLogin.Json.data.tenantId -eq $indepTenantId) "login independent tenant database by account password resolution" ("status=$($indepLogin.Status) content=$($indepLogin.Content)")
 $indepToken = $indepLogin.Json.data.accessToken
 $indepRefresh = $indepLogin.Json.data.refreshToken
 $indepProfile = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $indepToken

@@ -16,7 +16,7 @@ mobile/
 │  └─ request.js           # uni.request 统一封装（JWT、X-Tenant-Id、401 跳转）
 └─ pages/
    ├─ index/index.vue      # 工作台：统计概览、最近登录、快捷入口
-   ├─ login/index.vue      # 登录（支持租户 ID 以登录独立库租户）
+   ├─ login/index.vue      # 登录（账号所属租户由后端自动解析，无需用户选择租户）
    ├─ notices/index.vue    # 公告列表（搜索、下拉刷新）
    └─ profile/index.vue    # 个人中心（资料、权限数量、退出登录）
 ```
@@ -35,7 +35,7 @@ mobile/
 
 ## 接口对接
 
-- 登录：`POST /api/auth/login`（独立库租户携带请求头 `X-Tenant-Id`）
+- 登录：`POST /api/auth/login`（无需选择租户，后端按账号+密码自动解析所属租户并在结果中返回 `tenantId`；兼容显式 `X-Tenant-Id` 请求头）
 - 个人资料：`GET /api/auth/profile`
 - 工作台统计：`GET /api/dashboard/summary`
 - 公告列表：`GET /api/system/notices`

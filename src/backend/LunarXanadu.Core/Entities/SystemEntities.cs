@@ -69,11 +69,12 @@ public abstract class EntityBase : ITenantEntity
 /// 系统用户（sys_user）。平台登录主体，保存账号凭证、基本资料、启用状态、所属机构与超级管理员标记；账号唯一，登录失败累计达到阈值会临时锁定，登录成功或改密会清空失败计数并记录最后登录信息。
 /// </summary>
 [SugarTable("sys_user")]
-[SugarIndex("ux_sys_user_account", nameof(Account), OrderByType.Asc, true)]
+[SugarIndex("ux_sys_user_account", nameof(TenantId), OrderByType.Asc, nameof(Account), OrderByType.Asc, true)]
 public class SysUser : EntityBase
 {
     /// <summary>
-    /// 登录账号，数据库建有唯一索引 ux_sys_user_account，登录时按账号定位用户；创建后通常不修改，第三方自动注册账号由提供方与 openId 拼接并截断。
+    /// 登录账号，与所属租户 TenantId 组成唯一索引 ux_sys_user_account：同一租户内账号唯一，不同租户之间账号允许重复；
+    /// 登录时按账号跨租户候选用密码匹配唯一租户，创建后通常不修改。
     /// </summary>
     [SugarColumn(ColumnName = "account", Length = 64, IsNullable = false)]
     public string Account { get; set; } = string.Empty;

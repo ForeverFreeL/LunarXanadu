@@ -9,12 +9,10 @@ import http from './http';
 
 /**
  * 账号密码登录。
- * @param {object} data 登录表单（账号、密码、验证码等）
- * @param {string|number} [tenantId] 可选独立租户 ID；传入时通过 X-Tenant-Id 请求头指定登录租户
- * @returns {Promise<object>} 登录结果（包含 accessToken、refreshToken 等令牌信息）
+ * @param {object} data 登录表单（账号、密码、验证码等）；无需传租户，后端按账号自动解析所属租户
+ * @returns {Promise<object>} 登录结果（包含 accessToken、refreshToken、tenantId 等令牌与租户信息）
  */
-export const login = (data, tenantId) =>
-  http.post('/auth/login', data, tenantId ? { headers: { 'X-Tenant-Id': String(tenantId) } } : undefined);
+export const login = (data) => http.post('/auth/login', data);
 /**
  * 获取登录图形验证码（图片标识与 Base64 图片内容）。
  * @returns {Promise<object>} 验证码数据，供登录页渲染并回传校验

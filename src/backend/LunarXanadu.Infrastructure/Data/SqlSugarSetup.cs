@@ -52,7 +52,69 @@ public static class SqlSugarSetup
             baseConnectionString = ResolveSqlitePath(baseConnectionString, environment.ContentRootPath);
         }
 
-        var connectionString = ResolveTenantConnectionString(baseConnectionString, dbType, environment, configuration["TenantDatabase:RootPath"]);
+        var connectionString = ResolveTenantConnectionString(baseConnectionString, dbType, environment, configuration["TenantDatabase:RootPath"], TenantContext.CurrentTenantId);
+        return CreateClient(connectionString, dbType, environment.IsDevelopment(), logger);
+    }
+
+    /// <summary>
+    /// 解析指定数据库类型配置：读取 Database:DbType（默认 Sqlite），配置为无法识别的类型时抛出 InvalidOperationException。
+    /// 供按租户创建独立客户端的目录服务与请求级客户端创建共用同一解析口径。
+    /// </summary>
+    /// <param name="configuration">应用配置，读取 Database:DbType。</param>
+    /// <returns>解析后的 SqlSugar 数据库类型。</returns>
+    public static DbType ResolveDbType(IConfiguration configuration)
+    {
+        var dbTypeText = configuration["Database:DbType"] ?? "Sqlite";
+        if (!Enum.TryParse<DbType>(dbTypeText, ignoreCase: true, out var dbType))
+        {
+            throw new InvalidOperationException($"不支持的数据库类型：{dbTypeText}");
+        }
+        return dbType;
+    }
+
+    /// <summary>
+    /// 构造默认主库连接串：读取 ConnectionStrings:Default，缺失或空白时抛出 InvalidOperationException；
+    /// SQLite 下将相对 Data Source 解析到内容根目录并确保目录存在。
+    /// </summary>
+    /// <param name="configuration">应用配置，读取 ConnectionStrings:Default。</param>
+    /// <param name="dbType">已解析的数据库类型，用于判断是否需要规范化 SQLite 路径。</param>
+    /// <param name="environment">Web 托管环境，提供内容根目录。</param>
+    /// <returns>可直接用于创建 SqlSugar 客户端的默认主库连接串。</returns>
+    public static string ResolveMainConnectionString(IConfiguration configuration, DbType dbType, IWebHostEnvironment environment)
+    {
+        var baseConnectionString = configuration.GetConnectionString("Default");
+        if (string.IsNullOrWhiteSpace(baseConnectionString))
+        {
+            throw new InvalidOperationException("缺少连接字符串 ConnectionStrings:Default");
+        }
+        return dbType == DbType.Sqlite ? ResolveSqlitePath(baseConnectionString, environment.ContentRootPath) : baseConnectionString;
+    }
+
+    /// <summary>
+    /// 按指定租户创建独立的 SqlSugar 客户端：使用同一套数据库类型与主库连接配置解析规则，
+    /// 根据租户的 DbPath 判断是否切换到独立库连接串，并挂载相同的 AOP（自动填充 TenantId、全局租户查询过滤）。
+    /// 调用方负责在合适的 TenantContext 作用域内使用并释放客户端；本方法自身不修改全局 TenantContext。
+    /// </summary>
+    /// <param name="configuration">应用配置，读取数据库类型、默认连接串与租户库根目录。</param>
+    /// <param name="environment">Web 托管环境，提供内容根目录与开发环境判定。</param>
+    /// <param name="loggerFactory">日志工厂，用于创建 SqlSugar SQL 日志记录器。</param>
+    /// <param name="tenantId">目标租户主键；小于等于 1 时直接使用默认主库。</param>
+    /// <returns>绑定到目标租户数据库连接的 SqlSugar 客户端。</returns>
+    public static SqlSugarClient CreateClientForTenant(
+        IConfiguration configuration,
+        IWebHostEnvironment environment,
+        ILoggerFactory loggerFactory,
+        long tenantId)
+    {
+        var dbType = ResolveDbType(configuration);
+        var baseConnectionString = ResolveMainConnectionString(configuration, dbType, environment);
+        var connectionString = ResolveTenantConnectionString(
+            baseConnectionString,
+            dbType,
+            environment,
+            configuration["TenantDatabase:RootPath"],
+            tenantId);
+        var logger = loggerFactory.CreateLogger("SqlSugar");
         return CreateClient(connectionString, dbType, environment.IsDevelopment(), logger);
     }
 
@@ -110,7 +172,7 @@ public static class SqlSugarSetup
     }
 
     /// <summary>
-    /// 根据 TenantContext.CurrentTenantId 解析当前租户应使用的连接字符串。
+    /// 根据指定租户编号解析当前请求应使用的连接字符串。
     /// 租户 ID 小于等于 1（未设置租户或平台默认租户）时直接返回默认连接串；
     /// 否则使用默认库查询 sys_tenant 中未删除、已启用（Status=1）且 DbPath 非空的记录：
     /// 非 SQLite 库将 DbPath 视为该租户的完整连接字符串直接返回；
@@ -119,9 +181,13 @@ public static class SqlSugarSetup
     /// 租户不存在、已停用或未配置 DbPath 时回退默认连接串；
     /// 路径逃逸根目录或租户独立库文件不存在时抛出 InvalidOperationException。
     /// </summary>
-    private static string ResolveTenantConnectionString(string baseConnectionString, DbType dbType, IWebHostEnvironment environment, string? tenantRootPath)
+    /// <param name="baseConnectionString">已将 SQLite 相对路径解析为绝对路径的默认连接串。</param>
+    /// <param name="dbType">数据库类型，决定 DbPath 是文件路径还是完整连接串。</param>
+    /// <param name="environment">Web 托管环境，提供默认租户库根目录。</param>
+    /// <param name="tenantRootPath">配置的租户独立库根目录，为空时回退内容根目录。</param>
+    /// <param name="tenantId">需要解析连接串的租户主键。</param>
+    private static string ResolveTenantConnectionString(string baseConnectionString, DbType dbType, IWebHostEnvironment environment, string? tenantRootPath, long tenantId)
     {
-        var tenantId = TenantContext.CurrentTenantId;
         // 租户 0 表示未设置租户上下文，租户 1 视为平台默认租户，二者均使用默认连接串。
         if (tenantId <= 1)
         {

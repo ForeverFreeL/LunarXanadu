@@ -221,6 +221,8 @@ builder.Services.AddSingleton<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddSingleton<IObjectMapper, ObjectMapper>();
 builder.Services.AddSingleton<ISnowflakeIdGenerator>(_ => new SnowflakeIdGenerator(snowflakeSettings));
+// 租户目录：读取主库租户清单、跨库按账号检索用户并按租户创建 SqlSugar 客户端，登录解析与账号唯一性校验共用。
+builder.Services.AddSingleton<ITenantDirectory, TenantDirectory>();
 
 // 缓存提供者在启动时按 Cache:Provider 二选一：Redis 模式注册共享连接复用器（AbortOnConnectFail=false
 // 允许启动时 Redis 暂不可用而不直接崩溃），否则使用本地内存缓存。
@@ -254,6 +256,8 @@ builder.Services.AddSingleton<PasswordPolicyService>();
 builder.Services.AddScoped<CaptchaService>();
 builder.Services.AddScoped<LogService>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<LoginTenantResolver>();
+builder.Services.AddScoped<AccountUniquenessService>();
 builder.Services.AddScoped<TenantMenuScopeService>();
 builder.Services.AddScoped<LoginQrService>();
 builder.Services.AddScoped<LdapService>();
@@ -415,8 +419,12 @@ builder.Services
                     TenantContext.Set(tokenTenantId);
                 }
                 // 会话被登出、修改密码或强制下线后，立即拒绝其 Access Token。
+                // 使用独立 DI 作用域解析 OnlineSessionService，避免在请求作用域提前创建 ISqlSugarClient：
+                // 此时租户上下文仍是令牌 tid，而超级管理员可能随后通过 X-Tenant-Id 切换目标租户，
+                // 若提前固定请求级数据库连接，跨独立库租户的后续操作会错误连接主库。
                 var sid = context.Principal?.FindFirst("sid")?.Value;
-                var onlineSessionService = context.HttpContext.RequestServices.GetRequiredService<OnlineSessionService>();
+                using var sessionScope = context.HttpContext.RequestServices.CreateScope();
+                var onlineSessionService = sessionScope.ServiceProvider.GetRequiredService<OnlineSessionService>();
                 if (!await onlineSessionService.IsSessionActiveAsync(sid))
                 {
                     context.Fail("登录已失效，请重新登录");

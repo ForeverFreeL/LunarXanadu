@@ -104,8 +104,9 @@
       </a-form>
     </a-modal>
 
-    <!-- 套餐新增/编辑弹窗：授权菜单使用可勾选的多选树，选项来自菜单树转换后的 menuTreeData -->
-    <a-modal v-model:open="packageModal.open" :title="packageModal.id ? '编辑套餐' : '新增套餐'" :confirm-loading="packageModal.saving" destroy-on-close @ok="savePackage">
+    <!-- 套餐新增/编辑弹窗：宽度拉宽至 760 适配多选树展示；授权菜单使用可勾选的多选树，选项来自菜单树转换后的 menuTreeData，
+         已选菜单只展示前 6 项，其余折叠为“+N 项菜单”，避免菜单较多时弹窗被标签撑得过高 -->
+    <a-modal v-model:open="packageModal.open" :title="packageModal.id ? '编辑套餐' : '新增套餐'" :width="760" :confirm-loading="packageModal.saving" destroy-on-close @ok="savePackage">
       <a-form :model="packageForm" layout="vertical">
         <a-form-item label="套餐名称" required><a-input v-model:value="packageForm.name" data-testid="package-name" /></a-form-item>
         <a-form-item label="套餐编码" required><a-input v-model:value="packageForm.code" data-testid="package-code" /></a-form-item>
@@ -117,6 +118,8 @@
             multiple
             tree-checkable
             allow-clear
+            :max-tag-count="6"
+            :max-tag-placeholder="formatMenuTagPlaceholder"
             placeholder="选择套餐可访问的菜单"
             style="width: 100%"
           />
@@ -272,6 +275,10 @@ const packageModal = reactive({ open: false, saving: false, id: null });
 const packageForm = reactive({ name: '', code: '', description: '', menuIds: [], status: 1 });
 // 套餐授权菜单树选项数据，由后端菜单树递归转换得到
 const menuTreeData = ref([]);
+// 授权菜单多选树的折叠标签文案：超出 max-tag-count 的已选菜单汇总显示为“+N 项菜单”，避免弹窗被大量标签撑高
+function formatMenuTagPlaceholder(omittedValues) {
+  return `+${omittedValues.length} 项菜单`;
+}
 // 加载后端菜单树并转为 TreeSelect 结构；失败时置空避免弹窗报错
 async function loadMenuTree() {
   try { menuTreeData.value = toTreeOptions(await getMenuTree()); } catch { menuTreeData.value = []; }

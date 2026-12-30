@@ -3,7 +3,7 @@
  * 模块职责：当前登录用户状态仓库（Pinia），管理访问/刷新令牌、用户资料、权限码与动态菜单。
  * 主要功能：
  * - 初始化时从 localStorage 恢复令牌；
- * - 登录时规范化多租户 ID（仅大于 1 的独立库租户才持久化并附带 X-Tenant-Id），调用认证接口并保存令牌；
+ * - 登录时只提交账号密码，由后端解析账号所属租户，登录成功后把返回的 tenantId 写入本地供后续刷新令牌与租户上下文使用；
  * - 加载用户上下文时并行请求个人资料与菜单，记录权限码并标记动态路由已加载；
  * - 提供 hasPermission 权限判断（空权限码放行、超级管理员全放行）；
  * - 退出登录时调用后端注销并清理本地令牌、用户信息、权限、菜单与路由加载标记。
@@ -79,24 +79,25 @@ export const useUserStore = defineStore('user', {
     },
     /**
      * 执行账号密码登录。
-     * 多租户处理：仅当租户 ID 为大于 1 的整数时才视为独立库租户，会被规范化写入 TENANT_ID_KEY 并随登录请求发送；
-     * 默认平台租户（1 或空）不持久化租户键，避免影响默认租户登录与后续请求头。
+     * 多租户处理：登录表单不收集租户，后端按账号与密码自动解析账号所属租户并在响应中返回 tenantId；
+     * 前端将该 tenantId 写入 TENANT_ID_KEY，供后续刷新令牌请求与独立库租户上下文使用。
      * 登录成功后保存返回的访问/刷新令牌。
      * @param {object} form 登录表单（账号、密码、验证码等）
-     * @param {string|number} [tenantId] 用户输入的租户 ID
-     * @returns {Promise<object>} 后端登录响应数据
+     * @returns {Promise<object>} 后端登录响应数据（包含 accessToken、refreshToken、tenantId 等）
      */
-    async login(form, tenantId) {
-      const normalizedTenantId = tenantId && Number(tenantId) > 1 ? String(Number(tenantId)) : '';
-      if (normalizedTenantId) {
-        try {
-          localStorage.setItem(TENANT_ID_KEY, normalizedTenantId);
-        } catch {
-          // 忽略隐私模式下的 localStorage 写入异常。
-        }
-      }
-      const data = await authApi.login(form, normalizedTenantId || undefined);
+    async login(form) {
+      const data = await authApi.login(form);
       this.setTokens(data.accessToken, data.refreshToken);
+      try {
+        // 后端解析出的账号所属租户编号决定后续 X-Tenant-Id 请求头与独立库刷新路由，登录成功后立即持久化。
+        if (data?.tenantId) {
+          localStorage.setItem(TENANT_ID_KEY, String(data.tenantId));
+        } else {
+          localStorage.removeItem(TENANT_ID_KEY);
+        }
+      } catch {
+        // 忽略隐私模式下的 localStorage 写入异常，后端仍会从 JWT tid 识别普通用户租户。
+      }
       return data;
     },
     /**

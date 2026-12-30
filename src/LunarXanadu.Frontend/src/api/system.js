@@ -7,6 +7,15 @@
  */
 import http from './http';
 
+/**
+ * 构造超级管理员跨租户请求配置：传入租户 ID 时附加 X-Tenant-Id 请求头覆盖本地当前租户上下文，
+ * 未传入时返回空配置对象，沿用请求拦截器默认的当前登录租户。
+ * @param {string|number|undefined} tenantId 目标租户 ID
+ * @returns {object} axios 请求配置
+ */
+const tenantRequestConfig = (tenantId) =>
+  tenantId ? { headers: { 'X-Tenant-Id': String(tenantId) } } : {};
+
 // 用户管理：分页查询用户列表。
 export const getUsers = (params) => http.get('/system/users', { params });
 /**
@@ -17,8 +26,9 @@ export const getUser = (id) => http.get(`/system/users/${id}`);
 /**
  * 创建新用户。
  * @param {object} data 用户账号、姓名、机构与初始密码等
+ * @param {string|number} [tenantId] 超级管理员为其他租户创建账号时的目标租户 ID（作为 X-Tenant-Id 请求头）
  */
-export const createUser = (data) => http.post('/system/users', data);
+export const createUser = (data, tenantId) => http.post('/system/users', data, tenantRequestConfig(tenantId));
 /**
  * 更新指定用户资料。
  * @param {string|number} id 用户 ID
@@ -67,8 +77,9 @@ export const importUsers = (file) => {
 export const getRoles = (params) => http.get('/system/roles', { params });
 /**
  * 获取全部角色（不分页），供用户/角色分配下拉选择。
+ * @param {string|number} [tenantId] 超级管理员指定目标租户时附加 X-Tenant-Id，加载该租户的角色选项
  */
-export const getAllRoles = () => http.get('/system/roles/all');
+export const getAllRoles = (tenantId) => http.get('/system/roles/all', tenantRequestConfig(tenantId));
 /**
  * 查询单个角色详情。
  * @param {string|number} id 角色 ID
@@ -157,8 +168,8 @@ export const getMenuCodeRuleConfig = (tableName, fieldName) =>
  */
 export const generateMenuCode = (id, data) => http.post(`/system/menus/${id}/code-rule/generate`, data);
 
-// 机构管理：获取组织机构树。
-export const getOrgTree = () => http.get('/system/orgs/tree');
+// 机构管理：获取组织机构树；超级管理员可传 tenantId 加载指定租户的机构树。
+export const getOrgTree = (tenantId) => http.get('/system/orgs/tree', tenantRequestConfig(tenantId));
 /**
  * 查询单个机构详情。
  * @param {string|number} id 机构 ID
@@ -185,8 +196,9 @@ export const deleteOrg = (id) => http.delete(`/system/orgs/${id}`);
 export const getPositions = (params) => http.get('/system/positions', { params });
 /**
  * 获取全部职位（不分页），供用户任职下拉选择。
+ * @param {string|number} [tenantId] 超级管理员指定目标租户时附加 X-Tenant-Id，加载该租户的职位选项
  */
-export const getAllPositions = () => http.get('/system/positions/all');
+export const getAllPositions = (tenantId) => http.get('/system/positions/all', tenantRequestConfig(tenantId));
 /**
  * 查询单个职位详情。
  * @param {string|number} id 职位 ID

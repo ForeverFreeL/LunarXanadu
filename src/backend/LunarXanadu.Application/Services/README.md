@@ -5,7 +5,7 @@
 ```text
 Services/
 ├─ Framework/               本框架：通用权限管理框架核心能力
-│  ├─ Auth/                 认证、验证码、Token/权限/数据范围、OAuth/LDAP/微信、扫码登录、TOTP 与短信验证码
+│  ├─ Auth/                 认证、验证码、Token/权限/数据范围、OAuth/LDAP/微信、扫码登录、TOTP 与短信验证码、登录租户解析与账号密码全局唯一校验
 │  ├─ Identity/             用户、角色、菜单、机构、职位业务规则
 │  ├─ SystemManagement/ 配置、字典、公告、消息、文件存储、邮件、敏感词、IP 归属地
 │  ├─ Security/             国密 SM2/SM3/SM4 与 PII 脱敏

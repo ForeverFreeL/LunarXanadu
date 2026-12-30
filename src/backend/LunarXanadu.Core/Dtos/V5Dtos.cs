@@ -179,6 +179,15 @@ public class TenantDatabaseInitDto
     /// 中文结果提示，说明独立数据库已初始化及后续该租户登录将读写独立库文件。
     /// </summary>
     public string Message { get; set; } = string.Empty;
+    /// <summary>
+    /// 独立库初始化时创建的租户管理员登录账号：为保证全租户账号+密码组合唯一，账号按租户编号生成（admin_{租户Id}），
+    /// 避免多个独立库都使用 admin 导致不选租户登录时无法区分租户。
+    /// </summary>
+    public string InitialAdminAccount { get; set; } = string.Empty;
+    /// <summary>
+    /// 独立库初始化时创建的租户管理员初始登录密码，仅在初始化接口返回一次，登录后应尽快修改。
+    /// </summary>
+    public string InitialAdminPassword { get; set; } = string.Empty;
 }
 
 /// <summary>

@@ -115,7 +115,10 @@ http.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
   const tenantId = localStorage.getItem(TENANT_ID_KEY);
-  if (token && tenantId) {
+  // 调用方显式传入 X-Tenant-Id（如超级管理员在用户弹窗中为其他租户创建账号或加载该租户选项）时优先保留，
+  // 仅当未显式指定时才使用本地保存的当前账号租户，避免默认头覆盖调用方的临时租户覆盖。
+  const hasExplicitTenant = config.headers?.['X-Tenant-Id'] || config.headers?.['x-tenant-id'];
+  if (token && tenantId && !hasExplicitTenant) {
     config.headers['X-Tenant-Id'] = tenantId;
   }
   return config;

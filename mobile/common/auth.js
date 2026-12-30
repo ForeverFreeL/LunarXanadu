@@ -5,7 +5,7 @@
  * 1. 以 uni-app 同步本地存储（getStorageSync/setStorageSync/removeStorageSync）持久化：
  *    - 访问令牌（Access Token，用于请求头 Authorization: Bearer xxx）；
  *    - 刷新令牌（Refresh Token，由登录接口返回并保存，当前移动端请求封装尚未实现自动刷新）；
- *    - 租户 ID（独立库租户标识，用于请求头 X-Tenant-Id）；
+ *    - 租户 ID（后端按账号自动解析返回的租户标识，用于请求头 X-Tenant-Id）；
  *    - 当前登录用户资料（供首页/个人中心先展示缓存再请求最新数据）。
  * 2. 向页面与请求封装提供读写、清理、登录态判断等纯函数接口。
  *
@@ -53,8 +53,8 @@ export function getTenantId() {
  * 参数：
  * - accessToken：后端签发的访问令牌，总是覆盖写入；传空时写入空串（等效于无令牌）；
  * - refreshToken：刷新令牌，仅传入非空值时才写入，传空时保留旧值不被清除；
- * - tenantId：登录时使用的租户 ID，非空时转成字符串保存，为空时移除本地租户记录，
- *   避免上一次独立库租户登录的租户 ID 残留并影响后续请求头/页面展示。
+ * - tenantId：后端按账号自动解析返回的账号所属租户 ID，非空时转成字符串保存，为空时移除本地租户记录；
+ *   后续请求封装携带访问令牌时会把该值附加到 X-Tenant-Id 请求头，实现独立库租户数据路由。
  * 副作用：同步写入或移除本地存储，不触发任何请求。
  */
 export function setAuth(accessToken, refreshToken, tenantId) {

@@ -34,6 +34,15 @@ public static class DbInitializer
     public const string DefaultAdminPassword = "Admin@123456";
 
     /// <summary>
+    /// 生成独立库租户初始化管理员的专属初始密码：采用“Admin@{租户Id}123456”规则，
+    /// 保证同一账号 admin 在不同独立库租户之间密码组合唯一，满足不选租户登录时按账号+密码唯一解析租户的约束。
+    /// 该密码仅在租户独立库初始化接口中返回一次，登录后应立即修改。
+    /// </summary>
+    /// <param name="tenantId">独立库租户主键编号。</param>
+    /// <returns>该租户初始管理员明文密码。</returns>
+    public static string BuildInitialTenantAdminPassword(long tenantId) => $"Admin@{tenantId}123456";
+
+    /// <summary>
     /// 应用启动时的数据库初始化入口。创建独立 DI 作用域解析 ISqlSugarClient、IPasswordHasher、IConfiguration 与日志器：
     /// 1）根据 Database:UseMigrations（默认 true）选择执行全部未应用的内嵌 SQL 迁移，或回退为对全部实体表执行 CodeFirst 建表；
     /// 2）当 SysUser 表为空（首次初始化）时，在单个事务中调用 SeedAsync 写入基础种子，失败回滚并抛出异常；
@@ -547,7 +556,9 @@ public static class DbInitializer
                 await db.Ado.BeginTranAsync();
                 try
                 {
-                    await SeedAsync(db, passwordHasher);
+                    // 独立库租户管理员使用按租户编号派生的唯一初始密码，并只授予租户内超级管理员角色而非平台级超管标记，
+                    // 避免与默认租户 admin 形成相同“账号+密码”组合，也避免普通租户管理员获得跨租户平台权限。
+                    await SeedAsync(db, passwordHasher, BuildInitialTenantAdminPassword(tenantId), isSuperAdmin: false);
                     await db.Ado.CommitTranAsync();
                 }
                 catch
@@ -2140,10 +2151,12 @@ public static class DbInitializer
     /// 关联超管角色；写入用户状态/性别/菜单类型/数据范围四类字典及系统名称、系统版本 1.0.0、登录验证码开关三项系统配置。
     /// 仅在空库初始化时由调用方包裹在事务中执行；passwordHasher 为 null 或写库失败时异常向上抛出并由外层回滚。
     /// </summary>
-    private static async Task SeedAsync(ISqlSugarClient db, IPasswordHasher passwordHasher)
+    private static async Task SeedAsync(ISqlSugarClient db, IPasswordHasher passwordHasher, string? adminPassword = null, bool isSuperAdmin = true)
     {
         var now = DateTime.Now;
         var allMenuIds = new List<long>();
+        // 默认租户沿用公开约定初始密码与平台超级管理员标记；独立库租户传入专属初始密码且不标记平台超管。
+        var seedAdminPassword = string.IsNullOrWhiteSpace(adminPassword) ? DefaultAdminPassword : adminPassword;
 
         // 根机构作为管理员与后续业务数据的默认组织归属。
         var rootOrgId = await db.Insertable(new SysOrg
@@ -2258,13 +2271,13 @@ public static class DbInitializer
         var adminId = await db.Insertable(new SysUser
         {
             Account = DefaultAdminAccount,
-            PasswordHash = passwordHasher.Hash(DefaultAdminPassword),
+            PasswordHash = passwordHasher.Hash(seedAdminPassword),
             PasswordChangedTime = now,
             Name = "超级管理员",
             Gender = 0,
             Status = 1,
             OrgId = rootOrgId,
-            IsSuperAdmin = true,
+            IsSuperAdmin = isSuperAdmin,
             Remark = "系统初始化管理员，请尽快修改默认密码",
             CreateBy = "system",
             CreateTime = now

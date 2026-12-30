@@ -6,7 +6,7 @@
  * 2. 统一拼接 config.js 提供的 API_BASE_URL，默认 JSON 请求头与 20 秒超时。
  * 3. 登录态透传（由 options.auth 控制，默认开启）：
  *    - 本地存在访问令牌时附加 `Authorization: Bearer <token>`；
- *    - 同时存在访问令牌与租户 ID 时附加 `X-Tenant-Id`，供后端定位独立库租户；
+ *    - 同时存在访问令牌与租户 ID 时附加 `X-Tenant-Id`，供后端定位账号所属租户（含独立库租户）；
  *    - 登录等匿名接口可显式传 auth: false 跳过令牌与租户头，避免旧令牌干扰。
  * 4. 响应约定：后端统一返回 ApiResult 结构 `{ code, message, data }`。
  *    - HTTP 2xx 且 body 含 code 字段时，code === 200 直接 resolve(body.data)；

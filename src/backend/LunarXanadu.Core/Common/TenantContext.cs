@@ -37,4 +37,31 @@ public static class TenantContext
     /// 通常由租户中间件在请求处理完成后的 finally 块调用，确保异常路径也能释放上下文。
     /// </summary>
     public static void Reset() => Current.Value = null;
+
+    /// <summary>
+    /// 创建临时租户上下文作用域：进入时把当前异步调用链切换到指定租户，释放时恢复进入前的租户。
+    /// 供超级管理员跨租户创建/维护账号等需要临时切换租户过滤与写入归属的场景使用，必须配合 using 保证异常时也能恢复。
+    /// </summary>
+    /// <param name="tenantId">临时生效的目标租户主键。</param>
+    /// <returns>释放时恢复原租户上下文的可释放对象。</returns>
+    public static IDisposable BeginScope(long tenantId) => new Scope(tenantId);
+
+    /// <summary>
+    /// 临时租户作用域实现：只保存进入前的租户值，Dispose 时写回，不持有数据库或其他资源。
+    /// </summary>
+    private sealed class Scope : IDisposable
+    {
+        /// <summary>进入作用域之前的租户主键，用于释放时恢复原上下文。</summary>
+        private readonly long _previous;
+
+        /// <summary>进入作用域时保存原租户并切换到目标租户。</summary>
+        public Scope(long tenantId)
+        {
+            _previous = CurrentTenantId;
+            Set(tenantId);
+        }
+
+        /// <summary>恢复到进入作用域前的租户上下文；重复释放会把上下文写回进入前的值。</summary>
+        public void Dispose() => Set(_previous);
+    }
 }

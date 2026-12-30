@@ -76,6 +76,10 @@ public class UserDto
     /// 是否超级管理员：true 时跳过角色与数据权限限制并拥有全部权限；系统保护超级管理员账号不可被删除、禁用或由普通接口创建。
     /// </summary>
     public bool IsSuperAdmin { get; set; }
+    /// <summary>用户所属租户主键编号（SysUser.TenantId），用于用户列表与编辑表单展示。</summary>
+    public long TenantId { get; set; }
+    /// <summary>用户所属租户显示名称，由服务层按租户目录回填，仅用于展示与编辑回显。</summary>
+    public string? TenantName { get; set; }
     /// <summary>
     /// 用户备注说明，最长 512 个字符，可为空。
     /// </summary>
@@ -186,6 +190,12 @@ public class CreateUserRequest
     public long? OrgId { get; set; }
 
     /// <summary>
+    /// 创建账号的目标租户主键：仅超级管理员可手动指定并生效，普通管理员提交该字段会被忽略并强制使用当前登录账号所属租户；
+    /// 超级管理员指定其他租户时需通过 X-Tenant-Id 请求头切换到目标租户，后端会校验二者一致，避免跨库写入错误租户。
+    /// </summary>
+    public long? TenantId { get; set; }
+
+    /// <summary>
     /// 备注说明，可选，最长 512 个字符。
     /// </summary>
     [StringLength(512, ErrorMessage = "备注长度不能超过 512")]
@@ -243,6 +253,12 @@ public class UpdateUserRequest
     /// 所属机构主键，可选；变更时同样校验机构存在及当前操作人的机构数据权限。
     /// </summary>
     public long? OrgId { get; set; }
+
+    /// <summary>
+    /// 修改用户归属租户：仅超级管理员可修改变更并生效，普通管理员提交该字段会被忽略；当前仅支持共享主库租户之间迁移，
+    /// 目标租户使用独立数据库或用户当前位于独立库时服务端会拒绝并提示在目标租户下新建账号。
+    /// </summary>
+    public long? TenantId { get; set; }
 
     /// <summary>
     /// 备注说明，可选，最长 512 个字符。

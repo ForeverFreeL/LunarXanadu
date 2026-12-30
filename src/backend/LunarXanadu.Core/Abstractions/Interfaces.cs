@@ -4,8 +4,70 @@
 //           业务层通过接口读取登录态并完成认证流程，具体实现位于基础设施安全层。
 // ------------------------------------------------------------
 using LunarXanadu.Core.Entities;
+using SqlSugar;
 
 namespace LunarXanadu.Core.Abstractions;
+
+/// <summary>
+/// 租户基础信息快照：用于账号登录时跨租户解析、用户创建时选择目标租户及超级管理员租户切换等场景。
+/// 包含租户主键、名称、编码、是否独立库、启停状态与到期时间。
+/// </summary>
+/// <param name="Id">租户主键编号（平台默认租户固定为 1）。</param>
+/// <param name="Name">租户显示名称。</param>
+/// <param name="Code">租户业务编码。</param>
+/// <param name="IndependentDatabase">是否启用独立数据库文件。</param>
+/// <param name="Status">租户启用状态：1 启用，其他值停用。</param>
+/// <param name="ExpireTime">租户到期时间，为空表示长期有效。</param>
+public sealed record TenantDescriptor(
+    long Id,
+    string Name,
+    string Code,
+    bool IndependentDatabase,
+    int Status,
+    DateTime? ExpireTime);
+
+/// <summary>
+/// 跨租户按账号检索命中的用户候选：记录候选账号所属租户以及带密码哈希的用户实体，
+/// 供登录时按密码唯一匹配租户与创建/改密时校验账号+密码组合全局唯一使用。
+/// </summary>
+/// <param name="Tenant">候选账号所属租户信息。</param>
+/// <param name="User">候选账号实体，包含账号、密码哈希与用户主键。</param>
+public sealed record TenantAccountCandidate(
+    TenantDescriptor Tenant,
+    SysUser User);
+
+/// <summary>
+/// 租户目录与跨库访问抽象：负责读取主库中的租户清单、跨共享库与独立库按账号检索用户，
+/// 以及为指定租户创建对应的 SqlSugar 客户端，屏蔽独立库连接串解析细节。
+/// </summary>
+public interface ITenantDirectory
+{
+    /// <summary>
+    /// 读取平台默认租户与主库 sys_tenant 中全部未删除租户（包含停用与已过期租户），按编号升序返回。
+    /// 默认租户固定为 1，始终包含在结果中。
+    /// </summary>
+    Task<List<TenantDescriptor>> GetAllTenantsAsync();
+
+    /// <summary>
+    /// 按租户主键查询单个未删除租户信息，不存在时返回 null；平台默认租户 1 返回内置默认描述。
+    /// </summary>
+    /// <param name="tenantId">租户主键编号。</param>
+    Task<TenantDescriptor?> GetTenantAsync(long tenantId);
+
+    /// <summary>
+    /// 跨平台默认租户、共享库租户与各独立库租户按登录账号检索未删除用户，返回候选列表；
+    /// 独立库文件缺失或无法打开时记录日志并跳过该租户，不中断其他租户检索。
+    /// </summary>
+    /// <param name="account">登录账号（调用方已去除首尾空白）。</param>
+    Task<List<TenantAccountCandidate>> FindAccountsAsync(string account);
+
+    /// <summary>
+    /// 为指定租户创建对应数据库连接的 SqlSugar 客户端（共享库或独立库），调用方负责释放，
+    /// 并在需要时通过 TenantContext.BeginScope 切换到目标租户后使用。
+    /// </summary>
+    /// <param name="tenantId">目标租户主键编号。</param>
+    Task<ISqlSugarClient> CreateClientAsync(long tenantId);
+}
 
 /// <summary>
 /// 当前请求的登录用户信息抽象。

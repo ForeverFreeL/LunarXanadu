@@ -9,6 +9,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Application.Common;
+using LunarXanadu.Application.Services.Framework.Auth;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -49,10 +50,15 @@ public class UserService
     private readonly ILogger<UserService> _logger;
     /// <summary>安全配置，其中 Masking.Enabled 控制列表查询与导出时是否对手机号、邮箱进行脱敏展示。</summary>
     private readonly SecuritySettings _securitySettings;
+    /// <summary>租户目录：查询租户名称/状态，并校验超级管理员修改用户所属租户时目标租户是否可用。</summary>
+    private readonly ITenantDirectory _tenantDirectory;
+    /// <summary>账号密码组合全局唯一校验服务：新增用户与重置密码前防止同账号跨租户使用相同密码。</summary>
+    private readonly AccountUniquenessService _accountUniqueness;
 
     /// <summary>
     /// 构造函数：由依赖注入容器装配数据库客户端、密码哈希与策略、权限缓存服务、数据范围服务、
-    /// 当前登录用户、Excel 导入导出服务、日志记录器及安全配置，全部保存为只读字段供各业务方法复用。
+    /// 当前登录用户、Excel 导入导出服务、日志记录器、安全配置、租户目录及账号唯一性校验服务，
+    /// 全部保存为只读字段供各业务方法复用。
     /// </summary>
     public UserService(
         ISqlSugarClient db,
@@ -63,7 +69,9 @@ public class UserService
         ICurrentUser currentUser,
         ExcelService excelService,
         ILogger<UserService> logger,
-        SecuritySettings securitySettings)
+        SecuritySettings securitySettings,
+        ITenantDirectory tenantDirectory,
+        AccountUniquenessService accountUniqueness)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -74,6 +82,8 @@ public class UserService
         _excelService = excelService;
         _logger = logger;
         _securitySettings = securitySettings;
+        _tenantDirectory = tenantDirectory;
+        _accountUniqueness = accountUniqueness;
     }
 
     /// <summary>
@@ -142,6 +152,7 @@ public class UserService
         var userRoles = await LoadUserRolesAsync(userIds);
         var userPositions = await LoadUserPositionsAsync(userIds);
         var orgNames = await LoadOrgNamesAsync(users.Where(x => x.OrgId.HasValue).Select(x => x.OrgId!.Value).ToList());
+        var tenantNames = (await _tenantDirectory.GetAllTenantsAsync()).ToDictionary(x => x.Id, x => x.Name);
 
         var items = users.Select(u =>
         {
@@ -149,7 +160,8 @@ public class UserService
                 u,
                 u.OrgId.HasValue && orgNames.TryGetValue(u.OrgId.Value, out var orgName) ? orgName : null,
                 userRoles.TryGetValue(u.Id, out var roles) ? roles : [],
-                userPositions.TryGetValue(u.Id, out var positions) ? positions : []);
+                userPositions.TryGetValue(u.Id, out var positions) ? positions : [],
+                tenantNames.TryGetValue(u.TenantId, out var tenantName) ? tenantName : null);
             // 列表展示受安全脱敏开关控制，详情与导出另有各自策略
             if (_securitySettings.Masking.Enabled)
             {
@@ -188,7 +200,8 @@ public class UserService
             orgName = org?.Name;
         }
 
-        return ToDto(user, orgName, roles, positions);
+        var tenantInfo = await _tenantDirectory.GetTenantAsync(user.TenantId);
+        return ToDto(user, orgName, roles, positions, tenantInfo?.Name);
     }
 
     /// <summary>
@@ -201,8 +214,23 @@ public class UserService
     /// </summary>
     public async Task<long> CreateAsync(CreateUserRequest request, string currentAccount)
     {
+        // 租户归属规则：普通管理员创建账号只能归属当前登录账号租户（忽略请求体中的 TenantId）；
+        // 超级管理员可手动选择租户，但请求已通过 X-Tenant-Id 切换到目标租户上下文，请求体 TenantId 只用于一致性校验。
+        var tenantId = TenantContext.CurrentTenantId;
+        if (_currentUser.IsSuperAdmin && request.TenantId is > 0 && request.TenantId.Value != tenantId)
+        {
+            throw new BusinessException("当前请求租户与目标租户不一致，请先切换到目标租户后再创建账号");
+        }
+
+        // 校验目标租户存在、启用且未过期，防止向已停用或已删除租户的数据库写入账号。
+        var tenant = await _tenantDirectory.GetTenantAsync(tenantId);
+        if (tenant is null || tenant.Status != 1 || (tenant.ExpireTime.HasValue && tenant.ExpireTime.Value <= DateTime.Now))
+        {
+            throw new BusinessException("目标租户不存在、已停用或已过期");
+        }
+
         var account = request.Account.Trim();
-        // 账号全局唯一：已软删除账号仍占用数据库唯一索引，因此这里不加 IsDeleted 过滤
+        // 账号在同一租户内唯一（包含已软删除账号，与 (tenant_id, account) 唯一索引口径一致）；跨租户允许重复。
         var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Account == account);
         if (exists)
         {
@@ -210,6 +238,8 @@ public class UserService
         }
 
         _passwordPolicy.ValidateOrThrow(request.Password);
+        // 账号可跨租户重名，但“账号+密码”组合必须在全租户范围内唯一，否则登录时无法通过账号密码唯一确定租户。
+        await _accountUniqueness.EnsureUniqueAsync(account, request.Password);
         await ValidateOrgAsync(request.OrgId);
         await EnsureOrgAccessAsync(request.OrgId);
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
@@ -217,6 +247,7 @@ public class UserService
 
         var user = new SysUser
         {
+            TenantId = tenantId,
             Account = account,
             PasswordHash = _passwordHasher.Hash(request.Password),
             PasswordChangedTime = DateTime.Now,
@@ -267,6 +298,73 @@ public class UserService
         if (request.Status != 1 && id == currentUserId)
         {
             throw new BusinessException("不能禁用当前登录用户");
+        }
+
+        // 仅超级管理员可通过请求体 TenantId 修改用户所属租户；普通管理员提交的 TenantId 一律忽略，保持原租户不变。
+        var targetTenantId = user.TenantId;
+        if (_currentUser.IsSuperAdmin && request.TenantId is > 0 && request.TenantId.Value != user.TenantId)
+        {
+            targetTenantId = request.TenantId.Value;
+            var targetTenant = await _tenantDirectory.GetTenantAsync(targetTenantId);
+            if (targetTenant is null || targetTenant.Status != 1 || (targetTenant.ExpireTime.HasValue && targetTenant.ExpireTime.Value <= DateTime.Now))
+            {
+                throw new BusinessException("目标租户不存在、已停用或已过期");
+            }
+            var sourceTenant = await _tenantDirectory.GetTenantAsync(user.TenantId);
+            // 跨独立库迁移用户会涉及用户主键、角色职位关联、第三方绑定与在线会话的跨库搬迁，当前明确拒绝并提示在目标租户新建账号；
+            // 仅在源租户与目标租户都使用共享主库时允许直接调整 sys_user.tenant_id。
+            if (targetTenant.IndependentDatabase || sourceTenant?.IndependentDatabase == true)
+            {
+                throw new BusinessException("独立库租户之间暂不支持直接迁移用户，请在目标租户下新建账号");
+            }
+        }
+        var movingTenant = targetTenantId != user.TenantId;
+
+        if (movingTenant)
+        {
+            List<long> targetRoleIds;
+            List<long> targetPositionIds;
+            // 仅在目标租户作用域内完成机构/角色/职位校验，离开作用域后恢复源租户，保证主表更新仍按源租户上下文执行。
+            using (TenantContext.BeginScope(targetTenantId))
+            {
+                await ValidateOrgAsync(request.OrgId);
+                await EnsureOrgAccessAsync(request.OrgId);
+                // 目标租户内账号同样要求唯一（与 (tenant_id, account) 唯一索引口径一致），重复时提前拦截给出明确业务提示。
+                if (await _db.Queryable<SysUser>().AnyAsync(x => x.Account == user.Account && x.Id != user.Id))
+                {
+                    throw new BusinessException("目标租户已存在相同账号，无法迁移", 409);
+                }
+                targetRoleIds = await NormalizeRoleIdsAsync(request.RoleIds);
+                targetPositionIds = await NormalizePositionIdsAsync(request.PositionIds);
+            }
+            user.Name = request.Name.Trim();
+            user.Email = TrimToNull(request.Email);
+            user.Phone = TrimToNull(request.Phone);
+            user.Gender = request.Gender;
+            user.Status = request.Status;
+            user.OrgId = request.OrgId;
+            user.Remark = TrimToNull(request.Remark);
+            user.UpdateBy = currentAccount;
+            user.UpdateTime = DateTime.Now;
+
+            await _db.ExecuteInTransactionAsync(async () =>
+            {
+                // 先按源租户上下文更新普通字段，再显式改写 tenant_id 完成归属迁移（AOP 会把实体 TenantId 维持为源租户，故用参数化 SQL 单独更新）。
+                await _db.Updateable(user).ExecuteCommandAsync();
+                await _db.Ado.ExecuteCommandAsync(
+                    "UPDATE sys_user SET tenant_id = @tenantId WHERE id = @id",
+                    new { tenantId = targetTenantId, id = user.Id });
+                // 角色与职位关联按目标租户上下文重建，并吊销刷新令牌强制用户用原密码重新登录到新租户。
+                using (TenantContext.BeginScope(targetTenantId))
+                {
+                    await ReplaceUserRolesAsync(user.Id, targetRoleIds);
+                    await ReplaceUserPositionsAsync(user.Id, targetPositionIds);
+                }
+                await RevokeUserTokensAsync(user.Id);
+            });
+
+            await _permissionService.InvalidateUserAsync(id);
+            return;
         }
 
         await ValidateOrgAsync(request.OrgId);
@@ -352,6 +450,8 @@ public class UserService
         var user = await GetEntityAsync(id);
         await EnsureUserAccessAsync(user);
         _passwordPolicy.ValidateOrThrow(request.NewPassword);
+        // 重置密码后同样要保证“账号+密码”组合全租户唯一，排除当前用户自身后检查其他租户同名账号。
+        await _accountUniqueness.EnsureUniqueAsync(user.Account, request.NewPassword, user.TenantId, user.Id);
 
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
         user.PasswordChangedTime = DateTime.Now;
@@ -1103,7 +1203,8 @@ public class UserService
         SysUser user,
         string? orgName,
         List<RoleSimpleDto> roles,
-        List<PositionSimpleDto> positions) => new()
+        List<PositionSimpleDto> positions,
+        string? tenantName = null) => new()
     {
         Id = user.Id,
         Account = user.Account,
@@ -1116,6 +1217,8 @@ public class UserService
         OrgId = user.OrgId,
         OrgName = orgName,
         IsSuperAdmin = user.IsSuperAdmin,
+        TenantId = user.TenantId,
+        TenantName = tenantName,
         Remark = user.Remark,
         LastLoginTime = user.LastLoginTime,
         LastLoginIp = user.LastLoginIp,

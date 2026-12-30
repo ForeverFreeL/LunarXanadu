@@ -39,7 +39,7 @@
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/captcha` | 匿名（限流） | 获取图形验证码开关、captchaId、SVG 图片 |
-| POST | `/login` | 匿名（限流） | 账号密码登录，验证码开启时需携带 captchaId/captchaCode |
+| POST | `/login` | 匿名（限流） | 账号密码登录，验证码开启时需携带 captchaId/captchaCode；无需传租户，后端按账号+密码跨租户解析所属租户，响应返回 `tenantId`/`tenantName` |
 | POST | `/refresh` | 匿名 | 使用 Refresh Token 刷新 |
 | POST | `/heartbeat` | 登录 | 在线心跳：JWT 会话校验通过后节流刷新 `LastActiveTime`（供前端布局每分钟调用，用于区分当前在线与离线） |
 | POST | `/logout` | 登录 | 退出登录，撤销当前用户全部 Refresh Token 与在线会话（Access Token 立即失效） |
@@ -60,6 +60,8 @@
 
 说明：
 
+- 登录请求无需传租户：账号本身已绑定租户，后端在共享主库与各独立库中按账号查找候选并校验密码定位唯一租户；同一账号可跨租户重名，但账号+密码组合必须全租户唯一，命中多个租户时返回 409 业务错误。
+- 显式 `X-Tenant-Id` 请求头仅作兼容与独立库刷新令牌/验证码等匿名白名单接口使用；普通已登录用户携带该头会被忽略，仅平台超级管理员可用其切换租户上下文。
 - 登录失败次数达到 `Security:Login:MaxFailedAttempts`（默认 5 次）后锁定账号 `LockoutMinutes`（默认 15 分钟），返回 HTTP 423。
 - 登录接口按 IP 固定窗口限流（默认 20 次 / 60 秒，可通过 `Security:RateLimit` 配置），超限返回 HTTP 429。
 - 密码策略通过 `Security:Password` 配置，默认 8-64 位且包含大小写字母、数字和特殊字符。
@@ -72,7 +74,10 @@
   "accessToken": "...",
   "refreshToken": "...",
   "expiresIn": 7200,
-  "tokenType": "Bearer"
+  "tokenType": "Bearer",
+  "tenantId": 1,
+  "tenantName": "平台默认租户",
+  "passwordExpired": false
 }
 ```
 
@@ -434,7 +439,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET/POST/PUT/DELETE | `/tenants` | `system:tenant:list/manage` | 租户分页、新增、编辑、删除 |
+| GET/POST/PUT/DELETE | `/tenants` | `system:tenant:list/manage` | 租户分页、新增、编辑、删除；新增租户默认使用共享库，创建账号时普通管理员自动归属当前租户，仅超级管理员可在用户弹窗选择目标租户 |
 | GET/POST/PUT/DELETE | `/packages` | `system:tenant:list/manage` | 租户套餐列表、新增、编辑、删除（被租户使用不可删） |
 | GET | `/plugins` | `system:plugin:list` | 内置插件自动注册与列表查询 |
 | POST | `/plugins/{id}/toggle` | `system:plugin:update` | 启用/禁用插件 |
@@ -588,7 +593,7 @@
 | POST | `/api/system/extensions/tenants/{id}/database/init` | `system:tenant:manage` | 初始化租户独立 SQLite 数据库（迁移 + 完整种子），写入 `sys_tenant.db_path` 并切换为独立库模式 |
 | DELETE | `/api/system/extensions/tenants/{id}/database` | `system:tenant:manage` | 关闭独立库配置（数据文件保留） |
 
-独立库租户登录、刷新 Token、验证码等匿名请求通过 `X-Tenant-Id` 请求头指定租户 ID；登录后 JWT `tid` 声明为租户 ID，后续请求由 `SqlSugarSetup` 按租户路由到独立数据库。默认 `TenantDatabase:RootPath` 为空时独立库文件位于内容根目录 `Data/tenants/`。
+账号密码登录 `/api/auth/login` 无需选择租户：后端按账号跨共享库与独立库检索候选并匹配密码，唯一确定所属租户后写入 `TenantContext` 并签发含 `tid` 的 JWT，登录响应返回 `tenantId`/`tenantName`；兼容显式 `X-Tenant-Id` 请求头。独立库刷新 Token、验证码等匿名请求仍可携带 `X-Tenant-Id`（前端使用登录返回的 `tenantId`）；登录后 JWT `tid` 声明为租户 ID，后续请求由 `SqlSugarSetup` 按租户路由到独立数据库。用户创建/编辑时 `tenantId` 仅超级管理员可手动指定（创建其他租户账号通过 `X-Tenant-Id` 请求头路由，编辑仅支持共享库租户间迁移），普通管理员账号强制归属当前租户；独立库初始化接口额外返回 `initialAdminAccount` 与 `initialAdminPassword`。默认 `TenantDatabase:RootPath` 为空时独立库文件位于内容根目录 `Data/tenants/`。
 
 ## 41. 领域事件分表状态
 
