@@ -198,14 +198,7 @@ public class MessageService
 
         foreach (var message in messages)
         {
-            await _notifier.NotifyMessageCreatedAsync(message.ReceiverId, new MessageCreatedEvent
-            {
-                Title = message.Title,
-                Content = message.Content,
-                Type = message.Type,
-                SenderName = message.SenderName,
-                CreateTime = message.CreateTime
-            });
+            await NotifyMessageCreatedAsync(message);
         }
 
         await _eventBus.PublishAsync(new MessageSentEvent
@@ -218,6 +211,73 @@ public class MessageService
 
         return messages.Count;
     }
+
+    /// <summary>
+    /// 重新发送历史消息（MessageService.ResendAsync）：
+    /// 校验消息归属当前用户且原接收用户仍为启用状态，复制原消息内容与类型生成一条新的未读消息，
+    /// 记录来源为 resend（SourceId 指向原消息），并重新推送实时通知与消息发送领域事件。
+    /// </summary>
+    public async Task<MessageDto> ResendAsync(long id, long userId, string currentAccount, string currentName)
+    {
+        // 仅允许操作当前登录用户名下的历史消息，避免越权重发他人消息
+        var original = await FindOwnMessageAsync(id, userId);
+
+        // 重新发送前确认原接收用户未被删除或禁用，避免产生无法消费的消息
+        var receiverValid = await _db.Queryable<SysUser>()
+            .AnyAsync(x => x.Id == original.ReceiverId && !x.IsDeleted && x.Status == 1);
+        if (!receiverValid)
+        {
+            throw new BusinessException("原接收用户不存在或已被禁用，无法重新发送");
+        }
+
+        // 重新校验敏感词，防止原消息内容命中后来新增的敏感词规则
+        await _sensitiveWordService.EnsureCleanAsync(original.Title, original.Content);
+
+        var now = DateTime.Now;
+        var senderName = string.IsNullOrWhiteSpace(currentName) ? currentAccount : currentName.Trim();
+        var copy = new SysMessage
+        {
+            Title = original.Title,
+            Content = original.Content,
+            Type = original.Type,
+            SenderId = userId,
+            SenderName = senderName,
+            ReceiverId = original.ReceiverId,
+            IsRead = false,
+            ReadTime = null,
+            SourceType = "resend",
+            SourceId = original.Id,
+            CreateBy = currentAccount,
+            CreateTime = now
+        };
+        copy.Id = await _db.Insertable(copy).ExecuteReturnBigIdentityAsync();
+
+        // 会产生新的未读消息，需要同步推送实时通知并记录发送领域事件
+        await NotifyMessageCreatedAsync(copy);
+        await _eventBus.PublishAsync(new MessageSentEvent
+        {
+            Title = copy.Title,
+            ReceiverCount = 1,
+            SenderId = userId,
+            SentTime = now
+        });
+
+        return ToDto(copy);
+    }
+
+    /// <summary>
+    /// 推送单条消息创建通知（MessageService.NotifyMessageCreatedAsync）：
+    /// 统一封装发送与重新发送场景的实时事件字段，避免两处通知逻辑不一致。
+    /// </summary>
+    private Task NotifyMessageCreatedAsync(SysMessage message)
+        => _notifier.NotifyMessageCreatedAsync(message.ReceiverId, new MessageCreatedEvent
+        {
+            Title = message.Title,
+            Content = message.Content,
+            Type = message.Type,
+            SenderName = message.SenderName,
+            CreateTime = message.CreateTime
+        });
 
     /// <summary>
     /// 查找 Own 消息（MessageService.FindOwnMessageAsync）

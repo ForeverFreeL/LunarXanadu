@@ -257,6 +257,7 @@
 | DELETE | `/{id}` | 登录 | 删除我的消息（仅本人消息） |
 | GET | `/receivers` | `system:message:send` | 查询可接收消息的启用用户（最多 50 条，支持 `keyword`） |
 | POST | `/send` | `system:message:send` | 发送定向站内消息，接收用户最多 200 个，逐个推送 `MessageCreated` 事件 |
+| POST | `/{id}/resend` | `system:message:send` | 重新发送本人历史消息：复制原消息内容与类型生成新的未读消息（`sourceType=resend`、`sourceId=原消息ID`），校验原接收用户启用状态与敏感词，并重新推送 `MessageCreated` 与 `MessageSentEvent`；前端点击需经二次确认 |
 
 ## 16. 在线用户 `/api/system/online`
 

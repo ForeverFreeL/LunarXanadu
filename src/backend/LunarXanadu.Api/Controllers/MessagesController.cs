@@ -93,4 +93,20 @@ public class MessagesController : ControllerBase
             _currentUser.Name);
         return ApiResult<int>.Ok(count, "发送成功");
     }
+
+    /// <summary>
+    /// 重新发送历史消息（MessagesController.Resend）：按消息 ID 复制原消息并重新发送给原接收用户，生成一条新的未读消息。
+    /// 需要发送消息权限，且仅可操作当前登录用户名下的历史消息。
+    /// </summary>
+    [HttpPost("{id:long}/resend")]
+    [Permission(PermissionCodes.Message.Send)]
+    [OperationLog("消息中心", "重新发送站内消息")]
+    public async Task<ApiResult<MessageDto>> Resend(long id)
+        => ApiResult<MessageDto>.Ok(
+            await _messageService.ResendAsync(
+                id,
+                _currentUser.RequireUserId(),
+                _currentUser.Account,
+                _currentUser.Name),
+            "重新发送成功");
 }

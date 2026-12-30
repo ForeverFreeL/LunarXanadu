@@ -59,7 +59,7 @@
         :data-source="rows"
         :loading="loading"
         :pagination="pagination"
-        :scroll="{ x: 1150 }"
+        :scroll="{ x: 1250 }"
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record }">
@@ -89,6 +89,15 @@
             <div class="table-actions">
               <a-button v-if="!record.isRead" type="link" size="small" @click="handleRead(record)">
                 标记已读
+              </a-button>
+              <a-button
+                v-if="can('system:message:send')"
+                type="link"
+                size="small"
+                data-testid="message-resend"
+                @click="handleResend(record)"
+              >
+                重新发送
               </a-button>
               <a-button type="link" size="small" danger @click="handleDelete(record)">删除</a-button>
             </div>
@@ -157,6 +166,7 @@ import {
   getMyMessages,
   markAllMessagesRead,
   markMessageRead,
+  resendMessage,
   sendMessage,
 } from '../../api/realtime';
 import { useNotificationStore } from '../../stores/notification';
@@ -201,7 +211,7 @@ const columns = [
   { title: '状态', dataIndex: 'isRead', key: 'isRead', width: 80 },
   { title: '发送时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
   { title: '阅读时间', dataIndex: 'readTime', key: 'readTime', width: 165 },
-  { title: '操作', key: 'actions', width: 150, fixed: 'right' },
+  { title: '操作', key: 'actions', width: 220, fixed: 'right' },
 ];
 
 // 方法说明：loadData —— 加载数据
@@ -269,6 +279,25 @@ async function handleReadAll() {
   } catch {
     // 错误提示由拦截器处理。
   }
+}
+
+// 方法说明：handleResend —— 重新发送历史消息（二次确认后调用重发接口）
+function handleResend(record) {
+  Modal.confirm({
+    title: `确认重新发送消息「${record.title}」？`,
+    content: '确认后将向原接收用户重新发送一条未读消息。',
+    okText: '重新发送',
+    cancelText: '取消',
+    onOk: async () => {
+      try {
+        await resendMessage(record.id);
+        message.success('重新发送成功');
+        await loadData();
+      } catch {
+        return Promise.reject(new Error('重新发送失败'));
+      }
+    },
+  });
 }
 
 // 方法说明：handleDelete —— 处理删除

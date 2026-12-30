@@ -529,6 +529,22 @@ function check(condition, name, detail = '') {
       await page.waitForTimeout(600);
       const messagePageText = await page.locator('body').innerText();
       check(messagePageText.includes(rtMessageTitle), 'message center shows realtime message');
+      // 历史消息重新发送：点击按钮 -> 弹出二次确认 -> 确认后提示成功
+      const resendRow = page.locator('tbody tr', { hasText: rtMessageTitle }).first();
+      await resendRow.waitFor({ state: 'visible', timeout: 5000 });
+      const resendButton = resendRow.locator('[data-testid="message-resend"]');
+      check((await resendButton.count()) === 1, 'message center resend button visible');
+      await resendButton.click();
+      await page.locator('.ant-modal-confirm').waitFor({ state: 'visible', timeout: 5000 });
+      const resendConfirmText = await page.locator('.ant-modal-confirm').innerText();
+      check(
+        resendConfirmText.includes('确认重新发送消息') && resendConfirmText.includes(rtMessageTitle),
+        'message resend confirm dialog shown',
+        resendConfirmText.slice(0, 80),
+      );
+      await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary').click();
+      check(await waitToast('重新发送成功'), 'message resend confirmed');
+      await page.waitForTimeout(600);
     } catch (error) {
       fail('message drawer and center', error.message);
     }

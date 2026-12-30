@@ -34,6 +34,8 @@ export const getMessageReceivers = (keyword) =>
   http.get('/system/messages/receivers', { params: keyword ? { keyword } : {} });
 // 方法说明：sendMessage —— 发送消息
 export const sendMessage = (data) => http.post('/system/messages/send', data);
+// 方法说明：resendMessage —— 重新发送历史消息（生成新的未读消息）
+export const resendMessage = (id) => http.post(`/system/messages/${id}/resend`);
 
 // 在线用户
 export const getOnlineSessions = (params) => http.get('/system/online', { params });

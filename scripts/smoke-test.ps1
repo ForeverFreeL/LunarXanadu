@@ -559,6 +559,8 @@ $forbiddenSendMessage = Invoke-Api -Method POST -Path "/api/system/messages/send
     type = 1
 }
 Assert-True ($forbiddenSendMessage.Status -eq 403) "forbidden send message returns 403" "actual=$($forbiddenSendMessage.Status)"
+$forbiddenResendMessage = Invoke-Api -Method POST -Path "/api/system/messages/1/resend" -Token $smokeToken2
+Assert-True ($forbiddenResendMessage.Status -eq 403) "forbidden resend message returns 403" "actual=$($forbiddenResendMessage.Status)"
 $smokeMyMessages = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=10" -Token $smokeToken2
 Assert-True ($smokeMyMessages.Status -eq 200) "personal messages accessible to logged-in user" "actual=$($smokeMyMessages.Status)"
 $forbiddenJobs = Invoke-Api -Method GET -Path "/api/system/jobs?pageIndex=1&pageSize=10" -Token $smokeToken2
@@ -1111,6 +1113,16 @@ Assert-True ($directList.Status -eq 200 -and $directList.Json.data.total -eq 1 -
 
 $unreadCount = Invoke-Api -Method GET -Path "/api/system/messages/unread-count" -Token $adminToken
 Assert-True ($unreadCount.Status -eq 200 -and $unreadCount.Json.data -ge 1) "unread count after direct message" ("actual=$($unreadCount.Json.data)")
+
+$resendDirect = Invoke-Api -Method POST -Path "/api/system/messages/$($directItem.id)/resend" -Token $adminToken
+Assert-True ($resendDirect.Status -eq 200 -and $resendDirect.Json.data.id -gt 0 -and [long]$resendDirect.Json.data.id -ne [long]$directItem.id -and $resendDirect.Json.data.title -eq $sendMessageTitle -and $resendDirect.Json.data.isRead -eq $false -and $resendDirect.Json.data.sourceType -eq "resend" -and [long]$resendDirect.Json.data.sourceId -eq [long]$directItem.id) "resend message creates new unread message" ("status=$($resendDirect.Status) content=$($resendDirect.Content)")
+$resendId = $resendDirect.Json.data.id
+$resendList = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=10&keyword=$([uri]::EscapeDataString($sendMessageTitle))" -Token $adminToken
+Assert-True ($resendList.Status -eq 200 -and $resendList.Json.data.total -eq 2) "resend message appears in history" ("total=$($resendList.Json.data.total)")
+$resendMissing = Invoke-Api -Method POST -Path "/api/system/messages/99999999/resend" -Token $adminToken
+Assert-True ($resendMissing.Status -eq 404) "resend missing message returns 404" ("actual=$($resendMissing.Status)")
+$deleteResent = Invoke-Api -Method DELETE -Path "/api/system/messages/$resendId" -Token $adminToken
+Assert-True ($deleteResent.Status -eq 200) "delete resent message" ("status=$($deleteResent.Status)")
 
 $deleteDirect = Invoke-Api -Method DELETE -Path "/api/system/messages/$($directItem.id)" -Token $adminToken
 Assert-True ($deleteDirect.Status -eq 200) "delete my message" ("status=$($deleteDirect.Status) content=$($deleteDirect.Content)")
