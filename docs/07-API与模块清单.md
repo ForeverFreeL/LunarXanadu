@@ -568,7 +568,26 @@
 
 配置：`Sharding:Enabled`（默认 `true`）。未开启分表时事件写入基础表 `sys_domain_event`；开启后写入 `sys_domain_event_yyyyMM`，查询自动合并基础表与所有月分表。移动端 uni-app 工程位于仓库 `mobile/` 目录，结构校验脚本为 `scripts/check-mobile-project.cjs`（已接入全量回归）。
 
-## 42. 后续阶段模块
+## 42. 扫码登录、接口脱敏与密码策略
+
+### 42.1 扫码登录 `/api/auth/qr*`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/auth/qr` | 匿名（登录限流） | 生成二维码票据（默认 180 秒有效），返回 `ticket` 与二维码内容（`QrLogin:ConfirmBaseUrl` 配置） |
+| GET | `/api/auth/qr/{ticket}/status` | 匿名 | 轮询状态：`pending` 待确认 / `confirmed` 返回 JWT（一次性消费后失效）/ `expired` 已过期 |
+| POST | `/api/auth/qr/{ticket}/confirm` | 登录 | 已登录用户确认扫码登录；确认后 PC 端轮询获取 Token |
+
+配置：`QrLogin:ConfirmBaseUrl`、`QrLogin:ExpireSeconds`。前端 `/qr-confirm?ticket=` 为确认页，登录页「扫码登录」弹窗展示二维码并自动轮询；移动端 `mobile/pages/qr-confirm` 支持票据确认。
+
+### 42.2 脱敏与密码过期
+
+- `Security:Masking:Enabled`（默认 `true`）：用户列表、用户 Excel 导出、短信日志列表对手机号/邮箱进行脱敏（如 `138****5678`、`m***@example.com`）；用户详情接口保持完整值用于编辑回填
+- `Security:Password:ExpireDays`（默认 `0` 关闭）：新建/重置/修改密码记录 `password_changed_time`；登录返回 `passwordExpired`，前端提示并自动弹出修改密码窗口
+- 租户套餐菜单授权：租户绑定启用套餐且 `menu_ids` 非空时，非平台租户的 `/api/auth/menus` 与权限码按套餐菜单集合过滤（自动包含祖先目录）；套餐/租户变更后权限缓存整体失效；平台租户（租户 1）与平台超级管理员不受套餐菜单限制
+- 短信厂商模式 `Sms:Mode` 新增 `Aliyun`（阿里云 RPC HMAC-SHA1 签名）与 `Tencent`（腾讯云 TC3-HMAC-SHA256 签名）；`SendSmsRequest.TemplateParams` 传递模板参数
+
+## 43. 后续阶段模块
 
 - V5：独立库多租户、分库分表、开放平台 API Key/签名、工作流可视化设计器、移动端、插件市场、性能压测与安全加固
 - 真实微信/支付宝/K3Cloud/ReZero/MQTT 联调需在部署环境配置厂商凭证与网络后验证；本地默认 Mock/Log 模式可完成全流程回归

@@ -430,6 +430,10 @@ function onTenantChange(value) {
 onMounted(() => {
   notificationStore.connect();
   loadTenants();
+  if (localStorage.getItem('lunarxanadu_force_password_change') === '1') {
+    localStorage.removeItem('lunarxanadu_force_password_change');
+    openChangePassword();
+  }
 });
 
 onUnmounted(() => {

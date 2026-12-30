@@ -21,6 +21,7 @@ public class AuthService
     private readonly OnlineSessionService _onlineSessionService;
     private readonly IEventBus _eventBus;
     private readonly TotpService _totpService;
+    private readonly TenantMenuScopeService _tenantMenuScope;
 
     public AuthService(
         ISqlSugarClient db,
@@ -34,10 +35,12 @@ public class AuthService
         SecuritySettings securitySettings,
         OnlineSessionService onlineSessionService,
         IEventBus eventBus,
-        TotpService totpService)
+        TotpService totpService,
+        TenantMenuScopeService tenantMenuScope)
     {
         _eventBus = eventBus;
         _totpService = totpService;
+        _tenantMenuScope = tenantMenuScope;
         _db = db;
         _passwordHasher = passwordHasher;
         _tokenService = tokenService;
@@ -116,6 +119,7 @@ public class AuthService
         }
 
         var result = await IssueTokensAsync(user, ip, userAgent, null);
+        result.PasswordExpired = IsPasswordExpired(user);
 
         user.FailedLoginCount = 0;
         user.LockoutEndTime = null;
@@ -190,9 +194,29 @@ public class AuthService
         var user = await _db.Queryable<SysUser>().Where(x => x.Id == userId && !x.IsDeleted).FirstAsync();
         if (user is null || user.Status != 1) throw new BusinessException("账号已被禁用或不存在", 401);
         var result = await IssueTokensAsync(user, ip, userAgent, null);
+        result.PasswordExpired = IsPasswordExpired(user);
         await _logService.WriteLoginAsync(user.Account, user.Name, ip, userAgent, true, "第三方登录成功", traceId);
         await _eventBus.PublishAsync(new LoginSucceededEvent { UserId = user.Id, Account = user.Account, Ip = ip, LoginTime = DateTime.Now });
         return result;
+    }
+
+    public async Task<LoginResult> LoginByScanAsync(long userId, string? ip, string? userAgent, string? traceId)
+    {
+        var user = await _db.Queryable<SysUser>().Where(x => x.Id == userId && !x.IsDeleted).FirstAsync();
+        if (user is null || user.Status != 1) throw new BusinessException("账号已被禁用或不存在", 401);
+        var result = await IssueTokensAsync(user, ip, userAgent, null);
+        result.PasswordExpired = IsPasswordExpired(user);
+        await _logService.WriteLoginAsync(user.Account, user.Name, ip, userAgent, true, "扫码登录成功", traceId);
+        await _eventBus.PublishAsync(new LoginSucceededEvent { UserId = user.Id, Account = user.Account, Ip = ip, LoginTime = DateTime.Now });
+        return result;
+    }
+
+    private bool IsPasswordExpired(SysUser user)
+    {
+        var expireDays = _securitySettings.Password.ExpireDays;
+        if (expireDays <= 0) return false;
+        var changedAt = user.PasswordChangedTime ?? user.CreateTime;
+        return changedAt.AddDays(expireDays) < DateTime.Now;
     }
 
     public async Task LogoutAsync(long userId, string? sessionId)
@@ -230,6 +254,7 @@ public class AuthService
         _passwordPolicy.ValidateOrThrow(request.NewPassword);
 
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        user.PasswordChangedTime = DateTime.Now;
         user.FailedLoginCount = 0;
         user.LockoutEndTime = null;
         user.UpdateBy = user.Account;
@@ -358,11 +383,24 @@ public class AuthService
                 return [];
             }
 
+            var allowedMenuIds = await _tenantMenuScope.GetAllowedMenuIdsAsync();
+            if (allowedMenuIds is not null)
+            {
+                menuIds = menuIds.Where(allowedMenuIds.Contains).ToList();
+                if (menuIds.Count == 0) return [];
+            }
+
             menus = await _db.Queryable<SysMenu>()
                 .Where(x => menuIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1 && x.Visible && x.Type != 3)
                 .OrderBy(x => x.Sort)
                 .OrderBy(x => x.Id)
                 .ToListAsync();
+        }
+
+        var scopeAllow = await _tenantMenuScope.GetAllowedMenuIdsAsync();
+        if (scopeAllow is not null)
+        {
+            menus = menus.Where(x => scopeAllow.Contains(x.Id)).ToList();
         }
 
         return TreeBuilder.BuildMenuTree(menus);

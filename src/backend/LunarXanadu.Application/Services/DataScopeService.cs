@@ -1,4 +1,5 @@
 using SqlSugar;
+using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Application.Services;
@@ -17,6 +18,7 @@ public class DataScopeService
     public async Task<DataScopeResult> GetUserScopeAsync(long userId)
     {
         var user = await _db.Queryable<SysUser>()
+            .ClearFilter()
             .Where(x => x.Id == userId && !x.IsDeleted)
             .FirstAsync();
 
@@ -28,6 +30,11 @@ public class DataScopeService
         if (user.IsSuperAdmin)
         {
             return new DataScopeResult(true, true, []);
+        }
+
+        if (user.TenantId != TenantContext.CurrentTenantId)
+        {
+            return new DataScopeResult(false, false, []);
         }
 
         var roleIds = await _db.Queryable<SysUserRole>()

@@ -72,20 +72,32 @@
           {{ t('login.wechatLogin') }}
         </a-button>
       </div>
+      <div class="oauth-buttons">
+        <a-button block data-testid="qr-login-open" @click="openQrLogin">扫码登录</a-button>
+      </div>
       <div class="login-tip">{{ t('login.tip') }}</div>
     </div>
+    <a-modal v-model:open="qrModal.open" title="扫码登录" :footer="null" width="320px" destroy-on-close @cancel="closeQrLogin">
+      <div class="qr-box" data-testid="qr-login-modal">
+        <img v-if="qrModal.image" :src="qrModal.image" alt="扫码登录二维码" class="qr-image" data-testid="qr-login-image" />
+        <a-alert v-if="qrModal.status === 'expired'" type="warning" show-icon message="二维码已过期，请刷新" style="margin-bottom: 12px" />
+        <div class="qr-tip">使用已登录的移动端或浏览器扫描二维码并确认登录</div>
+        <a-button type="primary" block data-testid="qr-login-refresh" @click="startQrLogin">刷新二维码</a-button>
+      </div>
+    </a-modal>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
+import QRCode from 'qrcode';
 import { BulbFilled, BulbOutlined, LockOutlined, UserOutlined } from '@ant-design/icons-vue';
 import { useUserStore } from '../../stores/user';
 import { useThemeStore } from '../../stores/theme';
 import { useLocaleStore } from '../../stores/locale';
-import { getCaptcha, getOAuthAuthorizeUrl, getOAuthProviders, getWechatConfig, wechatLogin } from '../../api/auth';
+import { createQrLogin, getCaptcha, getOAuthAuthorizeUrl, getOAuthProviders, getQrLoginStatus, getWechatConfig, wechatLogin } from '../../api/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -155,7 +167,11 @@ async function onSubmit() {
       captchaId: captcha.enabled ? captcha.id : undefined,
       captchaCode: captcha.enabled ? form.captchaCode.trim() : undefined,
     };
-    await userStore.login(payload, form.tenantId.trim() || undefined);
+    const data = await userStore.login(payload, form.tenantId.trim() || undefined);
+    if (data?.passwordExpired) {
+      localStorage.setItem('lunarxanadu_force_password_change', '1');
+      message.warning('密码已过期，请及时修改密码');
+    }
     message.success(t('login.success'));
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
     router.replace(redirect.startsWith('/') ? redirect : '/');
@@ -202,6 +218,7 @@ async function onWechatLogin() {
   try {
     const data = await wechatLogin({ code: `mock_ui_${Date.now()}`, nickname: '微信用户' });
     userStore.setTokens(data.accessToken, data.refreshToken);
+    if (data?.passwordExpired) localStorage.setItem('lunarxanadu_force_password_change', '1');
     message.success('登录成功');
     router.replace('/');
   } catch {
@@ -211,11 +228,61 @@ async function onWechatLogin() {
   }
 }
 
+const qrModal = reactive({ open: false, ticket: '', image: '', status: 'pending', timer: null });
+function stopQrPolling() {
+  if (qrModal.timer) {
+    clearInterval(qrModal.timer);
+    qrModal.timer = null;
+  }
+}
+async function startQrLogin() {
+  stopQrPolling();
+  qrModal.image = '';
+  qrModal.status = 'pending';
+  try {
+    const data = await createQrLogin();
+    qrModal.ticket = data.ticket;
+    qrModal.image = await QRCode.toDataURL(data.content, { width: 220, margin: 1 });
+    qrModal.timer = setInterval(pollQrLogin, 2000);
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+async function pollQrLogin() {
+  if (!qrModal.ticket || !qrModal.open) return;
+  try {
+    const data = await getQrLoginStatus(qrModal.ticket);
+    if (data?.status === 'confirmed' && data.tokens?.accessToken) {
+      stopQrPolling();
+      userStore.setTokens(data.tokens.accessToken, data.tokens.refreshToken);
+      if (data.tokens.passwordExpired) localStorage.setItem('lunarxanadu_force_password_change', '1');
+      message.success('扫码登录成功');
+      qrModal.open = false;
+      const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
+      router.replace(redirect.startsWith('/') ? redirect : '/');
+    } else if (data?.status === 'expired') {
+      stopQrPolling();
+      qrModal.status = 'expired';
+    }
+  } catch {
+    // 轮询异常时忽略，等待下一次轮询。
+  }
+}
+async function openQrLogin() {
+  qrModal.open = true;
+  await startQrLogin();
+}
+function closeQrLogin() {
+  stopQrPolling();
+  qrModal.open = false;
+}
+
 onMounted(() => {
   loadCaptcha();
   loadOAuthProviders();
   loadWechatConfig();
 });
+onUnmounted(stopQrPolling);
 </script>
 
 <style scoped>
@@ -286,6 +353,25 @@ onMounted(() => {
   flex-direction: column;
   gap: 8px;
   margin-top: 16px;
+}
+.qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.qr-image {
+  width: 220px;
+  height: 220px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  padding: 6px;
+  box-sizing: border-box;
+}
+.qr-tip {
+  color: #8c8c8c;
+  font-size: 12px;
+  text-align: center;
 }
 .captcha-row {
   display: flex;

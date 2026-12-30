@@ -13,3 +13,6 @@ export const getOAuthAuthorizeUrl = (provider) => http.get(`/auth/oauth/${provid
 export const oauthCallback = (provider, params) => http.get(`/auth/oauth/${provider}/callback`, { params });
 export const getWechatConfig = () => http.get('/auth/wechat/config');
 export const wechatLogin = (data) => http.post('/auth/wechat/login', data);
+export const createQrLogin = () => http.post('/auth/qr');
+export const getQrLoginStatus = (ticket) => http.get(`/auth/qr/${ticket}/status`);
+export const confirmQrLogin = (ticket) => http.post(`/auth/qr/${ticket}/confirm`);

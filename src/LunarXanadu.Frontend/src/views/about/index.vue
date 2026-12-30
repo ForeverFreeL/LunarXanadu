@@ -3,7 +3,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">5.2.0（V5 企业级：独立库、分表、移动端 uni-app 与安全加固）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">5.3.0（V5 企业级：套餐菜单授权、脱敏、密码过期与扫码登录）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
@@ -87,6 +87,10 @@ const v3Features = [
   '水平分表：领域事件按月分表 sys_domain_event_yyyyMM，自动建表与跨分表合并分页查询，RabbitMQ/MQTT 消费统一写入',
   '移动端：uni-app Vue3 工程 mobile/（登录、工作台、公告、个人中心），校验脚本纳入全量回归',
   '安全合规：19 项安全基线扫描、OWASP Top 10 对照与渗透测试自测报告 docs/12',
+  '租户套餐菜单权限：按租户套餐 menu_ids 过滤菜单树与权限码，套餐/租户变更实时失效权限缓存',
+  '接口脱敏与密码策略：用户列表/导出与短信日志手机号邮箱脱敏；密码过期天数配置与登录过期提示改密',
+  '扫码登录：登录页生成二维码、已登录用户确认、轮询换取 JWT（前端与移动端确认页）',
+  '短信厂商适配：阿里云短信（RPC HMAC-SHA1 签名）与腾讯云短信（TC3-HMAC-SHA256）真实协议实现',
   '接口文档切换为 Swagger UI，数据库迁移 V003-V013 与菜单权限幂等补齐',
 ];
 

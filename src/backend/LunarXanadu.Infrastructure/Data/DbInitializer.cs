@@ -203,9 +203,9 @@ public static class DbInitializer
             await AddMenuAsync("插件市场", "/system/plugin-market", "system/plugin-market/index", PermissionCodes.Extension.PluginList, "AppstoreOutlined", 25);
 
             var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
-            if (versionConfig is not null && versionConfig.ConfigValue != "5.2.0")
+            if (versionConfig is not null && versionConfig.ConfigValue != "5.3.0")
             {
-                versionConfig.ConfigValue = "5.2.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
+                versionConfig.ConfigValue = "5.3.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
                 await db.Updateable(versionConfig).ExecuteCommandAsync();
             }
 
@@ -1742,6 +1742,7 @@ public static class DbInitializer
         {
             Account = DefaultAdminAccount,
             PasswordHash = passwordHasher.Hash(DefaultAdminPassword),
+            PasswordChangedTime = now,
             Name = "超级管理员",
             Gender = 0,
             Status = 1,

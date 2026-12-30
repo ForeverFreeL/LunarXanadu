@@ -15,15 +15,17 @@ public class SmsService
     private readonly ISqlSugarClient _db;
     private readonly SmsSettings _settings;
     private readonly ILogger<SmsService> _logger;
+    private readonly SecuritySettings _securitySettings;
 
-    public SmsService(ISqlSugarClient db, SmsSettings settings, ILogger<SmsService> logger)
+    public SmsService(ISqlSugarClient db, SmsSettings settings, ILogger<SmsService> logger, SecuritySettings securitySettings)
     {
         _db = db;
         _settings = settings;
         _logger = logger;
+        _securitySettings = securitySettings;
     }
 
-    public SmsConfigDto GetConfig() => new() { Mode = _settings.Mode, HttpUrl = _settings.HttpUrl, Signature = _settings.Signature };
+    public SmsConfigDto GetConfig() => new() { Mode = NormalizeMode(_settings.Mode), HttpUrl = _settings.HttpUrl, Signature = _settings.Signature };
 
     public async Task<PageResult<SmsLogDto>> GetPageAsync(SmsLogQuery q)
     {
@@ -36,7 +38,7 @@ public class SmsService
             .OrderBy(x => x.Id, OrderByType.Desc).ToPageListAsync(q.NormalizedPageIndex, q.NormalizedPageSize, total);
         return new PageResult<SmsLogDto>
         {
-            Items = list.Select(ToDto).ToList(), Total = total, PageIndex = q.NormalizedPageIndex, PageSize = q.NormalizedPageSize
+            Items = list.Select(ToListDto).ToList(), Total = total, PageIndex = q.NormalizedPageIndex, PageSize = q.NormalizedPageSize
         };
     }
 
@@ -44,26 +46,35 @@ public class SmsService
     {
         var phone = req.Phone.Trim();
         if (!System.Text.RegularExpressions.Regex.IsMatch(phone, @"^\d{6,20}$")) throw new BusinessException("手机号格式不正确");
-        var content = $"{_settings.Signature}：{req.Content.Trim()}";
+        var mode = NormalizeMode(_settings.Mode);
+        var signName = string.IsNullOrWhiteSpace(_settings.SignName) ? _settings.Signature : _settings.SignName;
+        var content = $"{signName}：{req.Content.Trim()}";
         var now = DateTime.Now;
         var entity = new SysSmsLog
         {
             Phone = phone, TemplateCode = req.TemplateCode?.Trim(), Content = content,
-            Provider = string.Equals(_settings.Mode, "Http", StringComparison.OrdinalIgnoreCase) ? "http" : "log",
-            Status = 0, CreateBy = account, CreateTime = now
+            Provider = mode, Status = 0, CreateBy = account, CreateTime = now
         };
         entity.Id = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
         Exception? error = null;
-        if (entity.Provider == "http")
+        if (mode != "log")
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(_settings.HttpUrl)) throw new BusinessException("未配置 Sms:HttpUrl");
-                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-                if (!string.IsNullOrWhiteSpace(_settings.ApiKey)) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _settings.ApiKey);
-                var payload = JsonSerializer.Serialize(new { phone, templateCode = entity.TemplateCode, content, signature = _settings.Signature });
-                using var response = await client.PostAsync(_settings.HttpUrl, new StringContent(payload, Encoding.UTF8, "application/json"));
-                if (!response.IsSuccessStatusCode) throw new BusinessException($"短信网关返回 {(int)response.StatusCode}");
+                switch (mode)
+                {
+                    case "http":
+                        await SendHttpAsync(phone, entity.TemplateCode, content);
+                        break;
+                    case "aliyun":
+                        await SendAliyunAsync(phone, entity.TemplateCode, req.TemplateParams ?? []);
+                        break;
+                    case "tencent":
+                        await SendTencentAsync(phone, entity.TemplateCode, req.TemplateParams ?? []);
+                        break;
+                    default:
+                        throw new BusinessException($"不支持的短信模式：{_settings.Mode}");
+                }
             }
             catch (Exception ex)
             {
@@ -80,7 +91,7 @@ public class SmsService
         {
             entity.Status = 0;
             entity.Error = error.Message.Length > 1000 ? error.Message[..1000] : error.Message;
-            _logger.LogWarning(error, "短信发送失败 Phone={Phone}", phone);
+            _logger.LogWarning(error, "短信发送失败 Phone={Phone} Provider={Provider}", phone, mode);
         }
 
         entity.UpdateBy = account;
@@ -88,6 +99,160 @@ public class SmsService
         await _db.Updateable(entity).ExecuteCommandAsync();
         if (error is not null) throw new BusinessException($"短信发送失败：{error.Message}");
         return ToDto(entity);
+    }
+
+    private async Task SendHttpAsync(string phone, string? templateCode, string content)
+    {
+        if (string.IsNullOrWhiteSpace(_settings.HttpUrl)) throw new BusinessException("未配置 Sms:HttpUrl");
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        if (!string.IsNullOrWhiteSpace(_settings.ApiKey)) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _settings.ApiKey);
+        var payload = JsonSerializer.Serialize(new { phone, templateCode, content, signature = _settings.Signature });
+        using var response = await client.PostAsync(_settings.HttpUrl, new StringContent(payload, Encoding.UTF8, "application/json"));
+        if (!response.IsSuccessStatusCode) throw new BusinessException($"短信网关返回 {(int)response.StatusCode}");
+    }
+
+    private async Task SendAliyunAsync(string phone, string? templateCode, List<string> parameters)
+    {
+        if (string.IsNullOrWhiteSpace(_settings.AccessKeyId) || string.IsNullOrWhiteSpace(_settings.AccessKeySecret))
+            throw new BusinessException("阿里云短信未配置 AccessKeyId / AccessKeySecret");
+        var signName = string.IsNullOrWhiteSpace(_settings.SignName) ? _settings.Signature : _settings.SignName;
+        var tmplCode = string.IsNullOrWhiteSpace(templateCode) ? _settings.TemplateCode : templateCode;
+        if (string.IsNullOrWhiteSpace(tmplCode)) throw new BusinessException("阿里云短信未配置模板编码 TemplateCode");
+        var templateParam = new Dictionary<string, string>();
+        if (parameters.Count > 0) templateParam["code"] = parameters[0];
+        for (var i = 1; i < parameters.Count; i++) templateParam[$"param{i}"] = parameters[i];
+        var endpoint = string.IsNullOrWhiteSpace(_settings.Endpoint) ? "https://dysmsapi.aliyuncs.com/" : _settings.Endpoint;
+        var aliyunParams = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["AccessKeyId"] = _settings.AccessKeyId,
+            ["Action"] = "SendSms",
+            ["Format"] = "JSON",
+            ["PhoneNumbers"] = phone,
+            ["RegionId"] = string.IsNullOrWhiteSpace(_settings.Region) ? "cn-hangzhou" : _settings.Region,
+            ["SignName"] = signName,
+            ["SignatureMethod"] = "HMAC-SHA1",
+            ["SignatureNonce"] = Guid.NewGuid().ToString("N"),
+            ["SignatureVersion"] = "1.0",
+            ["TemplateCode"] = tmplCode,
+            ["TemplateParam"] = JsonSerializer.Serialize(templateParam),
+            ["Timestamp"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            ["Version"] = "2017-05-25"
+        };
+        var canonical = string.Join("&", aliyunParams.Select(kv => $"{AliyunEncode(kv.Key)}={AliyunEncode(kv.Value)}"));
+        var stringToSign = "POST&%2F&" + AliyunEncode(canonical);
+        using var hmac = new HMACSHA1(Encoding.UTF8.GetBytes(_settings.AccessKeySecret + "&"));
+        var signature = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(stringToSign)));
+        aliyunParams["Signature"] = signature;
+        var body = string.Join("&", aliyunParams.Select(kv => $"{AliyunEncode(kv.Key)}={AliyunEncode(kv.Value)}"));
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var response = await client.PostAsync(endpoint, new StringContent(body, Encoding.UTF8, "application/x-www-form-urlencoded"));
+        var text = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode) throw new BusinessException($"阿里云短信请求失败：HTTP {(int)response.StatusCode} {text}");
+        using var doc = JsonDocument.Parse(text);
+        var code = doc.RootElement.TryGetProperty("Code", out var codeEl) ? codeEl.GetString() : null;
+        if (!string.Equals(code, "OK", StringComparison.OrdinalIgnoreCase))
+        {
+            var message = doc.RootElement.TryGetProperty("Message", out var msgEl) ? msgEl.GetString() : text;
+            throw new BusinessException($"阿里云短信发送失败：{message}");
+        }
+    }
+
+    private async Task SendTencentAsync(string phone, string? templateCode, List<string> parameters)
+    {
+        if (string.IsNullOrWhiteSpace(_settings.SecretId) || string.IsNullOrWhiteSpace(_settings.SecretKey))
+            throw new BusinessException("腾讯云短信未配置 SecretId / SecretKey");
+        if (string.IsNullOrWhiteSpace(_settings.SdkAppId)) throw new BusinessException("腾讯云短信未配置 SdkAppId");
+        var signName = string.IsNullOrWhiteSpace(_settings.SignName) ? _settings.Signature : _settings.SignName;
+        var templateId = string.IsNullOrWhiteSpace(templateCode) ? _settings.TemplateId : templateCode;
+        if (string.IsNullOrWhiteSpace(templateId)) throw new BusinessException("腾讯云短信未配置模板 ID");
+        var endpoint = string.IsNullOrWhiteSpace(_settings.Endpoint) ? "https://sms.tencentcloudapi.com" : _settings.Endpoint;
+        var host = new Uri(endpoint).Host;
+        var payload = JsonSerializer.Serialize(new
+        {
+            PhoneNumberSet = new[] { phone.StartsWith("+") ? phone : "+86" + phone },
+            SmsSdkAppId = _settings.SdkAppId,
+            SignName = signName,
+            TemplateId = templateId,
+            TemplateParamSet = parameters
+        });
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var date = DateTimeOffset.FromUnixTimeSeconds(timestamp).UtcDateTime.ToString("yyyy-MM-dd");
+        var contentType = "application/json; charset=utf-8";
+        var canonicalHeaders = $"content-type:{contentType}\nhost:{host}\n";
+        var signedHeaders = "content-type;host";
+        const string canonicalUri = "/";
+        const string action = "SendSms";
+        const string version = "2021-01-11";
+        const string service = "sms";
+        var hashedPayload = Sha256Hex(payload);
+        var canonicalRequest = $"POST\n{canonicalUri}\n\n{canonicalHeaders}\n{signedHeaders}\n{hashedPayload}";
+        var credentialScope = $"{date}/{service}/tc3_request";
+        var stringToSign = $"TC3-HMAC-SHA256\n{timestamp}\n{credentialScope}\n{Sha256Hex(canonicalRequest)}";
+        var secretDate = HmacSha256Bytes(Encoding.UTF8.GetBytes("TC3" + _settings.SecretKey), date);
+        var secretService = HmacSha256Bytes(secretDate, service);
+        var secretSigning = HmacSha256Bytes(secretService, "tc3_request");
+        var signature = Convert.ToHexString(HmacSha256Bytes(secretSigning, stringToSign)).ToLowerInvariant();
+        var authorization = $"TC3-HMAC-SHA256 Credential={_settings.SecretId}/{credentialScope}, SignedHeaders={signedHeaders}, Signature={signature}";
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        request.Headers.TryAddWithoutValidation("Authorization", authorization);
+        request.Headers.TryAddWithoutValidation("X-TC-Action", action);
+        request.Headers.TryAddWithoutValidation("X-TC-Timestamp", timestamp.ToString());
+        request.Headers.TryAddWithoutValidation("X-TC-Version", version);
+        request.Headers.TryAddWithoutValidation("X-TC-Region", string.IsNullOrWhiteSpace(_settings.Region) ? "ap-guangzhou" : _settings.Region);
+        using var response = await client.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode) throw new BusinessException($"腾讯云短信请求失败：HTTP {(int)response.StatusCode} {text}");
+        using var doc = JsonDocument.Parse(text);
+        if (!doc.RootElement.TryGetProperty("Response", out var responseEl)) throw new BusinessException($"腾讯云短信返回异常：{text}");
+        if (responseEl.TryGetProperty("Error", out var errEl))
+        {
+            var msg = errEl.TryGetProperty("Message", out var m) ? m.GetString() : text;
+            throw new BusinessException($"腾讯云短信发送失败：{msg}");
+        }
+
+        if (responseEl.TryGetProperty("SendStatusSet", out var setEl) && setEl.ValueKind == JsonValueKind.Array && setEl.GetArrayLength() > 0)
+        {
+            var first = setEl[0];
+            var statusCode = first.TryGetProperty("Code", out var c) ? c.GetString() : null;
+            if (!string.Equals(statusCode, "Ok", StringComparison.OrdinalIgnoreCase))
+            {
+                var msg = first.TryGetProperty("Message", out var m) ? m.GetString() : statusCode;
+                throw new BusinessException($"腾讯云短信发送失败：{msg}");
+            }
+        }
+    }
+
+    private static string AliyunEncode(string value)
+        => Uri.EscapeDataString(value).Replace("+", "%20").Replace("*", "%2A").Replace("%7E", "~");
+
+    private static string Sha256Hex(string text)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+
+    private static byte[] HmacSha256Bytes(byte[] key, string text)
+    {
+        using var hmac = new HMACSHA256(key);
+        return hmac.ComputeHash(Encoding.UTF8.GetBytes(text));
+    }
+
+    private static string NormalizeMode(string? mode)
+    {
+        var value = (mode ?? "Log").Trim().ToLowerInvariant();
+        return value switch
+        {
+            "http" => "http",
+            "aliyun" => "aliyun",
+            "tencent" => "tencent",
+            _ => "log"
+        };
+    }
+
+    private SmsLogDto ToListDto(SysSmsLog x)
+    {
+        var dto = ToDto(x);
+        if (_securitySettings.Masking.Enabled) dto.Phone = PiiMasker.MaskPhone(dto.Phone) ?? dto.Phone;
+        return dto;
     }
 
     private static SmsLogDto ToDto(SysSmsLog x) => new()

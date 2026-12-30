@@ -19,6 +19,7 @@ public class UserService
     private readonly ICurrentUser _currentUser;
     private readonly ExcelService _excelService;
     private readonly ILogger<UserService> _logger;
+    private readonly SecuritySettings _securitySettings;
 
     public UserService(
         ISqlSugarClient db,
@@ -28,7 +29,8 @@ public class UserService
         DataScopeService dataScopeService,
         ICurrentUser currentUser,
         ExcelService excelService,
-        ILogger<UserService> logger)
+        ILogger<UserService> logger,
+        SecuritySettings securitySettings)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -38,6 +40,7 @@ public class UserService
         _currentUser = currentUser;
         _excelService = excelService;
         _logger = logger;
+        _securitySettings = securitySettings;
     }
 
     public async Task<PageResult<UserDto>> GetPageAsync(UserQuery query)
@@ -95,11 +98,21 @@ public class UserService
         var userPositions = await LoadUserPositionsAsync(userIds);
         var orgNames = await LoadOrgNamesAsync(users.Where(x => x.OrgId.HasValue).Select(x => x.OrgId!.Value).ToList());
 
-        var items = users.Select(u => ToDto(
-            u,
-            u.OrgId.HasValue && orgNames.TryGetValue(u.OrgId.Value, out var orgName) ? orgName : null,
-            userRoles.TryGetValue(u.Id, out var roles) ? roles : [],
-            userPositions.TryGetValue(u.Id, out var positions) ? positions : [])).ToList();
+        var items = users.Select(u =>
+        {
+            var dto = ToDto(
+                u,
+                u.OrgId.HasValue && orgNames.TryGetValue(u.OrgId.Value, out var orgName) ? orgName : null,
+                userRoles.TryGetValue(u.Id, out var roles) ? roles : [],
+                userPositions.TryGetValue(u.Id, out var positions) ? positions : []);
+            if (_securitySettings.Masking.Enabled)
+            {
+                dto.Phone = PiiMasker.MaskPhone(dto.Phone);
+                dto.Email = PiiMasker.MaskEmail(dto.Email);
+            }
+
+            return dto;
+        }).ToList();
 
         return new PageResult<UserDto>
         {
@@ -145,6 +158,7 @@ public class UserService
         {
             Account = account,
             PasswordHash = _passwordHasher.Hash(request.Password),
+            PasswordChangedTime = DateTime.Now,
             Name = request.Name.Trim(),
             Email = TrimToNull(request.Email),
             Phone = TrimToNull(request.Phone),
@@ -251,6 +265,7 @@ public class UserService
         _passwordPolicy.ValidateOrThrow(request.NewPassword);
 
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        user.PasswordChangedTime = DateTime.Now;
         user.FailedLoginCount = 0;
         user.LockoutEndTime = null;
         user.UpdateBy = currentAccount;
@@ -330,8 +345,8 @@ public class UserService
             {
                 ["账号"] = user.Account,
                 ["姓名"] = user.Name,
-                ["邮箱"] = user.Email ?? string.Empty,
-                ["手机"] = user.Phone ?? string.Empty,
+                ["邮箱"] = _securitySettings.Masking.Enabled ? (PiiMasker.MaskEmail(user.Email) ?? string.Empty) : (user.Email ?? string.Empty),
+                ["手机"] = _securitySettings.Masking.Enabled ? (PiiMasker.MaskPhone(user.Phone) ?? string.Empty) : (user.Phone ?? string.Empty),
                 ["性别"] = GenderText(user.Gender),
                 ["状态"] = user.Status == 1 ? "启用" : "禁用",
                 ["所属机构"] = orgName,

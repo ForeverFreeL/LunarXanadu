@@ -1049,6 +1049,29 @@ function check(condition, name, detail = '') {
     fail('wechat login UI scenario', error.message);
   }
 
+  // 扫码登录：登录页二维码 + 已登录管理员确认 + 轮询登录
+  try {
+    const qrLoginContext = await browser.newContext();
+    const qrLoginPage = await qrLoginContext.newPage();
+    await qrLoginPage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
+    await qrLoginPage.waitForTimeout(500);
+    const [qrResp] = await Promise.all([
+      qrLoginPage.waitForResponse((r) => r.url().includes('/api/auth/qr') && r.request().method() === 'POST'),
+      qrLoginPage.locator('[data-testid="qr-login-open"]').click(),
+    ]);
+    const qrBody = await qrResp.json();
+    const qrTicket = qrBody?.data?.ticket;
+    await qrLoginPage.locator('[data-testid="qr-login-image"]').waitFor({ state: 'visible', timeout: 5000 });
+    check(!!qrTicket, 'qr login modal shows qr image', qrTicket || '');
+    const confirmResponse = await page.request.post(`${apiUrl}/api/auth/qr/${qrTicket}/confirm`, { headers: apiHeaders() });
+    check(confirmResponse.ok(), 'qr login confirmed by logged-in user');
+    await qrLoginPage.waitForURL('**/dashboard', { timeout: 12000 });
+    check(!qrLoginPage.url().endsWith('/login'), 'qr login completes via polling', qrLoginPage.url());
+    await qrLoginContext.close();
+  } catch (error) {
+    fail('qr login UI scenario', error.message);
+  }
+
   // V5：开放平台 API Key
   try {
     await page.goto(`${frontendUrl}/system/api-key`, { waitUntil: 'networkidle' });

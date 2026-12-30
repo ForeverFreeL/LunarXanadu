@@ -71,7 +71,12 @@ export default {
         );
         setAuth(data.accessToken, data.refreshToken, tenantId || undefined);
         uni.showToast({ title: '登录成功', icon: 'success' });
-        uni.reLaunch({ url: '/pages/index/index' });
+        const pendingQrTicket = uni.getStorageSync('lunarxanadu_qr_ticket');
+        if (pendingQrTicket) {
+          uni.reLaunch({ url: `/pages/qr-confirm/index?ticket=${encodeURIComponent(pendingQrTicket)}` });
+        } else {
+          uni.reLaunch({ url: '/pages/index/index' });
+        }
       } catch (error) {
         // 错误提示已由请求封装处理。
       } finally {

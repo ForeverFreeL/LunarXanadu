@@ -26,6 +26,7 @@ public class SendSmsRequest
     [StringLength(64)] public string? TemplateCode { get; set; }
     [Required(ErrorMessage = "短信内容不能为空")]
     [StringLength(500)] public string Content { get; set; } = string.Empty;
+    public List<string>? TemplateParams { get; set; }
 }
 public class RobotConfigDto { public string Mode { get; set; } = "Log"; public bool DingTalkConfigured { get; set; } public bool WeComConfigured { get; set; } }
 public class RobotTestRequest

@@ -107,11 +107,28 @@ public class ShardingSettings
     public bool Enabled { get; set; }
 }
 
+public class QrLoginSettings
+{
+    /// <summary>扫码登录二维码内容的前端地址前缀，如 http://localhost:5173/qr-confirm</summary>
+    public string ConfirmBaseUrl { get; set; } = "http://localhost:5173/qr-confirm";
+    public int ExpireSeconds { get; set; } = 180;
+}
+
 public class SmsSettings
 {
-    /// <summary>Log：记录日志模拟发送；Http：POST 到自定义短信网关</summary>
+    /// <summary>Log：记录日志；Http：自定义 HTTP 网关；Aliyun：阿里云短信；Tencent：腾讯云短信</summary>
     public string Mode { get; set; } = "Log";
     public string HttpUrl { get; set; } = string.Empty;
     public string ApiKey { get; set; } = string.Empty;
     public string Signature { get; set; } = "LunarXanadu";
+    public string Endpoint { get; set; } = string.Empty;
+    public string Region { get; set; } = "cn-hangzhou";
+    public string AccessKeyId { get; set; } = string.Empty;
+    public string AccessKeySecret { get; set; } = string.Empty;
+    public string SecretId { get; set; } = string.Empty;
+    public string SecretKey { get; set; } = string.Empty;
+    public string SdkAppId { get; set; } = string.Empty;
+    public string SignName { get; set; } = "LunarXanadu";
+    public string TemplateCode { get; set; } = string.Empty;
+    public string TemplateId { get; set; } = string.Empty;
 }

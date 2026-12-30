@@ -25,6 +25,12 @@
       "style": {
         "navigationBarTitleText": "个人中心"
       }
+    },
+    {
+      "path": "pages/qr-confirm/index",
+      "style": {
+        "navigationBarTitleText": "扫码登录确认"
+      }
     }
   ],
   "globalStyle": {

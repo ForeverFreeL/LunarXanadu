@@ -17,6 +17,7 @@
       <view class="menu-grid">
         <view class="menu-item" @click="goNotices">公告列表</view>
         <view class="menu-item" @click="goProfile">个人中心</view>
+        <view class="menu-item" @click="goQrConfirm">扫码确认</view>
         <view class="menu-item" @click="refresh">刷新数据</view>
         <view class="menu-item danger" @click="logout">退出登录</view>
       </view>
@@ -111,6 +112,10 @@ export default {
     },
     goProfile() {
       uni.navigateTo({ url: '/pages/profile/index' });
+    },
+    goQrConfirm() {
+      const ticket = uni.getStorageSync('lunarxanadu_qr_ticket') || '';
+      uni.navigateTo({ url: `/pages/qr-confirm/index${ticket ? `?ticket=${encodeURIComponent(ticket)}` : ''}` });
     },
     async logout() {
       try {

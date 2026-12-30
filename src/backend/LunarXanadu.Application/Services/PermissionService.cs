@@ -14,12 +14,14 @@ public class PermissionService
     private readonly ISqlSugarClient _db;
     private readonly CacheService _cache;
     private readonly CacheSettings _cacheSettings;
+    private readonly TenantMenuScopeService _tenantMenuScope;
 
-    public PermissionService(ISqlSugarClient db, CacheService cache, CacheSettings cacheSettings)
+    public PermissionService(ISqlSugarClient db, CacheService cache, CacheSettings cacheSettings, TenantMenuScopeService tenantMenuScope)
     {
         _db = db;
         _cache = cache;
         _cacheSettings = cacheSettings;
+        _tenantMenuScope = tenantMenuScope;
     }
 
     public async Task<UserAuthEntry> GetAuthEntryAsync(long userId)
@@ -77,7 +79,9 @@ public class PermissionService
 
     private async Task<UserAuthEntry> LoadAsync(long userId)
     {
+        // 平台超级管理员可切换租户，需要跨租户按用户 ID 校验身份；普通用户必须与当前租户一致。
         var user = await _db.Queryable<SysUser>()
+            .ClearFilter()
             .Where(x => x.Id == userId && !x.IsDeleted)
             .FirstAsync();
 
@@ -89,6 +93,11 @@ public class PermissionService
         if (user.IsSuperAdmin)
         {
             return new UserAuthEntry(true, true, []);
+        }
+
+        if (user.TenantId != TenantContext.CurrentTenantId)
+        {
+            return new UserAuthEntry(false, false, []);
         }
 
         var activeRoleIds = await GetActiveRoleIdsAsync(userId);
@@ -106,6 +115,16 @@ public class PermissionService
         if (menuIds.Count == 0)
         {
             return new UserAuthEntry(true, false, []);
+        }
+
+        var allowedMenuIds = await _tenantMenuScope.GetAllowedMenuIdsAsync();
+        if (allowedMenuIds is not null)
+        {
+            menuIds = menuIds.Where(allowedMenuIds.Contains).ToList();
+            if (menuIds.Count == 0)
+            {
+                return new UserAuthEntry(true, false, []);
+            }
         }
 
         var permissions = await _db.Queryable<SysMenu>()

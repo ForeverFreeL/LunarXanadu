@@ -79,6 +79,9 @@ public class SysUser : EntityBase
 
     [SugarColumn(ColumnName = "lockout_end_time", IsNullable = true)]
     public DateTime? LockoutEndTime { get; set; }
+
+    [SugarColumn(ColumnName = "password_changed_time", IsNullable = true)]
+    public DateTime? PasswordChangedTime { get; set; }
 }
 
 [SugarTable("sys_role")]

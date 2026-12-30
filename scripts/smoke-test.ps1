@@ -1894,6 +1894,78 @@ Assert-True ($shardingStatus.Status -eq 200 -and $shardingStatus.Json.data.enabl
 $shardedEvents = Invoke-Api -Method GET -Path "/api/monitor/events?pageIndex=1&pageSize=10" -Token $adminToken
 Assert-True ($shardedEvents.Status -eq 200 -and $shardedEvents.Json.data.total -ge 1) "query events across sharded tables" ("status=$($shardedEvents.Status) content=$($shardedEvents.Content)")
 
+# V20: QR login, PII masking and tenant package menu permission
+$qrCreate = Invoke-Api -Method POST -Path "/api/auth/qr"
+Assert-True ($qrCreate.Status -eq 200 -and $qrCreate.Json.data.ticket -and $qrCreate.Json.data.content -like "*/qr-confirm?ticket=*") "create qr login ticket" ("status=$($qrCreate.Status) content=$($qrCreate.Content)")
+$qrTicket = $qrCreate.Json.data.ticket
+$qrPending = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status"
+Assert-True ($qrPending.Status -eq 200 -and $qrPending.Json.data.status -eq "pending") "qr login pending status"
+$qrConfirm = Invoke-Api -Method POST -Path "/api/auth/qr/$qrTicket/confirm" -Token $adminToken
+Assert-True ($qrConfirm.Status -eq 200) "confirm qr login with logged-in user" ("status=$($qrConfirm.Status) content=$($qrConfirm.Content)")
+$qrStatus = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status"
+Assert-True ($qrStatus.Status -eq 200 -and $qrStatus.Json.data.status -eq "confirmed" -and $qrStatus.Json.data.tokens.accessToken -and $qrStatus.Json.data.tokens.passwordExpired -eq $false) "qr login confirmed returns tokens" ("status=$($qrStatus.Status) content=$($qrStatus.Content)")
+$qrConsumed = Invoke-Api -Method GET -Path "/api/auth/qr/$qrTicket/status"
+Assert-True ($qrConsumed.Status -eq 200 -and $qrConsumed.Json.data.status -eq "expired") "qr login ticket consumed once" ("content=$($qrConsumed.Content)")
+$qrConfirmBad = Invoke-Api -Method POST -Path "/api/auth/qr/notexists/confirm" -Token $adminToken
+Assert-True ($qrConfirmBad.Status -eq 400) "qr confirm unknown ticket rejected" ("actual=$($qrConfirmBad.Status)")
+$qrConfirmNoAuth = Invoke-Api -Method POST -Path "/api/auth/qr/notexists/confirm"
+Assert-True ($qrConfirmNoAuth.Status -eq 401) "qr confirm requires login" ("actual=$($qrConfirmNoAuth.Status)")
+
+$maskAccount = "mask_$suffix"
+$maskUser = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{ account = $maskAccount; password = "Mask@123456"; name = "Mask User"; email = "maskuser@example.com"; phone = "13812345678"; gender = 0; status = 1; roleIds = @(); positionIds = @() }
+Assert-True ($maskUser.Status -eq 200 -and $maskUser.Json.data -gt 0) "create user for masking test" ("status=$($maskUser.Status) content=$($maskUser.Content)")
+$maskUserId = $maskUser.Json.data
+$maskList = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=10&keyword=$maskAccount" -Token $adminToken
+$maskRow = $maskList.Json.data.items | Where-Object { $_.id -eq $maskUserId } | Select-Object -First 1
+Assert-True ($maskList.Status -eq 200 -and $maskRow.phone -eq "138****5678" -and $maskRow.email -eq "m***@example.com") "user list masks phone and email" ("phone=$($maskRow.phone) email=$($maskRow.email)")
+$maskDetail = Invoke-Api -Method GET -Path "/api/system/users/$maskUserId" -Token $adminToken
+Assert-True ($maskDetail.Status -eq 200 -and $maskDetail.Json.data.phone -eq "13812345678" -and $maskDetail.Json.data.email -eq "maskuser@example.com") "user detail returns full contact for edit" ("phone=$($maskDetail.Json.data.phone) email=$($maskDetail.Json.data.email)")
+$smsListMasked = Invoke-Api -Method GET -Path "/api/system/sms?pageIndex=1&pageSize=10&keyword=smoke%20sms%20code" -Token $adminToken
+$smsMaskedRow = $smsListMasked.Json.data.items | Select-Object -First 1
+Assert-True ($smsListMasked.Status -eq 200 -and $smsMaskedRow.phone -eq "138****8000") "sms log list masks phone" ("phone=$($smsMaskedRow.phone)")
+$maskDelete = Invoke-Api -Method DELETE -Path "/api/system/users/$maskUserId" -Token $adminToken
+Assert-True ($maskDelete.Status -eq 200) "cleanup masking test user"
+
+function Flatten-Menus {
+    param([object[]]$Nodes)
+    $result = @()
+    foreach ($node in $Nodes) {
+        $result += $node
+        if ($node.children) { $result += Flatten-Menus -Nodes $node.children }
+    }
+    return $result
+}
+$allMenusResp = Invoke-Api -Method GET -Path "/api/system/menus/tree" -Token $adminToken
+$allMenus = Flatten-Menus -Nodes $allMenusResp.Json.data
+$dashMenu = $allMenus | Where-Object { $_.path -eq "/dashboard" } | Select-Object -First 1
+$noticeMenu = $allMenus | Where-Object { $_.path -eq "/system/notice" } | Select-Object -First 1
+$userMenu = $allMenus | Where-Object { $_.path -eq "/system/user" } | Select-Object -First 1
+$pkgCreate = Invoke-Api -Method POST -Path "/api/system/extensions/packages" -Token $adminToken -Body @{ name = "Smoke 菜单套餐"; code = "smoke_pkg_$suffix"; menuIds = @([long]$dashMenu.id, [long]$noticeMenu.id); status = 1 }
+Assert-True ($pkgCreate.Status -eq 200 -and $pkgCreate.Json.data -gt 0) "create package with menu scope" ("status=$($pkgCreate.Status) content=$($pkgCreate.Content)")
+$pkgId = [long]$pkgCreate.Json.data
+$pkgTenant = Invoke-Api -Method POST -Path "/api/system/extensions/tenants" -Token $adminToken -Body @{ name = "Smoke 套餐租户"; code = "smoke_pkg_tenant_$suffix"; packageId = $pkgId; status = 1 }
+Assert-True ($pkgTenant.Status -eq 200 -and $pkgTenant.Json.data -gt 0) "create tenant bound to package" ("status=$($pkgTenant.Status) content=$($pkgTenant.Content)")
+$pkgTenantId = [long]$pkgTenant.Json.data
+$tenantHeaders = @{ "X-Tenant-Id" = [string]$pkgTenantId }
+$pkgRole = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{ code = "pkg_role_$suffix"; name = "Package Role"; sort = 1; status = 1; dataScope = 1; dataScopeOrgIds = @(); remark = "smoke" } -ExtraHeaders $tenantHeaders
+Assert-True ($pkgRole.Status -eq 200 -and $pkgRole.Json.data -gt 0) "create role in package tenant" ("status=$($pkgRole.Status) content=$($pkgRole.Content)")
+$pkgRoleId = [long]$pkgRole.Json.data
+$roleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$pkgRoleId/menus" -Token $adminToken -Body @{ menuIds = @([long]$dashMenu.id, [long]$noticeMenu.id, [long]$userMenu.id) } -ExtraHeaders $tenantHeaders
+Assert-True ($roleMenus.Status -eq 200) "assign menus to package tenant role" ("status=$($roleMenus.Status) content=$($roleMenus.Content)")
+$pkgAccount = "pkguser_$suffix"
+$pkgUser = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{ account = $pkgAccount; password = "Pkg@123456"; name = "Package User"; gender = 0; status = 1; roleIds = @($pkgRoleId); positionIds = @() } -ExtraHeaders $tenantHeaders
+Assert-True ($pkgUser.Status -eq 200 -and $pkgUser.Json.data -gt 0) "create user in package tenant" ("status=$($pkgUser.Status) content=$($pkgUser.Content)")
+$pkgLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $pkgAccount; password = "Pkg@123456" } -ExtraHeaders $tenantHeaders
+Assert-True ($pkgLogin.Status -eq 200 -and $pkgLogin.Json.data.accessToken) "login package tenant user" ("status=$($pkgLogin.Status) content=$($pkgLogin.Content)")
+$pkgToken = $pkgLogin.Json.data.accessToken
+$pkgMenusResp = Invoke-Api -Method GET -Path "/api/auth/menus" -Token $pkgToken
+$pkgMenuPaths = (Flatten-Menus -Nodes $pkgMenusResp.Json.data) | ForEach-Object { $_.path }
+Assert-True ($pkgMenusResp.Status -eq 200 -and ($pkgMenuPaths -contains "/dashboard") -and ($pkgMenuPaths -contains "/system/notice") -and -not ($pkgMenuPaths -contains "/system/user")) "tenant package restricts menus" ("paths=$($pkgMenuPaths -join ',')")
+$pkgProfile = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $pkgToken
+Assert-True ($pkgProfile.Status -eq 200 -and ($pkgProfile.Json.data.permissions -contains "system:notice:list") -and -not ($pkgProfile.Json.data.permissions -contains "system:user:list")) "tenant package restricts permissions" ("permissions=$($pkgProfile.Json.data.permissions -join ',')")
+Invoke-Api -Method DELETE -Path "/api/system/extensions/tenants/$pkgTenantId" -Token $adminToken | Out-Null
+Invoke-Api -Method DELETE -Path "/api/system/extensions/packages/$pkgId" -Token $adminToken | Out-Null
+
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
     Assert-True ($deleteCreated.Status -eq 200) "cleanup created user"

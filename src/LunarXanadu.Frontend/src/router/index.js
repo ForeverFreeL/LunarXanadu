@@ -24,6 +24,12 @@ const routes = [
     meta: { title: '第三方登录' },
   },
   {
+    path: '/qr-confirm',
+    name: 'QrConfirm',
+    component: () => import('../views/qr/confirm.vue'),
+    meta: { title: '扫码登录确认' },
+  },
+  {
     path: '/404',
     name: 'NotFound',
     component: () => import('../views/error/404.vue'),
@@ -93,7 +99,7 @@ router.beforeEach(async (to) => {
   const isLogin = to.path === '/login';
   const isExplicit404 = to.path === '/404';
 
-  if (to.path === '/oauth/callback') {
+  if (to.path === '/oauth/callback' || to.path === '/qr-confirm') {
     return true;
   }
 

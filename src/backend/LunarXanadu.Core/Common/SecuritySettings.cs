@@ -5,6 +5,12 @@ public class SecuritySettings
     public PasswordSecurityOptions Password { get; set; } = new();
     public LoginSecurityOptions Login { get; set; } = new();
     public RateLimitSecurityOptions RateLimit { get; set; } = new();
+    public MaskingSecurityOptions Masking { get; set; } = new();
+}
+
+public class MaskingSecurityOptions
+{
+    public bool Enabled { get; set; } = true;
 }
 
 public class PasswordSecurityOptions
@@ -15,6 +21,9 @@ public class PasswordSecurityOptions
     public bool RequireLowercase { get; set; } = true;
     public bool RequireDigit { get; set; } = true;
     public bool RequireSpecialCharacter { get; set; } = true;
+
+    /// <summary>密码过期天数，0 表示永不过期。</summary>
+    public int ExpireDays { get; set; }
 }
 
 public class LoginSecurityOptions

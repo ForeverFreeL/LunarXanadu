@@ -20,14 +20,35 @@ public class AuthController : ControllerBase
     private readonly TotpService _totpService;
     private readonly OAuthService _oauthService;
     private readonly WechatService _wechatService;
+    private readonly LoginQrService _qrLoginService;
 
-    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService, OAuthService oauthService, WechatService wechatService)
+    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService, OAuthService oauthService, WechatService wechatService, LoginQrService qrLoginService)
     {
         _authService = authService;
         _currentUser = currentUser;
         _totpService = totpService;
         _oauthService = oauthService;
         _wechatService = wechatService;
+        _qrLoginService = qrLoginService;
+    }
+
+    [HttpPost("qr")]
+    [AllowAnonymous]
+    [EnableRateLimiting("LoginRateLimit")]
+    public async Task<ApiResult<QrLoginCreateDto>> QrCreate()
+        => ApiResult<QrLoginCreateDto>.Ok(await _qrLoginService.CreateAsync());
+
+    [HttpGet("qr/{ticket}/status")]
+    [AllowAnonymous]
+    public async Task<ApiResult<QrLoginStatusDto>> QrStatus(string ticket)
+        => ApiResult<QrLoginStatusDto>.Ok(await _qrLoginService.GetStatusAsync(
+            ticket, HttpContext.GetClientIp(), Request.Headers.UserAgent.ToString(), HttpContext.TraceIdentifier));
+
+    [HttpPost("qr/{ticket}/confirm")]
+    public async Task<ApiResult<object?>> QrConfirm(string ticket)
+    {
+        await _qrLoginService.ConfirmAsync(ticket, _currentUser.RequireUserId());
+        return ApiResult.Ok(null, "已确认登录");
     }
 
     [HttpGet("wechat/config")]

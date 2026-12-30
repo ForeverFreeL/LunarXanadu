@@ -46,6 +46,20 @@ public class LoginResult
     public string RefreshToken { get; set; } = string.Empty;
     public int ExpiresIn { get; set; }
     public string TokenType { get; set; } = "Bearer";
+    public bool PasswordExpired { get; set; }
+}
+
+public class QrLoginCreateDto
+{
+    public string Ticket { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public int ExpireInSeconds { get; set; }
+}
+
+public class QrLoginStatusDto
+{
+    public string Status { get; set; } = "pending";
+    public LoginResult? Tokens { get; set; }
 }
 
 public class RoleSimpleDto

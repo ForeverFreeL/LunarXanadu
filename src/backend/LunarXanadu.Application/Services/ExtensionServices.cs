@@ -8,7 +8,12 @@ namespace LunarXanadu.Application.Services;
 public class TenantService
 {
     private readonly ISqlSugarClient _db;
-    public TenantService(ISqlSugarClient db) => _db = db;
+    private readonly PermissionService _permissionService;
+    public TenantService(ISqlSugarClient db, PermissionService permissionService)
+    {
+        _db = db;
+        _permissionService = permissionService;
+    }
 
     public async Task<PageResult<TenantDto>> GetPageAsync(TenantQuery q)
     {
@@ -38,7 +43,9 @@ public class TenantService
     {
         var code = r.Code.Trim();
         if (await _db.Queryable<SysTenant>().AnyAsync(x => !x.IsDeleted && x.Code == code)) throw new BusinessException("租户编码已存在");
-        return await _db.Insertable(new SysTenant { Name = r.Name.Trim(), Code = code, PackageId = r.PackageId, Status = r.Status, ExpireTime = r.ExpireTime, Remark = r.Remark?.Trim(), CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
+        var id = await _db.Insertable(new SysTenant { Name = r.Name.Trim(), Code = code, PackageId = r.PackageId, Status = r.Status, ExpireTime = r.ExpireTime, Remark = r.Remark?.Trim(), CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
+        await _permissionService.InvalidateAllAsync();
+        return id;
     }
 
     public async Task UpdateTenantAsync(long id, SaveTenantRequest r, string account)
@@ -48,11 +55,13 @@ public class TenantService
         if (await _db.Queryable<SysTenant>().AnyAsync(x => !x.IsDeleted && x.Code == code && x.Id != id)) throw new BusinessException("租户编码已存在");
         e.Name = r.Name.Trim(); e.Code = code; e.PackageId = r.PackageId; e.Status = r.Status; e.ExpireTime = r.ExpireTime; e.Remark = r.Remark?.Trim(); e.UpdateBy = account; e.UpdateTime = DateTime.Now;
         await _db.Updateable(e).ExecuteCommandAsync();
+        await _permissionService.InvalidateAllAsync();
     }
 
     public async Task DeleteTenantAsync(long id, string account)
     {
         await _db.Updateable<SysTenant>().SetColumns(x => new SysTenant { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
+        await _permissionService.InvalidateAllAsync();
     }
 
     public async Task<TenantDto> GetAsync(long id)
@@ -87,7 +96,9 @@ public class TenantService
     {
         var code = r.Code.Trim();
         if (await _db.Queryable<SysTenantPackage>().AnyAsync(x => !x.IsDeleted && x.Code == code)) throw new BusinessException("套餐编码已存在");
-        return await _db.Insertable(new SysTenantPackage { Name = r.Name.Trim(), Code = code, Description = r.Description?.Trim(), MenuIds = SerializeMenuIds(r.MenuIds), Status = r.Status, CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
+        var id = await _db.Insertable(new SysTenantPackage { Name = r.Name.Trim(), Code = code, Description = r.Description?.Trim(), MenuIds = SerializeMenuIds(r.MenuIds), Status = r.Status, CreateBy = account, CreateTime = DateTime.Now }).ExecuteReturnBigIdentityAsync();
+        await _permissionService.InvalidateAllAsync();
+        return id;
     }
 
     public async Task UpdatePackageAsync(long id, SaveTenantPackageRequest r, string account)
@@ -97,6 +108,7 @@ public class TenantService
         if (await _db.Queryable<SysTenantPackage>().AnyAsync(x => !x.IsDeleted && x.Code == code && x.Id != id)) throw new BusinessException("套餐编码已存在");
         e.Name = r.Name.Trim(); e.Code = code; e.Description = r.Description?.Trim(); e.MenuIds = SerializeMenuIds(r.MenuIds); e.Status = r.Status; e.UpdateBy = account; e.UpdateTime = DateTime.Now;
         await _db.Updateable(e).ExecuteCommandAsync();
+        await _permissionService.InvalidateAllAsync();
     }
 
     private static string SerializeMenuIds(IEnumerable<long>? ids)
@@ -109,6 +121,7 @@ public class TenantService
     {
         if (await _db.Queryable<SysTenant>().AnyAsync(x => !x.IsDeleted && x.PackageId == id)) throw new BusinessException("套餐已被租户使用，无法删除");
         await _db.Updateable<SysTenantPackage>().SetColumns(x => new SysTenantPackage { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
+        await _permissionService.InvalidateAllAsync();
     }
 }
 
