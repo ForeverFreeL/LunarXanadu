@@ -26,6 +26,16 @@
         <h1>LunarXanadu</h1>
         <p>{{ t('login.subtitle') }}</p>
       </div>
+      <!-- 无菜单权限提示：外部账号登录成功后未分配任何页面菜单时，由路由守卫退回本页并说明原因 -->
+      <a-alert
+        v-if="noMenuNotice"
+        class="login-alert"
+        type="warning"
+        show-icon
+        message="当前账号暂无可用菜单权限"
+        description="该账号已完成认证，但尚未分配任何可登录的页面菜单，请联系管理员分配角色后再登录。"
+        data-testid="login-no-menu-alert"
+      />
       <!-- 账号密码登录表单：包含账号、密码、租户 ID 与按开关显示的图形验证码 -->
       <a-form :model="form" :rules="rules" layout="vertical" @finish="onSubmit">
         <a-form-item :label="t('login.account')" name="account">
@@ -131,6 +141,8 @@ const themeStore = useThemeStore();
 const localeStore = useLocaleStore();
 // 多语言翻译快捷函数：从 localeStore 按 key 取文案，支持兜底文案与插值参数。
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
+// 路由守卫在登录账号没有任何页面菜单时会退回 /login?reason=no-menu，据此在登录页展示明确提示。
+const noMenuNotice = computed(() => route.query.reason === 'no-menu');
 // 账号密码登录提交中的按钮加载状态，防止重复提交。
 const loading = ref(false);
 
@@ -256,7 +268,8 @@ async function loadWechatConfig() {
     wechatConfig.enabled = false;
   }
 }
-// 微信 Mock 登录：生成一次性模拟 code 调用后端换取令牌，写入用户 store 后处理密码过期标记回到首页。
+// 微信 Mock 登录：生成一次性模拟 code 调用后端换取令牌，写入用户 store 后处理密码过期标记并按站内 redirect 回跳；
+// 若自动注册的微信账号尚未分配角色菜单，路由守卫会注销令牌并退回登录页展示无权限提示，避免停留在 404 无法重新登录。
 async function onWechatLogin() {
   wechatLoading.value = true;
   try {
@@ -264,8 +277,12 @@ async function onWechatLogin() {
     userStore.setTokens(data.accessToken, data.refreshToken);
     // 即使走微信登录，后端仍可能返回本地关联账号密码过期标记。
     if (data?.passwordExpired) localStorage.setItem('lunarxanadu_force_password_change', '1');
-    message.success('登录成功');
-    router.replace('/');
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
+    await router.replace(redirect.startsWith('/') ? redirect : '/');
+    // 仅当路由守卫已放行进入业务页面时才提示登录成功，避免无权限账号误报成功。
+    if (router.currentRoute.value.path !== '/login') {
+      message.success('登录成功');
+    }
   } catch {
     // 错误提示由拦截器处理。
   } finally {
@@ -430,6 +447,9 @@ onUnmounted(stopQrPolling);
 .login-header p {
   margin: 0;
   color: var(--lx-text-secondary);
+}
+.login-alert {
+  margin-bottom: 16px;
 }
 .login-tip {
   margin-top: 16px;

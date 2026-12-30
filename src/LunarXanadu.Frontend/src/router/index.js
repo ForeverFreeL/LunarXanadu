@@ -161,6 +161,12 @@ router.beforeEach(async (to) => {
   if (!userStore.routesLoaded) {
     try {
       await userStore.loadUserContext();
+      // 外部登录（如微信 Mock、OAuth）自动注册的新用户可能尚未分配角色/菜单；
+      // 此时不能直接进入动态路由注册流程，否则会落到 404 且因令牌仍在而无法回到登录页。
+      if (!userStore.hasPageMenu) {
+        await userStore.logout();
+        return { path: '/login', query: { reason: 'no-menu' } };
+      }
       installDynamicRoutes(userStore.menus);
       // 重新导航到原目标地址，触发路由器按刚注册的动态路由重新匹配组件。
       return { path: to.path, query: to.query, hash: to.hash, replace: true };

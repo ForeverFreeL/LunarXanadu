@@ -1104,15 +1104,29 @@ function check(condition, name, detail = '') {
     fail('data screen UI scenario', error.message);
   }
 
-  // 微信 Mock 登录
+  // 微信 Mock 登录：新账号未分配菜单权限时应退回登录页提示，且不能锁死后续 admin 登录
   try {
     const wxContext = await browser.newContext();
     const wxPage = await wxContext.newPage();
     await wxPage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
     await wxPage.waitForTimeout(800);
     await wxPage.locator('[data-testid="wechat-login"]').click();
-    await wxPage.waitForTimeout(1200);
-    check(!wxPage.url().endsWith('/login'), 'wechat mock login via UI', wxPage.url());
+    await wxPage.locator('[data-testid="login-no-menu-alert"]').waitFor({ state: 'visible', timeout: 8000 });
+    check(
+      wxPage.url().includes('/login') && wxPage.url().includes('no-menu'),
+      'wechat mock login without menu returns to login with notice',
+      wxPage.url(),
+    );
+    // 在同一个浏览器上下文中继续用管理员账号登录，验证微信登录后不会因残留令牌被锁在 404
+    await wxPage.locator('input').nth(0).fill('admin');
+    await wxPage.locator('input[type="password"]').fill('Admin@123456');
+    await wxPage.locator('form button[type="submit"]').first().click();
+    await wxPage.waitForURL('**/dashboard', { timeout: 15000 });
+    const wxAfterAdminText = await wxPage.locator('body').innerText();
+    check(
+      wxAfterAdminText.includes('工作台') && wxAfterAdminText.includes('系统管理'),
+      'admin login works after wechat login attempt',
+    );
     await wxContext.close();
   } catch (error) {
     fail('wechat login UI scenario', error.message);

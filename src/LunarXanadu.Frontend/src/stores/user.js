@@ -12,6 +12,20 @@ import { defineStore } from 'pinia';
 import * as authApi from '../api/auth';
 import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, TENANT_ID_KEY } from '../api/http';
 
+/**
+ * 递归判断菜单树中是否存在可实际访问的页面节点（type === 2）。
+ * 目录节点（type === 1）仅用于分组，即使存在目录但没有页面节点也不能进入业务页；
+ * 按钮节点（type === 3）已由后端过滤，不参与判断。
+ * @param {Array} items 菜单树节点集合
+ * @returns {boolean} 是否存在页面级菜单
+ */
+function containsPageMenu(items) {
+  if (!Array.isArray(items)) {
+    return false;
+  }
+  return items.some((item) => Number(item?.type) === 2 || containsPageMenu(item?.children));
+}
+
 export const useUserStore = defineStore('user', {
   state: () => ({
     // 访问令牌：从 localStorage 恢复，避免刷新页面后丢失登录态。
@@ -30,6 +44,8 @@ export const useUserStore = defineStore('user', {
   getters: {
     // 是否为超级管理员：以用户资料中的 isSuperAdmin 标记为准，超级管理员拥有全部权限。
     isSuperAdmin: (state) => !!state.userInfo?.isSuperAdmin,
+    // 是否存在可访问的页面级菜单：用于识别未分配角色/菜单的第三方自动注册账号，避免登录后落入 404 死循环。
+    hasPageMenu: (state) => containsPageMenu(state.menus),
   },
   actions: {
     /**
