@@ -5,6 +5,7 @@
 // ------------------------------------------------------------
 using System.Text.Json;
 using SqlSugar;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
 
@@ -52,13 +53,16 @@ public class DataScopeService
 {
     /// <summary>数据库访问入口，用于读取用户（忽略租户过滤器）、用户角色、启用角色、机构树及自定义机构范围配置。</summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>当前登录用户上下文：超级管理员直接按 JWT 超管标记返回全部数据范围，不依赖当前租户数据库中的用户记录。</summary>
+    private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 注入数据库访问入口，构造时不查询数据也不缓存机构树。
+    /// 注入数据库访问入口与当前登录用户上下文，构造时不查询数据也不缓存机构树。
     /// </summary>
-    public DataScopeService(ISqlSugarClient db)
+    public DataScopeService(ISqlSugarClient db, ICurrentUser currentUser)
     {
         _db = db;
+        _currentUser = currentUser;
     }
 
     /// <summary>
@@ -73,6 +77,13 @@ public class DataScopeService
     /// </summary>
     public async Task<DataScopeResult> GetUserScopeAsync(long userId, string? apiCode = null)
     {
+        // 超级管理员不参与数据权限过滤：切换到共享库或独立库租户后，当前作用域数据库可能不存在超管本人记录，
+        // 或存在主键相同的租户管理员记录，因此直接依据 JWT 超管标记返回全部数据，无需查询角色与机构范围。
+        if (_currentUser.IsSuperAdmin && _currentUser.UserId == userId)
+        {
+            return new DataScopeResult(true, true, []);
+        }
+
         // 清空租户过滤器以按全局用户 ID 定位身份，后续显式校验租户是否匹配当前上下文。
         var user = await _db.Queryable<SysUser>()
             .ClearFilter()

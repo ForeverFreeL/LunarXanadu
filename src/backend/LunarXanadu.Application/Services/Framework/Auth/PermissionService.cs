@@ -36,16 +36,24 @@ public class PermissionService
     private readonly CacheSettings _cacheSettings;
     /// <summary>租户菜单范围服务，返回当前租户套餐允许的菜单 ID 集合（null 表示不限制）。</summary>
     private readonly TenantMenuScopeService _tenantMenuScope;
+    /// <summary>当前登录用户上下文：超级管理员直接按 JWT 超管标记放行，避免切换到独立库租户后在目标库误查超管身份。</summary>
+    private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 注入数据库、缓存、缓存配置与租户菜单范围服务；构造阶段不加载任何用户权限也不预热缓存。
+    /// 注入数据库、缓存、缓存配置、租户菜单范围服务与当前登录用户上下文；构造阶段不加载任何用户权限也不预热缓存。
     /// </summary>
-    public PermissionService(ISqlSugarClient db, CacheService cache, CacheSettings cacheSettings, TenantMenuScopeService tenantMenuScope)
+    public PermissionService(
+        ISqlSugarClient db,
+        CacheService cache,
+        CacheSettings cacheSettings,
+        TenantMenuScopeService tenantMenuScope,
+        ICurrentUser currentUser)
     {
         _db = db;
         _cache = cache;
         _cacheSettings = cacheSettings;
         _tenantMenuScope = tenantMenuScope;
+        _currentUser = currentUser;
     }
 
     /// <summary>
@@ -54,6 +62,13 @@ public class PermissionService
     /// </summary>
     public async Task<UserAuthEntry> GetAuthEntryAsync(long userId)
     {
+        // 超级管理员不参与按钮/接口权限校验：平台超管账号存放在默认主库，切换到共享库或独立库租户后
+        // 当前请求作用域数据库可能查不到超管记录或查到目标租户同名管理员，因此直接依据 JWT 超管标记放行。
+        if (_currentUser.IsSuperAdmin && _currentUser.UserId == userId)
+        {
+            return new UserAuthEntry(true, true, []);
+        }
+
         var cacheKey = CacheKeyPrefix + userId;
         var cached = await _cache.GetAsync<UserAuthEntry>(cacheKey);
         if (cached is not null)

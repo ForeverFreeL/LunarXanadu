@@ -525,9 +525,10 @@ public class AuthService
     }
 
     /// <summary>
-    /// 获取当前用户可见的导航菜单树。超级管理员切换租户后从主库读取超管本人账号并返回当前目标租户数据库中的启用菜单；
+    /// 获取当前用户可见的导航菜单树。超级管理员不参与菜单权限与租户套餐限制，切换租户后从主库读取超管本人账号，
+    /// 直接返回当前目标租户数据库中的全部启用且可见的非按钮菜单；
     /// 普通用户按“生效角色 -> 角色菜单 -> 租户套餐允许菜单”逐级求交集，再过滤启用/可见/非按钮菜单；
-    /// 最终结果同样受租户菜单范围约束并按 Sort、Id 排序后构建树形结构返回。
+    /// 最终结果按 Sort、Id 排序后构建树形结构返回。
     /// </summary>
     public async Task<List<MenuDto>> GetMenusAsync(long userId)
     {
@@ -542,6 +543,7 @@ public class AuthService
             List<SysMenu> menus;
             if (user.IsSuperAdmin)
             {
+                // 超级管理员不参与菜单权限授权与租户套餐限制，直接加载目标租户数据库全部启用且可见的非按钮菜单。
                 menus = await _db.Queryable<SysMenu>()
                     .Where(x => !x.IsDeleted && x.Status == 1 && x.Visible && x.Type != 3)
                     .OrderBy(x => x.Sort)
@@ -582,13 +584,7 @@ public class AuthService
                     .ToListAsync();
             }
 
-            // 超级管理员分支同样需要受租户菜单范围约束（null 表示该租户不受套餐限制）。
-            var scopeAllow = await _tenantMenuScope.GetAllowedMenuIdsAsync();
-            if (scopeAllow is not null)
-            {
-                menus = menus.Where(x => scopeAllow.Contains(x.Id)).ToList();
-            }
-
+            // 仅普通用户在进入此分支前已按租户套餐允许菜单过滤；超级管理员不受租户套餐菜单权限限制。
             return TreeBuilder.BuildMenuTree(menus);
         }
         finally
