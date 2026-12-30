@@ -108,4 +108,16 @@ public class SysPrintTemplate : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]
     public int Status { get; set; } = 1;
+
+    /// <summary>
+    /// 结构化打印模板绑定的菜单主键（SysMenu.Id），为空表示兼容旧版 HTML 模板；绑定菜单需配置数据源（表或视图）。
+    /// </summary>
+    [SugarColumn(ColumnName = "menu_id", IsNullable = true)]
+    public long? MenuId { get; set; }
+
+    /// <summary>
+    /// 结构化打印模板布局配置 JSON（纸张、方向、页边距、标题、信息区字段、明细表格列、页脚与页码开关），为空表示兼容旧版 HTML 模板。
+    /// </summary>
+    [SugarColumn(ColumnName = "layout_config", ColumnDataType = "TEXT", IsNullable = true)]
+    public string? LayoutConfig { get; set; }
 }

@@ -152,6 +152,8 @@
 | GET | `/code-rule/config?tableName=&fieldName=` | 登录 | 查询数据表与目标字段是否配置编码规则及规则模板，供角色等业务表单判断编码字段是否禁用输入并由后端自动生成 |
 | POST | `/code-rule/preview` | `system:menu:list` | 按数据表、规则模板与示例字段值预览编码示例并校验占位符合法性，不占用真实流水号 |
 | POST | `/{id}/code-rule/generate` | 登录 | 按菜单配置编码规则生成业务数据编码：新增时生成并递增每日流水号，`isEdit=true` 时原样返回 `currentCode` 不重新生成 |
+| GET | `/data-sources?type=table|view` | `system:menu:list` | 查询菜单数据绑定可选的数据表或数据库视图清单（名称、类型、字段数），供菜单管理“数据绑定”标签选择 |
+| GET | `/data-sources/fields?type=&name=` | `system:menu:list` | 查询指定数据表或数据库视图的字段元数据（字段名、类型、主键、可空、注释），供菜单绑定字段预览与打印模板字段面板 |
 
 ## 6. 机构管理 `/api/system/orgs`
 
@@ -527,10 +529,13 @@
 | --- | --- | --- | --- |
 | GET | `` | `system:print:list` | 打印模板分页 |
 | GET | `/{id}` | `system:print:list` | 模板详情 |
-| POST | `` | `system:print:create` | 新增模板（HTML + `{{变量}}`） |
-| PUT | `/{id}` | `system:print:update` | 编辑模板 |
+| POST | `` | `system:print:create` | 新增模板：兼容旧版 HTML 或结构化布局（`menuId` + `layoutConfig`，校验绑定菜单数据源与字段存在） |
+| PUT | `/{id}` | `system:print:update` | 编辑模板（旧版 HTML 或结构化布局） |
 | DELETE | `/{id}` | `system:print:delete` | 删除模板 |
-| POST | `/render` | `system:print:render` | 使用变量渲染模板并做 HTML 转义；前端在 iframe 中预览并调用浏览器打印/另存为 PDF |
+| POST | `/render` | `system:print:render` | 旧版模板按 `variables` 替换占位符并 HTML 转义；结构化模板按 `recordId` 或前 50 条查询菜单数据源生成打印 HTML；前端在 iframe 中预览并调用浏览器打印/另存为 PDF |
+| GET | `/printable-menus` | `system:print:list` | 查询已绑定数据表/视图的页面菜单清单，供打印模板设计器选择绑定菜单 |
+| GET | `/menu-source/{menuId}` | `system:print:list` | 查询指定菜单绑定数据源的字段元数据与最多 3 条示例数据，供设计器字段面板与预览 |
+| POST | `/design-preview` | `system:print:render` | 设计器即时预览：不保存模板，按绑定菜单与布局配置渲染结构化打印 HTML |
 
 ## 35. MQTT `/api/system/mqtt`
 
@@ -682,7 +687,7 @@ SQL 校验：仅允许单条 `SELECT`/`WITH`，禁止分号、注释及 insert/u
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/api/system/print-templates/render-pdf` | `system:print:render` | 渲染打印模板并通过 PDFsharp 生成服务端 PDF（A4、自动分页、中文字体解析器），返回 `application/pdf` |
+| POST | `/api/system/print-templates/render-pdf` | `system:print:render` | 渲染打印模板并通过 PDFsharp 生成服务端 PDF；旧版模板按 A4 文本分页，结构化模板按纸张/方向/边距绘制标题、信息网格、表头重复的明细表格与页脚页码，返回 `application/pdf` |
 
 配置：`Pdf:FontPath`（可选；为空时自动查找 Windows `simhei.ttf`/`simsun.ttf` 等中文字体）。打印模板预览弹窗新增「导出 PDF」按钮。
 

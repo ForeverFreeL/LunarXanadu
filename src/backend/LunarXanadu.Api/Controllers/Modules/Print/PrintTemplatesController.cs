@@ -40,15 +40,48 @@ public class PrintTemplatesController : ControllerBase
     private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 注入打印模板服务、PDF 服务和当前用户上下文：模板服务承担模板持久化与 HTML 变量替换，
-    /// PDF 服务负责将渲染后的模板内容转换为 PDF 字节流，当前用户上下文提供写操作的操作人账号。
+    /// 打印数据源服务：为模板设计器提供可绑定菜单清单与菜单绑定数据源的字段/样例数据。
     /// </summary>
-    public PrintTemplatesController(PrintTemplateService service, PdfService pdfService, ICurrentUser currentUser)
+    private readonly PrintDataSourceService _dataSources;
+
+    /// <summary>
+    /// 注入打印模板服务、PDF 服务、当前用户上下文与打印数据源服务。
+    /// </summary>
+    public PrintTemplatesController(
+        PrintTemplateService service,
+        PdfService pdfService,
+        ICurrentUser currentUser,
+        PrintDataSourceService dataSources)
     {
         _service = service;
         _pdfService = pdfService;
         _currentUser = currentUser;
+        _dataSources = dataSources;
     }
+
+    /// <summary>
+    /// 查询已绑定数据表或数据库视图的页面菜单清单，供打印模板设计器选择绑定菜单。
+    /// </summary>
+    [HttpGet("printable-menus")]
+    [Permission(PermissionCodes.PrintTemplate.List)]
+    public async Task<ApiResult<List<PrintableMenuDto>>> GetPrintableMenus()
+        => ApiResult<List<PrintableMenuDto>>.Ok(await _dataSources.GetPrintableMenusAsync());
+
+    /// <summary>
+    /// 按菜单主键查询其绑定数据源的字段元数据与最多 3 条样例数据，供设计器生成字段面板与实时预览。
+    /// </summary>
+    [HttpGet("menu-source/{menuId:long}")]
+    [Permission(PermissionCodes.PrintTemplate.List)]
+    public async Task<ApiResult<PrintMenuDataSourceDto>> GetMenuSource(long menuId)
+        => ApiResult<PrintMenuDataSourceDto>.Ok(await _dataSources.GetMenuDataSourceAsync(menuId));
+
+    /// <summary>
+    /// 设计器即时预览：不保存模板，按请求中的菜单与布局配置查询数据源并渲染 HTML 片段。
+    /// </summary>
+    [HttpPost("design-preview")]
+    [Permission(PermissionCodes.PrintTemplate.Render)]
+    public async Task<ApiResult<PrintRenderResultDto>> DesignPreview([FromBody] PrintDesignPreviewRequest request)
+        => ApiResult<PrintRenderResultDto>.Ok(await _service.PreviewDesignAsync(request));
 
     /// <summary>
     /// 将指定打印模板在服务端导出为 PDF 文件。请求体包含模板编号 TemplateId 和变量字典 Variables，

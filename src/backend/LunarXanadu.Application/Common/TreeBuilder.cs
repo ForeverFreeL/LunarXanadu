@@ -30,6 +30,8 @@ public static class TreeBuilder
         IsExternal = m.IsExternal,
         Status = m.Status,
         Remark = m.Remark,
+        DataSourceType = m.DataSourceType,
+        DataSourceName = m.DataSourceName,
         CodeTable = m.CodeTable,
         CodeField = m.CodeField,
         CodeFields = ParseCodeFields(m.CodeFieldsJson),

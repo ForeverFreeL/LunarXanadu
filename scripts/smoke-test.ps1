@@ -342,6 +342,34 @@ $menuPageDelete = Invoke-Api -Method DELETE -Path "/api/system/menus/$menuPageId
 $menuPageAfterDelete = Invoke-Api -Method GET -Path "/api/system/menus/$menuPageId/buttons" -Token $adminToken
 Assert-True ($menuPageDelete.Status -eq 200 -and $menuPageAfterDelete.Status -eq 404) "delete page cascades embedded buttons" ("delete=$($menuPageDelete.Status) buttons=$($menuPageAfterDelete.Status)")
 
+# V25: 菜单数据绑定（数据表/数据库视图）与字段元数据
+$menuDataTables = Invoke-Api -Method GET -Path "/api/system/menus/data-sources?type=table" -Token $adminToken
+$menuDataTableNames = @($menuDataTables.Json.data | ForEach-Object { $_.name })
+Assert-True ($menuDataTables.Status -eq 200 -and ($menuDataTableNames -contains "sys_user")) "menu data source table list includes sys_user" ("status=$($menuDataTables.Status)")
+$menuDataFields = Invoke-Api -Method GET -Path "/api/system/menus/data-sources/fields?type=table&name=sys_user" -Token $adminToken
+$menuDataFieldNames = @($menuDataFields.Json.data | ForEach-Object { $_.name })
+Assert-True ($menuDataFields.Status -eq 200 -and ($menuDataFieldNames -contains "account")) "menu data source fields include account" ("status=$($menuDataFields.Status)")
+$printMenuCreate = Invoke-Api -Method POST -Path "/api/system/menus" -Token $adminToken -Body @{
+    name = "Smoke 打印数据菜单"
+    type = 2
+    path = "/smoke-print-$suffix"
+    component = "smoke/print/index"
+    sort = 998
+    visible = $false
+    status = 1
+    dataSourceType = "table"
+    dataSourceName = "sys_user"
+}
+Assert-True ($printMenuCreate.Status -eq 200 -and $printMenuCreate.Json.data -gt 0) "create page menu with data binding" ("status=$($printMenuCreate.Status) content=$($printMenuCreate.Content)")
+$printMenuId = $printMenuCreate.Json.data
+$printMenuDetail = Invoke-Api -Method GET -Path "/api/system/menus/$printMenuId" -Token $adminToken
+Assert-True ($printMenuDetail.Status -eq 200 -and $printMenuDetail.Json.data.dataSourceType -eq "table" -and $printMenuDetail.Json.data.dataSourceName -eq "sys_user") "menu detail returns data binding" ("content=$($printMenuDetail.Content)")
+$printMenuBadBind = Invoke-Api -Method PUT -Path "/api/system/menus/$printMenuId" -Token $adminToken -Body @{
+    name = "Smoke 打印数据菜单"; type = 2; path = "/smoke-print-$suffix"; component = "smoke/print/index"; sort = 998; visible = $false; status = 1
+    dataSourceType = "table"; dataSourceName = "no_such_table_for_print"
+}
+Assert-True ($printMenuBadBind.Status -eq 400) "menu rejects nonexistent data source" ("status=$($printMenuBadBind.Status) content=$($printMenuBadBind.Content)")
+
 $v2Permissions = @(
     "system:user:export",
     "system:user:import",
@@ -2094,6 +2122,47 @@ Assert-True ($printUpdate.Status -eq 200 -and $printList.Json.data.total -ge 1) 
 $printDelete = Invoke-Api -Method DELETE -Path "/api/system/print-templates/$printId" -Token $adminToken
 $printDeleted = Invoke-Api -Method GET -Path "/api/system/print-templates/$printId" -Token $adminToken
 Assert-True ($printDelete.Status -eq 200 -and $printDeleted.Status -eq 404) "delete print template"
+
+# V25: 打印模板绑定菜单数据源、结构化布局渲染与 PDF 输出
+$printableMenus = Invoke-Api -Method GET -Path "/api/system/print-templates/printable-menus" -Token $adminToken
+$printableMenuIds = @($printableMenus.Json.data | ForEach-Object { $_.id })
+Assert-True ($printableMenus.Status -eq 200 -and ($printableMenuIds -contains $printMenuId)) "printable menus include bound menu" ("status=$($printableMenus.Status)")
+$printMenuSource = Invoke-Api -Method GET -Path "/api/system/print-templates/menu-source/$printMenuId" -Token $adminToken
+$printSourceFieldNames = @($printMenuSource.Json.data.fields | ForEach-Object { $_.name })
+Assert-True ($printMenuSource.Status -eq 200 -and ($printSourceFieldNames -contains "account") -and @($printMenuSource.Json.data.sampleRows).Count -ge 1) "menu source returns fields and sample rows" ("status=$($printMenuSource.Status) content=$($printMenuSource.Content)")
+$printSampleAccount = [string]$printMenuSource.Json.data.sampleRows[0].account
+$printSampleId = [long]$printMenuSource.Json.data.sampleRows[0].id
+$structuredLayout = @{
+    paperSize = "A4"; orientation = "portrait"; marginMm = 12; title = "Smoke 用户打印"
+    infoFields = @(@{ field = "account"; label = "账号" })
+    tableColumns = @(
+        @{ field = "account"; label = "账号"; width = 30; align = "left" },
+        @{ field = "name"; label = "姓名"; width = 40; align = "left" }
+    )
+    footerText = "内部单据"; showPrintTime = $true; showPageNumber = $true
+}
+$designPreview = Invoke-Api -Method POST -Path "/api/system/print-templates/design-preview" -Token $adminToken -Body @{ menuId = $printMenuId; layoutConfig = $structuredLayout }
+Assert-True ($designPreview.Status -eq 200 -and $designPreview.Json.data.html -match "printer-table" -and $designPreview.Json.data.html -match [regex]::Escape($printSampleAccount)) "print design preview renders structured html" ("status=$($designPreview.Status) content=$($designPreview.Content)")
+$structuredTemplate = Invoke-Api -Method POST -Path "/api/system/print-templates" -Token $adminToken -Body @{
+    name = "Smoke 结构化打印"; code = "smoke_structured_$suffix"; content = ""; menuId = $printMenuId; layoutConfig = $structuredLayout; status = 1
+}
+Assert-True ($structuredTemplate.Status -eq 200 -and $structuredTemplate.Json.data -gt 0) "create structured print template" ("status=$($structuredTemplate.Status) content=$($structuredTemplate.Content)")
+$structuredTemplateId = $structuredTemplate.Json.data
+$structuredRender = Invoke-Api -Method POST -Path "/api/system/print-templates/render" -Token $adminToken -Body @{ templateId = $structuredTemplateId; recordId = $printSampleId }
+Assert-True ($structuredRender.Status -eq 200 -and $structuredRender.Json.data.html -match "printer-title" -and $structuredRender.Json.data.html -match [regex]::Escape($printSampleAccount)) "render structured template by record id" ("status=$($structuredRender.Status) content=$($structuredRender.Content)")
+$badLayout = @{ paperSize = "A4"; orientation = "portrait"; marginMm = 12; tableColumns = @(@{ field = "not_exists_field"; label = "坏字段"; width = 20; align = "left" }) }
+$badStructured = Invoke-Api -Method POST -Path "/api/system/print-templates" -Token $adminToken -Body @{ name = "Smoke 非法字段"; code = "smoke_bad_layout_$suffix"; menuId = $printMenuId; layoutConfig = $badLayout; status = 1 }
+Assert-True ($badStructured.Status -eq 400) "structured template rejects unknown field" ("status=$($badStructured.Status) content=$($badStructured.Content)")
+$structuredPdfPath = Join-Path $env:TEMP ("smoke-structured-pdf-" + $suffix + ".pdf")
+$structuredPdfBody = @{ templateId = $structuredTemplateId; recordId = $printSampleId } | ConvertTo-Json -Compress
+$structuredPdfBase = $BaseUrl.TrimEnd("/")
+Invoke-WebRequest -Uri "$structuredPdfBase/api/system/print-templates/render-pdf" -Method POST -Headers @{ Authorization = "Bearer $adminToken" } -ContentType "application/json; charset=utf-8" -Body $structuredPdfBody -OutFile $structuredPdfPath -UseBasicParsing | Out-Null
+$structuredPdfBytes = [System.IO.File]::ReadAllBytes($structuredPdfPath)
+$structuredPdfHeader = [System.Text.Encoding]::ASCII.GetString($structuredPdfBytes[0..4])
+Assert-True ($structuredPdfHeader -eq "%PDF-" -and $structuredPdfBytes.Length -gt 1000) "render structured template to server-side pdf" ("header=$structuredPdfHeader length=$($structuredPdfBytes.Length)")
+Remove-Item -Path $structuredPdfPath -Force -ErrorAction SilentlyContinue
+Invoke-Api -Method DELETE -Path "/api/system/print-templates/$structuredTemplateId" -Token $adminToken | Out-Null
+Invoke-Api -Method DELETE -Path "/api/system/menus/$printMenuId" -Token $adminToken | Out-Null
 
 # V16: MQTT adapter
 $mqttStatus = Invoke-Api -Method GET -Path "/api/system/mqtt/status" -Token $adminToken

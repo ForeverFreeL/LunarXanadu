@@ -1,9 +1,10 @@
 // ------------------------------------------------------------
-// 文件说明：src/backend/LunarXanadu.Application/Services/Modules/Print/PrintTemplateService.cs（打印模板应用服务）
-// 主要职责：维护打印模板元数据（名称、编码、HTML 模板内容、备注、启停状态），
-// 提供分页/详情/新增/更新/逻辑删除，以及按通配占位符渲染 HTML 模板并返回渲染结果。
+// 文件说明：src/backend/LunarXanadu.Application/Services/Modules/Print/PrintTemplateService.cs
+// 主要职责：维护打印模板元数据（名称、编码、旧版 HTML 内容或结构化布局配置、绑定菜单、备注与启停状态），
+//           提供分页/详情/新增/编辑/删除，以及旧版 HTML 占位符渲染与结构化数据源渲染。
 // ------------------------------------------------------------
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using SqlSugar;
 using LunarXanadu.Core.Common;
@@ -13,32 +14,33 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services.Modules.Print;
 
 /// <summary>
-/// 打印模板应用服务：负责 sys_print_template 模板定义的增删改查与 HTML 占位符渲染。
-/// 模板内容按原样作为 HTML 片段保存和返回，渲染时仅对传入变量做 HTML 转义并替换形如
-/// <c>{{ key }}</c> 的占位符，避免变量值被浏览器当作标签或脚本执行；
-/// 未提供的占位符保持原样，便于调用方发现缺失变量或交给后续 PDF 转换处理。
+/// 打印模板应用服务：兼容两类模板——旧版 HTML 模板使用 content + {{变量}} 占位符渲染；
+/// 结构化模板绑定菜单（菜单需配置数据表或数据库视图数据源），按 layoutConfig 输出纸张、信息区、
+/// 明细表格与页脚，所有数据值均做 HTML 编码防止脚本注入。
 /// </summary>
 public class PrintTemplateService
 {
-    /// <summary>
-    /// 占位符匹配规则：允许字母、数字、下划线、点和短横线组成的变量名，并容忍花括号内两侧空白，
-    /// 用于识别模板中的 <c>{{ key }}</c> 形式并提取第 1 组作为变量名称。
-    /// </summary>
+    /// <summary>占位符匹配正则：变量名由字母、数字、下划线、点和短横线组成，允许花括号内存在空白。</summary>
     private static readonly Regex PlaceholderRegex = new(@"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}", RegexOptions.Compiled);
-    /// <summary>
-    /// SqlSugar 数据库客户端：读写 sys_print_template 模板定义表，并支撑模板查询与持久化。
-    /// </summary>
+    /// <summary>布局配置 JSON 序列化选项：使用小驼峰命名，反序列化忽略大小写兼容历史数据。</summary>
+    private static readonly JsonSerializerOptions LayoutJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
+    };
+    /// <summary>SqlSugar 数据库客户端，用于读写 sys_print_template。</summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>打印数据源服务：校验绑定菜单的数据源并查询字段元数据与打印数据行。</summary>
+    private readonly PrintDataSourceService _dataSources;
 
-    /// <summary>
-    /// 构造函数：注入数据库访问客户端，用于打印模板元数据的查询和保存。
-    /// </summary>
-    public PrintTemplateService(ISqlSugarClient db) => _db = db;
+    /// <summary>注入数据库客户端与打印数据源服务。</summary>
+    public PrintTemplateService(ISqlSugarClient db, PrintDataSourceService dataSources)
+    {
+        _db = db;
+        _dataSources = dataSources;
+    }
 
-    /// <summary>
-    /// 分页查询未删除的打印模板定义，支持按启停状态精确筛选，并用关键字模糊匹配模板名称、编码或备注；
-    /// 结果按主键倒序返回并映射为打印模板 DTO 分页对象。
-    /// </summary>
+    /// <summary>分页查询未删除的打印模板，支持状态精确筛选与名称/编码/备注关键字匹配。</summary>
     public async Task<PageResult<PrintTemplateDto>> GetPageAsync(PrintTemplateQuery query)
     {
         var keyword = query.Keyword?.Trim();
@@ -60,26 +62,23 @@ public class PrintTemplateService
         };
     }
 
-    /// <summary>
-    /// 按主键查询单个未删除的打印模板定义并映射为 DTO；模板不存在或已逻辑删除时抛出 404 业务异常。
-    /// </summary>
+    /// <summary>按主键查询未删除打印模板并映射为 DTO，不存在时抛出 404 业务异常。</summary>
     public async Task<PrintTemplateDto> GetAsync(long id) => ToDto(await FindAsync(id));
 
-    /// <summary>
-    /// 新建打印模板：去除编码首尾空白并检查未删除模板中的编码唯一性，
-    /// 保存名称、编码、去掉首尾空白的 HTML 内容、备注和启停状态，同时记录创建账号与创建时间，
-    /// 返回新生成模板主键。
-    /// </summary>
+    /// <summary>新增打印模板：校验编码唯一性与模板内容/布局合法性，写入创建人、创建时间与布局 JSON。</summary>
     public async Task<long> CreateAsync(SavePrintTemplateRequest request, string account)
     {
         var code = request.Code.Trim();
         if (await _db.Queryable<SysPrintTemplate>().AnyAsync(x => x.Code == code && !x.IsDeleted))
             throw new BusinessException("模板编码已存在");
+        var prepared = await PrepareTemplateAsync(request);
         var entity = new SysPrintTemplate
         {
             Name = request.Name.Trim(),
             Code = code,
-            Content = request.Content.Trim(),
+            Content = prepared.Content,
+            MenuId = prepared.MenuId,
+            LayoutConfig = prepared.LayoutJson,
             Remark = request.Remark?.Trim(),
             Status = request.Status,
             CreateBy = account,
@@ -88,19 +87,19 @@ public class PrintTemplateService
         return await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
     }
 
-    /// <summary>
-    /// 更新指定打印模板：先确认模板存在，再排除自身检查编码唯一性，
-    /// 覆盖名称、编码、HTML 内容、备注和状态，并写入修改账号与修改时间。
-    /// </summary>
+    /// <summary>编辑指定打印模板：校验编码唯一性并重新校验内容或结构化布局，写入修改人与修改时间。</summary>
     public async Task UpdateAsync(long id, SavePrintTemplateRequest request, string account)
     {
         var entity = await FindAsync(id);
         var code = request.Code.Trim();
         if (await _db.Queryable<SysPrintTemplate>().AnyAsync(x => x.Code == code && x.Id != id && !x.IsDeleted))
             throw new BusinessException("模板编码已存在");
+        var prepared = await PrepareTemplateAsync(request);
         entity.Name = request.Name.Trim();
         entity.Code = code;
-        entity.Content = request.Content.Trim();
+        entity.Content = prepared.Content;
+        entity.MenuId = prepared.MenuId;
+        entity.LayoutConfig = prepared.LayoutJson;
         entity.Remark = request.Remark?.Trim();
         entity.Status = request.Status;
         entity.UpdateBy = account;
@@ -108,10 +107,7 @@ public class PrintTemplateService
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
-    /// <summary>
-    /// 逻辑删除指定打印模板：确认模板存在后仅将未删除记录标记为已删除，
-    /// 并记录操作账号与删除时间，保留历史数据不做物理删除。
-    /// </summary>
+    /// <summary>逻辑删除指定打印模板，保留历史记录并写入删除人与删除时间。</summary>
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
@@ -122,48 +118,239 @@ public class PrintTemplateService
     }
 
     /// <summary>
-    /// 按模板主键加载打印模板并用请求中的变量表渲染 HTML：变量名匹配忽略大小写，空值按空字符串处理；
-    /// 仅替换能在变量表中找到的占位符，替换值经过 HTML 编码以防变量注入标签或脚本，未匹配的占位符原样保留。
-    /// 返回模板编码、模板名称作为标题以及渲染后的 HTML 片段。
+    /// 按模板与请求渲染 HTML：旧版 HTML 模板执行 {{变量}} 占位符替换并做 HTML 编码；
+    /// 结构化模板按绑定菜单数据源查询记录并调用 StructuredPrintRenderer 生成带纸张样式的 HTML。
     /// </summary>
     public async Task<PrintRenderResultDto> RenderAsync(PrintRenderRequest request)
     {
+        var (rendered, _) = await RenderCoreAsync(request);
+        return rendered;
+    }
+
+    /// <summary>PDF 渲染入口：返回渲染结果以及结构化文档模型，供 PdfService 直接绘制表格与分页。</summary>
+    public async Task<(PrintRenderResultDto Rendered, PrintStructuredDocument? Structured)> RenderForPdfAsync(PrintRenderRequest request)
+        => await RenderCoreAsync(request);
+
+    /// <summary>
+    /// 设计器即时预览：不保存模板，直接按请求中的菜单与布局配置查询数据源并渲染 HTML，
+    /// 用于打印模板编辑弹窗中的实时预览面板。
+    /// </summary>
+    public async Task<PrintRenderResultDto> PreviewDesignAsync(PrintDesignPreviewRequest request)
+    {
+        var layout = NormalizeLayout(request.LayoutConfig);
+        var document = await BuildStructuredDocumentAsync(request.MenuId, layout, request.RecordId, request.Variables);
+        return new PrintRenderResultDto
+        {
+            TemplateCode = "preview",
+            Title = string.IsNullOrWhiteSpace(layout.Title) ? document.MenuName : layout.Title!,
+            Html = StructuredPrintRenderer.BuildHtml(document)
+        };
+    }
+
+    /// <summary>
+    /// 渲染核心：读取模板，若存在结构化布局配置则按数据源生成结构化文档；否则按旧版 HTML 占位符渲染。
+    /// </summary>
+    private async Task<(PrintRenderResultDto Rendered, PrintStructuredDocument? Structured)> RenderCoreAsync(PrintRenderRequest request)
+    {
         var entity = await FindAsync(request.TemplateId);
+        if (!string.IsNullOrWhiteSpace(entity.LayoutConfig))
+        {
+            if (!entity.MenuId.HasValue)
+            {
+                throw new BusinessException("结构化打印模板未绑定菜单，请重新编辑模板");
+            }
+
+            var layout = ParseLayout(entity.LayoutConfig);
+            var document = await BuildStructuredDocumentAsync(entity.MenuId.Value, layout, request.RecordId, request.Variables);
+            return (new PrintRenderResultDto
+            {
+                TemplateCode = entity.Code,
+                Title = string.IsNullOrWhiteSpace(layout.Title) ? entity.Name : layout.Title!,
+                Html = StructuredPrintRenderer.BuildHtml(document)
+            }, document);
+        }
+
         var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (request.Variables is not null)
         {
             foreach (var item in request.Variables) variables[item.Key] = item.Value ?? string.Empty;
         }
 
-        var html = PlaceholderRegex.Replace(entity.Content, match =>
+        var html = PlaceholderRegex.Replace(entity.Content ?? string.Empty, match =>
         {
             var key = match.Groups[1].Value;
-            // 变量值来自外部输入，必须 HTML 编码后再写入模板；缺失变量保留占位符便于调用方识别。
+            // 变量值来自外部输入，必须 HTML 编码后写入模板；缺失变量保留原占位符便于调用方识别。
             return variables.TryGetValue(key, out var value) ? WebUtility.HtmlEncode(value) : match.Value;
         });
-        return new PrintRenderResultDto { TemplateCode = entity.Code, Title = entity.Name, Html = html };
+        return (new PrintRenderResultDto { TemplateCode = entity.Code, Title = entity.Name, Html = html }, null);
     }
 
     /// <summary>
-    /// 按主键查找未删除的打印模板实体，作为读写方法的统一入口；不存在或已删除时抛出 404 业务异常。
+    /// 校验并规范化保存请求：结构化布局要求绑定菜单且菜单已配置数据源、字段存在；
+    /// 旧版 HTML 模板要求内容非空。返回清理后的内容、菜单、布局对象与序列化 JSON。
     /// </summary>
+    private async Task<(string Content, long? MenuId, string? LayoutJson)> PrepareTemplateAsync(SavePrintTemplateRequest request)
+    {
+        if (request.LayoutConfig is null)
+        {
+            var legacyContent = request.Content?.Trim() ?? string.Empty;
+            if (legacyContent.Length == 0)
+            {
+                throw new BusinessException("模板内容不能为空");
+            }
+
+            return (legacyContent, null, null);
+        }
+
+        if (!request.MenuId.HasValue)
+        {
+            throw new BusinessException("结构化打印模板必须绑定菜单");
+        }
+
+        var layout = NormalizeLayout(request.LayoutConfig);
+        await ValidateLayoutFieldsAsync(request.MenuId.Value, layout);
+        var json = JsonSerializer.Serialize(layout, LayoutJsonOptions);
+        return (request.Content?.Trim() ?? string.Empty, request.MenuId, json);
+    }
+
+    /// <summary>校验布局中引用的信息区字段与表格列字段均存在于绑定菜单的数据源中，避免保存后无法渲染。</summary>
+    private async Task ValidateLayoutFieldsAsync(long menuId, PrintLayoutConfig layout)
+    {
+        var source = await _dataSources.GetMenuDataSourceAsync(menuId);
+        var fieldNames = source.Fields.Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in layout.InfoFields)
+        {
+            if (!fieldNames.Contains(field.Field))
+            {
+                throw new BusinessException($"信息区字段不存在：{field.Field}");
+            }
+        }
+
+        foreach (var column in layout.TableColumns)
+        {
+            if (!fieldNames.Contains(column.Field))
+            {
+                throw new BusinessException($"明细表格字段不存在：{column.Field}");
+            }
+        }
+    }
+
+    /// <summary>按绑定菜单加载数据源并组装结构化打印文档：查询记录（记录 ID 单条或前 50 条），合并额外变量覆盖。</summary>
+    private async Task<PrintStructuredDocument> BuildStructuredDocumentAsync(
+        long menuId,
+        PrintLayoutConfig layout,
+        long? recordId,
+        Dictionary<string, string>? extraVariables)
+    {
+        var source = await _dataSources.GetMenuDataSourceAsync(menuId);
+        var rows = await _dataSources.QueryRowsAsync(source.DataSourceType, source.DataSourceName, recordId, 50);
+        var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (rows.Count > 0)
+        {
+            foreach (var item in rows[0])
+            {
+                variables[item.Key] = PrintDataSourceService.FormatValue(item.Value);
+            }
+        }
+
+        if (extraVariables is not null)
+        {
+            foreach (var item in extraVariables) variables[item.Key] = item.Value ?? string.Empty;
+        }
+
+        return new PrintStructuredDocument
+        {
+            Layout = layout,
+            MenuName = source.MenuName,
+            Rows = rows,
+            Variables = variables,
+            PrintTime = DateTime.Now
+        };
+    }
+
+    /// <summary>规范化布局配置：限制纸张、方向、边距与对齐方式，去除字段名/标签首尾空白并过滤空字段。</summary>
+    private static PrintLayoutConfig NormalizeLayout(PrintLayoutConfig input)
+    {
+        var paper = (input.PaperSize ?? "A4").Trim().ToUpperInvariant();
+        if (paper is not ("A4" or "A5" or "LETTER")) paper = "A4";
+        var orientation = string.Equals(input.Orientation?.Trim(), "landscape", StringComparison.OrdinalIgnoreCase)
+            ? "landscape"
+            : "portrait";
+        return new PrintLayoutConfig
+        {
+            PaperSize = paper,
+            Orientation = orientation,
+            MarginMm = Math.Clamp(input.MarginMm, 5m, 40m),
+            Title = string.IsNullOrWhiteSpace(input.Title) ? null : input.Title.Trim(),
+            InfoFields = (input.InfoFields ?? [])
+                .Where(x => !string.IsNullOrWhiteSpace(x.Field))
+                .Select(x => new PrintLayoutFieldDto
+                {
+                    Field = x.Field.Trim(),
+                    Label = string.IsNullOrWhiteSpace(x.Label) ? null : x.Label.Trim()
+                }).ToList(),
+            TableColumns = (input.TableColumns ?? [])
+                .Where(x => !string.IsNullOrWhiteSpace(x.Field))
+                .Select(x => new PrintLayoutTableColumnDto
+                {
+                    Field = x.Field.Trim(),
+                    Label = string.IsNullOrWhiteSpace(x.Label) ? null : x.Label.Trim(),
+                    Width = Math.Clamp(x.Width, 1, 100),
+                    Align = StructuredPrintRenderer.NormalizeAlign(x.Align)
+                }).ToList(),
+            FooterText = string.IsNullOrWhiteSpace(input.FooterText) ? null : input.FooterText.Trim(),
+            ShowPrintTime = input.ShowPrintTime,
+            ShowPageNumber = input.ShowPageNumber
+        };
+    }
+
+    /// <summary>读取数据库中的布局 JSON 并转换为布局对象；历史数据异常时抛出业务异常提示重新配置。</summary>
+    private static PrintLayoutConfig ParseLayout(string json)
+    {
+        try
+        {
+            return NormalizeLayout(JsonSerializer.Deserialize<PrintLayoutConfig>(json, LayoutJsonOptions) ?? new PrintLayoutConfig());
+        }
+        catch (JsonException)
+        {
+            throw new BusinessException("打印模板布局配置格式错误，请重新编辑保存");
+        }
+    }
+
+    /// <summary>查询未删除打印模板实体，不存在时抛出 404 业务异常。</summary>
     private async Task<SysPrintTemplate> FindAsync(long id)
         => await _db.Queryable<SysPrintTemplate>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync()
             ?? throw new BusinessException("打印模板不存在", 404);
 
-    /// <summary>
-    /// 将打印模板实体投影为对外 DTO，保留模板内容、备注、状态以及创建/更新时间供管理端展示。
-    /// </summary>
-    private static PrintTemplateDto ToDto(SysPrintTemplate x) => new()
+    /// <summary>实体映射为 DTO：解析布局 JSON，无法解析时返回 null 保持列表可用。</summary>
+    private static PrintTemplateDto ToDto(SysPrintTemplate x)
     {
-        Id = x.Id,
-        Name = x.Name,
-        Code = x.Code,
-        Content = x.Content,
-        Remark = x.Remark,
-        Status = x.Status,
-        CreateBy = x.CreateBy,
-        CreateTime = x.CreateTime,
-        UpdateTime = x.UpdateTime
-    };
+        PrintLayoutConfig? layout = null;
+        if (!string.IsNullOrWhiteSpace(x.LayoutConfig))
+        {
+            try
+            {
+                layout = ParseLayout(x.LayoutConfig);
+            }
+            catch (BusinessException)
+            {
+                layout = null;
+            }
+        }
+
+        return new PrintTemplateDto
+        {
+            Id = x.Id,
+            Name = x.Name,
+            Code = x.Code,
+            Content = x.Content,
+            MenuId = x.MenuId,
+            LayoutConfig = layout,
+            Remark = x.Remark,
+            Status = x.Status,
+            CreateBy = x.CreateBy,
+            CreateTime = x.CreateTime,
+            UpdateTime = x.UpdateTime
+        };
+    }
 }

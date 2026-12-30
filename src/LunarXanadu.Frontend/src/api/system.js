@@ -178,6 +178,18 @@ export const getMenuCodeRuleConfig = (tableName, fieldName) =>
  * @param {object} data { fieldValues, isEdit, currentCode }
  */
 export const generateMenuCode = (id, data) => http.post(`/system/menus/${id}/code-rule/generate`, data);
+/**
+ * 查询菜单“数据绑定”标签可选的数据源对象清单（数据表或数据库视图）。
+ * @param {'table'|'view'} type 数据源类型：table 数据表、view 数据库视图
+ */
+export const getMenuDataSources = (type) => http.get('/system/menus/data-sources', { params: { type } });
+/**
+ * 查询指定数据表或数据库视图的字段元数据，用于菜单数据绑定页签的字段预览。
+ * @param {'table'|'view'} type 数据源类型
+ * @param {string} name 数据表名或视图名
+ */
+export const getMenuDataSourceFields = (type, name) =>
+  http.get('/system/menus/data-sources/fields', { params: { type, name } });
 
 // 机构管理：获取组织机构树；超级管理员可传 tenantId 加载指定租户的机构树。
 export const getOrgTree = (tenantId) => http.get('/system/orgs/tree', tenantRequestConfig(tenantId));

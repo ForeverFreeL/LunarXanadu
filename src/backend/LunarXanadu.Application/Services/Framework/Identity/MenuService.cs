@@ -30,14 +30,23 @@ public class MenuService
     /// <summary>菜单编码规则服务：校验菜单绑定的数据表、目标字段与规则模板是否合法。</summary>
     private readonly MenuCodeRuleService _codeRuleService;
 
+    /// <summary>打印数据源服务：校验菜单绑定的数据表或数据库视图真实存在且类型匹配。</summary>
+    private readonly LunarXanadu.Application.Services.Modules.Print.PrintDataSourceService _printDataSourceService;
+
     /// <summary>
-    /// 注入数据库客户端、权限服务与编码规则服务；权限服务承担缓存失效，编码规则服务负责编码配置合法性校验。
+    /// 注入数据库客户端、权限服务、编码规则服务与打印数据源服务；权限服务承担缓存失效，
+    /// 编码规则服务校验编码配置合法性，打印数据源服务校验菜单数据绑定配置合法性。
     /// </summary>
-    public MenuService(ISqlSugarClient db, PermissionService permissionService, MenuCodeRuleService codeRuleService)
+    public MenuService(
+        ISqlSugarClient db,
+        PermissionService permissionService,
+        MenuCodeRuleService codeRuleService,
+        LunarXanadu.Application.Services.Modules.Print.PrintDataSourceService printDataSourceService)
     {
         _db = db;
         _permissionService = permissionService;
         _codeRuleService = codeRuleService;
+        _printDataSourceService = printDataSourceService;
     }
 
     /// <summary>
@@ -119,6 +128,8 @@ public class MenuService
             IsExternal = request.IsExternal,
             Status = request.Status,
             Remark = TrimToNull(request.Remark),
+            DataSourceType = request.Type == 2 ? TrimToNull(request.DataSourceType)?.ToLowerInvariant() : null,
+            DataSourceName = request.Type == 2 ? TrimToNull(request.DataSourceName) : null,
             CodeTable = TrimToNull(request.CodeTable),
             CodeField = TrimToNull(request.CodeField),
             CodeFieldsJson = SerializeCodeFields(request.CodeFields),
@@ -179,6 +190,8 @@ public class MenuService
         menu.IsExternal = request.IsExternal;
         menu.Status = request.Status;
         menu.Remark = TrimToNull(request.Remark);
+        menu.DataSourceType = request.Type == 2 ? TrimToNull(request.DataSourceType)?.ToLowerInvariant() : null;
+        menu.DataSourceName = request.Type == 2 ? TrimToNull(request.DataSourceName) : null;
         menu.CodeTable = TrimToNull(request.CodeTable);
         menu.CodeField = TrimToNull(request.CodeField);
         menu.CodeFieldsJson = SerializeCodeFields(request.CodeFields);
@@ -392,6 +405,8 @@ public class MenuService
         if (request.Type == 2)
         {
             await _codeRuleService.ValidateMenuConfigAsync(request.CodeTable, request.CodeField, request.CodeFields, request.CodeRule);
+            // 页面菜单开支持绑定数据表或数据库视图作为打印数据源，保存前校验对象存在且类型匹配。
+            await _printDataSourceService.ValidateMenuBindingAsync(request.DataSourceType, request.DataSourceName);
         }
     }
 

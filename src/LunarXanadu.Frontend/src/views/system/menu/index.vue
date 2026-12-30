@@ -400,6 +400,73 @@
               </div>
             </div>
           </a-tab-pane>
+
+          <!-- 标签页四：数据绑定，为页面菜单绑定数据表或数据库视图，供打印模板读取字段与记录数据 -->
+          <a-tab-pane v-if="form.type === 2" key="dataBinding">
+            <template #tab><span data-testid="menu-tab-data-binding">数据绑定</span></template>
+            <div class="data-binding-panel" data-testid="menu-data-binding-panel">
+              <a-alert
+                type="info"
+                show-icon
+                message="绑定数据表或数据库视图后，打印模板可绑定当前菜单并读取该数据源的字段生成信息区与明细表格。"
+                style="margin-bottom: 12px"
+              />
+              <a-row :gutter="16">
+                <a-col :span="8">
+                  <div class="data-binding-label">数据源类型</div>
+                  <a-select
+                    v-model:value="form.dataSourceType"
+                    allow-clear
+                    placeholder="请选择数据源类型"
+                    :options="dataSourceTypeOptions"
+                    style="width: 100%"
+                    data-testid="menu-data-source-type"
+                    @change="onDataSourceTypeChange"
+                  />
+                </a-col>
+                <a-col :span="16">
+                  <div class="data-binding-label">数据表 / 视图</div>
+                  <a-select
+                    v-model:value="form.dataSourceName"
+                    show-search
+                    allow-clear
+                    :disabled="!form.dataSourceType"
+                    :loading="dataSourceState.objectsLoading"
+                    :options="dataSourceObjectOptions"
+                    option-filter-prop="value"
+                    placeholder="请选择要绑定的数据表或数据库视图"
+                    style="width: 100%"
+                    data-testid="menu-data-source-name"
+                    @change="onDataSourceNameChange"
+                  />
+                </a-col>
+              </a-row>
+              <div class="data-binding-fields">
+                <div class="data-binding-label">
+                  字段预览（共 {{ dataSourceState.fields.length }} 个字段）
+                </div>
+                <app-data-table
+                  :show-toolbar="false"
+                  row-key="name"
+                  size="small"
+                  :columns="dataSourceFieldColumns"
+                  :data-source="dataSourceState.fields"
+                  :loading="dataSourceState.fieldsLoading"
+                  :pagination="{ pageSize: 6, size: 'small' }"
+                  data-testid="menu-data-source-fields"
+                >
+                  <template #bodyCell="{ column, record }">
+                    <template v-if="column.key === 'isPrimaryKey'">
+                      <a-tag v-if="record.isPrimaryKey" color="gold">主键</a-tag>
+                    </template>
+                    <template v-else-if="column.key === 'isNullable'">
+                      <span>{{ record.isNullable ? '可空' : '非空' }}</span>
+                    </template>
+                  </template>
+                </app-data-table>
+              </div>
+            </div>
+          </a-tab-pane>
         </a-tabs>
       </a-form>
     </a-modal>
@@ -419,6 +486,8 @@ import {
   getMenuButtons,
   getMenuCodeRuleColumns,
   getMenuCodeRuleTables,
+  getMenuDataSourceFields,
+  getMenuDataSources,
   getMenuTree,
   previewMenuCodeRule,
   updateMenu,
@@ -496,6 +565,34 @@ const codeRuleColumnColumns = [
 // 编码规则快捷插入占位符：日期格式与不同位数流水号
 const codeRuleTokens = ['{yyyyMMdd}', '{yyyyMMddHHmmss}', '{seq:4}', '{seq:6}'];
 
+// 数据绑定标签页状态：可选数据表/视图对象清单、当前对象字段元数据与加载标记
+const dataSourceState = reactive({
+  objects: [],
+  objectsLoading: false,
+  fields: [],
+  fieldsLoading: false,
+});
+// 数据绑定类型选项：table 数据表、view 数据库视图
+const dataSourceTypeOptions = [
+  { value: 'table', label: '数据表' },
+  { value: 'view', label: '数据库视图' },
+];
+// 数据绑定对象下拉选项：展示对象名与字段数量
+const dataSourceObjectOptions = computed(() =>
+  dataSourceState.objects.map((item) => ({
+    value: item.name,
+    label: `${item.name}（${item.columnCount} 个字段）`,
+  })),
+);
+// 数据绑定字段预览列：字段名、中文注释、类型、主键与可空说明
+const dataSourceFieldColumns = [
+  { title: '字段名', dataIndex: 'name', key: 'name', width: 160, ellipsis: true },
+  { title: '字段注释', dataIndex: 'comment', key: 'comment', ellipsis: true },
+  { title: '类型', dataIndex: 'dataType', key: 'dataType', width: 110, ellipsis: true },
+  { title: '主键', key: 'isPrimaryKey', width: 64 },
+  { title: '约束', key: 'isNullable', width: 64 },
+];
+
 // 下拉选择框使用的数据表选项，展示表名与字段数量便于识别
 const codeRuleTableOptions = computed(() =>
   codeRuleState.tables.map((item) => ({
@@ -570,6 +667,8 @@ const emptyForm = () => ({
   status: 1,
   remark: '',
   buttons: [],
+  dataSourceType: undefined,
+  dataSourceName: undefined,
   codeTable: '',
   codeField: '',
   codeFields: [],
@@ -637,6 +736,8 @@ function buildMenuPayloadForSort(record, sort) {
     isExternal: !!record.isExternal,
     status: record.status ?? 1,
     remark: record.remark || null,
+    dataSourceType: record.type === 2 ? record.dataSourceType || null : null,
+    dataSourceName: record.type === 2 ? record.dataSourceName || null : null,
     codeTable: record.type === 2 ? record.codeTable || null : null,
     codeField: record.type === 2 ? record.codeField || null : null,
     codeFields: record.type === 2 && Array.isArray(record.codeFields) ? [...record.codeFields] : [],
@@ -720,6 +821,7 @@ function openCreate(parent) {
   // 新增菜单时清空编码规则字段表格与预览结果，避免残留上一次编辑的数据
   codeRuleState.columns = [];
   codeRuleState.preview = '';
+  dataSourceState.fields = [];
   if (parent) {
     form.parentId = parent.id;
     // 目录下新增子项默认为页面菜单（按钮权限在页面编辑弹窗内维护）
@@ -751,6 +853,8 @@ async function openEdit(record) {
     status: record.status ?? 1,
     remark: record.remark || '',
     buttons: [],
+    dataSourceType: record.dataSourceType || undefined,
+    dataSourceName: record.dataSourceName || undefined,
     codeTable: record.codeTable || '',
     codeField: record.codeField || '',
     codeFields: Array.isArray(record.codeFields) ? [...record.codeFields] : [],
@@ -759,6 +863,8 @@ async function openEdit(record) {
   // 编辑菜单时清空表字段缓存与预览，切换到编码规则标签页时按已选数据表重新加载字段并回显勾选
   codeRuleState.columns = [];
   codeRuleState.preview = '';
+  dataSourceState.objects = [];
+  dataSourceState.fields = [];
   if (record.type === 2) {
     try {
       const buttons = await getMenuButtons(record.id);
@@ -806,6 +912,10 @@ function onMenuTypeChange(value) {
   // 切换为目录类型时按钮权限与编码规则标签页会被隐藏，主动切回基本信息避免停留在不可见标签页
   if (form.type !== 2) {
     modal.tab = 'basic';
+    form.dataSourceType = undefined;
+    form.dataSourceName = undefined;
+    dataSourceState.objects = [];
+    dataSourceState.fields = [];
     form.codeTable = '';
     form.codeField = '';
     form.codeFields = [];
@@ -866,6 +976,9 @@ async function handleSave() {
             remark: btn.remark?.trim() || null,
           }))
         : undefined,
+    // 数据绑定：页面菜单可绑定数据表或数据库视图供打印模板读取数据
+    dataSourceType: form.type === 2 ? form.dataSourceType || null : null,
+    dataSourceName: form.type === 2 ? form.dataSourceName || null : null,
     // 编码规则随菜单详情一并保存；后端校验表/字段/模板合法性，未配置时各字段为空
     codeTable: form.type === 2 ? form.codeTable?.trim() || null : null,
     codeField: form.type === 2 ? form.codeField?.trim() || null : null,
@@ -1024,12 +1137,67 @@ async function ensureCodeRuleLoaded() {
   }
 }
 
-// 监听弹窗与标签页切换：每从其他标签进入编码规则页时确保数据表与字段数据已加载
+// 加载数据绑定可选对象清单（数据表或数据库视图）
+async function loadDataSourceObjects(type) {
+  dataSourceState.objects = [];
+  if (!type) return;
+  dataSourceState.objectsLoading = true;
+  try {
+    dataSourceState.objects = (await getMenuDataSources(type)) || [];
+  } catch {
+    // 错误提示由请求拦截器处理，保留空列表等待用户重试
+  } finally {
+    dataSourceState.objectsLoading = false;
+  }
+}
+
+// 加载指定数据源的字段元数据，用于字段预览表格
+async function loadDataSourceFields(type, name) {
+  dataSourceState.fields = [];
+  if (!type || !name) return;
+  dataSourceState.fieldsLoading = true;
+  try {
+    dataSourceState.fields = (await getMenuDataSourceFields(type, name)) || [];
+  } catch {
+    dataSourceState.fields = [];
+  } finally {
+    dataSourceState.fieldsLoading = false;
+  }
+}
+
+// 数据源类型切换：清空已选对象与字段预览并按新类型加载可选对象
+function onDataSourceTypeChange(value) {
+  form.dataSourceType = value || undefined;
+  form.dataSourceName = undefined;
+  dataSourceState.fields = [];
+  loadDataSourceObjects(value);
+}
+
+// 数据源对象切换：按当前类型加载字段元数据预览
+function onDataSourceNameChange(value) {
+  form.dataSourceName = value || undefined;
+  loadDataSourceFields(form.dataSourceType, value);
+}
+
+// 打开数据绑定标签页时按需加载可选对象并恢复已绑定对象的字段预览
+async function ensureDataSourceLoaded() {
+  if (form.dataSourceType && dataSourceState.objects.length === 0) {
+    await loadDataSourceObjects(form.dataSourceType);
+  }
+  if (form.dataSourceType && form.dataSourceName && dataSourceState.fields.length === 0) {
+    await loadDataSourceFields(form.dataSourceType, form.dataSourceName);
+  }
+}
+
+// 监听弹窗与标签页切换：进入编码规则页或数据绑定页时按需加载对应元数据
 watch(
   () => [modal.open, modal.tab, form.type],
   () => {
-    if (modal.open && form.type === 2 && modal.tab === 'codeRule') {
+    if (!modal.open || form.type !== 2) return;
+    if (modal.tab === 'codeRule') {
       ensureCodeRuleLoaded();
+    } else if (modal.tab === 'dataBinding') {
+      ensureDataSourceLoaded();
     }
   },
 );
@@ -1053,6 +1221,21 @@ onMounted(loadData);
 }
 .menu-edit-tabs :deep(.ant-tabs-nav) {
   margin-bottom: 16px;
+}
+
+/* 数据绑定面板：类型与对象选择位于顶部，下方展示绑定对象的字段预览表格 */
+.data-binding-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.data-binding-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.65));
+}
+.data-binding-fields {
+  margin-top: 4px;
 }
 
 /* 菜单路由路径链接：蓝色可点击样式，悬停显示下划线提示可直接打开对应功能页面 */

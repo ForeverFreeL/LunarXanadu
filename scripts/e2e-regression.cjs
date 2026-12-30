@@ -525,6 +525,41 @@ async function clickRowAction(page, anchorRow, action) {
   await page.waitForTimeout(800);
   const restoredCodeRule = await page.locator('[data-testid="menu-code-rule-input"]').inputValue();
   check(restoredCodeRule === generatedCodeRule && restoredCodeRule.length > 0, 'menu code rule saved and restored');
+  // 菜单数据绑定：选择数据表并加载字段预览，保存后重新打开确认绑定已持久化
+  await page.locator('[data-testid="menu-tab-data-binding"]').click();
+  await page.locator('[data-testid="menu-data-binding-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="menu-data-source-type"]').click();
+  await page
+    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+    .filter({ hasText: '数据表' })
+    .first()
+    .click();
+  await page.waitForTimeout(400);
+  await page.locator('[data-testid="menu-data-source-name"]').click();
+  await page.locator('[data-testid="menu-data-source-name"] input').fill('sys_user');
+  await page.waitForTimeout(400);
+  await page
+    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+    .filter({ hasText: 'sys_user' })
+    .first()
+    .click();
+  await page.waitForTimeout(700);
+  check(
+    (await page.locator('[data-testid="menu-data-source-fields"] tbody tr').count()) > 0 &&
+      (await page.locator('[data-testid="menu-data-source-fields"]').innerText()).includes('字段名'),
+    'menu data binding previews fields',
+  );
+  await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+  await page.waitForTimeout(900);
+  const boundMenuRow = page.locator('tbody tr', { hasText: '用户管理' }).first();
+  await clickRowAction(page, boundMenuRow, '编辑');
+  await page.locator('[data-testid="menu-tab-data-binding"]').click();
+  await page.locator('[data-testid="menu-data-binding-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(700);
+  check(
+    (await page.locator('[data-testid="menu-data-binding-panel"]').innerText()).includes('sys_user'),
+    'menu data binding saved and restored',
+  );
   // 调用编码生成接口验证：新增场景生成编码并递增流水号，编辑场景原样返回现有编码不重新生成
   const codeRuleGenerateResult = await page.evaluate(
     async ({ baseApi }) => {
@@ -1639,6 +1674,42 @@ async function clickRowAction(page, anchorRow, action) {
     check((await page.locator('[data-testid="print-do"]').count()) === 1, 'print pdf button visible');
     await page.locator('[data-testid="print-pdf"]').click();
     check(await waitToast('PDF 已生成'), 'print template server pdf exported via UI');
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+
+    // 可视化打印设计器：绑定菜单读取字段，添加信息区/明细列，实时预览并保存结构化模板
+    await page.locator('[data-testid="print-create"]').click();
+    await page.locator('[data-testid="print-name"]').fill('E2E 可视化打印');
+    await page.locator('[data-testid="print-code"]').fill(`e2e_design_${Date.now()}`);
+    await page.locator('[data-testid="print-mode"] label', { hasText: '可视化设计' }).click();
+    await page.locator('[data-testid="print-designer"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="print-menu-select"]').click();
+    await page.waitForTimeout(400);
+    await page
+      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+      .filter({ hasText: '用户管理' })
+      .first()
+      .click();
+    await page.locator('[data-testid="print-field-list"]').waitFor({ state: 'visible', timeout: 6000 });
+    const accountField = page.locator('[data-testid="print-field-list"] .field-item', { hasText: 'account' }).first();
+    await accountField.locator('[data-testid="print-add-info"]').click();
+    await accountField.locator('[data-testid="print-add-column"]').click();
+    await page.waitForTimeout(1300);
+    const designFrame = page.frameLocator('[data-testid="print-design-preview"]');
+    const designPreviewText = await designFrame.locator('body').innerText();
+    check(designPreviewText.includes('账号') || designPreviewText.includes('admin'), 'print designer live preview renders fields');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('新增成功'), 'structured print template created via UI');
+    const designRow = page.locator('tbody tr', { hasText: 'E2E 可视化打印' }).first();
+    await designRow.waitFor({ state: 'visible', timeout: 8000 });
+    await clickRowAction(page, designRow, '[data-testid="print-preview"]');
+    await page.locator('[data-testid="print-frame"]').waitFor({ state: 'attached', timeout: 5000 });
+    await page.waitForTimeout(800);
+    const structuredFrameText = await page.frameLocator('[data-testid="print-frame"]').locator('body').innerText();
+    check(structuredFrameText.includes('账号') || structuredFrameText.includes('admin'), 'structured print template preview rendered');
+    await page.locator('[data-testid="print-pdf"]').click();
+    check(await waitToast('PDF 已生成'), 'structured print template pdf exported');
     await page.waitForTimeout(400);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
