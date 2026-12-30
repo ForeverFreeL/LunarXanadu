@@ -35,7 +35,7 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V014`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V015`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
 - Swagger UI 接口文档：`http://localhost:5080/swagger`
@@ -101,7 +101,7 @@ npm run dev
 - 首页统计（Apache ECharts 数据概览图表、vxe-table 最近登录表格）
 - 前端主题设置（14 种主题色预设、菜单栏背景色与字体颜色预设/自定义、暗色模式、紧凑模式，本地持久化；左侧菜单固定不随内容滚动）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
-- 平台能力：数据库迁移脚本体系（`V001`-`V014`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 平台能力：数据库迁移脚本体系（`V001`-`V015`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
 - 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
 - SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
@@ -125,6 +125,12 @@ npm run dev
 - 机器人通知：钉钉/企业微信 Webhook（Log/Http 模式、钉钉加签、前端测试页面，`RobotNotify` 配置）、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
 - 审批流：流程定义（可视化节点设计器、拖动排序、节点属性面板）、或签/会签/比例通过、条件分支（申请变量 + 条件运算符，自动跳过不满足节点）、抄送、发起申请、待办审批（通过/驳回/意见）、转交/加签、撤回、流转记录与站内消息通知
 - 在线表单构建器：字段定义（单行/多行/数字/下拉/日期/开关与必填）、动态填写提交、表单数据分页查看/编辑/删除/CSV 导出
+- 微信生态与支付宝：小程序登录（Mock/Real `jscode2session`、自动注册绑定）、公众号服务器 sha1 签名校验、微信支付 V3 Native 下单/退款/回调验签解密、支付宝 RSA2 `precreate`/退款/回调验签；Mock 模式可在本地完成下单-支付-退款全流程
+- MQTT：自研 MQTT 3.1.1 客户端（CONNECT/PUBLISH/SUBSCRIBE/PUBACK），Log 模拟与 Real Broker 后台消费写入领域事件
+- 打印模板 / PDF：HTML 模板 CRUD、`{{变量}}` 渲染与 HTML 转义、iframe 预览与浏览器打印/另存为 PDF
+- 生态集成：金蝶 K3Cloud WebAPI 登录验证与业务服务调用适配、ReZero 报表列表/渲染代理（Mock 内置用户统计、登录趋势、审批概览报表）
+- 数据大屏：用户/角色/在线/登录/公告/任务统计、ECharts 最近 7 天登录趋势、GoView 大屏 URL 嵌入（系统配置 `screen.goview.url`）
+- 系统配置新增：`Payment`（微信支付/支付宝）、`WeChat`、`Mqtt`、`K3Cloud`、`ReZero` 配置节，默认 Mock/Log 模式，切换 `Mode=Real` 并配置凭证后启用真实对接
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
@@ -156,8 +162,8 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：320 项全部通过
-- 浏览器 E2E：129 项全部通过，无控制台报错
+- 接口冒烟：354 项全部通过
+- 浏览器 E2E：147 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -166,8 +172,8 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：320 项接口冒烟测试全部通过
-- `scripts/e2e-regression.cjs`：129 项浏览器回归全部通过
+- `scripts/smoke-test.ps1`：354 项接口冒烟测试全部通过
+- `scripts/e2e-regression.cjs`：147 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

@@ -94,7 +94,14 @@ public class PluginService
         ("jobs", "定时任务", "3.1.0", "Cron 调度与执行日志"),
         ("email", "邮件服务", "3.2.0", "SMTP/Log 邮件发送与模板"),
         ("ip-location", "IP 归属地", "3.3.0", "CIDR 段库与 IP 解析"),
-        ("backup", "数据备份", "3.4.0", "SQLite 在线备份与恢复")
+        ("backup", "数据备份", "3.4.0", "SQLite 在线备份与恢复"),
+        ("wechat", "微信生态", "4.5.0", "微信登录、公众号签名校验与微信支付"),
+        ("alipay", "支付宝支付", "4.5.0", "支付宝 RSA2 预下单与退款"),
+        ("mqtt", "MQTT 适配", "4.5.0", "MQTT 3.1.1 发布与订阅适配"),
+        ("print", "打印模板", "4.4.0", "打印模板与浏览器打印/PDF"),
+        ("k3cloud", "金蝶 K3Cloud", "4.5.0", "金蝶云星空 WebAPI 适配"),
+        ("rezero", "ReZero 报表", "4.5.0", "ReZero 报表集成与内置报表示例"),
+        ("screen", "数据大屏", "4.5.0", "内置数据大屏与 GoView 嵌入")
     ];
     private readonly ISqlSugarClient _db;
     public PluginService(ISqlSugarClient db) => _db = db;

@@ -3,7 +3,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">4.4.0（V4 业务扩展：增强审批流、在线表单与国密工具）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">4.5.0（V4 全部能力：微信/支付宝、MQTT、打印、大屏与生态集成）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
@@ -74,6 +74,11 @@ const v3Features = [
   '审批流：可视化流程设计器、或签/会签/比例通过、条件分支与自动跳过、转交/加签、抄送与站内消息通知',
   '在线表单：字段构建器（文本/多行/数字/下拉/日期/开关）、动态填写、数据查看/编辑/删除/CSV 导出',
   '国密小工具：SM2 密钥对/签名验签/加解密、SM3 摘要与 SM4 ECB/CBC 加解密',
+  '微信生态与支付宝：小程序登录（Mock/Real code2session）、公众号签名校验、微信支付 V3 与支付宝 RSA2 下单/退款/回调',
+  'MQTT 适配：自研 MQTT 3.1.1 发布/订阅（Log 模拟与 Real Broker 后台消费）',
+  '打印模板：HTML 模板与 {{变量}} 渲染、浏览器打印/另存为 PDF',
+  '生态集成：金蝶 K3Cloud WebAPI 适配、ReZero 报表集成与 Mock 内置报表',
+  '数据大屏：运营指标、ECharts 登录趋势与 GoView 大屏 URL 嵌入',
   '接口文档切换为 Swagger UI，数据库迁移 V003-V013 与菜单权限幂等补齐',
 ];
 

@@ -58,6 +58,11 @@
           使用 {{ item.name }} 登录
         </a-button>
       </div>
+      <div v-if="wechatConfig.enabled && wechatConfig.mode === 'Mock'" class="oauth-buttons">
+        <a-button block data-testid="wechat-login" :loading="wechatLoading" @click="onWechatLogin">
+          微信登录（Mock）
+        </a-button>
+      </div>
       <div class="login-tip">{{ t('login.tip') }}</div>
     </div>
   </div>
@@ -71,7 +76,7 @@ import { BulbFilled, BulbOutlined, LockOutlined, UserOutlined } from '@ant-desig
 import { useUserStore } from '../../stores/user';
 import { useThemeStore } from '../../stores/theme';
 import { useLocaleStore } from '../../stores/locale';
-import { getCaptcha, getOAuthAuthorizeUrl, getOAuthProviders } from '../../api/auth';
+import { getCaptcha, getOAuthAuthorizeUrl, getOAuthProviders, getWechatConfig, wechatLogin } from '../../api/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -173,9 +178,33 @@ async function onOAuthLogin(item) {
   }
 }
 
+const wechatConfig = reactive({ enabled: false, mode: 'Mock' });
+const wechatLoading = ref(false);
+async function loadWechatConfig() {
+  try {
+    Object.assign(wechatConfig, (await getWechatConfig()) || {});
+  } catch {
+    wechatConfig.enabled = false;
+  }
+}
+async function onWechatLogin() {
+  wechatLoading.value = true;
+  try {
+    const data = await wechatLogin({ code: `mock_ui_${Date.now()}`, nickname: '微信用户' });
+    userStore.setTokens(data.accessToken, data.refreshToken);
+    message.success('登录成功');
+    router.replace('/');
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    wechatLoading.value = false;
+  }
+}
+
 onMounted(() => {
   loadCaptcha();
   loadOAuthProviders();
+  loadWechatConfig();
 });
 </script>
 

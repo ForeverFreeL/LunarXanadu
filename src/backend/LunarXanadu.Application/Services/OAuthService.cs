@@ -78,6 +78,19 @@ public class OAuthService
         var avatar = root.TryGetProperty("avatar_url", out var avatarEl) && avatarEl.ValueKind == JsonValueKind.String ? avatarEl.GetString() : null;
         if (string.IsNullOrWhiteSpace(openId)) throw new BusinessException("OAuth 未返回用户标识");
 
+        return await LoginByThirdPartyAsync(name, openId, nickname, avatar, ip, userAgent, traceId);
+    }
+
+    public async Task<LoginResult> LoginByThirdPartyAsync(
+        string provider,
+        string openId,
+        string? nickname,
+        string? avatar,
+        string? ip,
+        string? userAgent,
+        string? traceId)
+    {
+        var name = provider.Trim().ToLowerInvariant();
         var binding = await _db.Queryable<SysOAuthUser>().Where(x => x.Provider == name && x.OpenId == openId && !x.IsDeleted).FirstAsync();
         long userId;
         if (binding is null)

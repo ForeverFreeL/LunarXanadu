@@ -10,3 +10,5 @@ export const getMenus = () => http.get('/auth/menus');
 export const getOAuthProviders = () => http.get('/auth/oauth/providers');
 export const getOAuthAuthorizeUrl = (provider) => http.get(`/auth/oauth/${provider}/authorize-url`);
 export const oauthCallback = (provider, params) => http.get(`/auth/oauth/${provider}/callback`, { params });
+export const getWechatConfig = () => http.get('/auth/wechat/config');
+export const wechatLogin = (data) => http.post('/auth/wechat/login', data);

@@ -102,6 +102,11 @@ var elasticsearchSettings = builder.Configuration.GetSection("Elasticsearch").Ge
 var smsSettings = builder.Configuration.GetSection("Sms").Get<SmsSettings>() ?? new SmsSettings();
 var oauthSettings = builder.Configuration.GetSection("OAuth").Get<OAuthSettings>() ?? new OAuthSettings();
 var robotNotifySettings = builder.Configuration.GetSection("RobotNotify").Get<RobotNotifySettings>() ?? new RobotNotifySettings();
+var paymentSettings = builder.Configuration.GetSection("Payment").Get<PaymentSettings>() ?? new PaymentSettings();
+var wechatSettings = builder.Configuration.GetSection("WeChat").Get<WeChatSettings>() ?? new WeChatSettings();
+var mqttSettings = builder.Configuration.GetSection("Mqtt").Get<MqttSettings>() ?? new MqttSettings();
+var k3CloudSettings = builder.Configuration.GetSection("K3Cloud").Get<K3CloudSettings>() ?? new K3CloudSettings();
+var reZeroSettings = builder.Configuration.GetSection("ReZero").Get<ReZeroSettings>() ?? new ReZeroSettings();
 
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
@@ -118,6 +123,11 @@ builder.Services.AddSingleton(elasticsearchSettings);
 builder.Services.AddSingleton(smsSettings);
 builder.Services.AddSingleton(oauthSettings);
 builder.Services.AddSingleton(robotNotifySettings);
+builder.Services.AddSingleton(paymentSettings);
+builder.Services.AddSingleton(wechatSettings);
+builder.Services.AddSingleton(mqttSettings);
+builder.Services.AddSingleton(k3CloudSettings);
+builder.Services.AddSingleton(reZeroSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -218,6 +228,13 @@ builder.Services.AddScoped<OAuthService>();
 builder.Services.AddScoped<RobotNotifyService>();
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddScoped<FormService>();
+builder.Services.AddScoped<PrintTemplateService>();
+builder.Services.AddScoped<WechatService>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<MqttService>();
+builder.Services.AddScoped<ScreenService>();
+builder.Services.AddScoped<K3CloudService>();
+builder.Services.AddScoped<ReZeroService>();
 builder.Services.AddSingleton<RabbitMqEventPublisher>();
 builder.Services.AddScoped<ElasticsearchService>();
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
@@ -235,6 +252,7 @@ builder.Services.AddScoped<JobService>();
 builder.Services.AddHostedService<BackgroundTaskWorker>();
 builder.Services.AddHostedService<JobSchedulerHostedService>();
 builder.Services.AddHostedService<RabbitMqConsumerHostedService>();
+builder.Services.AddHostedService<MqttConsumerHostedService>();
 builder.Services.AddSingleton<IUserIdProvider, SubUserIdProvider>();
 builder.Services.AddSingleton<IRealtimeNotifier, SignalRRealtimeNotifier>();
 

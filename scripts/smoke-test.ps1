@@ -587,6 +587,14 @@ $forbiddenApproval = Invoke-Api -Method GET -Path "/api/approval/flows?pageIndex
 Assert-True ($forbiddenApproval.Status -eq 403) "forbidden approval flow list returns 403" ("actual=$($forbiddenApproval.Status)")
 $forbiddenForm = Invoke-Api -Method GET -Path "/api/system/forms?pageIndex=1&pageSize=10" -Token $smokeToken2
 Assert-True ($forbiddenForm.Status -eq 403) "forbidden online form list returns 403" ("actual=$($forbiddenForm.Status)")
+$forbiddenPay = Invoke-Api -Method GET -Path "/api/pay/orders?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenPay.Status -eq 403) "forbidden pay orders returns 403" ("actual=$($forbiddenPay.Status)")
+$forbiddenPrint = Invoke-Api -Method GET -Path "/api/system/print-templates?pageIndex=1&pageSize=10" -Token $smokeToken2
+Assert-True ($forbiddenPrint.Status -eq 403) "forbidden print templates returns 403" ("actual=$($forbiddenPrint.Status)")
+$forbiddenScreen = Invoke-Api -Method GET -Path "/api/screen/overview" -Token $smokeToken2
+Assert-True ($forbiddenScreen.Status -eq 403) "forbidden screen overview returns 403" ("actual=$($forbiddenScreen.Status)")
+$forbiddenMqtt = Invoke-Api -Method GET -Path "/api/system/mqtt/status" -Token $smokeToken2
+Assert-True ($forbiddenMqtt.Status -eq 403) "forbidden mqtt status returns 403" ("actual=$($forbiddenMqtt.Status)")
 
 $logout = Invoke-Api -Method POST -Path "/api/auth/logout" -Token $smokeToken2
 Assert-True ($logout.Status -eq 200) "logout"
@@ -1679,6 +1687,91 @@ $sm2DecryptBad = Invoke-Api -Method POST -Path "/api/tools/sm2/decrypt" -Token $
 Assert-True ($sm2DecryptBad.Status -eq 400) "sm2 decrypt wrong key rejected" ("actual=$($sm2DecryptBad.Status)")
 $sm2BadPrivate = Invoke-Api -Method POST -Path "/api/tools/sm2/sign" -Token $adminToken -Body @{ text = "bad"; privateKey = "short" }
 Assert-True ($sm2BadPrivate.Status -eq 400) "sm2 invalid private key rejected" ("actual=$($sm2BadPrivate.Status)")
+
+# V16: payment (WeChat Pay / Alipay)
+$payConfig = Invoke-Api -Method GET -Path "/api/pay/config" -Token $adminToken
+Assert-True ($payConfig.Status -eq 200 -and @($payConfig.Json.data.channels).Count -eq 2 -and ($payConfig.Json.data.channels | Where-Object { $_.channel -eq "wechat" }).mode -eq "Mock") "pay config channels available"
+$payOrder = Invoke-Api -Method POST -Path "/api/pay/orders" -Token $adminToken -Body @{ channel = "wechat"; subject = "Smoke 商品"; amount = 12.34; remark = "smoke" }
+Assert-True ($payOrder.Status -eq 200 -and $payOrder.Json.data.status -eq 0 -and $payOrder.Json.data.payParams -match "mockpay") "create wechat pay order" ("status=$($payOrder.Status) content=$($payOrder.Content)")
+$payOrderId = $payOrder.Json.data.id
+$payOrderNo = $payOrder.Json.data.outTradeNo
+$payMock = Invoke-Api -Method POST -Path "/api/pay/orders/$payOrderId/mock-pay" -Token $adminToken
+Assert-True ($payMock.Status -eq 200 -and $payMock.Json.data.status -eq 1 -and $payMock.Json.data.transactionId -like "MOCK*") "mock pay wechat order" ("status=$($payMock.Status) content=$($payMock.Content)")
+$payRefund = Invoke-Api -Method POST -Path "/api/pay/orders/$payOrderId/refund" -Token $adminToken
+Assert-True ($payRefund.Status -eq 200 -and $payRefund.Json.data.status -eq 2) "refund pay order" ("status=$($payRefund.Status) content=$($payRefund.Content)")
+$payOrderList = Invoke-Api -Method GET -Path "/api/pay/orders?pageIndex=1&pageSize=10&keyword=Smoke%20%E5%95%86%E5%93%81" -Token $adminToken
+Assert-True ($payOrderList.Status -eq 200 -and $payOrderList.Json.data.total -ge 1) "query pay orders"
+$aliOrder = Invoke-Api -Method POST -Path "/api/pay/orders" -Token $adminToken -Body @{ channel = "alipay"; subject = "Smoke 支付宝商品"; amount = 8.8 }
+Assert-True ($aliOrder.Status -eq 200 -and $aliOrder.Json.data.channel -eq "alipay") "create alipay order"
+$aliNotify = Invoke-Api -Method POST -Path "/api/pay/notify/alipay?outTradeNo=$($aliOrder.Json.data.outTradeNo)&trade_no=ALI_SMOKE_001"
+$aliOrderAfter = Invoke-Api -Method GET -Path "/api/pay/orders/$($aliOrder.Json.data.id)" -Token $adminToken
+Assert-True ($aliNotify.Status -eq 200 -and $aliOrderAfter.Json.data.status -eq 1 -and $aliOrderAfter.Json.data.transactionId -eq "ALI_SMOKE_001") "alipay mock notify marks paid"
+$wxNotifyOrder = Invoke-Api -Method POST -Path "/api/pay/orders" -Token $adminToken -Body @{ channel = "wechat"; subject = "Smoke 回调订单"; amount = 1.23 }
+$wxNotify = Invoke-Api -Method POST -Path "/api/pay/notify/wechat" -Body @{ outTradeNo = $wxNotifyOrder.Json.data.outTradeNo; transactionId = "WX_SMOKE_001" }
+$wxNotifyAfter = Invoke-Api -Method GET -Path "/api/pay/orders/$($wxNotifyOrder.Json.data.id)" -Token $adminToken
+Assert-True ($wxNotify.Status -eq 200 -and $wxNotifyAfter.Json.data.status -eq 1 -and $wxNotifyAfter.Json.data.transactionId -eq "WX_SMOKE_001") "wechat mock notify marks paid"
+$payBadAmount = Invoke-Api -Method POST -Path "/api/pay/orders" -Token $adminToken -Body @{ channel = "wechat"; subject = "Bad"; amount = 0 }
+Assert-True ($payBadAmount.Status -eq 400) "pay invalid amount rejected" ("actual=$($payBadAmount.Status)")
+
+# V16: WeChat login and official account signature verify
+$wxConfig = Invoke-Api -Method GET -Path "/api/auth/wechat/config"
+Assert-True ($wxConfig.Status -eq 200 -and $wxConfig.Json.data.enabled -eq $true -and $wxConfig.Json.data.mode -eq "Mock") "wechat config available"
+$wxLogin = Invoke-Api -Method POST -Path "/api/auth/wechat/login" -Body @{ code = "smoke_wx_code"; nickname = "微信测试用户" }
+Assert-True ($wxLogin.Status -eq 200 -and $wxLogin.Json.data.accessToken) "wechat mock login returns token" ("status=$($wxLogin.Status) content=$($wxLogin.Content)")
+$wxTs = "1700000000"
+$wxNonce = "smoke123"
+$wxRaw = "1700000000`nlunarxanadu`nsmoke123"
+$wxSha1 = [System.Security.Cryptography.SHA1]::Create()
+$wxSig = -join ($wxSha1.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($wxRaw)) | ForEach-Object { $_.ToString("x2") })
+$wxVerify = Invoke-Api -Method GET -Path "/api/auth/wechat/verify?signature=$wxSig&timestamp=$wxTs&nonce=$wxNonce&echostr=hello_wx"
+Assert-True ($wxVerify.Status -eq 200 -and $wxVerify.Content -eq "hello_wx") "wechat server signature verified" ("status=$($wxVerify.Status) content=$($wxVerify.Content)")
+$wxVerifyBad = Invoke-Api -Method GET -Path "/api/auth/wechat/verify?signature=bad&timestamp=$wxTs&nonce=$wxNonce&echostr=hello_wx"
+Assert-True ($wxVerifyBad.Status -eq 400) "wechat invalid signature rejected" ("actual=$($wxVerifyBad.Status)")
+
+# V16: print templates
+$printTemplate = Invoke-Api -Method POST -Path "/api/system/print-templates" -Token $adminToken -Body @{ name = "Smoke 打印模板"; code = "smoke_print_$suffix"; content = "<h1>{{title}}</h1><p>{{name}}</p>"; remark = "smoke"; status = 1 }
+Assert-True ($printTemplate.Status -eq 200 -and $printTemplate.Json.data -gt 0) "create print template" ("status=$($printTemplate.Status) content=$($printTemplate.Content)")
+$printId = $printTemplate.Json.data
+$printRender = Invoke-Api -Method POST -Path "/api/system/print-templates/render" -Token $adminToken -Body @{ templateId = $printId; variables = @{ title = "打印通知"; name = "<b>张三</b>" } }
+Assert-True ($printRender.Status -eq 200 -and $printRender.Json.data.html -match "打印通知" -and $printRender.Json.data.html -match "&lt;b&gt;张三&lt;/b&gt;") "render print template and escape variables" ("status=$($printRender.Status) content=$($printRender.Content)")
+$printUpdate = Invoke-Api -Method PUT -Path "/api/system/print-templates/$printId" -Token $adminToken -Body @{ name = "Smoke 打印模板更新"; code = "smoke_print_$suffix"; content = "<h2>{{title}}</h2>"; status = 1 }
+$printList = Invoke-Api -Method GET -Path "/api/system/print-templates?pageIndex=1&pageSize=10&keyword=smoke_print" -Token $adminToken
+Assert-True ($printUpdate.Status -eq 200 -and $printList.Json.data.total -ge 1) "update and query print template"
+$printDelete = Invoke-Api -Method DELETE -Path "/api/system/print-templates/$printId" -Token $adminToken
+$printDeleted = Invoke-Api -Method GET -Path "/api/system/print-templates/$printId" -Token $adminToken
+Assert-True ($printDelete.Status -eq 200 -and $printDeleted.Status -eq 404) "delete print template"
+
+# V16: MQTT adapter
+$mqttStatus = Invoke-Api -Method GET -Path "/api/system/mqtt/status" -Token $adminToken
+Assert-True ($mqttStatus.Status -eq 200 -and $mqttStatus.Json.data.enabled -eq $true -and $mqttStatus.Json.data.mode -eq "Log") "mqtt status available" ("status=$($mqttStatus.Status)")
+$mqttPublish = Invoke-Api -Method POST -Path "/api/system/mqtt/publish" -Token $adminToken -Body @{ payload = "smoke mqtt payload"; eventName = "SmokeMqttEvent" }
+Assert-True ($mqttPublish.Status -eq 200 -and $mqttPublish.Json.data.mode -eq "Log" -and $mqttPublish.Json.data.topic -eq "lunarxanadu/events") "mqtt publish in log mode" ("status=$($mqttPublish.Status) content=$($mqttPublish.Content)")
+$mqttEvents = Invoke-Api -Method GET -Path "/api/monitor/events?pageIndex=1&pageSize=10&keyword=SmokeMqttEvent" -Token $adminToken
+Assert-True ($mqttEvents.Status -eq 200 -and $mqttEvents.Json.data.total -ge 1) "mqtt publish writes domain event" ("status=$($mqttEvents.Status) content=$($mqttEvents.Content)")
+
+# V16: K3Cloud and ReZero adapters
+$k3Status = Invoke-Api -Method GET -Path "/api/system/k3cloud/status" -Token $adminToken
+Assert-True ($k3Status.Status -eq 200 -and $k3Status.Json.data.mode -eq "Mock") "k3cloud status available"
+$k3Test = Invoke-Api -Method POST -Path "/api/system/k3cloud/test" -Token $adminToken
+Assert-True ($k3Test.Status -eq 200 -and $k3Test.Json.data.success -eq $true -and $k3Test.Json.data.mode -eq "Mock") "k3cloud mock connection test" ("status=$($k3Test.Status) content=$($k3Test.Content)")
+$k3Execute = Invoke-Api -Method POST -Path "/api/system/k3cloud/execute" -Token $adminToken -Body @{ serviceName = "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery"; parametersJson = '{"FormId":"BD_MATERIAL"}' }
+Assert-True ($k3Execute.Status -eq 200 -and $k3Execute.Json.data.success -eq $true -and $k3Execute.Json.data.raw -match "BD_MATERIAL") "k3cloud mock execute service" ("status=$($k3Execute.Status) content=$($k3Execute.Content)")
+$k3Bad = Invoke-Api -Method POST -Path "/api/system/k3cloud/execute" -Token $adminToken -Body @{ serviceName = "bad;drop" }
+Assert-True ($k3Bad.Status -eq 400) "k3cloud invalid service name rejected" ("actual=$($k3Bad.Status)")
+$reportStatus = Invoke-Api -Method GET -Path "/api/system/reports/status" -Token $adminToken
+Assert-True ($reportStatus.Status -eq 200 -and $reportStatus.Json.data.mode -eq "Mock") "rezero status available"
+$reportList = Invoke-Api -Method GET -Path "/api/system/reports/list" -Token $adminToken
+Assert-True ($reportList.Status -eq 200 -and @($reportList.Json.data.reports).Count -ge 3) "rezero mock report list" ("status=$($reportList.Status)")
+$reportRender = Invoke-Api -Method POST -Path "/api/system/reports/render" -Token $adminToken -Body @{ code = "user_stats" }
+Assert-True ($reportRender.Status -eq 200 -and @($reportRender.Json.data.rows).Count -ge 1 -and ($reportRender.Json.data.columns -contains "账号")) "rezero render mock report" ("status=$($reportRender.Status) content=$($reportRender.Content)")
+$reportTrend = Invoke-Api -Method POST -Path "/api/system/reports/render" -Token $adminToken -Body @{ code = "login_trend" }
+Assert-True ($reportTrend.Status -eq 200 -and @($reportTrend.Json.data.rows).Count -eq 7) "rezero render login trend mock report"
+$reportBad = Invoke-Api -Method POST -Path "/api/system/reports/render" -Token $adminToken -Body @{ code = "not_exists" }
+Assert-True ($reportBad.Status -eq 404) "rezero unknown report rejected" ("actual=$($reportBad.Status)")
+
+# V16: data screen
+$screenData = Invoke-Api -Method GET -Path "/api/screen/overview" -Token $adminToken
+Assert-True ($screenData.Status -eq 200 -and $screenData.Json.data.userCount -ge 1 -and @($screenData.Json.data.loginTrend).Count -eq 7) "screen overview stats and login trend" ("status=$($screenData.Status) content=$($screenData.Content)")
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

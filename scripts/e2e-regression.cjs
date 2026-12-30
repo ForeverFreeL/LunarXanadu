@@ -114,7 +114,7 @@ function check(condition, name, detail = '') {
 
   await page.locator('input').nth(0).fill('admin');
   await page.locator('input[type="password"]').fill('Admin@123456');
-  await page.getByRole('button', { name: /登\s*录/ }).click();
+  await page.locator('form button[type="submit"]').first().click();
   await page.waitForURL('**/dashboard', { timeout: 15000 });
   await page.waitForTimeout(1200);
 
@@ -165,7 +165,11 @@ function check(condition, name, detail = '') {
       dashboardText.includes('短信发送') &&
       dashboardText.includes('审批流程') &&
       dashboardText.includes('审批中心') &&
-      dashboardText.includes('在线表单'),
+      dashboardText.includes('在线表单') &&
+      dashboardText.includes('支付管理') &&
+      dashboardText.includes('打印模板') &&
+      dashboardText.includes('生态集成') &&
+      dashboardText.includes('数据大屏'),
     'dynamic sidebar menus rendered',
   );
 
@@ -189,8 +193,12 @@ function check(condition, name, detail = '') {
     ['/system/sms', '短信发送'],
     ['/system/robot', '机器人通知'],
     ['/system/form', '在线表单'],
+    ['/system/pay', '支付管理'],
+    ['/system/print', '打印模板'],
+    ['/system/ecosystem', '生态集成'],
     ['/approval/flow', '审批流程'],
     ['/approval/instance', '审批中心'],
+    ['/screen', '数据大屏'],
     ['/system/ip-location', 'IP归属地'],
     ['/system/extension', '平台扩展'],
     ['/message', '消息中心'],
@@ -540,7 +548,7 @@ function check(condition, name, detail = '') {
     await victimPage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
     await victimPage.locator('input').nth(0).fill('admin');
     await victimPage.locator('input[type="password"]').fill('Admin@123456');
-    await victimPage.getByRole('button', { name: /登\s*录/ }).click();
+    await victimPage.locator('form button[type="submit"]').first().click();
     try {
       await victimPage.waitForURL('**/dashboard', { timeout: 15000 });
     } catch (navError) {
@@ -944,6 +952,97 @@ function check(condition, name, detail = '') {
     await page.waitForTimeout(500);
   } catch (error) {
     fail('approval flow designer UI scenario', error.message);
+  }
+
+  // 支付管理
+  try {
+    await page.goto(`${frontendUrl}/system/pay`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="pay-create"]').click();
+    await page.locator('[data-testid="pay-subject"]').fill('E2E 支付商品');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('下单成功'), 'pay order created via UI');
+    const payRow = page.locator('tbody tr', { hasText: 'E2E 支付商品' }).first();
+    await payRow.waitFor({ state: 'visible', timeout: 8000 });
+    await payRow.locator('[data-testid="pay-mock"]').click();
+    check(await waitToast('支付成功'), 'pay mock pay via UI');
+    await page.waitForTimeout(700);
+    await payRow.locator('[data-testid="pay-refund"]').click();
+    await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').click();
+    check(await waitToast('退款成功'), 'pay refund via UI');
+  } catch (error) {
+    fail('payment UI scenario', error.message);
+  }
+
+  // 打印模板
+  try {
+    await page.goto(`${frontendUrl}/system/print`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="print-create"]').click();
+    await page.locator('[data-testid="print-name"]').fill('E2E 打印模板');
+    await page.locator('[data-testid="print-code"]').fill(`e2e_print_${Date.now()}`);
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('新增成功'), 'print template created via UI');
+    const printRow = page.locator('tbody tr', { hasText: 'E2E 打印模板' }).first();
+    await printRow.waitFor({ state: 'visible', timeout: 8000 });
+    await printRow.locator('[data-testid="print-preview"]').click();
+    await page.locator('[data-testid="print-frame"]').waitFor({ state: 'attached', timeout: 5000 });
+    await page.waitForTimeout(800);
+    const frameText = await page.frameLocator('[data-testid="print-frame"]').locator('body').innerText();
+    check(frameText.includes('张三'), 'print template preview rendered via UI', frameText.slice(0, 80));
+    check((await page.locator('[data-testid="print-do"]').count()) === 1, 'print pdf button visible');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  } catch (error) {
+    fail('print template UI scenario', error.message);
+  }
+
+  // 生态集成（MQTT / K3Cloud / ReZero 报表）
+  try {
+    await page.goto(`${frontendUrl}/system/ecosystem`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    check((await page.locator('[data-testid="ecosystem-page"]').innerText()).includes('MQTT'), 'ecosystem page rendered');
+    await page.locator('[data-testid="mqtt-publish"]').click();
+    await page.locator('[data-testid="mqtt-result"]').waitFor({ state: 'visible', timeout: 5000 });
+    check((await page.locator('[data-testid="mqtt-result"]').innerText()).includes('Log'), 'mqtt publish via UI');
+    await page.locator('[data-testid="k3-test"]').click();
+    await page.locator('[data-testid="k3-result"]').waitFor({ state: 'visible', timeout: 5000 });
+    check((await page.locator('[data-testid="k3-result"]').innerText()).includes('Mock'), 'k3cloud test via UI');
+    await page.locator('[data-testid="k3-execute"]').click();
+    await page.waitForTimeout(600);
+    check((await page.locator('[data-testid="k3-result"]').innerText()).includes('模拟执行成功'), 'k3cloud execute via UI');
+    await page.locator('[data-testid="report-load"]').click();
+    await page.waitForTimeout(700);
+    await page.locator('[data-testid="report-render"]').click();
+    await page.locator('[data-testid="report-table"]').waitFor({ state: 'visible', timeout: 5000 });
+    check((await page.locator('[data-testid="report-table"]').innerText()).includes('账号'), 'rezero report rendered via UI');
+  } catch (error) {
+    fail('ecosystem UI scenario', error.message);
+  }
+
+  // 数据大屏
+  try {
+    await page.goto(`${frontendUrl}/screen`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(900);
+    const screenText = await page.locator('[data-testid="screen-page"]').innerText();
+    check(screenText.includes('LunarXanadu 数据大屏') && screenText.includes('用户总数'), 'screen page rendered');
+    check((await page.locator('[data-testid="screen-chart"] canvas').count()) > 0, 'screen chart rendered');
+  } catch (error) {
+    fail('data screen UI scenario', error.message);
+  }
+
+  // 微信 Mock 登录
+  try {
+    const wxContext = await browser.newContext();
+    const wxPage = await wxContext.newPage();
+    await wxPage.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
+    await wxPage.waitForTimeout(800);
+    await wxPage.locator('[data-testid="wechat-login"]').click();
+    await wxPage.waitForTimeout(1200);
+    check(!wxPage.url().endsWith('/login'), 'wechat mock login via UI', wxPage.url());
+    await wxContext.close();
+  } catch (error) {
+    fail('wechat login UI scenario', error.message);
   }
 
   // V8：平台扩展页面

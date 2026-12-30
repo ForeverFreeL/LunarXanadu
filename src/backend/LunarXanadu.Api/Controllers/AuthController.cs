@@ -19,13 +19,35 @@ public class AuthController : ControllerBase
     private readonly ICurrentUser _currentUser;
     private readonly TotpService _totpService;
     private readonly OAuthService _oauthService;
+    private readonly WechatService _wechatService;
 
-    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService, OAuthService oauthService)
+    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService, OAuthService oauthService, WechatService wechatService)
     {
         _authService = authService;
         _currentUser = currentUser;
         _totpService = totpService;
         _oauthService = oauthService;
+        _wechatService = wechatService;
+    }
+
+    [HttpGet("wechat/config")]
+    [AllowAnonymous]
+    public ApiResult<WeChatConfigDto> WechatConfig()
+        => ApiResult<WeChatConfigDto>.Ok(_wechatService.GetConfig());
+
+    [HttpPost("wechat/login")]
+    [AllowAnonymous]
+    [EnableRateLimiting("LoginRateLimit")]
+    public async Task<ApiResult<LoginResult>> WechatLogin([FromBody] WeChatLoginRequest request)
+        => ApiResult<LoginResult>.Ok(await _wechatService.LoginAsync(
+            request, HttpContext.GetClientIp(), Request.Headers.UserAgent.ToString(), HttpContext.TraceIdentifier), "登录成功");
+
+    [HttpGet("wechat/verify")]
+    [AllowAnonymous]
+    public IActionResult WechatVerify([FromQuery] string? signature, [FromQuery] string? timestamp, [FromQuery] string? nonce, [FromQuery] string? echostr)
+    {
+        if (!_wechatService.VerifyServerSignature(signature, timestamp, nonce)) return BadRequest("invalid signature");
+        return Content(echostr ?? string.Empty, "text/plain");
     }
 
     [HttpGet("oauth/providers")]

@@ -172,6 +172,26 @@ public static class PermissionCodes
         public const string Data = "system:form:data";
     }
 
+    public static class Payment
+    {
+        public const string List = "pay:order:list";
+        public const string Manage = "pay:order:manage";
+    }
+
+    public static class PrintTemplate
+    {
+        public const string List = "system:print:list";
+        public const string Create = "system:print:create";
+        public const string Update = "system:print:update";
+        public const string Delete = "system:print:delete";
+        public const string Render = "system:print:render";
+    }
+
+    public static class Screen
+    {
+        public const string View = "screen:view";
+    }
+
     public static class Extension
     {
         public const string TenantList = "system:tenant:list";

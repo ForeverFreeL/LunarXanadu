@@ -456,7 +456,67 @@
 | DELETE | `/data/{id}` | `system:form:delete` | 删除表单提交数据（软删除） |
 | GET | `/data/export?formId=` | `system:form:data` | 导出表单提交数据为带 UTF-8 BOM 的 CSV（表头为字段名称，最多 5000 条） |
 
-## 32. 后续阶段模块
+## 32. 微信登录与公众号校验 `/api/auth/wechat`
 
-- 可视化工作流、微信/支付宝、MQTT、打印模板/PDF、国密算法等 V4 后续批次
-- 对象存储：OSS/COS/MinIO 已按 S3 兼容端点适配
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/config` | 匿名 | 返回微信登录启用状态、模式（Mock/Real）与 AppId 配置状态 |
+| POST | `/login` | 匿名（限流） | 小程序登录：Mock 模式根据 code 生成 mock openid，Real 模式调用 `jscode2session`；自动绑定/创建本地用户并返回 JWT |
+| GET | `/verify` | 匿名 | 微信公众号服务器接入校验（sha1(token,timestamp,nonce)），校验通过原样返回 `echostr`，否则 400 |
+
+## 33. 支付 `/api/pay`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/config` | `pay:order:list` | 微信支付/支付宝渠道启用状态、模式与配置状态 |
+| GET | `/orders` | `pay:order:list` | 支付订单分页（关键字、渠道、状态） |
+| GET | `/orders/{id}` | `pay:order:list` | 订单详情（含支付参数） |
+| POST | `/orders` | `pay:order:manage` | 创建订单：微信支付 V3 Native 下单（RSA-SHA256 签名）/ 支付宝 RSA2 `alipay.trade.precreate`；Mock 模式生成 `mockpay://` 参数 |
+| POST | `/orders/{id}/mock-pay` | `pay:order:manage` | Mock 模式模拟支付成功 |
+| POST | `/orders/{id}/refund` | `pay:order:manage` | 退款（微信支付 V3 退款 / 支付宝 `alipay.trade.refund`；Mock 模式直接标记已退款） |
+| POST | `/notify/wechat` | 匿名 | 微信支付回调：Real 模式校验平台签名并用 ApiV3Key AES-256-GCM 解密 resource；Mock 模式接受 `{outTradeNo, transactionId}` |
+| POST | `/notify/alipay` | 匿名 | 支付宝回调：Real 模式 RSA2 验签并校验 `trade_status`；Mock 模式直接按订单号完成支付 |
+
+## 34. 打印模板 `/api/system/print-templates`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:print:list` | 打印模板分页 |
+| GET | `/{id}` | `system:print:list` | 模板详情 |
+| POST | `` | `system:print:create` | 新增模板（HTML + `{{变量}}`） |
+| PUT | `/{id}` | `system:print:update` | 编辑模板 |
+| DELETE | `/{id}` | `system:print:delete` | 删除模板 |
+| POST | `/render` | `system:print:render` | 使用变量渲染模板并做 HTML 转义；前端在 iframe 中预览并调用浏览器打印/另存为 PDF |
+
+## 35. MQTT `/api/system/mqtt`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/status` | `system:integration:list` | MQTT 启用状态、模式、Broker、发布/订阅主题 |
+| POST | `/publish` | `system:integration:manage` | 发布消息：Log 模式写入领域事件模拟发布；Real 模式通过自研 MQTT 3.1.1 客户端连接 Broker 发布并记录事件 |
+
+配置：`Mqtt:Enabled / Mode(Log|Real) / Host / Port / ClientId / Username / Password / PublishTopic / SubscribeTopic`。Real 模式下后台 `MqttConsumerHostedService` 订阅 `SubscribeTopic` 并将消息写入 `sys_domain_event`。
+
+## 36. 生态集成 `/api/system/k3cloud`、`/api/system/reports`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/k3cloud/status` | `system:integration:list` | 金蝶 K3Cloud 启用状态、模式与配置状态 |
+| POST | `/k3cloud/test` | `system:integration:manage` | K3Cloud 登录验证（Mock 模拟成功 / Real 调用 `AuthService.ValidateUser`） |
+| POST | `/k3cloud/execute` | `system:integration:manage` | 调用 K3Cloud 业务服务（`ServiceName` + `ParametersJson`；Real 模式先登录并携带会话 Cookie） |
+| GET | `/reports/status` | `system:integration:list` | ReZero 报表插件状态 |
+| GET | `/reports/list` | `system:integration:list` | 报表列表（Mock 内置 user_stats/login_trend/approval_overview；Real 请求配置的 ListPath） |
+| POST | `/reports/render` | `system:integration:list` | 渲染报表（Mock 基于本地数据生成表格；Real 代理 RenderPath 并返回原始结果） |
+
+## 37. 数据大屏 `/api/screen`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/overview` | `screen:view` | 用户数、角色数、在线用户、今日登录、累计登录、公告数、待处理任务数、最近 7 天登录趋势、`screen.goview.url` 配置 |
+
+前端 `/screen` 为内置数据大屏页面（统计卡片 + ECharts 趋势图）；配置 `screen.goview.url` 后额外嵌入 GoView 大屏 iframe。
+
+## 38. 后续阶段模块
+
+- V5：独立库多租户、分库分表、开放平台 API Key/签名、工作流可视化设计器、移动端、插件市场、性能压测与安全加固
+- 真实微信/支付宝/K3Cloud/ReZero/MQTT 联调需在部署环境配置厂商凭证与网络后验证；本地默认 Mock/Log 模式可完成全流程回归
