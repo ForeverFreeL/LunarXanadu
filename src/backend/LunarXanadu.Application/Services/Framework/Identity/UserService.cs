@@ -23,7 +23,7 @@ namespace LunarXanadu.Application.Services.Framework.Identity;
 /// 1. 数据权限：基于 DataScopeService 计算当前操作者的数据范围（全部/本机构及下级/本机构/仅本人/自定义机构），
 ///    列表与导出按范围过滤可见用户，详情与写操作通过 EnsureUserAccessAsync 校验目标用户是否在范围内，
 ///    新增/调整机构时通过 EnsureOrgAccessAsync 确保归属机构在可管理范围内；
-/// 2. 账号安全：账号唯一（含已软删除记录）、密码须通过 PasswordPolicyService 策略校验并哈希存储，
+/// 2. 账号安全：账号唯一（含已软删除记录），用户管理中的账号与密码只校验必填非空、不做格式/长度/复杂度限制，密码哈希存储；
 ///    不能禁用/删除当前登录用户与超级管理员；禁用、删除、重置密码时在同一事务内吊销全部未过期刷新令牌，
 ///    修改/删除/角色/状态变化后清除该用户的权限缓存；
 /// 3. 敏感信息：列表与导出在 SecuritySettings.Masking.Enabled 开启时对手机号、邮箱做 PII 脱敏；
@@ -38,8 +38,6 @@ public class UserService
     private readonly IPasswordHasher _passwordHasher;
     /// <summary>权限服务，仅用于在用户信息、角色或状态变更后清除该用户的权限缓存（perm:user:{id}）。</summary>
     private readonly PermissionService _permissionService;
-    /// <summary>密码策略服务，新增用户与重置密码时校验密码长度、空白字符及大小写/数字/特殊字符要求。</summary>
-    private readonly PasswordPolicyService _passwordPolicy;
     /// <summary>数据范围服务，按当前用户及其启用角色的 DataScope 计算 AllData/IncludeSelf/OrgIds 范围。</summary>
     private readonly DataScopeService _dataScopeService;
     /// <summary>当前登录用户访问接口，用于获取操作者用户 Id（未登录时 RequireUserId 会抛异常）。</summary>
@@ -56,7 +54,7 @@ public class UserService
     private readonly AccountUniquenessService _accountUniqueness;
 
     /// <summary>
-    /// 构造函数：由依赖注入容器装配数据库客户端、密码哈希与策略、权限缓存服务、数据范围服务、
+    /// 构造函数：由依赖注入容器装配数据库客户端、密码哈希、权限缓存服务、数据范围服务、
     /// 当前登录用户、Excel 导入导出服务、日志记录器、安全配置、租户目录及账号唯一性校验服务，
     /// 全部保存为只读字段供各业务方法复用。
     /// </summary>
@@ -64,7 +62,6 @@ public class UserService
         ISqlSugarClient db,
         IPasswordHasher passwordHasher,
         PermissionService permissionService,
-        PasswordPolicyService passwordPolicy,
         DataScopeService dataScopeService,
         ICurrentUser currentUser,
         ExcelService excelService,
@@ -76,7 +73,6 @@ public class UserService
         _db = db;
         _passwordHasher = passwordHasher;
         _permissionService = permissionService;
-        _passwordPolicy = passwordPolicy;
         _dataScopeService = dataScopeService;
         _currentUser = currentUser;
         _excelService = excelService;
@@ -206,8 +202,9 @@ public class UserService
 
     /// <summary>
     /// 新增用户：校验账号在当前租户内唯一（包含已软删除账号，与 (tenant_id, account) 唯一索引口径一致）；
+    /// 账号与密码仅校验必填非空，不做格式、长度与复杂度限制；
     /// 用户必须选择所属机构，用户所属租户由所选机构 SysOrg.TenantId 自动确定，并校验所选机构位于当前租户；
-    /// 调用密码策略校验明文密码并通过 AccountUniquenessService 校验“账号+密码”组合全租户唯一；
+    /// 通过 AccountUniquenessService 校验“账号+密码”组合全租户唯一；
     /// 校验机构数据范围与角色/职位有效性。创建时密码经哈希写入并记录密码修改时间，邮箱/手机/备注空白归一为 null，
     /// IsSuperAdmin 强制为 false 防止通过新增接口提权。最后在同一事务内插入用户并写入角色、职位关联，返回新用户 Id。
     /// 本操作不会触发权限缓存清理（新用户尚无缓存）。
@@ -230,6 +227,14 @@ public class UserService
         }
 
         var account = request.Account.Trim();
+        if (string.IsNullOrWhiteSpace(account))
+        {
+            throw new BusinessException("账号不能为空");
+        }
+        if (string.IsNullOrWhiteSpace(request.Password))
+        {
+            throw new BusinessException("密码不能为空");
+        }
         // 账号在同一租户内唯一（包含已软删除账号，与 (tenant_id, account) 唯一索引口径一致）；跨租户允许重复。
         var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Account == account);
         if (exists)
@@ -237,7 +242,6 @@ public class UserService
             throw new BusinessException("账号已存在", 409);
         }
 
-        _passwordPolicy.ValidateOrThrow(request.Password);
         // 账号可跨租户重名，但“账号+密码”组合必须在全租户范围内唯一，否则登录时无法通过账号密码唯一确定租户。
         await _accountUniqueness.EnsureUniqueAsync(account, request.Password);
         await EnsureOrgAccessAsync(request.OrgId);
@@ -380,7 +384,7 @@ public class UserService
     }
 
     /// <summary>
-    /// 重置用户密码：加载用户并校验数据范围访问权，按密码策略校验新密码是否符合复杂度要求；
+    /// 重置用户密码：加载用户并校验数据范围访问权，密码仅校验必填非空（不做长度与复杂度限制，用户管理与自行改密入口规则分离）；
     /// 校验通过后写入新密码哈希并刷新 PasswordChangedTime，同时将登录失败次数清零、
     /// 解除账号锁定（LockoutEndTime 置空），记录更新人/时间。在同一事务内更新用户并吊销其全部
     /// 有效刷新令牌，使旧会话无法继续访问，需要以新密码重新登录。本方法不清理权限缓存
@@ -390,7 +394,10 @@ public class UserService
     {
         var user = await GetEntityAsync(id);
         await EnsureUserAccessAsync(user);
-        _passwordPolicy.ValidateOrThrow(request.NewPassword);
+        if (string.IsNullOrWhiteSpace(request.NewPassword))
+        {
+            throw new BusinessException("新密码不能为空");
+        }
         // 重置密码后同样要保证“账号+密码”组合全租户唯一，排除当前用户自身后检查其他租户同名账号。
         await _accountUniqueness.EnsureUniqueAsync(user.Account, request.NewPassword, user.TenantId, user.Id);
 
@@ -520,7 +527,7 @@ public class UserService
     /// 逐行读取“账号”“密码”“姓名”“机构编码”“角色编码”“职位编码”“邮箱”“手机”“性别”“状态”“备注”，
     /// 行号按 Excel 实际行号计算（首行表头，数据从第 2 行起）：账号/密码/机构编码必填，姓名空白时回退为账号，
     /// 机构编码必须能解析到当前租户未删除机构，角色/职位编码支持中英文逗号与分号分隔并逐项校验存在；
-    /// 组装 CreateUserRequest 后复用 CreateAsync 完成密码策略、机构数据权限、账号唯一性、角色/职位有效性校验
+    /// 组装 CreateUserRequest 后复用 CreateAsync 完成账号密码必填、机构数据权限、账号唯一性、角色/职位有效性校验
     /// 及用户与关联数据事务写入。仅捕获 BusinessException 记入失败明细（行号、账号、原因），
     /// 单行失败不影响其他行，整体无跨行事务、成功行会持久化；返回包含总数、成功数、失败数与错误列表的结果。
     /// </summary>
@@ -645,7 +652,7 @@ public class UserService
                     PositionIds = positionIds
                 };
 
-                // 复用单用户创建流程，保证密码策略、数据权限、唯一性与关联写入规则与界面新增完全一致
+                // 复用单用户创建流程，保证账号密码必填、数据权限、唯一性与关联写入规则与界面新增完全一致
                 await CreateAsync(request, currentAccount);
                 result.SuccessCount++;
             }

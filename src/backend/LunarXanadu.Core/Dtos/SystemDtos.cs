@@ -134,22 +134,20 @@ public class PositionSimpleDto
 }
 
 /// <summary>
-/// 新增后台用户请求体（POST api/system/users）。除基础资料外可一次性指定角色列表与职位列表；服务端校验账号唯一、密码复杂度策略、机构/角色/职位有效性及机构数据权限，并在事务内写入用户及关联关系。
+/// 新增后台用户请求体（POST api/system/users）。除基础资料外可一次性指定角色列表与职位列表；服务端校验账号与密码必填、账号唯一、机构/角色/职位有效性及机构数据权限，并在事务内写入用户及关联关系。
 /// </summary>
 public class CreateUserRequest
 {
     /// <summary>
-    /// 登录账号，必填，需匹配 ^[a-zA-Z0-9_.-]{3,32}$（3-32 位字母、数字、下划线、点或短横线），且在系统内全局唯一，重复时返回 409。服务端会去除首尾空白后再校验和保存。
+    /// 登录账号，必填，不做格式与长度限制（仅去除首尾空白并校验非空），在当前租户内唯一，重复时返回 409。
     /// </summary>
     [Required(ErrorMessage = "账号不能为空")]
-    [RegularExpression("^[a-zA-Z0-9_.-]{3,32}$", ErrorMessage = "账号需为 3-32 位字母、数字、下划线、点或短横线")]
     public string Account { get; set; } = string.Empty;
 
     /// <summary>
-    /// 初始登录密码，必填，长度 8-64 位；除长度外还需通过 PasswordPolicyService 的密码复杂度与弱密码策略校验，落库前使用密码哈希器加密保存。
+    /// 初始登录密码，必填，不做长度与复杂度限制，仅校验非空；落库前使用密码哈希器加密保存。
     /// </summary>
     [Required(ErrorMessage = "密码不能为空")]
-    [StringLength(64, MinimumLength = 8, ErrorMessage = "密码长度需为 8-64 位")]
     public string Password { get; set; } = string.Empty;
 
     /// <summary>
@@ -284,10 +282,9 @@ public class UpdateUserRequest
 public class ResetPasswordRequest
 {
     /// <summary>
-    /// 新密码，必填，长度 8-64 位，并需通过系统密码复杂度/弱密码策略校验；服务端仅保存哈希值。
+    /// 新密码，必填，不做长度与复杂度限制，仅校验非空；服务端仅保存哈希值。
     /// </summary>
     [Required(ErrorMessage = "新密码不能为空")]
-    [StringLength(64, MinimumLength = 8, ErrorMessage = "密码长度需为 8-64 位")]
     public string NewPassword { get; set; } = string.Empty;
 }
 

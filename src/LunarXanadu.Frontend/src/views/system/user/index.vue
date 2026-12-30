@@ -137,12 +137,12 @@
         <a-row :gutter="[16, 0]">
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="账号" name="account">
-              <a-input v-model:value="form.account" :disabled="modal.mode === 'edit'" placeholder="3-32 位字母/数字/_.-" />
+              <a-input v-model:value="form.account" :disabled="modal.mode === 'edit'" placeholder="请输入账号" />
             </a-form-item>
           </a-col>
           <a-col v-if="modal.mode === 'create'" :xs="24" :sm="12" :md="8" :lg="6">
             <a-form-item label="密码" name="password">
-              <a-input-password v-model:value="form.password" placeholder="6-64 位密码" />
+              <a-input-password v-model:value="form.password" placeholder="请输入密码" />
             </a-form-item>
           </a-col>
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -233,7 +233,7 @@
     >
       <a-form layout="vertical">
         <a-form-item label="新密码" required>
-          <a-input-password v-model:value="resetForm.newPassword" placeholder="6-64 位新密码" />
+          <a-input-password v-model:value="resetForm.newPassword" placeholder="请输入新密码" />
         </a-form-item>
       </a-form>
     </a-modal>
@@ -371,16 +371,10 @@ const emptyForm = () => ({
 });
 // 用户新增/编辑弹窗的响应式表单数据
 const form = reactive(emptyForm());
-// 新增用户校验规则：账号必填且为 3-32 位字母/数字/下划线/点/短横线，密码必填且长度 6-64 位，姓名必填
+// 新增用户校验规则：账号与密码仅校验必填，不做格式、长度与复杂度限制（与后端规则保持一致）
 const createRules = {
-  account: [
-    { required: true, message: '请输入账号' },
-    { pattern: /^[a-zA-Z0-9_.-]{3,32}$/, message: '账号需为 3-32 位字母、数字、下划线、点或短横线' },
-  ],
-  password: [
-    { required: true, message: '请输入密码' },
-    { min: 6, max: 64, message: '密码长度需为 6-64 位' },
-  ],
+  account: [{ required: true, message: '请输入账号' }],
+  password: [{ required: true, message: '请输入密码' }],
   name: [{ required: true, message: '请输入姓名' }],
   orgId: [{ required: true, message: '请选择所属机构' }],
 };
@@ -598,9 +592,9 @@ function openReset(record) {
 
 // 重置用户密码：前端校验新密码非空且不少于 6 位，提交成功后关闭弹窗
 async function handleResetSave() {
-  // 前端先校验新密码非空且不少于 6 位，减少无效请求
-  if (!resetForm.newPassword || resetForm.newPassword.length < 6) {
-    message.warning('新密码长度不能少于 6 位');
+  // 前端仅校验新密码必填，不做长度与复杂度限制（与后端重置密码规则保持一致）
+  if (!resetForm.newPassword) {
+    message.warning('请输入新密码');
     return;
   }
   resetModal.saving = true;

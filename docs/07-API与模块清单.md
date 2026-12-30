@@ -64,7 +64,7 @@
 - 显式 `X-Tenant-Id` 请求头仅作兼容与独立库刷新令牌/验证码等匿名白名单接口使用；普通已登录用户携带该头会被忽略，仅平台超级管理员可用其切换租户上下文。
 - 登录失败次数达到 `Security:Login:MaxFailedAttempts`（默认 5 次）后锁定账号 `LockoutMinutes`（默认 15 分钟），返回 HTTP 423。
 - 登录接口按 IP 固定窗口限流（默认 20 次 / 60 秒，可通过 `Security:RateLimit` 配置），超限返回 HTTP 429。
-- 密码策略通过 `Security:Password` 配置，默认 8-64 位且包含大小写字母、数字和特殊字符。
+- 密码策略通过 `Security:Password` 配置，默认 8-64 位且包含大小写字母、数字和特殊字符，适用于用户自行修改密码（`/api/auth/change-password`）；用户管理中的新增用户与管理员重置密码仅校验账号/密码必填非空，不做格式、长度与复杂度限制，但仍使用哈希存储并执行账号+密码组合全租户唯一校验。
 - 图形验证码通过系统配置 `system.login.captcha.enabled` 开关控制，默认关闭。
 
 ### 2.2 登录响应
@@ -105,10 +105,10 @@
 | --- | --- | --- | --- |
 | GET | `` | `system:user:list` | 分页列表，支持 keyword、status、orgId，按当前用户数据范围过滤 |
 | GET | `/{id}` | `system:user:list` | 详情（含角色 ID 与职位 ID），越权返回 403 |
-| POST | `` | `system:user:create` | 新增用户（`orgId` 必填，用户所属租户由所选机构自动确定；支持 roleIds、positionIds，校验机构数据范围与账号+密码全租户唯一） |
+| POST | `` | `system:user:create` | 新增用户（`orgId` 必填，用户所属租户由所选机构自动确定；账号与密码仅校验必填非空，不做格式/长度/复杂度限制；支持 roleIds、positionIds，校验机构数据范围与账号+密码全租户唯一） |
 | PUT | `/{id}` | `system:user:update` | 修改用户（`orgId` 必填且租户随机构保持当前租户；支持 roleIds、positionIds，越权返回 403） |
 | DELETE | `/{id}` | `system:user:delete` | 删除用户（软删除） |
-| POST | `/{id}/reset-password` | `system:user:reset-password` | 重置密码 |
+| POST | `/{id}/reset-password` | `system:user:reset-password` | 重置密码（新密码仅校验必填非空，不做长度/复杂度限制；仍校验账号+密码组合全租户唯一并吊销刷新令牌） |
 | PUT | `/{id}/roles` | `system:user:assign-role` | 分配角色 |
 | PUT | `/{id}/status` | `system:user:update` | 启用/禁用 |
 | GET | `/export` | `system:user:export` | 按当前查询条件导出用户 Excel（.xlsx，最多 5000 行） |
