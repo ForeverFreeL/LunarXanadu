@@ -44,13 +44,13 @@
       </div>
 
       <!-- 在线会话表格：以 sessionId 为行键，按权限在操作列展示强制下线按钮 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="sessionId"
         :columns="columns"
         :data-source="rows"
         :loading="loading"
         :pagination="pagination"
-        :custom-row="customRow"
+        :row-class-name="onlineSessionRowClass"
         :scroll="{ x: 1350 }"
         @change="handleTableChange"
       >
@@ -84,7 +84,7 @@
             </a-button>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>
@@ -164,9 +164,9 @@ function statusLabel(value) {
   return Number(value) === 1 ? '当前在线' : '离线';
 }
 
-// 为每行附加 data-session-id 自定义属性，供自动化测试与调试按会话标识定位表格行。
-function customRow(record) {
-  return { 'data-session-id': record.sessionId };
+// 为每行生成带会话标识的样式类，供自动化测试与调试按 sessionId 精确定位 vxe 表格行。
+function onlineSessionRowClass(record) {
+  return `online-session-${record.sessionId}`;
 }
 
 // 按当前关键字与分页参数查询在线会话，并同步列表数据与分页总数。

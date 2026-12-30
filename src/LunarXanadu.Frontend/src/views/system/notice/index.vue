@@ -54,7 +54,7 @@
       </div>
 
       <!-- 公告分页表格：标题列附带置顶标签，展示类型、状态、内容摘要、发布人/发布时间与创建时间，操作列按权限和状态显示 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -120,7 +120,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 公告编辑弹窗：维护公告标题、类型（通知/公告）、正文内容与是否置顶 -->

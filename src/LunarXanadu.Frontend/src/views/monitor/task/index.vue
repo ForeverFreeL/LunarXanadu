@@ -43,7 +43,7 @@
       </div>
 
       <!-- 任务列表表格：展示状态标签、结果/错误、重试次数，并按状态与权限提供重试/取消操作 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -86,7 +86,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 新建后台任务弹窗：选择处理器类型并可选填文本参数，提交后加入任务队列异步执行 -->

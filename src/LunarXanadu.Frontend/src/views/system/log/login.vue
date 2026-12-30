@@ -46,7 +46,7 @@
       </div>
 
       <!-- 登录日志分页表格：展示账号、姓名、IP、归属地、结果、说明、User-Agent、登录时间与 TraceId -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -63,7 +63,7 @@
             {{ formatTime(record.loginTime) }}
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

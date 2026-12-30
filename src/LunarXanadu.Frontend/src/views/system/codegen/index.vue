@@ -26,7 +26,7 @@
             allow-clear
             style="margin-bottom: 12px"
           />
-          <a-table
+          <app-data-table @refresh="reloadAll"
             row-key="tableName"
             size="small"
             data-testid="codegen-table-list"
@@ -78,7 +78,7 @@
             </a-row>
 
             <div class="panel-subtitle">{{ t('codegen.columns') }} ({{ columns.length }})</div>
-            <a-table
+            <app-data-table @refresh="reloadAll"
               row-key="columnName"
               size="small"
               :columns="columnColumns"
@@ -137,7 +137,7 @@
 
     <!-- 生成历史区：记录最近各次生成的实体、表名、模块与产出文件数 -->
     <a-card class="page-card" :bordered="false" :title="t('codegen.history')">
-      <a-table
+      <app-data-table @refresh="reloadAll"
         row-key="id"
         size="small"
         :columns="historyColumns"

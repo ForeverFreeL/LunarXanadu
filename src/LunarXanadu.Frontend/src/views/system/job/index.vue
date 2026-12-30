@@ -42,7 +42,7 @@
       </div>
 
       <!-- 定时任务分页表格：展示名称、Cron、处理器（名称+说明）、状态、下次/上次执行、执行次数及操作列 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -87,7 +87,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 新增/编辑任务弹窗：维护任务名称、处理器、Cron 表达式（可预览下次执行时间）、状态、备注与任务参数 -->
@@ -147,7 +147,7 @@
 
     <!-- 任务执行日志弹窗：分页展示该任务每次执行的状态、开始时间、耗时、处理器与结果/错误信息 -->
     <a-modal v-model:open="logModal.open" :title="`任务日志 - ${logModal.jobName}`" :width="960" :footer="null" destroy-on-close>
-      <a-table
+      <app-data-table @refresh="loadLogs"
         row-key="id"
         :columns="logColumns"
         :data-source="logModal.items"
@@ -166,7 +166,7 @@
             <span :class="{ 'log-error': record.status !== 1 }">{{ record.error || record.result || '-' }}</span>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-modal>
   </div>
 </template>

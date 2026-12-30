@@ -55,6 +55,19 @@ function check(condition, name, detail = '') {
   }
 }
 
+// vxe-table 固定左右列会拆分为多个 tbody 分表，同一业务行通过 rowid 属性关联；
+// 本函数根据已定位到文本单元格的锚点行找到同 rowid 的全部行，再点击目标操作按钮或 data-testid 元素。
+async function clickRowAction(page, anchorRow, action) {
+  const rowid = await anchorRow.getAttribute('rowid');
+  const scope = rowid ? page.locator(`tbody tr[rowid="${rowid}"]`) : anchorRow;
+  if (typeof action === 'string' && action.startsWith('[')) {
+    // 主表与固定列克隆表会渲染同名按钮，过滤可见元素后点击唯一可交互按钮
+    await scope.locator(action).filter({ visible: true }).first().click();
+    return;
+  }
+  await scope.getByRole('button', { name: action }).filter({ visible: true }).first().click();
+}
+
 (async () => {
   const browser = await chromium.launch({
     executablePath: browserPath,
@@ -245,6 +258,36 @@ function check(condition, name, detail = '') {
 
   await page.goto(`${frontendUrl}/system/role`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
+
+  // vxe 表格工具栏：验证业务表格统一具备刷新、导入、导出、打印、放大与列设置按钮
+  const roleToolbar = page.locator('.app-data-table .vxe-toolbar').first();
+  const roleToolTitles = await roleToolbar
+    .locator('button')
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('title')).filter(Boolean));
+  check(
+    ['刷新', '导入', '导出', '打印', '全屏', '个性化设置'].every((title) => roleToolTitles.includes(title)),
+    'vxe table toolbar renders built-in tools',
+  );
+  // 验证放大功能：点击全屏后 vxe-grid 进入最大化状态，按 Esc 可恢复原始布局
+  await roleToolbar.locator('button[title="全屏"]').first().click();
+  await page.waitForTimeout(300);
+  check((await page.locator('.app-data-table .vxe-grid.is--maximize').count()) === 1, 'vxe table zoom maximizes grid');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  check((await page.locator('.app-data-table .vxe-grid.is--maximize').count()) === 0, 'vxe table zoom restores via escape');
+  // 验证导出面板：点击导出后打开 vxe 内置导出配置面板（含 XLSX 类型选项）
+  await roleToolbar.locator('button[title="导出"]').first().click();
+  await page.waitForTimeout(400);
+  check((await page.locator('.vxe-table-export--panel').count()) > 0, 'vxe table export dialog opens');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  // 验证导入面板：点击导入后打开 vxe 内置导入配置面板，可上传 CSV/XLSX 等文件
+  await roleToolbar.locator('button[title="导入"]').first().click();
+  await page.waitForTimeout(400);
+  check((await page.locator('.vxe-table-import-popup-wrapper').count()) > 0, 'vxe table import dialog opens');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
   await page.getByRole('button', { name: /分配菜单/ }).first().click();
   await page.waitForTimeout(900);
   check((await page.locator('.ant-modal .ant-tree').count()) > 0, 'role assign menu tree opens');
@@ -254,13 +297,13 @@ function check(condition, name, detail = '') {
   // 菜单管理：主列表仅展示目录与页面（按钮不单独占行），按钮权限在页面编辑弹窗内维护
   await page.goto(`${frontendUrl}/system/menu`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(700);
-  const menuTableText = await page.locator('tbody').innerText();
+  const menuTableText = await page.locator('.app-data-table').first().innerText();
   check(
     menuTableText.includes('用户管理') && !menuTableText.includes('新增用户'),
     'menu management main list hides button rows',
   );
   const userMenuRow = page.locator('tbody tr', { hasText: '用户管理' }).first();
-  await userMenuRow.getByRole('button', { name: '编辑' }).click();
+  await clickRowAction(page, userMenuRow, '编辑');
   await page.locator('[data-testid="menu-tab-basic"]').waitFor({ state: 'visible', timeout: 5000 });
   check((await page.locator('.ant-modal').count()) > 0, 'menu edit modal uses tabbed layout');
   await page.locator('[data-testid="menu-tab-buttons"]').click();
@@ -470,7 +513,7 @@ function check(condition, name, detail = '') {
     const createdRow = page.locator('tbody tr', { hasText: uiNoticeTitle }).first();
     await createdRow.waitFor({ state: 'visible', timeout: 8000 });
     check(true, 'notice created via UI');
-    await createdRow.getByRole('button', { name: /发\s*布/ }).click();
+    await clickRowAction(page, createdRow, /发\s*布/);
     await page.waitForTimeout(900);
     const publishedText = await page.locator('tbody tr', { hasText: uiNoticeTitle }).first().innerText();
     check(publishedText.includes('已发布'), 'notice published via UI');
@@ -541,7 +584,10 @@ function check(condition, name, detail = '') {
       // 历史消息重新发送：点击按钮 -> 弹出二次确认 -> 确认后提示成功
       const resendRow = page.locator('tbody tr', { hasText: rtMessageTitle }).first();
       await resendRow.waitFor({ state: 'visible', timeout: 5000 });
-      const resendButton = resendRow.locator('[data-testid="message-resend"]');
+      const resendRowid = await resendRow.getAttribute('rowid');
+      const resendButtonScope = resendRowid ? page.locator(`tbody tr[rowid="${resendRowid}"]`) : resendRow;
+      // 固定列克隆导致同一行按钮出现两份，仅统计可见按钮确保页面真实可操作
+      const resendButton = resendButtonScope.locator('[data-testid="message-resend"]').filter({ visible: true });
       check((await resendButton.count()) === 1, 'message center resend button visible');
       await resendButton.click();
       await page.locator('.ant-modal-confirm').waitFor({ state: 'visible', timeout: 5000 });
@@ -617,10 +663,11 @@ function check(condition, name, detail = '') {
 
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(700);
-    const victimRow = page.locator(`tr[data-session-id="${victimSid}"]`).first();
-    await victimRow.waitFor({ state: 'visible', timeout: 8000 });
-    check((await victimRow.count()) === 1, 'victim session visible in online list');
-    await victimRow.getByRole('button', { name: /强制下线/ }).click();
+    // vxe-table 不支持在 tr 上直接输出任意 data 属性，在线会话行改用 online-session-会话ID 样式类定位
+    const victimRows = page.locator(`tr[class*="online-session-${victimSid}"]`);
+    await victimRows.first().waitFor({ state: 'visible', timeout: 8000 });
+    check((await victimRows.count()) > 0, 'victim session visible in online list');
+    await clickRowAction(page, victimRows.first(), /强制下线/);
     await page.locator('.ant-modal-confirm .ant-btn-dangerous').waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('.ant-modal-confirm .ant-btn-dangerous').click();
     await victimPage.waitForURL('**/login**', { timeout: 8000 });
@@ -760,10 +807,10 @@ function check(condition, name, detail = '') {
     const jobRow = page.locator('tbody tr', { hasText: e2eJobName }).first();
     await jobRow.waitFor({ state: 'visible', timeout: 8000 });
     check(true, 'job created via UI');
-    await jobRow.getByRole('button', { name: /立即执行/ }).click();
+    await clickRowAction(page, jobRow, /立即执行/);
     check(await waitToast('执行成功'), 'job run immediately via UI');
     await page.waitForTimeout(800);
-    await page.locator('tbody tr', { hasText: e2eJobName }).first().getByRole('button', { name: '日志' }).click();
+    await clickRowAction(page, page.locator('tbody tr', { hasText: e2eJobName }).first(), '日志');
     const jobLogModal = page.locator('.ant-modal:visible', { hasText: '任务日志' }).last();
     await jobLogModal.waitFor({ state: 'visible', timeout: 6000 });
     await jobLogModal.getByText('noop executed').first().waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
@@ -892,7 +939,7 @@ function check(condition, name, detail = '') {
     const templateRow = page.locator('tbody tr', { hasText: e2eTemplateCode }).first();
     await templateRow.waitFor({ state: 'visible', timeout: 8000 });
     check(true, 'email template created via UI');
-    await templateRow.getByRole('button', { name: /发送测试/ }).click();
+    await clickRowAction(page, templateRow, /发送测试/);
     const sendModal = page.locator('.ant-modal:visible', { hasText: '发送测试邮件' }).last();
     await sendModal.waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('[data-testid="template-send-to"]').fill('e2e@example.com');
@@ -979,12 +1026,12 @@ function check(condition, name, detail = '') {
     check(await waitToast('新增成功'), 'online form created via UI');
     const formRow = page.locator('tbody tr', { hasText: 'E2E 在线表单' }).first();
     await formRow.waitFor({ state: 'visible', timeout: 8000 });
-    await formRow.locator('[data-testid="form-fill"]').click();
+    await clickRowAction(page, formRow, '[data-testid="form-fill"]');
     await page.locator('[data-testid="form-input-f_name"]').fill('E2E 表单用户');
     await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
     check(await waitToast('提交成功'), 'online form data submitted via UI');
     await page.waitForTimeout(500);
-    await formRow.locator('[data-testid="form-data"]').click();
+    await clickRowAction(page, formRow, '[data-testid="form-data"]');
     const dataModal = page.locator('.ant-modal:visible');
     await dataModal.waitFor({ state: 'visible', timeout: 5000 });
     await page.waitForTimeout(700);
@@ -1032,10 +1079,10 @@ function check(condition, name, detail = '') {
     check(await waitToast('下单成功'), 'pay order created via UI');
     const payRow = page.locator('tbody tr', { hasText: 'E2E 支付商品' }).first();
     await payRow.waitFor({ state: 'visible', timeout: 8000 });
-    await payRow.locator('[data-testid="pay-mock"]').click();
+    await clickRowAction(page, payRow, '[data-testid="pay-mock"]');
     check(await waitToast('支付成功'), 'pay mock pay via UI');
     await page.waitForTimeout(700);
-    await payRow.locator('[data-testid="pay-refund"]').click();
+    await clickRowAction(page, payRow, '[data-testid="pay-refund"]');
     await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').click();
     check(await waitToast('退款成功'), 'pay refund via UI');
   } catch (error) {
@@ -1053,7 +1100,7 @@ function check(condition, name, detail = '') {
     check(await waitToast('新增成功'), 'print template created via UI');
     const printRow = page.locator('tbody tr', { hasText: 'E2E 打印模板' }).first();
     await printRow.waitFor({ state: 'visible', timeout: 8000 });
-    await printRow.locator('[data-testid="print-preview"]').click();
+    await clickRowAction(page, printRow, '[data-testid="print-preview"]');
     await page.locator('[data-testid="print-frame"]').waitFor({ state: 'attached', timeout: 5000 });
     await page.waitForTimeout(800);
     const frameText = await page.frameLocator('[data-testid="print-frame"]').locator('body').innerText();
@@ -1103,13 +1150,13 @@ function check(condition, name, detail = '') {
     check(await waitToast('新增成功'), 'database view created via UI');
     const dbViewRow = page.locator('tbody tr', { hasText: 'E2E 用户视图' }).first();
     await dbViewRow.waitFor({ state: 'visible', timeout: 8000 });
-    await dbViewRow.locator('[data-testid="dbview-preview-btn"]').click();
+    await clickRowAction(page, dbViewRow, '[data-testid="dbview-preview-btn"]');
     await page.locator('[data-testid="dbview-preview-table"]').waitFor({ state: 'visible', timeout: 5000 });
     await page.waitForTimeout(500);
     check((await page.locator('[data-testid="dbview-preview-table"]').innerText()).includes('account'), 'database view preview via UI');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
-    await dbViewRow.locator('button', { hasText: '删除' }).click();
+    await clickRowAction(page, dbViewRow, /删除/);
     await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').click();
     check(await waitToast('删除成功'), 'database view deleted via UI');
   } catch (error) {

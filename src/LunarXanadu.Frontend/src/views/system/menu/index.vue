@@ -27,7 +27,7 @@
       </div>
 
       <!-- 菜单树形表格：仅展示目录与页面菜单，按钮权限在各页面编辑弹窗中维护，减少主列表菜单数据量 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -69,7 +69,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 菜单编辑弹窗：采用“基本信息 / 按钮权限”标签页分离内容，控制弹窗高度在可视区域内并减少纵向冗长感 -->

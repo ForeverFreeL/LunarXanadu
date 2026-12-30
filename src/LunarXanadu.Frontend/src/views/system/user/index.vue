@@ -71,7 +71,7 @@
       </div>
 
       <!-- 用户分页表格：展示账号、姓名、机构、角色/职位、状态、最后登录与创建时间；admin/超级管理员禁用删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -114,7 +114,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 用户新增/编辑弹窗：新增时展示密码字段并应用创建校验规则，编辑时账号不可修改 -->

@@ -43,7 +43,7 @@
       </div>
 
       <!-- 角色分页表格：数据范围翻译为中文展示，super_admin 禁用删除，操作列含编辑/分配菜单/删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -79,7 +79,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 角色编辑弹窗：维护角色编码/名称/排序/状态/数据范围；选择“自定义”时展示机构树多选，super_admin 编辑时禁用编码 -->

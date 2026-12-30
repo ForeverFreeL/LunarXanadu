@@ -36,7 +36,7 @@
       </div>
 
       <!-- 打印模板分页表格：展示模板名称、编码、备注、状态与创建时间，操作列按权限提供预览打印、编辑与删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -60,7 +60,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 打印模板编辑弹窗：维护模板名称、编码、HTML 内容（含 {{变量}} 占位符）、启用状态与备注 -->

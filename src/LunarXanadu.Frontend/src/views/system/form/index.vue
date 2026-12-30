@@ -44,7 +44,7 @@
       </div>
 
       <!-- 表单列表：字段列解析 schemaJson 统计字段数；操作列按权限与状态提供填写/数据/编辑/删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -79,7 +79,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 表单设计器弹窗：基础信息 + 三栏式字段设计器（组件库 / 画布 / 属性面板） -->
@@ -273,7 +273,7 @@
         </div>
       </div>
       <!-- 提交数据表格：字段列 key 以 field_ 为前缀，从每行 dataJson 中解析对应字段值并按类型格式化 -->
-      <a-table
+      <app-data-table @refresh="refreshDataRows"
         row-key="id"
         size="small"
         :loading="dataModal.loading"
@@ -310,7 +310,7 @@
             </a-button>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
       <a-empty v-if="!dataModal.loading && !dataModal.rows.length" description="暂无提交数据" />
     </a-modal>
   </div>

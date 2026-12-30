@@ -37,7 +37,7 @@
       </div>
 
       <!-- 插件市场分页表格：展示插件名称与编码、分类、作者、描述、版本状态（未安装/可升级/已安装）及操作列 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="code"
         :columns="columns"
         :data-source="rows"
@@ -99,7 +99,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 外部插件包安装区：选择本地 ZIP 插件包上传安装，由后端真实加载程序集并提供调用入口 -->
@@ -131,7 +131,7 @@
       :footer="null"
       destroy-on-close
     >
-      <a-table
+      <app-data-table
         row-key="id"
         size="small"
         :loading="versions.loading"
@@ -146,7 +146,7 @@
           </template>
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-modal>
   </div>
 </template>

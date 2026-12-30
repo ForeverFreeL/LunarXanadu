@@ -64,30 +64,27 @@
       <div ref="chartRef" class="dashboard-chart" data-testid="dashboard-chart"></div>
     </a-card>
 
-    <!-- 最近登录记录：展示最近登录的账号、IP、成功与否及说明 -->
+    <!-- 最近登录记录：展示最近登录的账号、IP、成功与否及说明，使用统一 AppDataTable 获得工具栏与导入导出放大能力 -->
     <a-card title="最近登录" style="margin-top: 16px">
-      <vxe-table
-        :data="summary.recentLogins"
-        :loading="loading"
+      <app-data-table
+        @refresh="loadData"
+        row-key="id"
         size="small"
-        border
-        stripe
-        :row-config="{ keyField: 'id' }"
+        :columns="loginColumns"
+        :data-source="summary.recentLogins"
+        :loading="loading"
+        :pagination="false"
         data-testid="recent-login-table"
       >
-        <vxe-column field="account" title="账号" min-width="140" />
-        <vxe-column field="userName" title="姓名" min-width="140" />
-        <vxe-column field="ip" title="IP" min-width="150" />
-        <vxe-column field="success" title="结果" width="90">
-          <template #default="{ row }">
-            <a-tag :color="row.success ? 'green' : 'red'">{{ row.success ? '成功' : '失败' }}</a-tag>
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'success'">
+            <a-tag :color="record.success ? 'green' : 'red'">{{ record.success ? '成功' : '失败' }}</a-tag>
           </template>
-        </vxe-column>
-        <vxe-column field="message" title="说明" min-width="180" />
-        <vxe-column field="loginTime" title="登录时间" width="180">
-          <template #default="{ row }">{{ formatTime(row.loginTime) }}</template>
-        </vxe-column>
-      </vxe-table>
+          <template v-else-if="column.key === 'loginTime'">
+            {{ formatTime(record.loginTime) }}
+          </template>
+        </template>
+      </app-data-table>
     </a-card>
   </div>
 </template>
@@ -127,6 +124,16 @@ const summary = reactive({
   todayOperationCount: 0,
   recentLogins: [],
 });
+
+// 最近登录表格列：账号、姓名、IP、登录结果标签、说明与格式化后的登录时间。
+const loginColumns = [
+  { title: '账号', dataIndex: 'account', key: 'account', minWidth: 140 },
+  { title: '姓名', dataIndex: 'userName', key: 'userName', minWidth: 140 },
+  { title: 'IP', dataIndex: 'ip', key: 'ip', minWidth: 150 },
+  { title: '结果', dataIndex: 'success', key: 'success', width: 90 },
+  { title: '说明', dataIndex: 'message', key: 'message', minWidth: 180 },
+  { title: '登录时间', dataIndex: 'loginTime', key: 'loginTime', width: 180 },
+];
 
 // 按当前汇总数据绘制柱状图：首次调用初始化实例，之后复用；配色随明暗主题与主色变化。
 function renderChart() {

@@ -53,7 +53,7 @@
       </div>
 
       <!-- API Key 列表：展示脱敏 SecretKey、启用状态、过期/最近使用时间；操作列含重置密钥、编辑、删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -79,7 +79,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 新增/编辑弹窗：新增仅填写名称、过期时间、备注；编辑时可额外切换启用/停用状态 -->

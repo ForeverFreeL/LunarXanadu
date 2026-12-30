@@ -26,7 +26,7 @@
       </div>
 
       <!-- 机构树形表格：展示机构名称、编码、排序、负责人、电话、邮箱、状态与创建时间，操作列按权限控制 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -50,7 +50,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 机构编辑弹窗：上级机构通过树选择指定，机构编码需符合格式校验，联系信息均为选填 -->

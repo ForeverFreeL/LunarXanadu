@@ -50,7 +50,7 @@
       </div>
 
       <!-- 归档记录表格：展示日志类型、文件名、记录数、时间范围、创建人与创建时间，操作列提供下载 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -74,7 +74,7 @@
             </a-button>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

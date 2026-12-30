@@ -42,7 +42,7 @@
       </div>
 
       <!-- 敏感词分页表格：展示敏感词、分类、状态、备注与创建时间，操作列按权限显示编辑/删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -62,7 +62,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 敏感词检测区：仅具备 system:sensitive:check 权限时展示，用于在线检测文本并查看过滤结果 -->

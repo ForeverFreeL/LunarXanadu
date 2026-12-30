@@ -53,7 +53,7 @@
       </div>
 
       <!-- 操作日志分页表格：展示账号、模块、动作、HTTP 方法、路径、结果、状态码、耗时、IP、错误信息、操作时间与 TraceId -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -70,7 +70,7 @@
             {{ formatTime(record.createTime) }}
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

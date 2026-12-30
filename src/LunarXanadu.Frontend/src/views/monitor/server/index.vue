@@ -61,7 +61,7 @@
 
     <!-- 磁盘信息卡片：逐盘展示文件系统、总容量、可用空间与使用率进度条 -->
     <a-card class="page-card" title="磁盘信息" :bordered="false">
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="name"
         size="small"
         :columns="diskColumns"
@@ -73,7 +73,7 @@
             <a-progress :percent="Math.min(100, record.usagePercent || 0)" size="small" />
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

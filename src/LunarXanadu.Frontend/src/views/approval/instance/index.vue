@@ -44,7 +44,7 @@
             </div>
           </div>
           <!-- 我的申请表格：展示状态标签，进行中的申请且具备权限时显示撤回按钮 -->
-          <a-table
+          <app-data-table @refresh="loadMine"
             row-key="id"
             :columns="mineColumns"
             :data-source="mineRows"
@@ -75,7 +75,7 @@
                 </div>
               </template>
             </template>
-          </a-table>
+          </app-data-table>
         </a-tab-pane>
 
         <!-- 待办审批：搜索并处理分配给当前用户的审批任务 -->
@@ -101,7 +101,7 @@
             </div>
           </div>
           <!-- 待办任务表格：展示当前节点与签核方式，操作列按审批权限显示通过/驳回/转交/加签 -->
-          <a-table
+          <app-data-table @refresh="loadTasks"
             row-key="id"
             :columns="taskColumns"
             :data-source="taskRows"
@@ -137,7 +137,7 @@
                 </div>
               </template>
             </template>
-          </a-table>
+          </app-data-table>
         </a-tab-pane>
       </a-tabs>
     </a-card>
@@ -253,7 +253,7 @@
 
           <!-- 审批任务明细表：列出各节点审批人、任务状态与处理时间 -->
           <h4 class="detail-title">审批任务</h4>
-          <a-table
+          <app-data-table
             row-key="id"
             size="small"
             :columns="detailTaskColumns"
@@ -268,7 +268,7 @@
               </template>
               <template v-else-if="column.key === 'handleTime'">{{ formatTime(record.handleTime) }}</template>
             </template>
-          </a-table>
+          </app-data-table>
         </template>
       </a-spin>
     </a-drawer>

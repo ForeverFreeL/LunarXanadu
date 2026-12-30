@@ -29,13 +29,13 @@
         <a-button type="primary" @click="loadData">查询</a-button>
       </div></div>
       <!-- 短信日志表格：展示手机号、模板、内容、发送模式、状态、发送时间与创建时间 -->
-      <a-table row-key="id" :columns="columns" :data-source="rows" :loading="loading" :pagination="pagination" size="small" @change="handleTableChange">
+      <app-data-table @refresh="loadData" row-key="id" :columns="columns" :data-source="rows" :loading="loading" :pagination="pagination" size="small" @change="handleTableChange">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '成功' : '失败' }}</a-tag></template>
           <template v-else-if="column.key === 'sentTime'">{{ formatTime(record.sentTime) }}</template>
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

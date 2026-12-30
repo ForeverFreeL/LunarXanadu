@@ -70,7 +70,7 @@
         </div>
       </div>
       <!-- 发送记录表格：结果列用绿/红标签区分成功失败，错误信息列高亮异常详情 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -92,7 +92,7 @@
             <span :class="{ 'email-error': record.error }">{{ record.error || '-' }}</span>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

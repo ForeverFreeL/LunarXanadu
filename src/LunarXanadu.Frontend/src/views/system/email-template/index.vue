@@ -36,7 +36,7 @@
       </div>
 
       <!-- 模板列表：格式列区分 HTML/文本，操作列按权限提供编辑、发送测试与删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -61,7 +61,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 邮件模板新增/编辑弹窗：模板正文支持 {{变量名}} 占位符，由发送阶段替换 -->

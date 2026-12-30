@@ -58,7 +58,7 @@
       </div>
 
       <!-- 消息列表表格：未读消息标题带红点，按权限显示重发按钮，支持分页条数切换 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -108,7 +108,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 发送站内消息弹窗：选择接收用户（远程搜索多选）并填写标题、类型与内容 -->

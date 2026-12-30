@@ -44,7 +44,7 @@
       </div>
 
       <!-- 文件列表表格：大小列格式化为 B/KB/MB，时间列统一格式化；操作列提供下载与删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -71,7 +71,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

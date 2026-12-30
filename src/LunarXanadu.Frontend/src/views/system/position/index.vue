@@ -42,7 +42,7 @@
       </div>
 
       <!-- 职位分页表格：展示职位名称、编码、排序、状态、备注与创建时间，操作列按权限显示编辑/删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -64,7 +64,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 职位编辑弹窗：维护职位名称、编码、排序、启用状态与备注 -->

@@ -31,16 +31,16 @@
 
     <!-- 远程部门列表区：不分页展示拉取到的全部部门及其上级部门 ID -->
     <a-card class="page-card" :bordered="false" :title="`部门（${contacts.departments.length}）`">
-      <a-table row-key="id" size="small" :columns="departmentColumns" :data-source="contacts.departments" :pagination="false" :loading="loading" />
+      <app-data-table @refresh="loadContacts" row-key="id" size="small" :columns="departmentColumns" :data-source="contacts.departments" :pagination="false" :loading="loading" />
     </a-card>
 
     <!-- 远程成员列表区：分页展示成员信息，部门列将数组形式的 departmentIds 拼接为逗号分隔文本 -->
     <a-card class="page-card" :bordered="false" :title="`成员（${contacts.users.length}）`">
-      <a-table row-key="userId" size="small" :columns="userColumns" :data-source="contacts.users" :pagination="{ pageSize: 10 }" :loading="loading" :scroll="{ x: 800 }">
+      <app-data-table @refresh="loadContacts" row-key="userId" size="small" :columns="userColumns" :data-source="contacts.users" :pagination="{ pageSize: 10 }" :loading="loading" :scroll="{ x: 800 }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'departmentIds'">{{ (record.departmentIds || []).join(', ') }}</template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

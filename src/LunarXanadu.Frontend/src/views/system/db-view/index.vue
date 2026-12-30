@@ -30,7 +30,7 @@
       </div>
 
       <!-- 视图列表：展示视图名称/编码/SQL 定义/说明/状态/创建时间，操作列按权限提供预览、编辑、删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -57,7 +57,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 新增/编辑数据库视图弹窗：填写视图名称、编码、单条 SELECT/WITH 查询 SQL、状态与说明 -->
@@ -103,7 +103,7 @@
     <!-- 视图预览弹窗：动态列渲染后端返回的查询结果，最多展示 100 条 -->
     <a-modal v-model:open="preview.open" :title="`视图预览：${preview.viewName || ''}`" width="860px" :footer="null" destroy-on-close>
       <a-alert v-if="preview.data" type="info" show-icon :message="`共返回 ${preview.data.returnedCount} 条（最多 100 条）`" style="margin-bottom: 12px" />
-      <a-table
+      <app-data-table
         row-key="__rowKey"
         size="small"
         :loading="preview.loading"

@@ -21,7 +21,7 @@
             <a-button type="primary" data-testid="tenant-create" @click="openTenant()"><template #icon><PlusOutlined /></template>新增租户</a-button>
           </div>
           <!-- 租户列表表格：展示租户名称/编码/套餐/状态/到期时间/备注及编辑、删除操作 -->
-          <a-table row-key="id" :data-source="tenants" :columns="tenantColumns" :loading="loading" size="small">
+          <app-data-table @refresh="loadTenants" row-key="id" :data-source="tenants" :columns="tenantColumns" :loading="loading" size="small">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
               <template v-else-if="column.key === 'expireTime'">{{ formatTime(record.expireTime) }}</template>
@@ -30,7 +30,7 @@
                 <a-button type="link" size="small" danger @click="removeTenant(record)">删除</a-button>
               </template>
             </template>
-          </a-table>
+          </app-data-table>
         </a-tab-pane>
 
         <a-tab-pane key="package" tab="租户套餐">
@@ -40,7 +40,7 @@
             <a-button type="primary" data-testid="package-create" @click="openPackage()"><template #icon><PlusOutlined /></template>新增套餐</a-button>
           </div>
           <!-- 套餐列表表格：展示套餐名称、编码、说明、状态及编辑/删除操作 -->
-          <a-table row-key="id" :data-source="packages" :columns="packageColumns" size="small">
+          <app-data-table @refresh="loadPackages" row-key="id" :data-source="packages" :columns="packageColumns" size="small">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
               <template v-else-if="column.key === 'actions'">
@@ -48,18 +48,18 @@
                 <a-button type="link" size="small" danger @click="removePackage(record)">删除</a-button>
               </template>
             </template>
-          </a-table>
+          </app-data-table>
         </a-tab-pane>
 
         <a-tab-pane key="plugin" tab="插件管理">
           <!-- 插件列表：开关列直接调用 handleTogglePlugin 启停对应插件 -->
-          <a-table row-key="id" :data-source="plugins" :columns="pluginColumns" size="small">
+          <app-data-table @refresh="loadPlugins" row-key="id" :data-source="plugins" :columns="pluginColumns" size="small">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'enabled'">
                 <a-switch :checked="record.enabled" @change="(checked) => handleTogglePlugin(record, checked)" />
               </template>
             </template>
-          </a-table>
+          </app-data-table>
         </a-tab-pane>
 
         <a-tab-pane key="integration" tab="集成配置">
@@ -73,7 +73,7 @@
             <a-button type="primary" data-testid="integration-create" @click="openIntegration()"><template #icon><PlusOutlined /></template>新增配置</a-button>
           </div>
           <!-- 集成配置表格：分类列翻译为中文标签，操作列提供编辑与删除 -->
-          <a-table row-key="id" :data-source="integrations" :columns="integrationColumns" :loading="loading" size="small">
+          <app-data-table @refresh="loadIntegrations" row-key="id" :data-source="integrations" :columns="integrationColumns" :loading="loading" size="small">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'category'"><a-tag>{{ categoryLabel(record.category) }}</a-tag></template>
               <template v-else-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
@@ -82,7 +82,7 @@
                 <a-button type="link" size="small" danger @click="removeIntegration(record)">删除</a-button>
               </template>
             </template>
-          </a-table>
+          </app-data-table>
         </a-tab-pane>
       </a-tabs>
     </a-card>

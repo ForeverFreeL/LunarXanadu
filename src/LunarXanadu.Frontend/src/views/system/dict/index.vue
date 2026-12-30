@@ -41,7 +41,7 @@
         </div>
 
         <!-- 字典类型表格：点击任意行切换选中类型并联动右侧数据；操作列按钮使用 @click.stop 阻止触发行选中 -->
-        <a-table
+        <app-data-table @refresh="loadTypes"
           row-key="id"
           size="small"
           :columns="typeColumns"
@@ -61,7 +61,7 @@
               <a-button v-if="can('system:dict:delete')" type="link" size="small" danger @click.stop="handleDeleteType(record)">删除</a-button>
             </template>
           </template>
-        </a-table>
+        </app-data-table>
       </a-card>
     </a-col>
 
@@ -102,7 +102,7 @@
         </div>
 
         <!-- 字典数据表格：不分页展示，空数据时提示先选择左侧字典类型 -->
-        <a-table
+        <app-data-table @refresh="loadDataList"
           row-key="id"
           size="small"
           :columns="dataColumns"
@@ -124,7 +124,7 @@
               <a-button v-if="can('system:dict:delete')" type="link" size="small" danger @click="handleDeleteData(record)">删除</a-button>
             </template>
           </template>
-        </a-table>
+        </app-data-table>
       </a-card>
     </a-col>
   </a-row>

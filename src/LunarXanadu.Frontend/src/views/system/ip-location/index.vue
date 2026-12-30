@@ -63,7 +63,7 @@
       </div>
 
       <!-- 网段数据表格：展示 CIDR、归属地、运营商、状态、备注与创建时间，操作列按权限显示编辑/删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -84,7 +84,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 新增/编辑 IP 段弹窗：同一表单按 modal.mode 区分创建或更新，CIDR 与归属地为必填 -->

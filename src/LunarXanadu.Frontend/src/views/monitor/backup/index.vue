@@ -36,7 +36,7 @@
       </div>
 
       <!-- 备份文件列表：展示文件大小/备注/创建人，并提供下载、恢复、删除操作入口 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -56,7 +56,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>

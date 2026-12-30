@@ -12,10 +12,12 @@
     "@ant-design/icons-vue": "^7.0.1",
     "@microsoft/signalr": "^11.0.0",
     "@vxe-ui/core": "^4.5.18",
+    "@vxe-ui/plugin-export-xlsx": "^4.5.4",
     "ant-design-vue": "^4.2.6",
     "axios": "^1.23.0",
     "dayjs": "^1.11.23",
     "echarts": "^6.1.0",
+    "exceljs": "^4.4.0",
     "pinia": "^4.1.1",
     "qrcode": "^1.5.4",
     "vue": "^3.5.48",
@@ -27,5 +29,9 @@
     "@vitejs/plugin-vue": "^6.1.2",
     "playwright-core": "^1.66.1",
     "vite": "^8.4.6"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5",
+    "uuid": "^11.1.1"
   }
 }

@@ -42,7 +42,7 @@
       </div>
 
       <!-- 配置列表表格：展示配置名称/键/值/分组/来源/备注/创建时间，操作列按权限显示编辑与删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -76,7 +76,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 新增/编辑配置弹窗：通过 formRef 做字段必填与配置键格式校验 -->

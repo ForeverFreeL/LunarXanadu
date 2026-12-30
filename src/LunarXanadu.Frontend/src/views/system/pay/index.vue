@@ -48,7 +48,7 @@
       </div>
 
       <!-- 支付订单分页表格：展示订单号、渠道、商品标题、金额、状态、交易号与创建时间；操作列含支付参数、模拟支付与退款 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -97,7 +97,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 创建支付订单弹窗：选择渠道、填写商品标题、支付金额与备注 -->

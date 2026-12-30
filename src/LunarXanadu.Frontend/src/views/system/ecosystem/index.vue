@@ -92,7 +92,7 @@
               <a-button :loading="reportLoading" data-testid="report-render" @click="handleRenderReport">渲染报表</a-button>
             </div>
           </div>
-          <a-table
+          <app-data-table
             v-if="reportResult && reportResult.columns?.length"
             row-key="__rowKey"
             size="small"

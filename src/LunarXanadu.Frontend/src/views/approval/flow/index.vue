@@ -44,7 +44,7 @@
       </div>
 
       <!-- 流程列表表格：节点列解析 nodesJson 展示各节点名称与比例通过百分比，操作列按权限显示编辑/删除 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -72,7 +72,7 @@
             </div>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
 
     <!-- 流程新增/编辑弹窗：上半部分为流程基础信息，下半部分为左右分栏的可视化流程设计器 -->

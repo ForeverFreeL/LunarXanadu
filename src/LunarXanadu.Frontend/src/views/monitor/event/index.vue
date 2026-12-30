@@ -48,7 +48,7 @@
       </div>
 
       <!-- 领域事件列表：负载与错误信息超长时以 Tooltip 展示全文 -->
-      <a-table
+      <app-data-table @refresh="loadData"
         row-key="id"
         :columns="columns"
         :data-source="rows"
@@ -75,7 +75,7 @@
           <template v-else-if="column.key === 'occurredAt'">{{ formatTime(record.occurredAt) }}</template>
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
   </div>
 </template>
