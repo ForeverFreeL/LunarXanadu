@@ -397,18 +397,24 @@ function handleTreeExpandChange() {
   margin-bottom: 8px;
 }
 
-/* 工具栏左侧业务操作按钮组：页面迁移后的按钮在红框位置横向排列并与右侧 vxe 工具图标垂直居中 */
+/* 工具栏整体留出呼吸感与左右分组间隔，避免页面操作按钮与右侧内置工具图标挤在一起 */
+.app-data-table :deep(.vxe-toolbar) {
+  min-height: 36px;
+  padding: 4px 0;
+  gap: 16px;
+}
+
+/* 工具栏左侧业务操作按钮组：按钮之间保留 12px 间距，视觉上更舒展并与右侧图标垂直居中 */
 .app-data-table :deep(.vxe-toolbar .vxe-buttons--wrapper) {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
   align-items: center;
 }
 
-/* 工具栏整体保持紧凑高度，避免右侧圆形工具按钮被 Ant 默认按钮高度撑开产生错位 */
-.app-data-table :deep(.vxe-toolbar) {
-  min-height: 32px;
-  padding: 2px 0;
+/* 工具栏右侧 vxe 内置圆形图标按钮之间补充 8px 间距，避免刷新/导入/导出/打印/放大/列设置图标贴得过紧 */
+.app-data-table :deep(.vxe-toolbar .vxe-tools--operate) {
+  gap: 8px;
 }
 
 /* 覆盖原 Ant 选中行样式：字典类型与代码生成表列表通过 selected-row 类高亮当前选中行 */
