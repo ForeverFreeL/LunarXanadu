@@ -734,10 +734,8 @@ async function handleChangePasswordOk() {
   background: rgba(128, 128, 128, 0.35);
   border-radius: 3px;
 }
-/* 展开后的子菜单列表使用透明背景，与侧边栏整体背景保持一致，避免出现整块灰色底色 */
-.sider-menu :deep(.ant-menu-sub.ant-menu-inline),
-.sider-menu :deep(.ant-menu-sub.ant-menu-inline > .ant-menu-item),
-.sider-menu :deep(.ant-menu-sub.ant-menu-inline > .ant-menu-submenu > .ant-menu-submenu-title) {
+/* 仅去除展开子菜单容器的灰色底色，不覆盖菜单项自身样式，保留菜单项悬停与选中高亮背景 */
+.sider-menu :deep(.ant-menu-sub.ant-menu-inline) {
   background: transparent !important;
 }
 .sider-menu :deep(.ant-menu-item),
