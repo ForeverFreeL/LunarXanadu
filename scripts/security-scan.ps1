@@ -90,6 +90,10 @@ Check-Security ((Get-HeaderText $health "X-Permitted-Cross-Domain-Policies") -eq
 
 $unauthUsers = Send-Request -Method GET -Path "/api/system/users?pageIndex=1&pageSize=10"
 Check-Security ($unauthUsers.Status -eq 401) "unauthenticated users endpoint returns 401" ("actual=$($unauthUsers.Status)")
+Check-Security ((Get-HeaderText $unauthUsers "X-Content-Type-Options") -eq "nosniff") "security headers present on 401 responses"
+$corsProbe = Send-Request -Method GET -Path "/health" -ExtraHeaders @{ "Origin" = "https://evil.example" }
+$allowOrigin = Get-HeaderText $corsProbe "Access-Control-Allow-Origin"
+Check-Security ($allowOrigin -notmatch "evil\.example" -and $allowOrigin -ne "*") "cors does not allow arbitrary origin" ("allow=$allowOrigin")
 $unauthApiKeys = Send-Request -Method GET -Path "/api/system/api-keys?pageIndex=1&pageSize=10"
 Check-Security ($unauthApiKeys.Status -eq 401) "unauthenticated api key endpoint returns 401" ("actual=$($unauthApiKeys.Status)")
 $unauthPay = Send-Request -Method GET -Path "/api/pay/orders?pageIndex=1&pageSize=10"

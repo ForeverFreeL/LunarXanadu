@@ -560,7 +560,15 @@
 
 独立库租户登录、刷新 Token、验证码等匿名请求通过 `X-Tenant-Id` 请求头指定租户 ID；登录后 JWT `tid` 声明为租户 ID，后续请求由 `SqlSugarSetup` 按租户路由到独立数据库。默认 `TenantDatabase:RootPath` 为空时独立库文件位于内容根目录 `Data/tenants/`。
 
-## 41. 后续阶段模块
+## 41. 领域事件分表状态
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/monitor/events/sharding` | `monitor:event:list` | 返回分表开关、策略（Monthly）、当前月分表名与已存在表列表 |
+
+配置：`Sharding:Enabled`（默认 `true`）。未开启分表时事件写入基础表 `sys_domain_event`；开启后写入 `sys_domain_event_yyyyMM`，查询自动合并基础表与所有月分表。移动端 uni-app 工程位于仓库 `mobile/` 目录，结构校验脚本为 `scripts/check-mobile-project.cjs`（已接入全量回归）。
+
+## 42. 后续阶段模块
 
 - V5：独立库多租户、分库分表、开放平台 API Key/签名、工作流可视化设计器、移动端、插件市场、性能压测与安全加固
 - 真实微信/支付宝/K3Cloud/ReZero/MQTT 联调需在部署环境配置厂商凭证与网络后验证；本地默认 Mock/Log 模式可完成全流程回归

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using SqlSugar;
+using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
+using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Api.BackgroundServices;
@@ -12,15 +14,18 @@ public class InMemoryEventBus : IEventBus
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<InMemoryEventBus> _logger;
     private readonly LunarXanadu.Application.Services.RabbitMqEventPublisher _rabbitMq;
+    private readonly ShardingSettings _shardingSettings;
 
     public InMemoryEventBus(
         IServiceScopeFactory scopeFactory,
         ILogger<InMemoryEventBus> logger,
-        LunarXanadu.Application.Services.RabbitMqEventPublisher rabbitMq)
+        LunarXanadu.Application.Services.RabbitMqEventPublisher rabbitMq,
+        ShardingSettings shardingSettings)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
         _rabbitMq = rabbitMq;
+        _shardingSettings = shardingSettings;
     }
 
     public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
@@ -49,7 +54,7 @@ public class InMemoryEventBus : IEventBus
                 CreateBy = "system",
                 CreateTime = occurredAt
             };
-            eventId = await db.Insertable(record).ExecuteReturnBigIdentityAsync();
+            eventId = await DomainEventSharding.InsertAsync(db, _shardingSettings, record);
 
             var handlers = scope.ServiceProvider.GetServices<IEventHandler<TEvent>>().ToList();
             foreach (var handler in handlers)
@@ -67,10 +72,7 @@ public class InMemoryEventBus : IEventBus
 
             if (dispatchError is not null)
             {
-                await db.Updateable<SysDomainEvent>()
-                    .SetColumns(x => new SysDomainEvent { Status = 0, Error = dispatchError })
-                    .Where(x => x.Id == eventId)
-                    .ExecuteCommandAsync();
+                await DomainEventSharding.MarkFailedAsync(db, _shardingSettings, record, dispatchError);
             }
         }
         catch (Exception ex)

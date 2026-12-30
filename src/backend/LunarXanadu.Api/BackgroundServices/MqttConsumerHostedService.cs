@@ -14,12 +14,14 @@ public class MqttConsumerHostedService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly MqttSettings _settings;
     private readonly ILogger<MqttConsumerHostedService> _logger;
+    private readonly ShardingSettings _shardingSettings;
 
-    public MqttConsumerHostedService(IServiceScopeFactory scopeFactory, MqttSettings settings, ILogger<MqttConsumerHostedService> logger)
+    public MqttConsumerHostedService(IServiceScopeFactory scopeFactory, MqttSettings settings, ILogger<MqttConsumerHostedService> logger, ShardingSettings shardingSettings)
     {
         _scopeFactory = scopeFactory;
         _settings = settings;
         _logger = logger;
+        _shardingSettings = shardingSettings;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -56,7 +58,7 @@ public class MqttConsumerHostedService : BackgroundService
 
                     using var scope = _scopeFactory.CreateScope();
                     var db = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>();
-                    await db.Insertable(new SysDomainEvent
+                    await DomainEventSharding.InsertAsync(db, _shardingSettings, new SysDomainEvent
                     {
                         EventName = eventName,
                         Payload = $"topic={topic};{payload}".Length > 4000 ? $"topic={topic};{payload}"[..4000] : $"topic={topic};{payload}",
@@ -64,7 +66,7 @@ public class MqttConsumerHostedService : BackgroundService
                         OccurredAt = DateTime.Now,
                         CreateBy = "mqtt",
                         CreateTime = DateTime.Now
-                    }).ExecuteCommandAsync();
+                    });
                 }, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

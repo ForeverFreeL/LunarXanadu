@@ -6,6 +6,7 @@ using RabbitMQ.Client.Events;
 using SqlSugar;
 using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
+using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
 
 namespace LunarXanadu.Api.BackgroundServices;
@@ -15,11 +16,13 @@ public class RabbitMqConsumerHostedService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<RabbitMqConsumerHostedService> _logger;
+    private readonly ShardingSettings _shardingSettings;
 
-    public RabbitMqConsumerHostedService(IServiceScopeFactory scopeFactory, ILogger<RabbitMqConsumerHostedService> logger)
+    public RabbitMqConsumerHostedService(IServiceScopeFactory scopeFactory, ILogger<RabbitMqConsumerHostedService> logger, ShardingSettings shardingSettings)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _shardingSettings = shardingSettings;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -76,7 +79,7 @@ public class RabbitMqConsumerHostedService : BackgroundService
 
                         using var msgScope = _scopeFactory.CreateScope();
                         var db = msgScope.ServiceProvider.GetRequiredService<ISqlSugarClient>();
-                        db.Insertable(new SysDomainEvent
+                        DomainEventSharding.InsertAsync(db, _shardingSettings, new SysDomainEvent
                         {
                             EventName = eventName,
                             Payload = raw.Length > 4000 ? raw[..4000] : raw,
@@ -84,7 +87,7 @@ public class RabbitMqConsumerHostedService : BackgroundService
                             OccurredAt = DateTime.Now,
                             CreateBy = "rabbitmq",
                             CreateTime = DateTime.Now
-                        }).ExecuteCommand();
+                        }).GetAwaiter().GetResult();
                         channel.BasicAck(ea.DeliveryTag, false);
                     }
                     catch (Exception ex)

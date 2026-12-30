@@ -105,6 +105,9 @@ export const messages = {
       passwordRequired: '请输入密码',
       captchaRequired: '请输入验证码',
       success: '登录成功',
+      tenantIdLabel: '租户ID（可选，独立库租户登录）',
+      tenantIdPlaceholder: '默认平台租户无需填写',
+      wechatLogin: '微信登录（Mock）',
     },
     user: {
       export: '导出',
@@ -249,6 +252,9 @@ export const messages = {
       passwordRequired: 'Please enter password',
       captchaRequired: 'Please enter captcha',
       success: 'Login succeeded',
+      tenantIdLabel: 'Tenant ID (optional, for independent database tenants)',
+      tenantIdPlaceholder: 'Leave empty for default platform tenant',
+      wechatLogin: 'WeChat Login (Mock)',
     },
     user: {
       export: 'Export',

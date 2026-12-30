@@ -1887,6 +1887,13 @@ Assert-True ($disableDb.Status -eq 200) "disable independent tenant database"
 $deleteIndepTenant = Invoke-Api -Method DELETE -Path "/api/system/extensions/tenants/$indepTenantId" -Token $adminToken
 Assert-True ($deleteIndepTenant.Status -eq 200) "delete independent tenant"
 
+# V19: Domain event monthly horizontal sharding
+$shardingStatus = Invoke-Api -Method GET -Path "/api/monitor/events/sharding" -Token $adminToken
+$expectedShard = "sys_domain_event_" + (Get-Date -Format "yyyyMM")
+Assert-True ($shardingStatus.Status -eq 200 -and $shardingStatus.Json.data.enabled -eq $true -and ($shardingStatus.Json.data.tables -contains $expectedShard)) "domain event monthly sharding enabled with current shard table" ("status=$($shardingStatus.Status) content=$($shardingStatus.Content)")
+$shardedEvents = Invoke-Api -Method GET -Path "/api/monitor/events?pageIndex=1&pageSize=10" -Token $adminToken
+Assert-True ($shardedEvents.Status -eq 200 -and $shardedEvents.Json.data.total -ge 1) "query events across sharded tables" ("status=$($shardedEvents.Status) content=$($shardedEvents.Content)")
+
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
     Assert-True ($deleteCreated.Status -eq 200) "cleanup created user"

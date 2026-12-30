@@ -31,11 +31,11 @@
             <template #prefix><LockOutlined /></template>
           </a-input-password>
         </a-form-item>
-        <a-form-item label="租户ID（可选，独立库租户登录）" name="tenantId">
+        <a-form-item :label="t('login.tenantIdLabel')" name="tenantId">
           <a-input
             v-model:value="form.tenantId"
             size="large"
-            placeholder="默认平台租户无需填写"
+            :placeholder="t('login.tenantIdPlaceholder')"
             allow-clear
             data-testid="login-tenant"
           />
@@ -69,7 +69,7 @@
       </div>
       <div v-if="wechatConfig.enabled && wechatConfig.mode === 'Mock'" class="oauth-buttons">
         <a-button block data-testid="wechat-login" :loading="wechatLoading" @click="onWechatLogin">
-          微信登录（Mock）
+          {{ t('login.wechatLogin') }}
         </a-button>
       </div>
       <div class="login-tip">{{ t('login.tip') }}</div>

@@ -107,6 +107,7 @@ var wechatSettings = builder.Configuration.GetSection("WeChat").Get<WeChatSettin
 var mqttSettings = builder.Configuration.GetSection("Mqtt").Get<MqttSettings>() ?? new MqttSettings();
 var k3CloudSettings = builder.Configuration.GetSection("K3Cloud").Get<K3CloudSettings>() ?? new K3CloudSettings();
 var reZeroSettings = builder.Configuration.GetSection("ReZero").Get<ReZeroSettings>() ?? new ReZeroSettings();
+var shardingSettings = builder.Configuration.GetSection("Sharding").Get<ShardingSettings>() ?? new ShardingSettings();
 
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
@@ -128,6 +129,7 @@ builder.Services.AddSingleton(wechatSettings);
 builder.Services.AddSingleton(mqttSettings);
 builder.Services.AddSingleton(k3CloudSettings);
 builder.Services.AddSingleton(reZeroSettings);
+builder.Services.AddSingleton(shardingSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();

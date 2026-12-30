@@ -102,6 +102,11 @@ public class ReZeroSettings
     public string RenderPath { get; set; } = "/api/reports/render";
 }
 
+public class ShardingSettings
+{
+    public bool Enabled { get; set; }
+}
+
 public class SmsSettings
 {
     /// <summary>Log：记录日志模拟发送；Http：POST 到自定义短信网关</summary>

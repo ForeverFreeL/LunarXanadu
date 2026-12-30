@@ -23,4 +23,9 @@ public class DomainEventsController : ControllerBase
     [Permission(PermissionCodes.DomainEvent.List)]
     public async Task<ApiResult<PageResult<DomainEventDto>>> GetPage([FromQuery] DomainEventQuery query)
         => ApiResult<PageResult<DomainEventDto>>.Ok(await _domainEventService.GetPageAsync(query));
+
+    [HttpGet("sharding")]
+    [Permission(PermissionCodes.DomainEvent.List)]
+    public async Task<ApiResult<DomainEventShardingStatusDto>> GetShardingStatus()
+        => ApiResult<DomainEventShardingStatusDto>.Ok(await _domainEventService.GetShardingStatusAsync());
 }

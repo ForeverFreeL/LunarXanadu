@@ -137,6 +137,9 @@ npm run dev
 - 安全加固：CSV 导出公式注入防护、Swagger 生产环境默认关闭、安全响应头增强（X-Permitted-Cross-Domain-Policies / HTTPS HSTS）、`scripts/security-scan.ps1` 安全基线扫描已纳入全量回归
 - 性能与移动端：`scripts/load-test.cjs` 并发压测脚本与 `docs/11-性能压测与容量规划.md`；窄屏断点自动折叠侧栏的移动端响应式适配与移动端 E2E 验证
 - 独立库多租户：`sys_tenant.db_path` 记录独立 SQLite 数据库路径，`/api/system/extensions/tenants/{id}/database/init` 在线初始化（完整迁移 + 完整种子），独立租户通过 `X-Tenant-Id` 登录/刷新，JWT `tid` 决定请求数据库路由，已通过独立租户登录、数据写入与共享租户不可见隔离验证
+- 水平分表：领域事件按月分表 `sys_domain_event_yyyyMM`（`Sharding:Enabled` 默认开启），首次写入自动建表，查询自动合并基础表与所有月分表，`/api/monitor/events/sharding` 查看分表状态
+- 移动端 uni-app：仓库 `mobile/` 为 uni-app Vue3 工程（登录/工作台/公告/个人中心，支持 JWT、独立库租户头、401 跳转），`scripts/check-mobile-project.cjs` 结构校验已接入全量回归
+- 安全合规：安全基线扫描扩展至 19 项，新增 `docs/12-安全渗透测试与合规加固报告.md`（OWASP Top 10 对照、发现与整改跟踪、合规加固清单）
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
@@ -156,6 +159,7 @@ npm run dev
 - [09-安全与许可证合规](docs/09-安全与许可证合规.md)
 - [10-测试与验收清单](docs/10-测试与验收清单.md)
 - [11-性能压测与容量规划](docs/11-性能压测与容量规划.md)
+- [12-安全渗透测试与合规加固报告](docs/12-安全渗透测试与合规加固报告.md)
 
 ## 许可证
 
@@ -169,8 +173,9 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：387 项全部通过
-- 安全基线扫描：17 项全部通过
+- 接口冒烟：389 项全部通过
+- 安全基线扫描：19 项全部通过
+- 移动端 uni-app 工程结构校验：23 项全部通过
 - 浏览器 E2E：158 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -180,8 +185,9 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：387 项接口冒烟测试全部通过
-- `scripts/security-scan.ps1`：17 项安全基线扫描全部通过
+- `scripts/smoke-test.ps1`：389 项接口冒烟测试全部通过
+- `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
+- `scripts/check-mobile-project.cjs`：23 项移动端工程结构校验全部通过
 - `scripts/e2e-regression.cjs`：158 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 

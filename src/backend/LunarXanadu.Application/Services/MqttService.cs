@@ -11,11 +11,13 @@ public class MqttService
 {
     private readonly ISqlSugarClient _db;
     private readonly MqttSettings _settings;
+    private readonly ShardingSettings _shardingSettings;
 
-    public MqttService(ISqlSugarClient db, MqttSettings settings)
+    public MqttService(ISqlSugarClient db, MqttSettings settings, ShardingSettings shardingSettings)
     {
         _db = db;
         _settings = settings;
+        _shardingSettings = shardingSettings;
     }
 
     public MqttStatusDto GetStatus() => new()
@@ -50,7 +52,7 @@ public class MqttService
             }
         }
 
-        await _db.Insertable(new SysDomainEvent
+        await DomainEventSharding.InsertAsync(_db, _shardingSettings, new SysDomainEvent
         {
             EventName = eventName,
             Payload = payload.Length > 4000 ? payload[..4000] : payload,
@@ -58,7 +60,7 @@ public class MqttService
             OccurredAt = DateTime.Now,
             CreateBy = account,
             CreateTime = DateTime.Now
-        }).ExecuteCommandAsync();
+        });
         return new MqttPublishResultDto
         {
             Mode = mode,

@@ -71,6 +71,14 @@ public class TenantDatabaseInitDto
     public string Message { get; set; } = string.Empty;
 }
 
+public class DomainEventShardingStatusDto
+{
+    public bool Enabled { get; set; }
+    public string Strategy { get; set; } = "Monthly";
+    public string CurrentTable { get; set; } = string.Empty;
+    public List<string> Tables { get; set; } = [];
+}
+
 #region 插件市场
 
 public class PluginMarketQuery : PagedQuery

@@ -99,6 +99,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "Backend Release build failed."
 }
 
+Write-Step "Checking mobile uni-app project"
+& $nodeExe (Join-Path $Root "scripts\check-mobile-project.cjs")
+if ($LASTEXITCODE -ne 0) {
+    throw "Mobile project check failed."
+}
+
 Write-Step "Building frontend"
 Push-Location $frontendDir
 try {
