@@ -3,7 +3,6 @@
 // 主要职责：定时任务调度宿主服务。以固定间隔轮询调用 JobService 扫描数据库或内存中已到执行时间的任务，
 //           替代外部调度器在进程内完成调度触发；单次扫描异常被隔离记录，避免影响后续调度周期。
 // ------------------------------------------------------------
-using LunarXanadu.Application.Services;
 
 namespace LunarXanadu.Api.BackgroundServices;
 

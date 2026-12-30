@@ -4,7 +4,6 @@
 //           随后循环从 BackgroundTaskQueue 取出任务 ID，在全新的 DI 作用域中调用 BackgroundTaskService
 //           执行任务并持久化其状态，保证长耗时任务不阻塞 Web 请求且各任务使用独立的数据库/服务实例。
 // ------------------------------------------------------------
-using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
 
 namespace LunarXanadu.Api.BackgroundServices;

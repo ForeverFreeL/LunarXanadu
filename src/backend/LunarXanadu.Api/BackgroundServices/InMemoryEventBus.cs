@@ -6,7 +6,6 @@
 // ------------------------------------------------------------
 using System.Text.Json;
 using SqlSugar;
-using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
@@ -27,7 +26,7 @@ public class InMemoryEventBus : IEventBus
     /// <summary>日志记录器：记录处理器执行失败、事件发布失败等异常。</summary>
     private readonly ILogger<InMemoryEventBus> _logger;
     /// <summary>RabbitMQ 事件发布器：将已持久化的事件负载转发到外部消息队列，供跨进程消费者订阅。</summary>
-    private readonly LunarXanadu.Application.Services.RabbitMqEventPublisher _rabbitMq;
+    private readonly RabbitMqEventPublisher _rabbitMq;
     /// <summary>分表配置：控制领域事件记录写入时的分表路由。</summary>
     private readonly ShardingSettings _shardingSettings;
 
@@ -41,7 +40,7 @@ public class InMemoryEventBus : IEventBus
     public InMemoryEventBus(
         IServiceScopeFactory scopeFactory,
         ILogger<InMemoryEventBus> logger,
-        LunarXanadu.Application.Services.RabbitMqEventPublisher rabbitMq,
+        RabbitMqEventPublisher rabbitMq,
         ShardingSettings shardingSettings)
     {
         _scopeFactory = scopeFactory;

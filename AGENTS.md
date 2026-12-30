@@ -45,6 +45,14 @@
 - SQL 迁移脚本需说明迁移目的、涉及表/列/索引、兼容与回滚注意事项。
 - 硬性约束：`scripts/smoke-test.ps1` 保持 UTF-8 BOM（`EF BB BF`）；`scripts/full-regression.ps1` 只允许 ASCII 字符；提交不得包含未授权的 `launchSettings.json` 变更。
 
+### 1.5 后端目录与模块归属（强制）
+
+- 后端控制器目录：`Controllers/Framework/{Auth,Identity,SystemManagement,Monitor,Dashboard}`（本框架）、`Controllers/Mobile/<业务>`（手机端专属）、`Controllers/Modules/{Workflow,Payment,Print,Tools,Platform,Plugin,Integration}`（其他业务模块）。
+- 后端服务目录：`Application/Services/Framework/{Auth,Identity,SystemManagement,Security,Monitor,Dashboard,Support,Common}`、`Application/Services/Mobile/<业务>`、`Application/Services/Modules/{Workflow,Payment,Print,Tools,Platform,Plugin,Integration}`。
+- 新增控制器或服务不得直接放在 `Controllers/`、`Services/` 根目录；必须归入对应顶层业务域与业务子目录，命名空间与目录保持一致。
+- 手机端当前复用 Framework 共享接口/服务，仅移动端专属功能才放入 `Mobile/` 并按业务再细分。
+- 详细目录职责见 `Controllers/README.md`、`Services/README.md` 与 `docs/05-后端开发规范.md`。
+
 ## 2. 注释质量红线与审计流程
 
 1. **禁止使用批量模板生成空泛注释**（如“XxxController：Web API 控制器（路径）”“获取 Xxx（Class.Method）”“处理 Xxx 相关业务逻辑”“构造函数：初始化 X 实例及其依赖”“方法说明：xxx —— xxx 的业务/交互处理”“功能概述：Vue 3 管理端页面、组件与接口封装”等）。这类注释没有说明业务含义，视为未完成注释。

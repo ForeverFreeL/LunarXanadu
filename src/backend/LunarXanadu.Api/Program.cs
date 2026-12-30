@@ -23,7 +23,6 @@ using LunarXanadu.Api.BackgroundServices;
 using LunarXanadu.Api.Filters;
 using LunarXanadu.Api.Hubs;
 using LunarXanadu.Api.Middleware;
-using LunarXanadu.Application.Services;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
