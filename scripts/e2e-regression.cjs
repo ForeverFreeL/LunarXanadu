@@ -330,6 +330,16 @@ async function clickRowAction(page, anchorRow, action) {
   await clickRowAction(page, userMenuRow, '编辑');
   await page.locator('[data-testid="menu-tab-basic"]').waitFor({ state: 'visible', timeout: 5000 });
   check((await page.locator('.ant-modal').count()) > 0, 'menu edit modal uses tabbed layout');
+  // 菜单图标选择器：点击触发框打开图标选择面板并直接点选图标，无需手动输入图标组件代码
+  await page.locator('[data-testid="menu-icon-picker"]').click();
+  await page.locator('[data-testid="icon-picker-item-UserOutlined"]').waitFor({ state: 'visible', timeout: 5000 });
+  check(true, 'menu icon picker opens with icon grid');
+  await page.locator('[data-testid="icon-picker-item-UserOutlined"]').click();
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator('[data-testid="menu-icon-picker"]').innerText()).includes('UserOutlined'),
+    'menu icon picker selects icon by click',
+  );
   await page.locator('[data-testid="menu-tab-buttons"]').click();
   await page.locator('[data-testid="menu-buttons-editor"]').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForTimeout(500);

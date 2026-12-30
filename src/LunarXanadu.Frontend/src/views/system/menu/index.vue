@@ -120,7 +120,8 @@
               </a-col>
               <a-col :span="12">
                 <a-form-item label="图标" name="icon">
-                  <a-input v-model:value="form.icon" placeholder="例如 UserOutlined" />
+                  <!-- 图标可视化选择器：直接点选 Ant Design 图标并支持搜索，无需手动输入图标组件代码 -->
+                  <icon-picker v-model="form.icon" placeholder="点击选择图标" />
                 </a-form-item>
               </a-col>
               <a-col :span="12">
@@ -217,6 +218,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue';
+import IconPicker from '../../../components/IconPicker.vue';
 import { createMenu, deleteMenu, getMenuButtons, getMenuTree, updateMenu } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { resolveIcon } from '../../../utils/icons';
