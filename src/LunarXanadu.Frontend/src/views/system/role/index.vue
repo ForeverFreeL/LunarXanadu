@@ -244,7 +244,7 @@ const form = reactive(emptyForm());
 // 校验规则：角色编码必填并限制 2-64 位字母、数字、下划线、冒号或短横线；角色名称必填
 const rules = {
   code: [
-    { required: true, message: '请输入角色编码' },
+    //{ required: true, message: '请输入角色编码' },
     { pattern: /^[a-zA-Z0-9_:-]{2,64}$/, message: '2-64 位字母、数字、下划线、冒号或短横线' },
   ],
   name: [{ required: true, message: '请输入角色名称' }],
