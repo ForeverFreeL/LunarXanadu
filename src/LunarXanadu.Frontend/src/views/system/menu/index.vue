@@ -72,128 +72,141 @@
       </a-table>
     </a-card>
 
-    <!-- 菜单编辑弹窗：维护父菜单、类型（目录/菜单）、路由/组件/图标、权限码、排序、状态、显示/缓存/外链开关及页面内嵌按钮权限 -->
+    <!-- 菜单编辑弹窗：采用“基本信息 / 按钮权限”标签页分离内容，控制弹窗高度在可视区域内并减少纵向冗长感 -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增菜单' : '编辑菜单'"
       :confirm-loading="modal.saving"
-      :width="760"
+      :width="820"
       destroy-on-close
       @ok="handleSave"
     >
-      <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-form-item label="父菜单" name="parentId">
-          <a-tree-select
-            v-model:value="form.parentId"
-            :tree-data="menuTreeSelect"
-            placeholder="不选则为根目录"
-            tree-default-expand-all
-            allow-clear
-          />
-        </a-form-item>
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item label="名称" name="name">
-              <a-input v-model:value="form.name" placeholder="菜单/按钮名称" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="类型" name="type">
-              <a-select v-model:value="form.type" :options="typeOptions" @change="onMenuTypeChange" />
-            </a-form-item>
-          </a-col>
-          <a-col v-if="form.type !== 3" :span="12">
-            <a-form-item label="路由路径" name="path">
-              <a-input v-model:value="form.path" placeholder="例如 /system/user" />
-            </a-form-item>
-          </a-col>
-          <a-col v-if="form.type === 2" :span="12">
-            <a-form-item label="组件路径" name="component">
-              <a-input v-model:value="form.component" placeholder="例如 system/user/index" />
-            </a-form-item>
-          </a-col>
-          <a-col v-if="form.type !== 3" :span="12">
-            <a-form-item label="图标" name="icon">
-              <a-input v-model:value="form.icon" placeholder="例如 UserOutlined" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="权限码" name="permissionCode">
-              <a-input v-model:value="form.permissionCode" placeholder="例如 system:user:list" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="排序" name="sort">
-              <a-input-number v-model:value="form.sort" :min="0" style="width: 100%" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="状态" name="status">
-              <a-select v-model:value="form.status" :options="statusOptions" />
-            </a-form-item>
-          </a-col>
-          <a-col v-if="form.type !== 3" :span="8">
-            <a-form-item label="是否显示">
-              <a-switch v-model:checked="form.visible" />
-            </a-form-item>
-          </a-col>
-          <a-col v-if="form.type !== 3" :span="8">
-            <a-form-item label="页面缓存">
-              <a-switch v-model:checked="form.keepAlive" />
-            </a-form-item>
-          </a-col>
-          <a-col v-if="form.type !== 3" :span="8">
-            <a-form-item label="外部链接">
-              <a-switch v-model:checked="form.isExternal" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="24">
-            <a-form-item label="备注" name="remark">
-              <a-textarea v-model:value="form.remark" :rows="2" :maxlength="512" placeholder="选填" />
-            </a-form-item>
-          </a-col>
-          <!-- 页面内嵌按钮权限编辑区：仅页面类型菜单显示，保存页面时随页面一起批量同步到后端 -->
-          <a-col v-if="form.type === 2" :span="24">
-            <a-form-item label="页面按钮权限">
-              <div class="button-editor" data-testid="menu-buttons-editor">
-                <div v-if="!form.buttons.length" class="button-empty">暂无按钮权限，点击下方「添加按钮」新增</div>
-                <div
-                  v-for="(btn, index) in form.buttons"
-                  :key="btn._key"
-                  class="button-row"
-                  :data-testid="`menu-button-row-${index}`"
-                >
-                  <div class="button-row-main">
+      <a-form ref="formRef" :model="form" :rules="rules" layout="vertical" class="menu-edit-form">
+        <a-tabs v-model:activeKey="modal.tab" class="menu-edit-tabs">
+          <!-- 标签页一：基本信息，双列紧凑排布 -->
+          <a-tab-pane key="basic">
+            <template #tab><span data-testid="menu-tab-basic">基本信息</span></template>
+            <a-row :gutter="16">
+              <a-col :span="12">
+                <a-form-item label="父菜单" name="parentId">
+                  <a-tree-select
+                    v-model:value="form.parentId"
+                    :tree-data="menuTreeSelect"
+                    placeholder="不选则为根目录"
+                    tree-default-expand-all
+                    allow-clear
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="名称" name="name">
+                  <a-input v-model:value="form.name" placeholder="目录或页面菜单名称" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="类型" name="type">
+                  <a-select v-model:value="form.type" :options="typeOptions" @change="onMenuTypeChange" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="路由路径" name="path">
+                  <a-input v-model:value="form.path" placeholder="例如 /system/user" />
+                </a-form-item>
+              </a-col>
+              <a-col v-if="form.type === 2" :span="12">
+                <a-form-item label="组件路径" name="component">
+                  <a-input v-model:value="form.component" placeholder="例如 system/user/index" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="图标" name="icon">
+                  <a-input v-model:value="form.icon" placeholder="例如 UserOutlined" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="权限码" name="permissionCode">
+                  <a-input v-model:value="form.permissionCode" placeholder="例如 system:user:list" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="排序" name="sort">
+                  <a-input-number v-model:value="form.sort" :min="0" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="状态" name="status">
+                  <a-select v-model:value="form.status" :options="statusOptions" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="页面选项">
+                  <div class="switch-group">
+                    <span>显示 <a-switch v-model:checked="form.visible" size="small" /></span>
+                    <span>缓存 <a-switch v-model:checked="form.keepAlive" size="small" /></span>
+                    <span>外链 <a-switch v-model:checked="form.isExternal" size="small" /></span>
+                  </div>
+                </a-form-item>
+              </a-col>
+              <a-col :span="24">
+                <a-form-item label="备注" name="remark">
+                  <a-textarea v-model:value="form.remark" :rows="2" :maxlength="512" placeholder="选填" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </a-tab-pane>
+
+          <!-- 标签页二：页面按钮权限（仅页面菜单显示），以紧凑表格行形式集中维护并限制滚动高度 -->
+          <a-tab-pane v-if="form.type === 2" key="buttons">
+            <template #tab><span data-testid="menu-tab-buttons">按钮权限（{{ form.buttons.length }}）</span></template>
+            <div class="button-panel" data-testid="menu-buttons-editor">
+              <div class="button-panel-head">
+                <span class="button-panel-tip">维护当前页面下的按钮权限码，保存页面时一并同步生效</span>
+                <a-button type="primary" size="small" data-testid="menu-button-add" @click="addButton">+ 添加按钮</a-button>
+              </div>
+              <div v-if="!form.buttons.length" class="button-empty">
+                <div class="button-empty-title">暂无按钮权限</div>
+                <div class="button-empty-desc">点击右上角“添加按钮”为当前页面配置操作权限码</div>
+              </div>
+              <template v-else>
+                <div class="button-grid button-grid-header">
+                  <span>按钮名称</span>
+                  <span>权限码</span>
+                  <span>排序</span>
+                  <span>状态</span>
+                  <span>备注</span>
+                  <span></span>
+                </div>
+                <div class="button-grid-list">
+                  <div
+                    v-for="(btn, index) in form.buttons"
+                    :key="btn._key"
+                    class="button-grid button-grid-row"
+                    :data-testid="`menu-button-row-${index}`"
+                  >
                     <a-input
                       v-model:value="btn.name"
-                      placeholder="按钮名称，如 新增用户"
+                      size="small"
+                      placeholder="如 新增用户"
                       :maxlength="64"
-                      style="flex: 1; min-width: 150px"
                       :data-testid="`menu-button-name-${index}`"
                     />
                     <a-input
                       v-model:value="btn.permissionCode"
-                      placeholder="权限码，如 system:user:create"
+                      size="small"
+                      placeholder="如 system:user:create"
                       :maxlength="128"
-                      style="flex: 1; min-width: 200px"
                       :data-testid="`menu-button-code-${index}`"
                     />
-                    <a-input-number v-model:value="btn.sort" :min="0" placeholder="排序" style="width: 96px" />
-                    <a-select v-model:value="btn.status" :options="statusOptions" style="width: 96px" />
-                    <a-button type="link" size="small" danger @click="removeButton(index)">删除</a-button>
+                    <a-input-number v-model:value="btn.sort" size="small" :min="0" style="width: 100%" />
+                    <a-select v-model:value="btn.status" size="small" :options="statusOptions" style="width: 100%" />
+                    <a-input v-model:value="btn.remark" size="small" placeholder="选填" :maxlength="512" />
+                    <a-button type="link" size="small" danger style="padding: 0" @click="removeButton(index)">删除</a-button>
                   </div>
-                  <a-input
-                    v-model:value="btn.remark"
-                    placeholder="按钮备注（选填）"
-                    :maxlength="512"
-                    size="small"
-                  />
                 </div>
-                <a-button type="dashed" block data-testid="menu-button-add" @click="addButton">+ 添加按钮</a-button>
-              </div>
-            </a-form-item>
-          </a-col>
-        </a-row>
+              </template>
+            </div>
+          </a-tab-pane>
+        </a-tabs>
       </a-form>
     </a-modal>
   </div>
@@ -271,8 +284,9 @@ function collectAllKeys(nodes, result = []) {
   return result;
 }
 
-// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID
-const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID，
+// tab 记录当前选中的标签页（basic=基本信息，buttons=按钮权限），用于避免弹窗内容纵向堆叠过长
+const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null, tab: 'basic' });
 // 菜单表单实例引用，提交前用于 validate 校验
 const formRef = ref();
 // 页面内嵌按钮行的本地 key 生成器：用于 v-for 稳定渲染新增但尚未保存到后端的按钮行
@@ -324,6 +338,7 @@ async function loadData() {
 function openCreate(parent) {
   modal.mode = 'create';
   modal.editingId = null;
+  modal.tab = 'basic';
   Object.assign(form, emptyForm());
   if (parent) {
     form.parentId = parent.id;
@@ -340,6 +355,7 @@ function openCreate(parent) {
 async function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
+  modal.tab = 'basic';
   Object.assign(form, {
     parentId: record.parentId ?? 0,
     name: record.name || '',
@@ -399,6 +415,10 @@ function onMenuTypeChange(value) {
   if (value !== 2 && form.buttons.length > 0) {
     message.warning('当前页面下存在按钮权限，请先删除按钮后再修改类型');
     form.type = 2;
+  }
+  // 切换为目录类型时按钮权限标签页会被隐藏，主动切回基本信息避免停留在不可见标签页
+  if (form.type !== 2) {
+    modal.tab = 'basic';
   }
 }
 
@@ -497,34 +517,87 @@ onMounted(loadData);
 </script>
 
 <style scoped>
-/* 页面按钮权限编辑区：纵向排列按钮行与新增按钮，输入区域自适应弹窗宽度 */
-.button-editor {
+/* 弹窗表单紧凑排布：缩短字段间距，降低弹窗整体高度 */
+.menu-edit-form :deep(.ant-form-item) {
+  margin-bottom: 14px;
+}
+.menu-edit-tabs :deep(.ant-tabs-nav) {
+  margin-bottom: 16px;
+}
+
+/* 页面选项开关组：横向紧凑排列显示/缓存/外链开关 */
+.switch-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  min-height: 32px;
+}
+.switch-group > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.65));
+}
+
+/* 按钮权限面板：顶部说明与新增按钮，下方为紧凑表格行和限高滚动列表 */
+.button-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  width: 100%;
+  gap: 10px;
+}
+.button-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.button-panel-tip {
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
 }
 .button-empty {
-  padding: 10px 12px;
+  padding: 28px 16px;
   border: 1px dashed var(--lx-border, #d9d9d9);
-  border-radius: 6px;
-  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
-  font-size: 12px;
+  border-radius: 8px;
+  background: var(--lx-canvas-bg, #fafafa);
   text-align: center;
 }
-.button-row {
+.button-empty-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+}
+.button-empty-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+}
+.button-grid {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.1fr) minmax(160px, 1.6fr) 74px 86px minmax(100px, 1fr) 48px;
+  gap: 8px;
+  align-items: center;
+}
+.button-grid-header {
+  padding: 0 8px 6px;
+  border-bottom: 1px solid var(--lx-border, #f0f0f0);
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+}
+.button-grid-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.button-grid-row {
+  padding: 6px 8px;
   border: 1px solid var(--lx-border, #f0f0f0);
   border-radius: 6px;
-  background: var(--lx-canvas-bg, #fafafa);
-}
-.button-row-main {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
+  background: var(--lx-bg-container, #fff);
 }
 </style>

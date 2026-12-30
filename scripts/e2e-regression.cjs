@@ -274,6 +274,9 @@ function check(condition, name, detail = '') {
   );
   const userMenuRow = page.locator('tbody tr', { hasText: '用户管理' }).first();
   await userMenuRow.getByRole('button', { name: '编辑' }).click();
+  await page.locator('[data-testid="menu-tab-basic"]').waitFor({ state: 'visible', timeout: 5000 });
+  check((await page.locator('.ant-modal').count()) > 0, 'menu edit modal uses tabbed layout');
+  await page.locator('[data-testid="menu-tab-buttons"]').click();
   await page.locator('[data-testid="menu-buttons-editor"]').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForTimeout(500);
   check(
