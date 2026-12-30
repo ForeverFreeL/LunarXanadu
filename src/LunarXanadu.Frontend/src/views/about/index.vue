@@ -3,7 +3,7 @@
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
       <a-descriptions :column="2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
-        <a-descriptions-item label="当前版本">5.3.0（V5 企业级：套餐菜单授权、脱敏、密码过期与扫码登录）</a-descriptions-item>
+        <a-descriptions-item label="当前版本">5.5.0（V5 企业级：LDAP、企业通讯录、数据库视图、APIJSON、PDF 与插件包）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
         <a-descriptions-item label="前端技术栈">Vue 3 + Ant Design Vue + Vite + JavaScript + @microsoft/signalr</a-descriptions-item>
         <a-descriptions-item label="认证方式">JWT Access Token + Refresh Token + 会话级撤销</a-descriptions-item>
@@ -91,6 +91,13 @@ const v3Features = [
   '接口脱敏与密码策略：用户列表/导出与短信日志手机号邮箱脱敏；密码过期天数配置与登录过期提示改密',
   '扫码登录：登录页生成二维码、已登录用户确认、轮询换取 JWT（前端与移动端确认页）',
   '短信厂商适配：阿里云短信（RPC HMAC-SHA1 签名）与腾讯云短信（TC3-HMAC-SHA256）真实协议实现',
+  'LDAP / AD 登录：真实 LDAPv3 Bind/Search（System.DirectoryServices.Protocols），支持自动创建本地用户',
+  '企业通讯录：钉钉、企业微信真实通讯录接口拉取与本地机构/用户同步',
+  '数据库视图：SQL 安全校验、真实 CREATE VIEW / 预览（最多 100 行）/ 更新与删除',
+  'APIJSON 查询：白名单表与字段、参数化过滤、排序分页、字段脱敏',
+  '拖拽式表单设计器：组件库拖入/点击添加、画布拖拽排序、字段属性面板',
+  '服务端 PDF：PDFsharp 6.1.1 + 中文字体解析器，打印模板 HTML 转 PDF 下载',
+  '真实插件包机制：ZIP（plugin.json + DLL）上传安装、AssemblyLoadContext 加载/卸载、启停与动作调用',
   '接口文档切换为 Swagger UI，数据库迁移 V003-V013 与菜单权限幂等补齐',
 ];
 

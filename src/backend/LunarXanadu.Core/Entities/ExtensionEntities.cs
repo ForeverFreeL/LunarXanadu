@@ -80,6 +80,17 @@ public class SysPlugin : GlobalEntityBase
 
     [SugarColumn(ColumnName = "enabled", IsNullable = false)]
     public bool Enabled { get; set; } = true;
+
+    /// <summary>外部插件包存放的相对路径（相对 Plugins:RootPath）</summary>
+    [SugarColumn(ColumnName = "package_path", Length = 512, IsNullable = true)]
+    public string? PackagePath { get; set; }
+
+    [SugarColumn(ColumnName = "entry_type", Length = 256, IsNullable = true)]
+    public string? EntryType { get; set; }
+
+    /// <summary>builtin / market / package</summary>
+    [SugarColumn(ColumnName = "source", Length = 32, IsNullable = true)]
+    public string? Source { get; set; }
 }
 
 [SugarTable("sys_integration_config")]

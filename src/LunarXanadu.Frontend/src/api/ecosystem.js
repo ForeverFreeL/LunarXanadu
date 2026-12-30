@@ -13,6 +13,7 @@ export const createPrintTemplate = (data) => http.post('/system/print-templates'
 export const updatePrintTemplate = (id, data) => http.put(`/system/print-templates/${id}`, data);
 export const deletePrintTemplate = (id) => http.delete(`/system/print-templates/${id}`);
 export const renderPrintTemplate = (data) => http.post('/system/print-templates/render', data);
+export const renderPrintPdf = (data) => http.post('/system/print-templates/render-pdf', data, { responseType: 'blob' });
 
 // MQTT
 export const getMqttStatus = () => http.get('/system/mqtt/status');
@@ -37,3 +38,7 @@ export const getPluginVersions = (code) => http.get(`/system/plugin-market/${cod
 export const installPlugin = (code) => http.post(`/system/plugin-market/${code}/install`);
 export const upgradePlugin = (code) => http.post(`/system/plugin-market/${code}/upgrade`);
 export const uninstallPlugin = (code) => http.delete(`/system/plugin-market/${code}`);
+export const getLoadedPlugins = () => http.get('/system/plugin-packages/loaded');
+export const installPluginPackage = (data) => http.post('/system/plugin-packages/install', data);
+export const invokePluginPackage = (code, data) => http.post(`/system/plugin-packages/${code}/invoke`, data);
+export const uninstallPluginPackage = (code) => http.delete(`/system/plugin-packages/${code}`);

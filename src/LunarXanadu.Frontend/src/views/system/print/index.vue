@@ -118,7 +118,8 @@
         </div>
         <div>
           <a-button type="primary" data-testid="print-render" @click="renderPreview">渲染</a-button>
-          <a-button data-testid="print-do" @click="printFrame">打印 / 保存 PDF</a-button>
+          <a-button data-testid="print-do" @click="printFrame">浏览器打印</a-button>
+          <a-button :loading="preview.exporting" data-testid="print-pdf" @click="exportPdf">导出 PDF</a-button>
         </div>
       </div>
       <iframe ref="previewFrame" class="print-frame" title="打印预览" :srcdoc="preview.html" data-testid="print-frame" />
@@ -134,6 +135,7 @@ import {
   createPrintTemplate,
   deletePrintTemplate,
   getPrintTemplates,
+  renderPrintPdf,
   renderPrintTemplate,
   updatePrintTemplate,
 } from '../../../api/ecosystem';
@@ -276,6 +278,7 @@ const preview = reactive({
   template: null,
   variablesText: '{"title":"打印通知","name":"张三","date":"2026-12-30","amount":"100.00"}',
   html: '',
+  exporting: false,
 });
 const previewFrame = ref();
 function openPreview(record) {
@@ -310,6 +313,33 @@ function printFrame() {
   if (frame?.contentWindow) {
     frame.contentWindow.focus();
     frame.contentWindow.print();
+  }
+}
+async function exportPdf() {
+  if (!preview.template) return;
+  let variables = {};
+  try {
+    variables = preview.variablesText.trim() ? JSON.parse(preview.variablesText) : {};
+  } catch {
+    message.warning('变量 JSON 格式不正确');
+    return;
+  }
+  preview.exporting = true;
+  try {
+    const blob = await renderPrintPdf({ templateId: preview.template.id, variables });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${preview.template.code}_${Date.now()}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    message.success('PDF 已生成');
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    preview.exporting = false;
   }
 }
 

@@ -1966,6 +1966,118 @@ Assert-True ($pkgProfile.Status -eq 200 -and ($pkgProfile.Json.data.permissions 
 Invoke-Api -Method DELETE -Path "/api/system/extensions/tenants/$pkgTenantId" -Token $adminToken | Out-Null
 Invoke-Api -Method DELETE -Path "/api/system/extensions/packages/$pkgId" -Token $adminToken | Out-Null
 
+# V21: LDAP, contacts, QR tool, DB view, APIJSON, PDF and real plugin package
+$ldapConfig = Invoke-Api -Method GET -Path "/api/auth/ldap/config"
+Assert-True ($ldapConfig.Status -eq 200) "ldap config endpoint available" ("status=$($ldapConfig.Status)")
+if ($ldapConfig.Json.data.enabled) {
+    $ldapLogin = Invoke-Api -Method POST -Path "/api/auth/ldap/login" -Body @{ username = "ldapuser"; password = "Ldap@123456" }
+    Assert-True ($ldapLogin.Status -eq 200 -and $ldapLogin.Json.data.accessToken) "ldap real login succeeds" ("status=$($ldapLogin.Status) content=$($ldapLogin.Content)")
+    $ldapProfile = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $ldapLogin.Json.data.accessToken
+    Assert-True ($ldapProfile.Status -eq 200 -and $ldapProfile.Json.data.account -eq "ldapuser" -and $ldapProfile.Json.data.name -eq "LDAP 测试用户") "ldap auto-created local user profile" ("status=$($ldapProfile.Status) content=$($ldapProfile.Content)")
+    $ldapBad = Invoke-Api -Method POST -Path "/api/auth/ldap/login" -Body @{ username = "ldapuser"; password = "wrong-pass" }
+    Assert-True ($ldapBad.Status -eq 400) "ldap wrong password rejected" ("actual=$($ldapBad.Status)")
+} else {
+    $ldapDisabled = Invoke-Api -Method POST -Path "/api/auth/ldap/login" -Body @{ username = "ldap_smoke"; password = "Ldap@123456" }
+    Assert-True ($ldapDisabled.Status -eq 400) "ldap login rejected when disabled" ("actual=$($ldapDisabled.Status)")
+}
+
+$contactsStatus = Invoke-Api -Method GET -Path "/api/system/contacts/status" -Token $adminToken
+Assert-True ($contactsStatus.Status -eq 200) "contacts status available" ("status=$($contactsStatus.Status)")
+if ($contactsStatus.Json.data.dingTalkConfigured) {
+    $dingContacts = Invoke-Api -Method GET -Path "/api/system/contacts/dingtalk" -Token $adminToken
+    $dingDeptCount = @($dingContacts.Json.data.departments).Count
+    $dingUserCount = @($dingContacts.Json.data.users).Count
+    $dingUser = $dingContacts.Json.data.users | Where-Object { $_.userId -eq "dd_u001" } | Select-Object -First 1
+    Assert-True ($dingContacts.Status -eq 200 -and $dingDeptCount -ge 1 -and $dingUserCount -ge 1 -and $null -ne $dingUser) "fetch dingtalk contacts" ("status=$($dingContacts.Status) content=$($dingContacts.Content)")
+    $dingSync = Invoke-Api -Method POST -Path "/api/system/contacts/dingtalk/sync" -Token $adminToken
+    Assert-True ($dingSync.Status -eq 200 -and $dingSync.Json.data.provider -eq "dingtalk" -and $dingSync.Json.data.userCount -ge 1) "sync dingtalk contacts" ("status=$($dingSync.Status) content=$($dingSync.Content)")
+    $dingLocal = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=10&keyword=dd_dd_u001" -Token $adminToken
+    Assert-True ($dingLocal.Status -eq 200 -and $dingLocal.Json.data.total -ge 1) "synced dingtalk user created locally" ("total=$($dingLocal.Json.data.total)")
+    $weComContacts = Invoke-Api -Method GET -Path "/api/system/contacts/wecom" -Token $adminToken
+    $weComUser = $weComContacts.Json.data.users | Where-Object { $_.userId -eq "wc_u001" } | Select-Object -First 1
+    Assert-True ($weComContacts.Status -eq 200 -and $null -ne $weComUser) "fetch wecom contacts" ("status=$($weComContacts.Status) content=$($weComContacts.Content)")
+    $weComSync = Invoke-Api -Method POST -Path "/api/system/contacts/wecom/sync" -Token $adminToken
+    Assert-True ($weComSync.Status -eq 200 -and $weComSync.Json.data.provider -eq "wecom" -and $weComSync.Json.data.userCount -ge 1) "sync wecom contacts" ("status=$($weComSync.Status) content=$($weComSync.Content)")
+} else {
+    $contactsUnconfigured = Invoke-Api -Method GET -Path "/api/system/contacts/dingtalk" -Token $adminToken
+    Assert-True ($contactsUnconfigured.Status -eq 400) "unconfigured contacts provider rejected" ("actual=$($contactsUnconfigured.Status)")
+}
+
+$qrTool = Invoke-Api -Method GET -Path "/api/tools/qrcode?text=hello-smoke&size=160" -Token $adminToken
+Assert-True ($qrTool.Status -eq 200 -and $qrTool.Json.data.svg -match "<svg") "qrcode tool generates svg" ("status=$($qrTool.Status)")
+
+$dbView = Invoke-Api -Method POST -Path "/api/system/db-views" -Token $adminToken -Body @{ name = "Smoke 用户视图"; code = "smoke_view_$suffix"; sqlDefinition = "SELECT id, account, name FROM sys_user WHERE is_deleted = 0"; description = "smoke"; status = 1 }
+Assert-True ($dbView.Status -eq 200 -and $dbView.Json.data -gt 0) "create database view" ("status=$($dbView.Status) content=$($dbView.Content)")
+$dbViewId = $dbView.Json.data
+$dbViewPreview = Invoke-Api -Method POST -Path "/api/system/db-views/$dbViewId/preview" -Token $adminToken
+Assert-True ($dbViewPreview.Status -eq 200 -and (@($dbViewPreview.Json.data.columns) -contains "account") -and @($dbViewPreview.Json.data.rows).Count -ge 1) "preview database view" ("status=$($dbViewPreview.Status) content=$($dbViewPreview.Content)")
+$dbViewBad = Invoke-Api -Method POST -Path "/api/system/db-views" -Token $adminToken -Body @{ name = "Bad View"; code = "bad_view_$suffix"; sqlDefinition = "DELETE FROM sys_user"; status = 1 }
+Assert-True ($dbViewBad.Status -eq 400) "database view rejects non-select sql" ("actual=$($dbViewBad.Status)")
+$dbViewList = Invoke-Api -Method GET -Path "/api/system/db-views?pageIndex=1&pageSize=10&keyword=smoke_view" -Token $adminToken
+Assert-True ($dbViewList.Status -eq 200 -and $dbViewList.Json.data.total -ge 1) "query database views"
+$dbViewDelete = Invoke-Api -Method DELETE -Path "/api/system/db-views/$dbViewId" -Token $adminToken
+$dbViewAfterDelete = Invoke-Api -Method GET -Path "/api/system/db-views/$dbViewId" -Token $adminToken
+Assert-True ($dbViewDelete.Status -eq 200 -and $dbViewAfterDelete.Status -eq 404) "delete database view"
+
+$apiJsonList = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminToken -Body @{ "[]" = @{ count = 5; page = 0; sys_notice = @{ "@column" = "id,title,status"; "@order" = "id-" } } }
+Assert-True ($apiJsonList.Status -eq 200 -and $null -ne $apiJsonList.Json.data.'[]') "apijson list query" ("status=$($apiJsonList.Status) content=$($apiJsonList.Content)")
+$apiJsonSingle = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminToken -Body @{ sys_user = @{ account = "admin"; "@column" = "id,account,name" } }
+Assert-True ($apiJsonSingle.Status -eq 200 -and $apiJsonSingle.Json.data.sys_user.account -eq "admin") "apijson single query" ("status=$($apiJsonSingle.Status) content=$($apiJsonSingle.Content)")
+$apiJsonBadTable = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminToken -Body @{ sys_user_secret = @{ id = 1 } }
+Assert-True ($apiJsonBadTable.Status -eq 400) "apijson rejects unknown table" ("actual=$($apiJsonBadTable.Status)")
+$apiJsonBadColumn = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminToken -Body @{ sys_user = @{ account = "admin"; "@column" = "password_hash" } }
+Assert-True ($apiJsonBadColumn.Status -eq 400) "apijson rejects sensitive column" ("actual=$($apiJsonBadColumn.Status)")
+
+$pdfTemplate = Invoke-Api -Method POST -Path "/api/system/print-templates" -Token $adminToken -Body @{ name = "Smoke PDF 模板"; code = "smoke_pdf_$suffix"; content = "<h1>PDF 标题</h1><p>姓名：{{name}}</p>"; status = 1 }
+Assert-True ($pdfTemplate.Status -eq 200 -and $pdfTemplate.Json.data -gt 0) "create pdf template" ("status=$($pdfTemplate.Status) content=$($pdfTemplate.Content)")
+$pdfTemplateId = $pdfTemplate.Json.data
+$pdfPath = Join-Path $env:TEMP ("smoke-pdf-" + $suffix + ".pdf")
+$pdfBody = @{ templateId = $pdfTemplateId; variables = @{ name = "张三" } } | ConvertTo-Json -Compress
+$pdfBase = $BaseUrl.TrimEnd("/")
+Invoke-WebRequest -Uri "$pdfBase/api/system/print-templates/render-pdf" -Method POST -Headers @{ Authorization = "Bearer $adminToken" } -ContentType "application/json; charset=utf-8" -Body $pdfBody -OutFile $pdfPath -UseBasicParsing
+$pdfBytes = [System.IO.File]::ReadAllBytes($pdfPath)
+$pdfHeader = [System.Text.Encoding]::ASCII.GetString($pdfBytes[0..4])
+Assert-True ($pdfHeader -eq "%PDF-" -and $pdfBytes.Length -gt 1000) "render print template to server-side pdf" ("header=$pdfHeader length=$($pdfBytes.Length)")
+Remove-Item -Path $pdfPath -Force -ErrorAction SilentlyContinue
+Invoke-Api -Method DELETE -Path "/api/system/print-templates/$pdfTemplateId" -Token $adminToken | Out-Null
+
+$sampleDll = Join-Path (Split-Path -Parent $PSScriptRoot) "src\backend\LunarXanadu.SamplePlugin\bin\Release\net10.0\LunarXanadu.SamplePlugin.dll"
+Assert-True (Test-Path $sampleDll) "sample plugin assembly built" ("path=$sampleDll")
+$pluginCode = "sample-hello-$suffix"
+$pkgDirPath = Join-Path $env:TEMP ("smoke-plugin-" + $suffix)
+$pkgZipPath = Join-Path $env:TEMP ("smoke-plugin-" + $suffix + ".zip")
+New-Item -ItemType Directory -Path $pkgDirPath -Force | Out-Null
+Copy-Item -Path $sampleDll -Destination (Join-Path $pkgDirPath "LunarXanadu.SamplePlugin.dll") -Force
+@{
+    code = $pluginCode; name = "Smoke 外部插件"; version = "1.0.0";
+    description = "real plugin package smoke"; entryType = "LunarXanadu.SamplePlugin.HelloPlugin";
+    assembly = "LunarXanadu.SamplePlugin"; changelog = "smoke install"
+} | ConvertTo-Json | Set-Content -Path (Join-Path $pkgDirPath "plugin.json") -Encoding UTF8
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (Test-Path $pkgZipPath) { Remove-Item $pkgZipPath -Force }
+[System.IO.Compression.ZipFile]::CreateFromDirectory($pkgDirPath, $pkgZipPath)
+$pkgBase64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($pkgZipPath))
+$pkgInstall = Invoke-Api -Method POST -Path "/api/system/plugin-packages/install" -Token $adminToken -Body @{ packageBase64 = $pkgBase64 }
+Assert-True ($pkgInstall.Status -eq 200 -and $pkgInstall.Json.data.loaded -eq $true -and $pkgInstall.Json.data.code -eq $pluginCode) "install external plugin package" ("status=$($pkgInstall.Status) content=$($pkgInstall.Content)")
+$pkgInvoke = Invoke-Api -Method POST -Path "/api/system/plugin-packages/$pluginCode/invoke" -Token $adminToken -Body @{ action = "echo"; payload = "hello-plugin" }
+Assert-True ($pkgInvoke.Status -eq 200 -and $pkgInvoke.Json.data.message -eq "sample-plugin echo: hello-plugin") "invoke loaded plugin action" ("status=$($pkgInvoke.Status) content=$($pkgInvoke.Content)")
+$pkgLoad = Invoke-Api -Method GET -Path "/api/system/plugin-packages/loaded" -Token $adminToken
+$loadedPlugin = $pkgLoad.Json.data | Where-Object { $_.code -eq $pluginCode } | Select-Object -First 1
+Assert-True ($pkgLoad.Status -eq 200 -and $null -ne $loadedPlugin) "loaded plugin listed"
+$pluginList = Invoke-Api -Method GET -Path "/api/system/extensions/plugins?pageIndex=1&pageSize=100" -Token $adminToken
+$pluginRow = $pluginList.Json.data.items | Where-Object { $_.code -eq $pluginCode } | Select-Object -First 1
+$toggleOff = Invoke-Api -Method POST -Path "/api/system/extensions/plugins/$($pluginRow.id)/toggle" -Token $adminToken -Body @{ enabled = $false }
+$invokeOff = Invoke-Api -Method POST -Path "/api/system/plugin-packages/$pluginCode/invoke" -Token $adminToken -Body @{ action = "echo"; payload = "x" }
+Assert-True ($toggleOff.Status -eq 200 -and $invokeOff.Status -eq 404) "disable plugin unloads runtime" ("toggle=$($toggleOff.Status) invoke=$($invokeOff.Status)")
+$toggleOn = Invoke-Api -Method POST -Path "/api/system/extensions/plugins/$($pluginRow.id)/toggle" -Token $adminToken -Body @{ enabled = $true }
+$invokeOn = Invoke-Api -Method POST -Path "/api/system/plugin-packages/$pluginCode/invoke" -Token $adminToken -Body @{ action = "info" }
+Assert-True ($toggleOn.Status -eq 200 -and $invokeOn.Status -eq 200 -and $invokeOn.Json.data.message -like "LunarXanadu Sample Plugin*") "enable plugin reloads runtime" ("toggle=$($toggleOn.Status) invoke=$($invokeOn.Status) content=$($invokeOn.Content)")
+$pkgUninstall = Invoke-Api -Method DELETE -Path "/api/system/plugin-packages/$pluginCode" -Token $adminToken
+$invokeAfterUninstall = Invoke-Api -Method POST -Path "/api/system/plugin-packages/$pluginCode/invoke" -Token $adminToken -Body @{ action = "echo"; payload = "x" }
+Assert-True ($pkgUninstall.Status -eq 200 -and $invokeAfterUninstall.Status -eq 404) "uninstall external plugin package" ("uninstall=$($pkgUninstall.Status) invoke=$($invokeAfterUninstall.Status)")
+Remove-Item -Path $pkgDirPath -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path $pkgZipPath -Force -ErrorAction SilentlyContinue
+
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken
     Assert-True ($deleteCreated.Status -eq 200) "cleanup created user"

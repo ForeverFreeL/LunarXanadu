@@ -211,6 +211,17 @@ public class AuthService
         return result;
     }
 
+    public async Task<LoginResult> LoginByExternalAsync(long userId, string? ip, string? userAgent, string? traceId, string successMessage)
+    {
+        var user = await _db.Queryable<SysUser>().Where(x => x.Id == userId && !x.IsDeleted).FirstAsync();
+        if (user is null || user.Status != 1) throw new BusinessException("账号已被禁用或不存在", 401);
+        var result = await IssueTokensAsync(user, ip, userAgent, null);
+        result.PasswordExpired = IsPasswordExpired(user);
+        await _logService.WriteLoginAsync(user.Account, user.Name, ip, userAgent, true, successMessage, traceId);
+        await _eventBus.PublishAsync(new LoginSucceededEvent { UserId = user.Id, Account = user.Account, Ip = ip, LoginTime = DateTime.Now });
+        return result;
+    }
+
     private bool IsPasswordExpired(SysUser user)
     {
         var expireDays = _securitySettings.Password.ExpireDays;

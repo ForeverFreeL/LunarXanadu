@@ -79,6 +79,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysApiKey>();
             db.CodeFirst.InitTables<SysPluginMarket>();
             db.CodeFirst.InitTables<SysPluginVersion>();
+            db.CodeFirst.InitTables<SysDbView>();
         }
 
         if (!await db.Queryable<SysUser>().AnyAsync())
@@ -108,6 +109,74 @@ public static class DbInitializer
         await EnsureV11SeedAsync(db);
         await EnsureV12SeedAsync(db);
         await EnsureV13SeedAsync(db);
+        await EnsureV14SeedAsync(db);
+    }
+
+    private static async Task EnsureV14SeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            var superRole = await db.Queryable<SysRole>().Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted).FirstAsync();
+            var systemDir = await db.Queryable<SysMenu>().Where(x => x.ParentId == 0 && x.Name == "系统管理" && x.Type == 1 && !x.IsDeleted).FirstAsync();
+
+            async Task BindAsync(long menuId)
+            {
+                if (superRole is null) return;
+                if (await db.Queryable<SysRoleMenu>().AnyAsync(x => x.RoleId == superRole.Id && x.MenuId == menuId)) return;
+                await db.Insertable(new SysRoleMenu { RoleId = superRole.Id, MenuId = menuId, CreateTime = now }).ExecuteCommandAsync();
+            }
+
+            async Task AddButtonAsync(long parentId, string name, string permissionCode, int sort)
+            {
+                if (await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == permissionCode && !x.IsDeleted)) return;
+                var id = await db.Insertable(new SysMenu
+                {
+                    ParentId = parentId, Name = name, Type = 3, PermissionCode = permissionCode, Sort = sort,
+                    Visible = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                await BindAsync(id);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.Path == "/system/db-view" && !x.IsDeleted))
+            {
+                var menuId = await db.Insertable(new SysMenu
+                {
+                    ParentId = systemDir?.Id ?? 0, Name = "数据库视图", Type = 2, Path = "/system/db-view", Component = "system/db-view/index",
+                    PermissionCode = PermissionCodes.DbView.List, Icon = "TableOutlined", Sort = 26, Visible = true, KeepAlive = true,
+                    IsExternal = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                await BindAsync(menuId);
+                await AddButtonAsync(menuId, "管理视图", PermissionCodes.DbView.Manage, 1);
+                await AddButtonAsync(menuId, "预览视图", PermissionCodes.DbView.Execute, 2);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.Path == "/system/contacts" && !x.IsDeleted))
+            {
+                var contactsMenu = await db.Insertable(new SysMenu
+                {
+                    ParentId = systemDir?.Id ?? 0, Name = "企业通讯录", Type = 2, Path = "/system/contacts", Component = "system/contacts/index",
+                    PermissionCode = PermissionCodes.Extension.IntegrationList, Icon = "TeamOutlined", Sort = 27, Visible = true, KeepAlive = true,
+                    IsExternal = false, Status = 1, CreateBy = "system", CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+                await BindAsync(contactsMenu);
+            }
+
+            var versionConfig = await db.Queryable<SysConfig>().Where(x => x.ConfigKey == "system.version" && !x.IsDeleted).FirstAsync();
+            if (versionConfig is not null && versionConfig.ConfigValue != "5.5.0")
+            {
+                versionConfig.ConfigValue = "5.5.0"; versionConfig.UpdateBy = "system"; versionConfig.UpdateTime = now;
+                await db.Updateable(versionConfig).ExecuteCommandAsync();
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
     }
 
     /// <summary>初始化独立库租户的数据库：执行完整迁移、基础种子与各版本幂等菜单/权限种子。</summary>

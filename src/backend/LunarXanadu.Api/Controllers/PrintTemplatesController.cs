@@ -14,12 +14,22 @@ namespace LunarXanadu.Api.Controllers;
 public class PrintTemplatesController : ControllerBase
 {
     private readonly PrintTemplateService _service;
+    private readonly PdfService _pdfService;
     private readonly ICurrentUser _currentUser;
 
-    public PrintTemplatesController(PrintTemplateService service, ICurrentUser currentUser)
+    public PrintTemplatesController(PrintTemplateService service, PdfService pdfService, ICurrentUser currentUser)
     {
         _service = service;
+        _pdfService = pdfService;
         _currentUser = currentUser;
+    }
+
+    [HttpPost("render-pdf")]
+    [Permission(PermissionCodes.PrintTemplate.Render)]
+    public async Task<IActionResult> RenderPdf([FromBody] PrintRenderRequest request)
+    {
+        var (fileName, content) = await _pdfService.RenderTemplatePdfAsync(request);
+        return File(content, "application/pdf", fileName);
     }
 
     [HttpGet]

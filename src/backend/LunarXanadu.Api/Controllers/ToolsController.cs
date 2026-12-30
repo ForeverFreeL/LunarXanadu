@@ -85,6 +85,16 @@ public class ToolsController : ControllerBase
     public ApiResult<GuomiResultDto> Sm2Decrypt([FromBody] Sm2DecryptRequest request)
         => ApiResult<GuomiResultDto>.Ok(_toolService.Sm2Decrypt(request));
 
+    [HttpGet("qrcode")]
+    [Permission(PermissionCodes.Tools.Use)]
+    public ApiResult<QrCodeResultDto> QrCode([FromQuery] string text, [FromQuery] int size = 240)
+    {
+        if (string.IsNullOrWhiteSpace(text)) throw new BusinessException("文本不能为空");
+        if (text.Length > 1000) throw new BusinessException("文本长度不能超过 1000");
+        if (size is < 80 or > 800) throw new BusinessException("size 取值范围为 80-800");
+        return ApiResult<QrCodeResultDto>.Ok(_toolService.GenerateQrCode(text, size));
+    }
+
     [HttpGet("uuid")]
     [Permission(PermissionCodes.Tools.Use)]
     public ApiResult<List<string>> Uuid([FromQuery] int count = 1)

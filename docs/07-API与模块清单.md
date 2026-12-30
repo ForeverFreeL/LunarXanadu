@@ -587,7 +587,73 @@
 - 租户套餐菜单授权：租户绑定启用套餐且 `menu_ids` 非空时，非平台租户的 `/api/auth/menus` 与权限码按套餐菜单集合过滤（自动包含祖先目录）；套餐/租户变更后权限缓存整体失效；平台租户（租户 1）与平台超级管理员不受套餐菜单限制
 - 短信厂商模式 `Sms:Mode` 新增 `Aliyun`（阿里云 RPC HMAC-SHA1 签名）与 `Tencent`（腾讯云 TC3-HMAC-SHA256 签名）；`SendSmsRequest.TemplateParams` 传递模板参数
 
-## 43. 后续阶段模块
+## 43. V5.5 扩展能力
+
+### 43.1 LDAP / AD 登录
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/auth/ldap/config` | 匿名 | 返回 LDAP 登录是否启用 |
+| POST | `/api/auth/ldap/login` | 匿名（登录限流） | 真实 LDAPv3 认证：服务账号绑定后搜索用户 DN，再用用户 DN + 密码二次 Bind 验证；`AutoCreateUser=true` 时首次登录自动创建本地用户并签发 JWT |
+
+配置：`Ldap:Enabled / Host / Port / UseSsl / BaseDn / BindDn / BindPassword / UserSearchFilter / UserDnTemplate / AutoCreateUser`。前端登录页启用后展示「LDAP / AD 登录」按钮。
+
+### 43.2 钉钉 / 企业微信通讯录
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/system/contacts/status` | `system:integration:list` | 钉钉/企业微信启用与凭证配置状态 |
+| GET | `/api/system/contacts/dingtalk` | `system:integration:list` | 真实调用钉钉 gettoken、部门 listsub（递归）与用户列表接口 |
+| GET | `/api/system/contacts/wecom` | `system:integration:list` | 真实调用企业微信 gettoken、department/list、user/list 接口 |
+| POST | `/api/system/contacts/{provider}/sync` | `system:integration:manage` | 将通讯录同步为本地机构（`dd_{id}` / `wc_{id}`）与用户（`dd_{userid}` / `wc_{userid}`） |
+
+配置节：`DingTalk`（AppKey/AppSecret/BaseUrl）、`WeCom`（CorpId/Secret/AgentId/BaseUrl）。前端页面 `/system/contacts`。
+
+### 43.3 二维码小工具
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tools/qrcode?text=&size=` | `tools:use` | QRCoder 生成 SVG 二维码，text ≤1000 字符，size 80-800 |
+
+小工具页面新增二维码生成卡片（SVG 预览）。
+
+### 43.4 数据库视图
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET/POST/PUT/DELETE | `/api/system/db-views` | `system:dbview:list/manage` | 视图定义分页、新增（真实 CREATE VIEW）、编辑（重建视图）、删除（DROP VIEW + 软删除） |
+| POST | `/api/system/db-views/{id}/preview` | `system:dbview:execute` | 查询视图数据，最多返回 100 行并返回列名与行数据 |
+
+SQL 校验：仅允许单条 `SELECT`/`WITH`，禁止分号、注释及 insert/update/delete/drop/alter/create/attach/pragma 等关键字；视图编码正则校验，实际名称固定 `view_{code}`。前端 `/system/db-view`。
+
+### 43.5 APIJSON 兼容查询
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/apijson` | 登录 | 轻量 APIJSON 查询：单对象（`{"sys_notice":{"id":1}}`）与列表（`{"[]":{"count":10,"page":0,"sys_account":{...}}}`），支持 `@column`、`@order`（字段+/-）、条件后缀 `> >= < <= ! $` |
+
+白名单表：`sys_notice`、`sys_user`、`sys_role`、`sys_org`、`sys_dict_type`、`sys_dict_data`；列白名单限制，所有值参数化，手机号/邮箱按脱敏配置返回；表/列不在白名单返回 400。小工具页面提供 APIJSON 查询面板。
+
+### 43.6 服务端 PDF
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/system/print-templates/render-pdf` | `system:print:render` | 渲染打印模板并通过 PDFsharp 生成服务端 PDF（A4、自动分页、中文字体解析器），返回 `application/pdf` |
+
+配置：`Pdf:FontPath`（可选；为空时自动查找 Windows `simhei.ttf`/`simsun.ttf` 等中文字体）。打印模板预览弹窗新增「导出 PDF」按钮。
+
+### 43.7 外部插件包
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/system/plugin-packages/install` | `system:plugin:update` | 接收 Base64 ZIP 包（`plugin.json` + DLL），校验后解压到 `Plugins:RootPath/{code}/{version}`，通过可回收 `AssemblyLoadContext` 加载 `ILunarPlugin` 实现 |
+| GET | `/api/system/plugin-packages/loaded` | `system:plugin:list` | 当前已加载的插件运行时列表 |
+| POST | `/{code}/invoke` | `system:plugin:list` | 调用已加载插件的 `Execute(action, payload)` |
+| DELETE | `/{code}` | `system:plugin:update` | 卸载插件包：卸载 AssemblyLoadContext、软删除插件记录、清理目录 |
+
+插件包 `plugin.json` 必填 `code`（小写字母/数字/短横线）、`name`、`version`（x.y.z）、`entryType`（实现 `LunarXanadu.Core.Abstractions.ILunarPlugin` 的类全名）、可选 `assembly`、`description`、`changelog`。压缩包校验文件类型（仅 `.dll/.json/.pdb/.deps/.xml`）、解压总大小与路径穿越；插件启停通过既有 `/api/system/extensions/plugins/{id}/toggle` 触发运行时加载/卸载。示例插件工程：`src/backend/LunarXanadu.SamplePlugin`。
+
+## 44. 后续阶段模块
 
 - V5：独立库多租户、分库分表、开放平台 API Key/签名、工作流可视化设计器、移动端、插件市场、性能压测与安全加固
 - 真实微信/支付宝/K3Cloud/ReZero/MQTT 联调需在部署环境配置厂商凭证与网络后验证；本地默认 Mock/Log 模式可完成全流程回归

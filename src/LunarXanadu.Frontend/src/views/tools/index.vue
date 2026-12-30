@@ -132,18 +132,44 @@
           />
         </a-card>
       </a-col>
+      <a-col :xs="24" :lg="12">
+        <a-card title="二维码生成" class="page-card" :bordered="false">
+          <a-textarea v-model:value="qrTool.input" :rows="2" placeholder="输入二维码内容，如 https://example.com" data-testid="tool-qr-input" />
+          <div class="tool-actions">
+            <a-button type="primary" data-testid="tool-qr-btn" @click="doQrCode">生成二维码</a-button>
+          </div>
+          <div v-if="qrTool.svg" class="qr-preview" data-testid="tool-qr-output" v-html="qrTool.svg" />
+        </a-card>
+      </a-col>
+      <a-col :xs="24" :lg="12">
+        <a-card title="APIJSON 查询" class="page-card" :bordered="false">
+          <a-textarea
+            v-model:value="apiJsonTool.input"
+            :rows="5"
+            placeholder='{"[]":{"count":5,"sys_notice":{"@column":"id,title,status","@order":"id-"}}}'
+            data-testid="tool-apijson-input"
+          />
+          <div class="tool-actions">
+            <a-button type="primary" data-testid="tool-apijson-btn" @click="doApiJson">查询</a-button>
+          </div>
+          <pre class="json-preview" data-testid="tool-apijson-output">{{ apiJsonTool.output }}</pre>
+        </a-card>
+      </a-col>
     </a-row>
   </div>
 </template>
 
 <script setup>
 import { reactive } from 'vue';
+import { message } from 'ant-design-vue';
 import {
+  apiJsonQuery,
   decodeBase64,
   decodeUrl,
   encodeBase64,
   encodeUrl,
   getSnowflakeIds,
+  generateQrCode,
   getUuids,
   hashText,
   sm2Decrypt,
@@ -166,6 +192,11 @@ const sm4Tool = reactive({
   mode: 'CBC',
   key: '0123456789abcdeffedcba9876543210',
   iv: '00000000000000000000000000000000',
+  output: '',
+});
+const qrTool = reactive({ input: 'https://example.com', svg: '' });
+const apiJsonTool = reactive({
+  input: '{"[]":{"count":5,"sys_notice":{"@column":"id,title,status","@order":"id-"}}}',
   output: '',
 });
 const sm2Tool = reactive({
@@ -307,6 +338,35 @@ async function doSm4Decrypt() {
   }
 }
 
+async function doQrCode() {
+  if (!qrTool.input.trim()) {
+    message.warning('请输入二维码内容');
+    return;
+  }
+  try {
+    const data = await generateQrCode(qrTool.input.trim(), 240);
+    qrTool.svg = data.svg || '';
+  } catch {
+    qrTool.svg = '';
+  }
+}
+
+async function doApiJson() {
+  let payload;
+  try {
+    payload = JSON.parse(apiJsonTool.input);
+  } catch {
+    message.warning('APIJSON 请求必须是合法 JSON');
+    return;
+  }
+  try {
+    const data = await apiJsonQuery(payload);
+    apiJsonTool.output = JSON.stringify(data, null, 2);
+  } catch {
+    apiJsonTool.output = '';
+  }
+}
+
 async function doSm2KeyPair() {
   try {
     const data = await sm2KeyPair();
@@ -381,5 +441,27 @@ async function doSm2Decrypt() {
   gap: 8px;
   margin: 12px 0;
   align-items: center;
+}
+.qr-preview {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  background: #fff;
+  border-radius: 8px;
+}
+.qr-preview :deep(svg) {
+  width: 200px;
+  height: 200px;
+}
+.json-preview {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--lx-canvas-bg, #fafafa);
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
 }
 </style>

@@ -113,6 +113,21 @@ export const sm2Encrypt = (data) => http.post('/tools/sm2/encrypt', data);
 export const sm2Decrypt = (data) => http.post('/tools/sm2/decrypt', data);
 export const getUuids = (count = 1) => http.get('/tools/uuid', { params: { count } });
 export const getSnowflakeIds = (count = 1) => http.get('/tools/snowflake', { params: { count } });
+export const generateQrCode = (text, size = 240) => http.get('/tools/qrcode', { params: { text, size } });
+export const apiJsonQuery = (data) => http.post('/apijson', data);
+
+// 数据库视图
+export const getDbViews = (params) => http.get('/system/db-views', { params });
+export const getDbView = (id) => http.get(`/system/db-views/${id}`);
+export const createDbView = (data) => http.post('/system/db-views', data);
+export const updateDbView = (id, data) => http.put(`/system/db-views/${id}`, data);
+export const deleteDbView = (id) => http.delete(`/system/db-views/${id}`);
+export const previewDbView = (id) => http.post(`/system/db-views/${id}/preview`);
+
+// 企业通讯录
+export const getContactsStatus = () => http.get('/system/contacts/status');
+export const fetchContacts = (provider) => http.get(`/system/contacts/${provider}`);
+export const syncContacts = (provider) => http.post(`/system/contacts/${provider}/sync`);
 
 // 开放平台 API Key
 export const getApiKeys = (params) => http.get('/system/api-keys', { params });

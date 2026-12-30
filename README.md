@@ -35,7 +35,7 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V018`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`；生产环境 Swagger 默认关闭，可通过 `Swagger:Enabled=true` 显式开启
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V019`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`；生产环境 Swagger 默认关闭，可通过 `Swagger:Enabled=true` 显式开启
 - 租户独立库：`TenantDatabase:RootPath` 可配置独立库文件根目录（默认内容根目录 `Data/tenants/`），独立租户登录/刷新需携带 `X-Tenant-Id` 请求头（前端登录页已提供可选租户 ID 输入）
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
@@ -102,7 +102,7 @@ npm run dev
 - 首页统计（Apache ECharts 数据概览图表、vxe-table 最近登录表格）
 - 前端主题设置（14 种主题色预设、菜单栏背景色与字体颜色预设/自定义、暗色模式、紧凑模式，本地持久化；左侧菜单固定不随内容滚动）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
-- 平台能力：数据库迁移脚本体系（`V001`-`V018`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 平台能力：数据库迁移脚本体系（`V001`-`V019`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
 - 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
 - SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
@@ -141,6 +141,7 @@ npm run dev
 - 移动端 uni-app：仓库 `mobile/` 为 uni-app Vue3 工程（登录/工作台/公告/个人中心，支持 JWT、独立库租户头、401 跳转），`scripts/check-mobile-project.cjs` 结构校验已接入全量回归
 - 安全合规：安全基线扫描扩展至 19 项，新增 `docs/12-安全渗透测试与合规加固报告.md`（OWASP Top 10 对照、发现与整改跟踪、合规加固清单）
 - V5 收尾增强：租户套餐菜单授权生效（菜单树/权限码按套餐过滤及缓存失效）、接口脱敏（用户列表/导出/短信日志）、密码过期策略（`Security:Password:ExpireDays`）、扫码登录（登录页二维码 + 移端确认页 + 一次性票据）、阿里云/腾讯云短信真实签名协议（`Sms:Mode=Aliyun/Tencent`）
+- V5.5 扩展：LDAP/AD 登录（`/api/auth/ldap/login`，真实 LDAPv3 Bind/Search）、钉钉/企业微信通讯录拉取与本地同步（`/system/contacts`）、二维码小工具（QRCoder SVG）、数据库视图管理（`/system/db-view`，安全 SQL 校验/预览）、APIJSON 查询（`/api/apijson`，白名单表与字段 + 参数化）、拖拽式在线表单设计器、服务端 PDF 导出（PDFsharp + 中文字体）、外部插件包真实加载（ZIP + `AssemblyLoadContext`，示例插件 `src/backend/LunarXanadu.SamplePlugin`）
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
@@ -174,10 +175,10 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：409 项全部通过
+- 接口冒烟：438 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：161 项全部通过，无控制台报错
+- 浏览器 E2E：170 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 详细测试说明见 `docs/10-测试与验收清单.md`
 
@@ -186,10 +187,10 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：409 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：438 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：161 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：170 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

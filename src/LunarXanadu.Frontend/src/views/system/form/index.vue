@@ -104,45 +104,79 @@
             </a-form-item>
           </a-col>
         </a-row>
-        <a-form-item label="表单字段" required>
-          <div v-for="(field, index) in form.fields" :key="index" class="field-row">
-            <div class="field-index">字段 {{ index + 1 }}</div>
-            <a-row :gutter="10">
-              <a-col :span="5">
+        <a-form-item label="表单字段（拖拽排序 / 从左侧拖入或点击添加）" required>
+          <div class="form-designer" data-testid="form-designer">
+            <div class="designer-palette">
+              <div class="panel-title">组件库</div>
+              <div
+                v-for="item in fieldTypes"
+                :key="item.value"
+                class="palette-item"
+                draggable="true"
+                :data-testid="`form-palette-${item.value}`"
+                @click="addFieldOfType(item.value)"
+                @dragstart="onPaletteDragStart($event, item.value)"
+              >
+                {{ item.label }}
+              </div>
+            </div>
+            <div class="designer-canvas" data-testid="form-canvas" @dragover.prevent @drop.prevent="onCanvasDrop">
+              <div
+                v-for="(field, index) in form.fields"
+                :key="field.uid"
+                class="canvas-field"
+                :class="{ active: selectedIndex === index }"
+                draggable="true"
+                :data-testid="`form-field-card-${index}`"
+                @click="selectedIndex = index"
+                @dragstart="onFieldDragStart($event, index)"
+                @dragover.prevent
+                @drop.stop.prevent="onFieldDrop(index)"
+              >
+                <span class="drag-handle">⋮⋮</span>
+                <div class="canvas-field-body">
+                  <div class="canvas-label">
+                    {{ field.label || '未命名字段' }}
+                    <span v-if="field.required" class="required-mark">*</span>
+                  </div>
+                  <div class="canvas-key">{{ field.key || 'field_key' }} · {{ typeLabel(field.type) }}</div>
+                </div>
+                <a-button type="link" danger size="small" @click.stop="removeField(index)">删除</a-button>
+              </div>
+              <div v-if="!form.fields.length" class="canvas-empty">从左侧拖入或点击组件添加字段</div>
+            </div>
+            <div class="designer-panel" v-if="selectedField">
+              <div class="panel-title">字段属性（第 {{ selectedIndex + 1 }} 项）</div>
+              <a-form-item label="字段标识" required>
                 <a-input
-                  v-model:value="field.key"
-                  placeholder="字段标识，如 userName"
+                  v-model:value="selectedField.key"
+                  placeholder="如 userName"
                   :maxlength="32"
-                  :data-testid="`form-field-key-${index}`"
+                  :data-testid="`form-field-key-${selectedIndex}`"
                 />
-              </a-col>
-              <a-col :span="5">
+              </a-form-item>
+              <a-form-item label="字段名称" required>
                 <a-input
-                  v-model:value="field.label"
-                  placeholder="字段名称，如 姓名"
+                  v-model:value="selectedField.label"
+                  placeholder="如 姓名"
                   :maxlength="64"
-                  :data-testid="`form-field-label-${index}`"
+                  :data-testid="`form-field-label-${selectedIndex}`"
                 />
-              </a-col>
-              <a-col :span="4">
-                <a-select v-model:value="field.type" style="width: 100%">
-                  <a-select-option v-for="item in fieldTypes" :key="item.value" :value="item.value">
-                    {{ item.label }}
-                  </a-select-option>
-                </a-select>
-              </a-col>
-              <a-col :span="4">
-                <a-checkbox v-model:checked="field.required">必填</a-checkbox>
-              </a-col>
-              <a-col :span="6">
-                <a-button type="link" danger size="small" @click="removeField(index)">删除字段</a-button>
-              </a-col>
-              <a-col v-if="field.type === 'select'" :span="24" style="margin-top: 8px">
-                <a-input v-model:value="field.optionsText" placeholder="选项用英文逗号分隔，如：选项A,选项B" />
-              </a-col>
-            </a-row>
+              </a-form-item>
+              <a-form-item label="字段类型">
+                <a-select v-model:value="selectedField.type" style="width: 100%" :options="fieldTypes" />
+              </a-form-item>
+              <a-form-item>
+                <a-checkbox v-model:checked="selectedField.required">必填字段</a-checkbox>
+              </a-form-item>
+              <a-form-item v-if="selectedField.type === 'select'" label="选项（英文逗号分隔）">
+                <a-input v-model:value="selectedField.optionsText" placeholder="选项A,选项B" />
+              </a-form-item>
+            </div>
+            <div v-else class="designer-panel">
+              <a-empty description="点击画布中的字段进行属性配置" />
+            </div>
           </div>
-          <a-button type="dashed" block @click="addField">+ 添加字段</a-button>
         </a-form-item>
       </a-form>
     </a-modal>
@@ -263,7 +297,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
@@ -317,8 +351,14 @@ const columns = [
 
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
 const formRef = ref();
-const emptyField = () => ({ key: '', label: '', type: 'text', required: false, optionsText: '' });
+let fieldSeed = 1;
+const emptyField = (type = 'text') => ({ uid: fieldSeed++, key: '', label: '', type, required: false, optionsText: '' });
 const form = reactive({ name: '', code: '', description: '', status: 1, fields: [emptyField()] });
+const selectedIndex = ref(0);
+const selectedField = computed(() => form.fields[selectedIndex.value] || null);
+const dragFieldIndex = ref(-1);
+let paletteDragType = '';
+const typeLabel = (type) => fieldTypes.find((item) => item.value === type)?.label || type;
 const rules = {
   name: [{ required: true, message: '请输入表单名称', trigger: 'blur' }],
   code: [{ required: true, message: '请输入表单编码', trigger: 'blur' }],
@@ -329,6 +369,7 @@ function parseSchema(json) {
     const fields = JSON.parse(json || '[]');
     if (!Array.isArray(fields)) return [];
     return fields.map((field) => ({
+      uid: fieldSeed++,
       key: field.key || '',
       label: field.label || '',
       type: field.type || 'text',
@@ -379,6 +420,7 @@ function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
   Object.assign(form, { name: '', code: '', description: '', status: 1, fields: [emptyField()] });
+  selectedIndex.value = 0;
   modal.open = true;
 }
 function openEdit(record) {
@@ -392,10 +434,16 @@ function openEdit(record) {
     status: record.status,
     fields: fields.length ? fields : [emptyField()],
   });
+  selectedIndex.value = 0;
   modal.open = true;
 }
 function addField() {
   form.fields.push(emptyField());
+  selectedIndex.value = form.fields.length - 1;
+}
+function addFieldOfType(type) {
+  form.fields.push(emptyField(type));
+  selectedIndex.value = form.fields.length - 1;
 }
 function removeField(index) {
   if (form.fields.length <= 1) {
@@ -403,6 +451,36 @@ function removeField(index) {
     return;
   }
   form.fields.splice(index, 1);
+  selectedIndex.value = Math.min(selectedIndex.value, form.fields.length - 1);
+}
+function onPaletteDragStart(event, type) {
+  paletteDragType = type;
+  dragFieldIndex.value = -1;
+  event.dataTransfer.effectAllowed = 'copy';
+  event.dataTransfer.setData('text/plain', type);
+}
+function onFieldDragStart(event, index) {
+  paletteDragType = '';
+  dragFieldIndex.value = index;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', String(index));
+}
+function onCanvasDrop() {
+  if (paletteDragType) {
+    addFieldOfType(paletteDragType);
+    paletteDragType = '';
+  }
+}
+function onFieldDrop(targetIndex) {
+  if (paletteDragType) {
+    paletteDragType = '';
+    return;
+  }
+  if (dragFieldIndex.value < 0 || dragFieldIndex.value === targetIndex) return;
+  const [item] = form.fields.splice(dragFieldIndex.value, 1);
+  form.fields.splice(targetIndex, 0, item);
+  selectedIndex.value = targetIndex;
+  dragFieldIndex.value = -1;
 }
 async function handleSave() {
   try {
@@ -636,14 +714,90 @@ onMounted(loadData);
 </script>
 
 <style scoped>
-.field-row {
+.form-designer {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  min-height: 320px;
+}
+.designer-palette {
+  width: 130px;
+  flex-shrink: 0;
+  padding: 10px;
   border: 1px solid var(--lx-border, #f0f0f0);
   border-radius: 8px;
-  padding: 12px;
-  margin-bottom: 12px;
+  background: var(--lx-canvas-bg, #fafafa);
 }
-.field-index {
+.panel-title {
   font-weight: 600;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.palette-item {
+  padding: 8px;
   margin-bottom: 8px;
+  text-align: center;
+  border: 1px dashed var(--lx-border, #d9d9d9);
+  border-radius: 6px;
+  background: #fff;
+  cursor: grab;
+  font-size: 13px;
+}
+.designer-canvas {
+  flex: 1;
+  min-width: 0;
+  padding: 10px;
+  border: 1px dashed var(--lx-border, #d9d9d9);
+  border-radius: 8px;
+  background: var(--lx-canvas-bg, #fafafa);
+}
+.canvas-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--lx-border, #d9d9d9);
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+.canvas-field.active {
+  border-color: var(--lx-primary, #1677ff);
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.12);
+}
+.drag-handle {
+  color: #9ca3af;
+  cursor: grab;
+  user-select: none;
+}
+.canvas-field-body {
+  flex: 1;
+  min-width: 0;
+}
+.canvas-label {
+  font-weight: 600;
+  font-size: 14px;
+}
+.required-mark {
+  color: #ff4d4f;
+  margin-left: 2px;
+}
+.canvas-key {
+  color: var(--lx-text-secondary, #8c8c8c);
+  font-size: 12px;
+}
+.canvas-empty {
+  color: var(--lx-text-secondary, #8c8c8c);
+  text-align: center;
+  padding: 40px 0;
+}
+.designer-panel {
+  width: 260px;
+  flex-shrink: 0;
+  padding: 10px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+  overflow: auto;
 }
 </style>

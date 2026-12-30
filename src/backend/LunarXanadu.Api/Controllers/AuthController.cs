@@ -21,8 +21,9 @@ public class AuthController : ControllerBase
     private readonly OAuthService _oauthService;
     private readonly WechatService _wechatService;
     private readonly LoginQrService _qrLoginService;
+    private readonly LdapService _ldapService;
 
-    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService, OAuthService oauthService, WechatService wechatService, LoginQrService qrLoginService)
+    public AuthController(AuthService authService, ICurrentUser currentUser, TotpService totpService, OAuthService oauthService, WechatService wechatService, LoginQrService qrLoginService, LdapService ldapService)
     {
         _authService = authService;
         _currentUser = currentUser;
@@ -30,7 +31,19 @@ public class AuthController : ControllerBase
         _oauthService = oauthService;
         _wechatService = wechatService;
         _qrLoginService = qrLoginService;
+        _ldapService = ldapService;
     }
+
+    [HttpGet("ldap/config")]
+    [AllowAnonymous]
+    public ApiResult<LdapConfigDto> LdapConfig() => ApiResult<LdapConfigDto>.Ok(new LdapConfigDto { Enabled = _ldapService.Enabled });
+
+    [HttpPost("ldap/login")]
+    [AllowAnonymous]
+    [EnableRateLimiting("LoginRateLimit")]
+    public async Task<ApiResult<LoginResult>> LdapLogin([FromBody] LdapLoginRequest request)
+        => ApiResult<LoginResult>.Ok(await _ldapService.LoginAsync(
+            request.Username, request.Password, HttpContext.GetClientIp(), Request.Headers.UserAgent.ToString(), HttpContext.TraceIdentifier), "登录成功");
 
     [HttpPost("qr")]
     [AllowAnonymous]

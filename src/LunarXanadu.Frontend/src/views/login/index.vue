@@ -73,6 +73,9 @@
         </a-button>
       </div>
       <div class="oauth-buttons">
+        <a-button v-if="ldapConfig.enabled" block data-testid="ldap-login" :loading="ldapLoading" @click="onLdapLogin">
+          LDAP / AD 登录
+        </a-button>
         <a-button block data-testid="qr-login-open" @click="openQrLogin">扫码登录</a-button>
       </div>
       <div class="login-tip">{{ t('login.tip') }}</div>
@@ -97,7 +100,7 @@ import { BulbFilled, BulbOutlined, LockOutlined, UserOutlined } from '@ant-desig
 import { useUserStore } from '../../stores/user';
 import { useThemeStore } from '../../stores/theme';
 import { useLocaleStore } from '../../stores/locale';
-import { createQrLogin, getCaptcha, getOAuthAuthorizeUrl, getOAuthProviders, getQrLoginStatus, getWechatConfig, wechatLogin } from '../../api/auth';
+import { createQrLogin, getCaptcha, getLdapConfig, getOAuthAuthorizeUrl, getOAuthProviders, getQrLoginStatus, getWechatConfig, ldapLogin, wechatLogin } from '../../api/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -228,6 +231,35 @@ async function onWechatLogin() {
   }
 }
 
+const ldapConfig = reactive({ enabled: false });
+const ldapLoading = ref(false);
+async function loadLdapConfig() {
+  try {
+    Object.assign(ldapConfig, (await getLdapConfig()) || {});
+  } catch {
+    ldapConfig.enabled = false;
+  }
+}
+async function onLdapLogin() {
+  if (!form.account.trim() || !form.password) {
+    message.warning('请输入 LDAP 账号和密码');
+    return;
+  }
+  ldapLoading.value = true;
+  try {
+    const data = await ldapLogin({ username: form.account.trim(), password: form.password });
+    userStore.setTokens(data.accessToken, data.refreshToken);
+    if (data.passwordExpired) localStorage.setItem('lunarxanadu_force_password_change', '1');
+    message.success('登录成功');
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
+    router.replace(redirect.startsWith('/') ? redirect : '/');
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    ldapLoading.value = false;
+  }
+}
+
 const qrModal = reactive({ open: false, ticket: '', image: '', status: 'pending', timer: null });
 function stopQrPolling() {
   if (qrModal.timer) {
@@ -281,6 +313,7 @@ onMounted(() => {
   loadCaptcha();
   loadOAuthProviders();
   loadWechatConfig();
+  loadLdapConfig();
 });
 onUnmounted(stopQrPolling);
 </script>

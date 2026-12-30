@@ -75,6 +75,10 @@ $frontendDir = Join-Path $Root "src\LunarXanadu.Frontend"
 $smokeScript = Join-Path $Root "scripts\smoke-test.ps1"
 $e2eScript = Join-Path $Root "scripts\e2e-regression.cjs"
 $securityScript = Join-Path $Root "scripts\security-scan.ps1"
+$mockContactsScript = Join-Path $Root "scripts\mock-contacts-server.cjs"
+$mockContactsPort = 19091
+$mockLdapScript = Join-Path $Root "scripts\mock-ldap-server.cjs"
+$mockLdapPort = 1389
 $apiDll = Join-Path $backendDir "LunarXanadu.Api\bin\Release\net10.0\LunarXanadu.Api.dll"
 $apiWorkDir = Split-Path $apiDll -Parent
 
@@ -128,6 +132,7 @@ $codegenRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-generat
 $archiveRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-archives-" + [Guid]::NewGuid().ToString("N"))
 $backupRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-backups-" + [Guid]::NewGuid().ToString("N"))
 $tenantRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-tenants-" + [Guid]::NewGuid().ToString("N"))
+$pluginsRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-plugins-" + [Guid]::NewGuid().ToString("N"))
 $apiLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".out.log")
 $apiErrLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-api-" + [Guid]::NewGuid().ToString("N") + ".err.log")
 $frontLog = Join-Path ([System.IO.Path]::GetTempPath()) ("lunarxanadu-front-" + [Guid]::NewGuid().ToString("N") + ".out.log")
@@ -142,6 +147,22 @@ $oldRemoteHttpBase = $env:RemoteHttp__BaseAddress
 $oldLoginPermitLimit = $env:Security__RateLimit__LoginPermitLimit
 $oldSwaggerEnabled = $env:Swagger__Enabled
 $oldTenantRoot = $env:TenantDatabase__RootPath
+$oldPluginsRoot = $env:Plugins__RootPath
+$oldDingTalkEnabled = $env:DingTalk__Enabled
+$oldDingTalkAppKey = $env:DingTalk__AppKey
+$oldDingTalkAppSecret = $env:DingTalk__AppSecret
+$oldDingTalkBaseUrl = $env:DingTalk__BaseUrl
+$oldWeComEnabled = $env:WeCom__Enabled
+$oldWeComCorpId = $env:WeCom__CorpId
+$oldWeComSecret = $env:WeCom__Secret
+$oldWeComBaseUrl = $env:WeCom__BaseUrl
+$oldLdapEnabled = $env:Ldap__Enabled
+$oldLdapHost = $env:Ldap__Host
+$oldLdapPort = $env:Ldap__Port
+$oldLdapBaseDn = $env:Ldap__BaseDn
+$oldLdapBindDn = $env:Ldap__BindDn
+$oldLdapBindPassword = $env:Ldap__BindPassword
+$oldLdapUserSearchFilter = $env:Ldap__UserSearchFilter
 $apiProcess = $null
 $frontendProcess = $null
 $failed = $false
@@ -158,6 +179,26 @@ try {
     $env:Security__RateLimit__LoginPermitLimit = "200"
     $env:Swagger__Enabled = "true"
     $env:TenantDatabase__RootPath = $tenantRoot
+    $env:Plugins__RootPath = $pluginsRoot
+    $env:DingTalk__Enabled = "true"
+    $env:DingTalk__AppKey = "test-dingtalk-key"
+    $env:DingTalk__AppSecret = "test-dingtalk-secret"
+    $env:DingTalk__BaseUrl = "http://127.0.0.1:$mockContactsPort/dingtalk"
+    $env:WeCom__Enabled = "true"
+    $env:WeCom__CorpId = "test-wecom-corp"
+    $env:WeCom__Secret = "test-wecom-secret"
+    $env:WeCom__BaseUrl = "http://127.0.0.1:$mockContactsPort/wecom"
+    $mockContactsProcess = Start-Process -FilePath $nodeExe -ArgumentList @($mockContactsScript, "--port", "$mockContactsPort") -WorkingDirectory $Root -PassThru -WindowStyle Hidden
+    Wait-Http -Url "http://127.0.0.1:$mockContactsPort/health" -Description "mock contacts server"
+    $env:Ldap__Enabled = "true"
+    $env:Ldap__Host = "127.0.0.1"
+    $env:Ldap__Port = "$mockLdapPort"
+    $env:Ldap__BaseDn = "dc=example,dc=com"
+    $env:Ldap__BindDn = "cn=admin,dc=example,dc=com"
+    $env:Ldap__BindPassword = "adminpass"
+    $env:Ldap__UserSearchFilter = "(uid={0})"
+    $mockLdapProcess = Start-Process -FilePath $nodeExe -ArgumentList @($mockLdapScript, "--port", "$mockLdapPort") -WorkingDirectory $Root -PassThru -WindowStyle Hidden
+    Start-Sleep -Milliseconds 600
     $apiProcess = Start-Process -FilePath "dotnet" -ArgumentList @($apiDll, "--urls", $apiBase) -WorkingDirectory $apiWorkDir -PassThru -RedirectStandardOutput $apiLog -RedirectStandardError $apiErrLog -WindowStyle Hidden
     Wait-Http -Url "$apiBase/health" -Description "backend health"
 
@@ -201,6 +242,12 @@ try {
     if (Test-Path $apiErrLog) { Write-Host "--- backend stderr ---"; Get-Content $apiErrLog -Tail 40 -ErrorAction SilentlyContinue }
     if (Test-Path $frontLog) { Write-Host "--- frontend stdout ---"; Get-Content $frontLog -Tail 20 -ErrorAction SilentlyContinue }
 } finally {
+    if ($mockContactsProcess -and -not $mockContactsProcess.HasExited) {
+        Stop-Process -Id $mockContactsProcess.Id -Force -ErrorAction SilentlyContinue
+    }
+    if ($mockLdapProcess -and -not $mockLdapProcess.HasExited) {
+        Stop-Process -Id $mockLdapProcess.Id -Force -ErrorAction SilentlyContinue
+    }
     if ($frontendProcess -and -not $frontendProcess.HasExited) {
         Stop-Process -Id $frontendProcess.Id -Force -ErrorAction SilentlyContinue
     }
@@ -228,6 +275,9 @@ try {
     }
     if (Test-Path $tenantRoot) {
         Remove-Item -Path $tenantRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $pluginsRoot) {
+        Remove-Item -Path $pluginsRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($null -eq $oldConnectionString) {
         Remove-Item Env:ConnectionStrings__Default -ErrorAction SilentlyContinue
@@ -274,6 +324,29 @@ try {
     } else {
         $env:TenantDatabase__RootPath = $oldTenantRoot
     }
+    if ($null -eq $oldPluginsRoot) {
+        Remove-Item Env:Plugins__RootPath -ErrorAction SilentlyContinue
+    } else {
+        $env:Plugins__RootPath = $oldPluginsRoot
+    }
+    foreach ($name in @("DingTalk__Enabled", "DingTalk__AppKey", "DingTalk__AppSecret", "DingTalk__BaseUrl", "WeCom__Enabled", "WeCom__CorpId", "WeCom__Secret", "WeCom__BaseUrl", "Ldap__Enabled", "Ldap__Host", "Ldap__Port", "Ldap__BaseDn", "Ldap__BindDn", "Ldap__BindPassword", "Ldap__UserSearchFilter")) {
+        Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+    }
+    if ($oldDingTalkEnabled) { $env:DingTalk__Enabled = $oldDingTalkEnabled }
+    if ($oldDingTalkAppKey) { $env:DingTalk__AppKey = $oldDingTalkAppKey }
+    if ($oldDingTalkAppSecret) { $env:DingTalk__AppSecret = $oldDingTalkAppSecret }
+    if ($oldDingTalkBaseUrl) { $env:DingTalk__BaseUrl = $oldDingTalkBaseUrl }
+    if ($oldWeComEnabled) { $env:WeCom__Enabled = $oldWeComEnabled }
+    if ($oldWeComCorpId) { $env:WeCom__CorpId = $oldWeComCorpId }
+    if ($oldWeComSecret) { $env:WeCom__Secret = $oldWeComSecret }
+    if ($oldWeComBaseUrl) { $env:WeCom__BaseUrl = $oldWeComBaseUrl }
+    if ($oldLdapEnabled) { $env:Ldap__Enabled = $oldLdapEnabled }
+    if ($oldLdapHost) { $env:Ldap__Host = $oldLdapHost }
+    if ($oldLdapPort) { $env:Ldap__Port = $oldLdapPort }
+    if ($oldLdapBaseDn) { $env:Ldap__BaseDn = $oldLdapBaseDn }
+    if ($oldLdapBindDn) { $env:Ldap__BindDn = $oldLdapBindDn }
+    if ($oldLdapBindPassword) { $env:Ldap__BindPassword = $oldLdapBindPassword }
+    if ($oldLdapUserSearchFilter) { $env:Ldap__UserSearchFilter = $oldLdapUserSearchFilter }
 }
 
 if ($failed) {

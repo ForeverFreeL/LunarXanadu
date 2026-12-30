@@ -93,6 +93,25 @@
       </a-table>
     </a-card>
 
+    <a-card class="page-card" :bordered="false" title="外部插件包（ZIP：plugin.json + DLL）">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <input type="file" accept=".zip" data-testid="plugin-package-file" @change="onPackageFile" />
+          <a-button
+            v-if="can('system:plugin:update')"
+            type="primary"
+            :loading="packageInstalling"
+            data-testid="plugin-package-install"
+            @click="installPackage"
+          >
+            安装插件包
+          </a-button>
+          <span class="plugin-code">插件包安装后通过 AssemblyLoadContext 真实加载，可调用 /api/system/plugin-packages/{code}/invoke</span>
+        </div>
+      </div>
+      <a-alert v-if="packageMessage" type="success" show-icon :message="packageMessage" style="margin-top: 12px" data-testid="plugin-package-result" />
+    </a-card>
+
     <a-modal
       v-model:open="versions.open"
       :title="`版本历史：${versions.plugin?.name || ''}`"
@@ -128,6 +147,7 @@ import {
   getPluginMarket,
   getPluginVersions,
   installPlugin,
+  installPluginPackage,
   uninstallPlugin,
   upgradePlugin,
 } from '../../../api/ecosystem';
@@ -164,6 +184,39 @@ const columns = [
   { title: '状态', key: 'status', width: 90 },
   { title: '操作', key: 'actions', width: 230, fixed: 'right' },
 ];
+const packageBase64 = ref('');
+const packageInstalling = ref(false);
+const packageMessage = ref('');
+function onPackageFile(event) {
+  const file = event?.target?.files?.[0];
+  packageBase64.value = '';
+  packageMessage.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const result = String(reader.result || '');
+    packageBase64.value = result.includes(',') ? result.split(',')[1] : result;
+  };
+  reader.readAsDataURL(file);
+}
+async function installPackage() {
+  if (!packageBase64.value) {
+    message.warning('请先选择插件包 ZIP 文件');
+    return;
+  }
+  packageInstalling.value = true;
+  try {
+    const data = await installPluginPackage({ packageBase64: packageBase64.value });
+    packageMessage.value = `插件 ${data.code} v${data.version} 已安装并加载（入口：${data.entryType}）`;
+    message.success('安装成功');
+    loadData();
+  } catch {
+    packageMessage.value = '';
+  } finally {
+    packageInstalling.value = false;
+  }
+}
+
 const versionColumns = [
   { title: '版本号', dataIndex: 'version', key: 'version', width: 110 },
   { title: '说明', dataIndex: 'changelog', key: 'changelog', ellipsis: true },

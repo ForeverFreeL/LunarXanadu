@@ -108,6 +108,14 @@ public class ToolService
         return new GuomiResultDto { Algorithm = "SM4", Mode = mode, Result = Encoding.UTF8.GetString(plain) };
     }
 
+    public QrCodeResultDto GenerateQrCode(string text, int size = 240)
+    {
+        using var generator = new QRCoder.QRCodeGenerator();
+        using var data = generator.CreateQrCode(text, QRCoder.QRCodeGenerator.ECCLevel.M);
+        var svg = new QRCoder.SvgQRCode(data).GetGraphic(size);
+        return new QrCodeResultDto { Text = text, Svg = svg };
+    }
+
     public Sm2KeyPairDto Sm2GenerateKeyPair()
     {
         var (privateKey, publicKey) = Sm2.GenerateKeyPair();

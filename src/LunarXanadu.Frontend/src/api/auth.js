@@ -16,3 +16,5 @@ export const wechatLogin = (data) => http.post('/auth/wechat/login', data);
 export const createQrLogin = () => http.post('/auth/qr');
 export const getQrLoginStatus = (ticket) => http.get(`/auth/qr/${ticket}/status`);
 export const confirmQrLogin = (ticket) => http.post(`/auth/qr/${ticket}/confirm`);
+export const getLdapConfig = () => http.get('/auth/ldap/config');
+export const ldapLogin = (data) => http.post('/auth/ldap/login', data);

@@ -143,7 +143,12 @@ public class PluginService
         ("screen", "数据大屏", "4.5.0", "内置数据大屏与 GoView 嵌入")
     ];
     private readonly ISqlSugarClient _db;
-    public PluginService(ISqlSugarClient db) => _db = db;
+    private readonly PluginRuntimeService _pluginRuntime;
+    public PluginService(ISqlSugarClient db, PluginRuntimeService pluginRuntime)
+    {
+        _db = db;
+        _pluginRuntime = pluginRuntime;
+    }
 
     public async Task SyncAsync()
     {
@@ -187,6 +192,7 @@ public class PluginService
         var e = await _db.Queryable<SysPlugin>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("插件不存在", 404);
         e.Enabled = enabled; e.UpdateBy = account; e.UpdateTime = DateTime.Now;
         await _db.Updateable(e).ExecuteCommandAsync();
+        _pluginRuntime.SetEnabled(e, enabled);
     }
 }
 

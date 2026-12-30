@@ -171,6 +171,8 @@ function check(condition, name, detail = '') {
       dashboardText.includes('生态集成') &&
       dashboardText.includes('开放平台') &&
       dashboardText.includes('插件市场') &&
+      dashboardText.includes('数据库视图') &&
+      dashboardText.includes('企业通讯录') &&
       dashboardText.includes('数据大屏'),
     'dynamic sidebar menus rendered',
   );
@@ -200,6 +202,8 @@ function check(condition, name, detail = '') {
     ['/system/ecosystem', '生态集成'],
     ['/system/api-key', '开放平台'],
     ['/system/plugin-market', '插件市场'],
+    ['/system/db-view', '数据库视图'],
+    ['/system/contacts', '企业通讯录'],
     ['/approval/flow', '审批流程'],
     ['/approval/instance', '审批中心'],
     ['/screen', '数据大屏'],
@@ -650,6 +654,15 @@ function check(condition, name, detail = '') {
     await page.waitForTimeout(700);
     const sm2Plain = await page.locator('[data-testid="tool-sm2-output"]').inputValue();
     check(sm2Plain === 'LunarXanadu SM2 UI', 'tools sm2 decrypt via UI', sm2Plain);
+    await page.locator('[data-testid="tool-qr-input"]').fill('https://example.com/e2e');
+    await page.locator('[data-testid="tool-qr-btn"]').click();
+    await page.locator('[data-testid="tool-qr-output"] svg').waitFor({ state: 'visible', timeout: 5000 });
+    check((await page.locator('[data-testid="tool-qr-output"] svg').count()) === 1, 'tools qrcode generated via UI');
+    await page.locator('[data-testid="tool-apijson-input"]').fill('{"[]":{"count":3,"sys_notice":{"@column":"id,title","@order":"id-"}}}');
+    await page.locator('[data-testid="tool-apijson-btn"]').click();
+    await page.waitForTimeout(700);
+    const apiJsonOutput = await page.locator('[data-testid="tool-apijson-output"]').innerText();
+    check(apiJsonOutput.includes('"[]"'), 'tools apijson query via UI', apiJsonOutput.slice(0, 80));
   } catch (error) {
     fail('tools UI scenario', error.message);
   }
@@ -907,6 +920,8 @@ function check(condition, name, detail = '') {
     await page.goto(`${frontendUrl}/system/form`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(600);
     await page.locator('[data-testid="form-create"]').click();
+    await page.locator('[data-testid="form-designer"]').waitFor({ state: 'visible', timeout: 5000 });
+    check((await page.locator('[data-testid="form-field-card-0"]').count()) === 1, 'form drag designer rendered');
     await page.locator('[data-testid="form-name"]').fill('E2E 在线表单');
     await page.locator('[data-testid="form-code"]').fill(`e2e_form_${Date.now()}`);
     await page.locator('[data-testid="form-field-key-0"]').fill('f_name');
@@ -995,6 +1010,9 @@ function check(condition, name, detail = '') {
     const frameText = await page.frameLocator('[data-testid="print-frame"]').locator('body').innerText();
     check(frameText.includes('张三'), 'print template preview rendered via UI', frameText.slice(0, 80));
     check((await page.locator('[data-testid="print-do"]').count()) === 1, 'print pdf button visible');
+    await page.locator('[data-testid="print-pdf"]').click();
+    check(await waitToast('PDF 已生成'), 'print template server pdf exported via UI');
+    await page.waitForTimeout(400);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
   } catch (error) {
@@ -1022,6 +1040,31 @@ function check(condition, name, detail = '') {
     check((await page.locator('[data-testid="report-table"]').innerText()).includes('账号'), 'rezero report rendered via UI');
   } catch (error) {
     fail('ecosystem UI scenario', error.message);
+  }
+
+  // 数据库视图
+  try {
+    await page.goto(`${frontendUrl}/system/db-view`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="dbview-create"]').click();
+    await page.locator('[data-testid="dbview-name"]').fill('E2E 用户视图');
+    await page.locator('[data-testid="dbview-code"]').fill(`e2e_view_${Date.now()}`);
+    await page.locator('[data-testid="dbview-sql"]').fill('SELECT id, account, name FROM sys_user WHERE is_deleted = 0');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('新增成功'), 'database view created via UI');
+    const dbViewRow = page.locator('tbody tr', { hasText: 'E2E 用户视图' }).first();
+    await dbViewRow.waitFor({ state: 'visible', timeout: 8000 });
+    await dbViewRow.locator('[data-testid="dbview-preview-btn"]').click();
+    await page.locator('[data-testid="dbview-preview-table"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(500);
+    check((await page.locator('[data-testid="dbview-preview-table"]').innerText()).includes('account'), 'database view preview via UI');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    await dbViewRow.locator('button', { hasText: '删除' }).click();
+    await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').click();
+    check(await waitToast('删除成功'), 'database view deleted via UI');
+  } catch (error) {
+    fail('database view UI scenario', error.message);
   }
 
   // 数据大屏

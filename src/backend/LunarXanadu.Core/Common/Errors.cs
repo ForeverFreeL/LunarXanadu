@@ -172,6 +172,13 @@ public static class PermissionCodes
         public const string Data = "system:form:data";
     }
 
+    public static class DbView
+    {
+        public const string List = "system:dbview:list";
+        public const string Manage = "system:dbview:manage";
+        public const string Execute = "system:dbview:execute";
+    }
+
     public static class ApiKey
     {
         public const string List = "system:apikey:list";

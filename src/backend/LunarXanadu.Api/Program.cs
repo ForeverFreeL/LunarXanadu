@@ -109,6 +109,11 @@ var k3CloudSettings = builder.Configuration.GetSection("K3Cloud").Get<K3CloudSet
 var reZeroSettings = builder.Configuration.GetSection("ReZero").Get<ReZeroSettings>() ?? new ReZeroSettings();
 var shardingSettings = builder.Configuration.GetSection("Sharding").Get<ShardingSettings>() ?? new ShardingSettings();
 var qrLoginSettings = builder.Configuration.GetSection("QrLogin").Get<QrLoginSettings>() ?? new QrLoginSettings();
+var ldapSettings = builder.Configuration.GetSection("Ldap").Get<LdapSettings>() ?? new LdapSettings();
+var dingTalkSettings = builder.Configuration.GetSection("DingTalk").Get<DingTalkSettings>() ?? new DingTalkSettings();
+var weComSettings = builder.Configuration.GetSection("WeCom").Get<WeComSettings>() ?? new WeComSettings();
+var pluginsSettings = builder.Configuration.GetSection("Plugins").Get<PluginsSettings>() ?? new PluginsSettings();
+var pdfSettings = builder.Configuration.GetSection("Pdf").Get<PdfSettings>() ?? new PdfSettings();
 
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton(securitySettings);
@@ -132,6 +137,11 @@ builder.Services.AddSingleton(k3CloudSettings);
 builder.Services.AddSingleton(reZeroSettings);
 builder.Services.AddSingleton(shardingSettings);
 builder.Services.AddSingleton(qrLoginSettings);
+builder.Services.AddSingleton(ldapSettings);
+builder.Services.AddSingleton(dingTalkSettings);
+builder.Services.AddSingleton(weComSettings);
+builder.Services.AddSingleton(pluginsSettings);
+builder.Services.AddSingleton(pdfSettings);
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<TraceIdResultFilter>();
@@ -201,6 +211,12 @@ builder.Services.AddScoped<LogService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<TenantMenuScopeService>();
 builder.Services.AddScoped<LoginQrService>();
+builder.Services.AddScoped<LdapService>();
+builder.Services.AddScoped<ContactsService>();
+builder.Services.AddScoped<DbViewService>();
+builder.Services.AddScoped<ApiJsonService>();
+builder.Services.AddScoped<PdfService>();
+builder.Services.AddSingleton<PluginRuntimeService>();
 builder.Services.AddScoped<DataScopeService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<RoleService>();
@@ -352,6 +368,7 @@ builder.Services.AddAuthorization();
 var app = builder.Build();
 
 await DbInitializer.InitializeAsync(app.Services);
+await app.Services.GetRequiredService<PluginRuntimeService>().LoadEnabledAsync();
 
 app.UseMiddleware<TraceIdMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
