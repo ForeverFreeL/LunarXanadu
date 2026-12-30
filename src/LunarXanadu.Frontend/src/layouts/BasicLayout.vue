@@ -959,13 +959,10 @@ const passwordForm = reactive({
   confirmPassword: '',
 });
 
-// 修改密码表单校验规则：原密码/新密码必填，新密码长度 8-64 位，确认密码需与新密码一致；文案随语言切换响应式翻译。
+// 修改密码表单校验规则：原密码/新密码仅校验必填，不做长度与复杂度限制（与后端规则保持一致），确认密码需与新密码一致；文案随语言切换响应式翻译。
 const passwordRules = computed(() => ({
   oldPassword: [{ required: true, message: t('layout.oldPasswordRequired'), trigger: 'blur' }],
-  newPassword: [
-    { required: true, message: t('layout.newPasswordRequired'), trigger: 'blur' },
-    { min: 8, max: 64, message: t('layout.newPasswordLength'), trigger: 'blur' },
-  ],
+  newPassword: [{ required: true, message: t('layout.newPasswordRequired'), trigger: 'blur' }],
   confirmPassword: [
     { required: true, message: t('layout.confirmPasswordRequired'), trigger: 'blur' },
     {

@@ -20,18 +20,16 @@ namespace LunarXanadu.Core.Dtos;
 public class LoginRequest
 {
     /// <summary>
-    /// 登录账号，必填，最长 64 字符；服务端会去除首尾空白后按未删除用户精确匹配 SysUser.Account。
+    /// 登录账号，必填，不做格式与长度限制；服务端会去除首尾空白后按未删除用户精确匹配 SysUser.Account。
     /// </summary>
     [Required(ErrorMessage = "账号不能为空")]
-    [StringLength(64, ErrorMessage = "账号长度不能超过 64")]
     public string Account { get; set; } = string.Empty;
 
     /// <summary>
-    /// 明文登录密码，必填，最长 128 字符；仅用于服务端与用户密码哈希比对，不会落库或写入日志。
+    /// 明文登录密码，必填，不做长度与复杂度限制；仅用于服务端与用户密码哈希比对，不会落库或写入日志。
     /// 密码连续错误达到 Security:Login:MaxFailedAttempts 次后账号将被锁定 LockoutMinutes 分钟。
     /// </summary>
     [Required(ErrorMessage = "密码不能为空")]
-    [StringLength(128, ErrorMessage = "密码长度不能超过 128")]
     public string Password { get; set; } = string.Empty;
 
     /// <summary>
@@ -77,7 +75,7 @@ public class CaptchaResultDto
 
 /// <summary>
 /// 当前登录用户修改密码请求体，对应 <c>POST api/auth/change-password</c>（需登录）。
-/// AuthService 会校验原密码、新旧密码不能相同并执行密码复杂度策略；修改成功后撤销该用户全部
+/// AuthService 仅校验原密码正确、新旧密码不能相同与必填非空；修改成功后撤销该用户全部
 /// 刷新令牌与在线会话，强制所有终端重新登录。
 /// </summary>
 public class ChangePasswordRequest
@@ -89,11 +87,9 @@ public class ChangePasswordRequest
     public string OldPassword { get; set; } = string.Empty;
 
     /// <summary>
-    /// 新密码明文，必填，长度 8-64 位；还需通过 Security:Password 复杂度策略（默认要求大写、小写、
-    /// 数字和特殊字符）且不能与当前密码相同。
+    /// 新密码明文，必填，不做长度与复杂度限制；不能与当前密码相同。
     /// </summary>
     [Required(ErrorMessage = "新密码不能为空")]
-    [StringLength(64, MinimumLength = 8, ErrorMessage = "密码长度需为 8-64 位")]
     public string NewPassword { get; set; } = string.Empty;
 }
 

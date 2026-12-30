@@ -30,17 +30,15 @@ public class LdapConfigDto
 public class LdapLoginRequest
 {
     /// <summary>
-    /// LDAP 目录登录用户名，必填，长度不超过 128 个字符；服务端去除首尾空白后用于搜索过滤器/DN 拼接（已做 RFC 4515/4514 转义防注入）并匹配本地用户账号。
+    /// LDAP 目录登录用户名，必填，不做格式与长度限制；服务端去除首尾空白后用于搜索过滤器/DN 拼接（已做 RFC 4515/4514 转义防注入）并匹配本地用户账号。
     /// </summary>
     [Required(ErrorMessage = "账号不能为空")]
-    [StringLength(128)]
     public string Username { get; set; } = string.Empty;
 
     /// <summary>
-    /// LDAP 目录账号密码，必填，长度不超过 128 个字符；仅用于向目录服务器执行绑定验证，不落库保存。
+    /// LDAP 目录账号密码，必填，不做长度与复杂度限制；仅用于向目录服务器执行绑定验证，不落库保存。
     /// </summary>
     [Required(ErrorMessage = "密码不能为空")]
-    [StringLength(128)]
     public string Password { get; set; } = string.Empty;
 }
 

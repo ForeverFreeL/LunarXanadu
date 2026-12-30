@@ -274,7 +274,7 @@ public class AuthController : ControllerBase
         => ApiResult<List<MenuDto>>.Ok(await _authService.GetMenusAsync(_currentUser.RequireUserId()));
 
     /// <summary>
-    /// 修改当前登录用户密码：校验原密码、新密码不能与原密码相同并执行密码复杂度策略；更新密码哈希与修改时间后，
+    /// 修改当前登录用户密码：校验原密码、新密码必填且不能与原密码相同，不做长度与复杂度限制；更新密码哈希与修改时间后，
     /// 撤销该用户全部刷新令牌和在线会话，要求使用新密码重新登录。需要已登录并记录“认证/修改密码”操作日志。
     /// </summary>
     /// <param name="request">改密参数，包含原密码和新密码。</param>

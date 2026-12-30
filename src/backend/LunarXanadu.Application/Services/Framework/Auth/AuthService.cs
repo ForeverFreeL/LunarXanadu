@@ -33,8 +33,6 @@ public class AuthService
     private readonly LogService _logService;
     /// <summary>JWT 配置，提供 Refresh Token 有效天数等签发参数。</summary>
     private readonly JwtSettings _jwtSettings;
-    /// <summary>密码策略校验器，改密时校验新密码长度、字符组成等复杂度要求。</summary>
-    private readonly PasswordPolicyService _passwordPolicy;
     /// <summary>图形验证码服务，读取启用开关并完成一次性验证码的生成与核销。</summary>
     private readonly CaptchaService _captchaService;
     /// <summary>安全策略配置，提供登录失败锁定阈值/锁定时长以及密码有效期设置。</summary>
@@ -65,7 +63,6 @@ public class AuthService
         PermissionService permissionService,
         LogService logService,
         JwtSettings jwtSettings,
-        PasswordPolicyService passwordPolicy,
         CaptchaService captchaService,
         SecuritySettings securitySettings,
         OnlineSessionService onlineSessionService,
@@ -88,7 +85,6 @@ public class AuthService
         _permissionService = permissionService;
         _logService = logService;
         _jwtSettings = jwtSettings;
-        _passwordPolicy = passwordPolicy;
         _captchaService = captchaService;
         _securitySettings = securitySettings;
         _onlineSessionService = onlineSessionService;
@@ -331,7 +327,7 @@ public class AuthService
     }
 
     /// <summary>
-    /// 修改当前用户密码。校验用户存在且启用、原密码正确、新密码不与原密码相同，并通过密码复杂度策略校验；
+    /// 修改当前用户密码。校验用户存在且启用、原密码正确、新密码必填且不与原密码相同，不做长度与复杂度限制；
     /// 随后写入新的密码哈希与改密时间、清空登录失败计数和锁定状态，并撤销该用户全部 Refresh Token 与在线会话，
     /// 强制所有已登录终端重新登录。
     /// </summary>
@@ -356,12 +352,15 @@ public class AuthService
             throw new BusinessException("原密码错误");
         }
 
+        if (string.IsNullOrWhiteSpace(request.NewPassword))
+        {
+            throw new BusinessException("新密码不能为空");
+        }
         if (_passwordHasher.Verify(request.NewPassword, user.PasswordHash))
         {
             throw new BusinessException("新密码不能与原密码相同");
         }
 
-        _passwordPolicy.ValidateOrThrow(request.NewPassword);
         // 账号可跨租户重复，但“账号+密码”组合必须全租户唯一，改密前需排除自身后校验其他租户同名账号。
         await _accountUniqueness.EnsureUniqueAsync(user.Account, request.NewPassword, user.TenantId, user.Id);
 

@@ -1,19 +1,19 @@
 // ------------------------------------------------------------
 // 文件说明：安全策略配置模型（Core 通用层）。
-// 主要职责：绑定 Security 配置节，集中定义密码复杂度与过期策略、登录失败锁定、登录限流与敏感数据脱敏开关；
-//           由密码策略服务、认证流程、限流组件与脱敏输出共同读取，变更会影响全局认证与安全行为。
+// 主要职责：绑定 Security 配置节，集中定义密码有效期、登录失败锁定、登录限流与敏感数据脱敏开关；
+//           由认证流程、限流组件与脱敏输出共同读取，变更会影响全局认证与安全行为。
 // ------------------------------------------------------------
 namespace LunarXanadu.Core.Common;
 
 /// <summary>
 /// 全局安全策略配置聚合根。
-/// 包含密码复杂度、登录防暴力破解、登录接口限流与敏感数据脱敏四组子配置，
-/// 应用启动时从 Security 配置节绑定为单例，供认证服务、密码策略服务、限流器与脱敏逻辑共享使用。
+/// 包含密码有效期、登录防暴力破解、登录接口限流与敏感数据脱敏四组子配置，
+/// 应用启动时从 Security 配置节绑定为单例，供认证服务、限流器与脱敏逻辑共享使用。
 /// </summary>
 public class SecuritySettings
 {
     /// <summary>
-    /// 密码复杂度与过期策略配置（Password 子节），用于注册、改密、重置密码时的密码规则校验及过期判断。
+    /// 密码有效期配置（Password 子节），仅用于判断登录时密码是否过期并提示修改，不再限制密码长度与字符复杂度。
     /// </summary>
     public PasswordSecurityOptions Password { get; set; } = new();
 
@@ -64,41 +64,11 @@ public class MaskingSecurityOptions
 }
 
 /// <summary>
-/// 密码复杂度与有效期策略。
-/// 密码策略服务据此校验明文密码长度、空白字符及各字符类别要求；有效期配置用于判定密码是否过期。
+/// 密码有效期策略。
+/// 已移除密码长度、空白字符与字符类别等复杂度限制，账号和密码只保留必填校验；本配置仅用于判定密码是否过期。
 /// </summary>
 public class PasswordSecurityOptions
 {
-    /// <summary>
-    /// 密码最小长度（字符数），默认 8；短于该长度的密码会被拒绝。
-    /// </summary>
-    public int MinLength { get; set; } = 8;
-
-    /// <summary>
-    /// 密码最大长度（字符数），默认 64；超过该长度会被拒绝，避免超长输入增加哈希计算开销。
-    /// </summary>
-    public int MaxLength { get; set; } = 64;
-
-    /// <summary>
-    /// 是否要求密码至少包含一个大写英文字母，默认 true。
-    /// </summary>
-    public bool RequireUppercase { get; set; } = true;
-
-    /// <summary>
-    /// 是否要求密码至少包含一个小写英文字母，默认 true。
-    /// </summary>
-    public bool RequireLowercase { get; set; } = true;
-
-    /// <summary>
-    /// 是否要求密码至少包含一个数字字符，默认 true。
-    /// </summary>
-    public bool RequireDigit { get; set; } = true;
-
-    /// <summary>
-    /// 是否要求密码至少包含一个非字母、非数字且非空白的特殊字符，默认 true。
-    /// </summary>
-    public bool RequireSpecialCharacter { get; set; } = true;
-
     /// <summary>
     /// 密码过期天数，0 表示永不过期（默认值）；大于 0 时超过该天数的密码需要在登录或后续操作中强制修改。
     /// </summary>

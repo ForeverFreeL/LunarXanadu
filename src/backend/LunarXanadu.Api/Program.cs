@@ -252,7 +252,6 @@ builder.Services.AddHttpClient<IHttpClientService, RemoteHttpClient>(client =>
 // 无状态工具类（如 Excel 导出、插件运行时、服务器监控）注册为 Singleton 以减少重复初始化开销。
 builder.Services.AddSingleton<ExcelService>();
 builder.Services.AddScoped<PermissionService>();
-builder.Services.AddSingleton<PasswordPolicyService>();
 builder.Services.AddScoped<CaptchaService>();
 builder.Services.AddScoped<LogService>();
 builder.Services.AddScoped<AuthService>();
