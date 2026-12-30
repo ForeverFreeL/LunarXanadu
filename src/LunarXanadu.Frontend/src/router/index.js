@@ -118,6 +118,8 @@ export function installDynamicRoutes(menus) {
       name: `Menu_${menu.id}`,
       component,
       meta: {
+        // 记录菜单主键，供通用数据表格打印弹窗按当前菜单加载已绑定的打印模板
+        menuId: menu.id,
         title: menu.name,
         icon: menu.icon,
         keepAlive: menu.keepAlive,

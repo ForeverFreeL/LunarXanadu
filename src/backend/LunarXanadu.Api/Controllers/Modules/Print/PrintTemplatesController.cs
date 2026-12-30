@@ -97,6 +97,22 @@ public class PrintTemplatesController : ControllerBase
     }
 
     /// <summary>
+    /// 查询当前菜单可用的打印模板下拉选项：仅返回启用且绑定指定菜单的模板摘要，登录即可访问，
+    /// 供通用数据表格打印弹窗选择“使用打印模板”；不暴露模板正文内容与管理接口权限。
+    /// </summary>
+    [HttpGet("by-menu/{menuId:long}")]
+    public async Task<ApiResult<List<PrintTemplateOptionDto>>> GetByMenu(long menuId)
+        => ApiResult<List<PrintTemplateOptionDto>>.Ok(await _service.GetEnabledByMenuAsync(menuId));
+
+    /// <summary>
+    /// 按当前菜单渲染绑定打印模板：登录即可访问但服务层强制校验模板启用且绑定菜单与请求菜单一致，
+    /// 用于数据表格打印弹窗选择打印模板后获取最终打印 HTML，不满足绑定条件时返回业务异常。
+    /// </summary>
+    [HttpPost("render-by-menu/{menuId:long}")]
+    public async Task<ApiResult<PrintRenderResultDto>> RenderByMenu(long menuId, [FromBody] PrintRenderRequest request)
+        => ApiResult<PrintRenderResultDto>.Ok(await _service.RenderByMenuAsync(menuId, request));
+
+    /// <summary>
     /// 分页查询打印模板。查询条件来自 PrintTemplateQuery：Keyword 模糊匹配模板名称、编码或备注，
     /// Status 按启用状态筛选，分页参数控制页码与每页数量；结果仅包含未删除模板，
     /// 按编号倒序返回当前页数据及总数。

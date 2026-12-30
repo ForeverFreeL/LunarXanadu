@@ -118,6 +118,50 @@ public class PrintTemplateService
     }
 
     /// <summary>
+    /// 查询指定菜单已绑定的启用打印模板摘要：仅返回未软删除、状态为启用且 MenuId 等于当前菜单的模板，
+    /// 按模板主键倒序排列，供业务列表页打印弹窗的“使用打印模板”下拉选择使用。
+    /// </summary>
+    public async Task<List<PrintTemplateOptionDto>> GetEnabledByMenuAsync(long menuId)
+    {
+        if (menuId <= 0)
+        {
+            return [];
+        }
+
+        return await _db.Queryable<SysPrintTemplate>()
+            .Where(x => !x.IsDeleted && x.Status == 1 && x.MenuId == menuId)
+            .OrderBy(x => x.Id, OrderByType.Desc)
+            .Select(x => new PrintTemplateOptionDto
+            {
+                Id = x.Id,
+                Name = x.Name,
+                Code = x.Code,
+                MenuId = x.MenuId
+            })
+            .ToListAsync();
+    }
+
+    /// <summary>
+    /// 按当前菜单渲染绑定模板：校验模板未删除、处于启用状态且绑定菜单与请求菜单一致，
+    /// 防止普通业务页面通过登录可访问的打印接口渲染其他菜单模板或已停用模板；
+    /// 校验通过后复用 RenderAsync 生成占位符替换结果或结构化打印 HTML。
+    /// </summary>
+    public async Task<PrintRenderResultDto> RenderByMenuAsync(long menuId, PrintRenderRequest request)
+    {
+        var entity = await FindAsync(request.TemplateId);
+        if (entity.Status != 1)
+        {
+            throw new BusinessException("打印模板已停用，无法打印");
+        }
+        if (!entity.MenuId.HasValue || entity.MenuId.Value != menuId)
+        {
+            throw new BusinessException("打印模板未绑定当前菜单，无法打印");
+        }
+
+        return await RenderAsync(request);
+    }
+
+    /// <summary>
     /// 按模板与请求渲染 HTML：旧版 HTML 模板执行 {{变量}} 占位符替换并做 HTML 编码；
     /// 结构化模板按绑定菜单数据源查询记录并调用 StructuredPrintRenderer 生成带纸张样式的 HTML。
     /// </summary>

@@ -61,6 +61,18 @@ export const renderPrintTemplate = (data) => http.post('/system/print-templates/
  */
 export const renderPrintPdf = (data) => http.post('/system/print-templates/render-pdf', data, { responseType: 'blob' });
 /**
+ * 查询当前菜单已绑定的启用打印模板下拉选项，用于通用数据表格打印弹窗的“使用打印模板”选择。
+ * @param {string|number} menuId 当前页面菜单主键
+ */
+export const getPrintTemplatesByMenu = (menuId) => http.get(`/system/print-templates/by-menu/${menuId}`);
+/**
+ * 按当前菜单渲染绑定的打印模板并返回可打印 HTML；服务端会校验模板启用且绑定菜单与请求菜单一致。
+ * @param {string|number} menuId 当前页面菜单主键
+ * @param {object} data { templateId, variables, recordId }
+ */
+export const renderPrintTemplateByMenu = (menuId, data) =>
+  http.post(`/system/print-templates/render-by-menu/${menuId}`, data);
+/**
  * 查询已绑定数据源（数据表或数据库视图）的页面菜单清单，供打印模板设计器选择绑定菜单。
  */
 export const getPrintableMenus = () => http.get('/system/print-templates/printable-menus');

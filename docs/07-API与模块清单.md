@@ -538,6 +538,8 @@
 | GET | `/printable-menus` | `system:print:list` | 查询已绑定数据表/视图的页面菜单清单，供打印模板设计器选择绑定菜单 |
 | GET | `/menu-source/{menuId}` | `system:print:list` | 查询指定菜单绑定数据源的字段元数据与最多 3 条示例数据，供设计器字段面板与预览 |
 | POST | `/design-preview` | `system:print:render` | 设计器即时预览：不保存模板，按绑定菜单与布局配置渲染结构化打印 HTML |
+| GET | `/by-menu/{menuId}` | 登录 | 查询指定菜单已绑定的启用打印模板摘要列表（`id/name/code/menuId`），供业务列表 vxe 表格打印弹窗的“使用打印模板”下拉选择 |
+| POST | `/render-by-menu/{menuId}` | 登录 | 按当前菜单渲染绑定打印模板并返回打印 HTML；服务端校验模板未删除、已启用且 `menuId` 与请求菜单一致，防止跨菜单或停用模板渲染 |
 
 ## 35. MQTT `/api/system/mqtt`
 

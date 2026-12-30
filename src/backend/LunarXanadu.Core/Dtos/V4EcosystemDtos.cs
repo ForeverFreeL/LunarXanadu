@@ -217,6 +217,22 @@ public class PrintTemplateDto
 }
 
 /// <summary>
+/// 当前菜单可用打印模板选项（GET api/system/print-templates/by-menu/{menuId}）：仅返回启用且绑定该菜单的模板摘要，
+/// 供业务列表页 vxe 表格打印弹窗的“使用打印模板”下拉选择，不返回模板正文与布局配置。
+/// </summary>
+public class PrintTemplateOptionDto
+{
+    /// <summary>打印模板主键编号（SysPrintTemplate.Id）。</summary>
+    public long Id { get; set; }
+    /// <summary>模板显示名称，用于打印弹窗下拉展示。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>模板业务编码，用于下拉选项辅助识别与打印标题回退。</summary>
+    public string Code { get; set; } = string.Empty;
+    /// <summary>模板绑定菜单主键（SysPrintTemplate.MenuId），必与请求菜单一致。</summary>
+    public long? MenuId { get; set; }
+}
+
+/// <summary>
 /// 新增或编辑打印模板请求体（POST api/system/print-templates 或 PUT api/system/print-templates/{id}）。服务端去除编码与内容首尾空白并校验编码在未删除模板中唯一（编辑时排除自身）。
 /// </summary>
 public class SavePrintTemplateRequest

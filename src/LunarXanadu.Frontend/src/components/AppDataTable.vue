@@ -4,6 +4,7 @@
   主要功能：
   - 兼容原 Ant Design Vue a-table 的 columns/dataSource/bodyCell/pagination 使用方式，降低各业务页面迁移成本；
   - 启用 vxe-grid 自带工具栏的刷新、导入、导出（CSV/XLSX/HTML/XML/TXT）、打印、放大还原与列设置能力；
+  - 打印面板增加“使用打印模板”选项：可加载绑定当前菜单的启用打印模板并按模板效果打印，不选择模板时保持 vxe 默认表格打印；
   - 将 Ant 风格的 bodyCell 插槽适配为 vxe 列默认插槽，未命中自定义渲染时回退展示原始字段值；
   - 支持后端分页透传 change 事件与纯前端本地分页（无 total 的内联分页对象）自动切片；
   - 支持树形表格的展开行键映射、自定义行点击及行样式。
@@ -46,9 +47,11 @@
  * 3. 组装工具栏、分页、树表、导入导出、放大及行交互配置；
  * 4. 处理分页变化与树节点展开事件，向业务页面回传兼容旧逻辑的数据结构。
  */
-import { Comment, Fragment, Text, computed, getCurrentInstance, nextTick, ref, useSlots } from 'vue';
+import { Comment, Fragment, Text, computed, getCurrentInstance, h, nextTick, ref, useSlots, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import dayjs from 'dayjs';
+import { Select as ASelect } from 'ant-design-vue';
+import { getPrintTemplatesByMenu, renderPrintTemplateByMenu } from '../api/ecosystem';
 
 // 组件属性：保留 a-table 原有属性名，页面迁移时只需替换标签名即可继续工作
 const props = defineProps({
@@ -130,6 +133,184 @@ const instance = getCurrentInstance();
 
 // vxe-grid 实例引用：用于树节点展开后读取展开记录，计算同步给页面的展开键
 const gridRef = ref(null);
+
+// 当前页面菜单主键：动态路由 meta.menuId 记录菜单 ID，打印弹窗据此加载绑定当前菜单的打印模板
+const currentPrintMenuId = computed(() => Number(route.meta?.menuId) || 0);
+// 当前菜单可用的启用打印模板摘要列表（id/name/code/menuId）
+const printTemplates = ref([]);
+// 打印模板列表加载中标记：驱动打印弹窗内模板下拉框 loading
+const printTemplatesLoading = ref(false);
+// 打印弹窗当前选择的模板主键；未选择时使用 vxe 默认表格打印
+const printTemplateId = ref(undefined);
+// 已选模板渲染结果：记录 templateId 与渲染 HTML，防止切换模板后误打印旧结果
+const renderedPrintTemplate = ref(null);
+// 打印模板渲染中标记
+const printTemplateRendering = ref(false);
+// 打印模板加载或渲染失败提示
+const printTemplateError = ref('');
+// 模板加载请求序号：路由切换时丢弃过期响应，避免旧菜单模板覆盖当前菜单
+let printTemplateLoadSeq = 0;
+// 模板渲染请求序号：快速切换模板时丢弃过期渲染结果
+let printTemplateRenderSeq = 0;
+
+/**
+ * 加载指定菜单已绑定的启用打印模板列表，并清空上次选择的模板与渲染结果。
+ * @param {number} menuId 当前页面菜单主键
+ */
+async function loadPrintTemplates(menuId) {
+  const seq = ++printTemplateLoadSeq;
+  printTemplateId.value = undefined;
+  renderedPrintTemplate.value = null;
+  printTemplateError.value = '';
+  printTemplateRendering.value = false;
+  printTemplateRenderSeq += 1;
+  if (!menuId) {
+    printTemplates.value = [];
+    printTemplatesLoading.value = false;
+    return;
+  }
+
+  printTemplatesLoading.value = true;
+  try {
+    const list = await getPrintTemplatesByMenu(menuId);
+    if (seq === printTemplateLoadSeq) {
+      printTemplates.value = Array.isArray(list) ? list : [];
+    }
+  } catch {
+    if (seq === printTemplateLoadSeq) {
+      printTemplates.value = [];
+    }
+  } finally {
+    if (seq === printTemplateLoadSeq) {
+      printTemplatesLoading.value = false;
+    }
+  }
+}
+
+// 当前页面菜单变化时重新加载绑定模板；仅显示工具栏的表格需要打印模板，辅助选择表格跳过请求
+watch(
+  [currentPrintMenuId, () => props.showToolbar],
+  ([menuId, showToolbar]) => {
+    if (!showToolbar) {
+      printTemplates.value = [];
+      printTemplateId.value = undefined;
+      renderedPrintTemplate.value = null;
+      printTemplateError.value = '';
+      return;
+    }
+    loadPrintTemplates(menuId);
+  },
+  { immediate: true },
+);
+
+// 打印模板下拉选项：展示模板名称与编码，未选择时按默认表格打印
+const printTemplateOptions = computed(() =>
+  printTemplates.value.map((item) => ({
+    value: item.id,
+    label: `${item.name}（${item.code}）`,
+  })),
+);
+// 当前选中的打印模板摘要，用于打印文档标题与状态提示
+const selectedPrintTemplate = computed(
+  () => printTemplates.value.find((item) => item.id === printTemplateId.value) || null,
+);
+
+/**
+ * 选择或清空打印模板：选择模板时立即请求后端按当前菜单渲染模板 HTML，供打印确认时同步输出；
+ * 清空模板时清空渲染结果并恢复 vxe 默认表格打印。
+ * @param {number|undefined} value 模板主键，清空时为 undefined
+ */
+async function handlePrintTemplateChange(value) {
+  printTemplateId.value = value ?? undefined;
+  const seq = ++printTemplateRenderSeq;
+  renderedPrintTemplate.value = null;
+  printTemplateError.value = '';
+  if (!value) {
+    printTemplateRendering.value = false;
+    return;
+  }
+
+  const menuId = currentPrintMenuId.value;
+  if (!menuId) {
+    printTemplateError.value = '未识别当前菜单，无法使用打印模板';
+    printTemplateRendering.value = false;
+    return;
+  }
+
+  printTemplateRendering.value = true;
+  try {
+    const data = await renderPrintTemplateByMenu(menuId, { templateId: value, variables: {} });
+    if (seq !== printTemplateRenderSeq) return;
+    renderedPrintTemplate.value = {
+      templateId: value,
+      html: data?.html || '',
+      title: data?.title || selectedPrintTemplate.value?.name || '',
+    };
+    if (!data?.html) {
+      printTemplateError.value = '打印模板渲染结果为空';
+    }
+  } catch (error) {
+    if (seq !== printTemplateRenderSeq) return;
+    renderedPrintTemplate.value = null;
+    printTemplateError.value = error?.message || '打印模板渲染失败';
+  } finally {
+    if (seq === printTemplateRenderSeq) {
+      printTemplateRendering.value = false;
+    }
+  }
+}
+
+/**
+ * 渲染 vxe 打印弹窗顶部的“使用打印模板”选择区：模板列表仅包含绑定当前菜单的启用模板，
+ * 提供加载中、渲染中、失败提示与默认打印说明，选择后由 printMethod 使用模板 HTML 输出。
+ * @returns {import('vue').VNode} 打印弹窗顶部选项 VNode
+ */
+function renderPrintTemplateSelector() {
+  const options = printTemplateOptions.value;
+  const selectDisabled = printTemplatesLoading.value || options.length === 0;
+  const statusText = printTemplateRendering.value
+    ? '模板渲染中，请稍候...'
+    : printTemplateError.value
+      ? printTemplateError.value
+      : selectedPrintTemplate.value
+        ? '将按所选打印模板效果打印'
+        : '不选择时按默认表格样式打印';
+  return h(
+    'div',
+    {
+      class: 'app-data-table-print-template',
+      style:
+        'display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:0 0 12px;margin-bottom:12px;border-bottom:1px solid #f0f0f0;',
+    },
+    [
+      h('span', { style: 'font-weight:500;color:rgba(0,0,0,0.88);' }, '使用打印模板'),
+      h(ASelect, {
+        value: printTemplateId.value,
+        options,
+        allowClear: true,
+        showSearch: true,
+        optionFilterProp: 'label',
+        loading: printTemplatesLoading.value,
+        disabled: selectDisabled,
+        placeholder: printTemplatesLoading.value
+          ? '正在加载当前菜单打印模板...'
+          : options.length
+            ? '不使用模板（默认表格打印）'
+            : '当前菜单暂无绑定打印模板',
+        style: 'width: 320px;',
+        'data-testid': 'table-print-template-select',
+        'onUpdate:value': handlePrintTemplateChange,
+      }),
+      h(
+        'span',
+        {
+          style: `font-size:12px;color:${printTemplateError.value ? '#ff4d4f' : 'rgba(0,0,0,0.45)'};`,
+        },
+        statusText,
+      ),
+    ],
+  );
+}
 
 // 本地分页组件内部维护的当前页码，仅在分页对象没有 total 时生效
 const localCurrentPage = ref(1);
@@ -332,8 +513,27 @@ const exportConfig = computed(() => ({
   sheetName: exportBaseName.value,
 }));
 
-// 打印配置：仅提供启用标记，使用 vxe 默认打印面板与打印标题
-const printConfig = { enabled: true };
+// 打印配置：保留 vxe 默认打印面板与字段/数据/列宽选项，在面板顶部增加“使用打印模板”选择区；
+// 选择模板且渲染完成时由 printMethod 返回模板渲染 HTML，否则原样返回 vxe 默认表格 HTML 走组件默认打印
+const printConfig = computed(() => ({
+  enabled: true,
+  sheetName: () => selectedPrintTemplate.value?.name || exportBaseName.value,
+  slots: {
+    top: () => renderPrintTemplateSelector(),
+  },
+  printMethod: ({ html }) => {
+    if (!printTemplateId.value) {
+      return html;
+    }
+    const rendered = renderedPrintTemplate.value;
+    if (rendered && rendered.templateId === printTemplateId.value && rendered.html) {
+      return rendered.html;
+    }
+    // 模板尚在渲染或渲染失败时阻止输出错误的默认表格，提示重新等待或取消选择模板
+    const tip = printTemplateError.value || '打印模板正在渲染，请稍后重新点击打印或取消选择模板';
+    return `<div style="padding:32px;text-align:center;font-family:'Microsoft YaHei',sans-serif;color:#ff4d4f;">${tip}</div>`;
+  },
+}));
 
 // 空数据提示文案：优先使用页面 locale.emptyText，否则使用默认中文提示
 const emptyText = computed(() => props.locale?.emptyText || '暂无数据');
