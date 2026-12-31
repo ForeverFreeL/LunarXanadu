@@ -101,14 +101,14 @@
                   <a-input v-model:value="form.code" :maxlength="64" placeholder="字母、数字、下划线和短横线" data-testid="flow-code" />
                 </a-form-item>
               </a-col>
-              <a-col :xs="24" :sm="12" :md="5">
-                <a-form-item label="状态">
-                  <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
-                </a-form-item>
-              </a-col>
               <a-col :xs="24" :sm="12" :md="6">
                 <a-form-item label="流程说明">
                   <a-input v-model:value="form.description" :maxlength="500" placeholder="可选" />
+                </a-form-item>
+              </a-col>
+              <a-col :xs="24" :sm="12" :md="5">
+                <a-form-item label="状态">
+                  <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
                 </a-form-item>
               </a-col>
             </a-row>
