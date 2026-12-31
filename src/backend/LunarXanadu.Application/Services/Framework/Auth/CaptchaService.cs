@@ -2,11 +2,15 @@
 // 文件说明：CaptchaService.cs 负责登录图形验证码的开关读取、随机码生成、SVG 图片渲染、
 //          进程内一次性存储与校验核销，以及过期条目的清理。
 // 存储说明：验证码保存在进程内 ConcurrentDictionary 中，适用于单实例部署；多实例部署时需改用共享缓存。
+// 生命周期：验证码需在“获取验证码”与“提交登录”两个独立 HTTP 请求之间共享，因此注册为 Singleton；
+//          读取系统配置时通过 IServiceScopeFactory 创建作用域解析请求级数据库客户端，避免单例捕获 Scoped 服务。
 // ------------------------------------------------------------
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
 using SqlSugar;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
@@ -17,7 +21,9 @@ namespace LunarXanadu.Application.Services.Framework.Auth;
 /// 登录图形验证码服务。从系统配置读取是否启用验证码，生成去除易混淆字符（I/O/0/1）的 4 位大写字母数字验证码，
 /// 渲染带随机干扰线和噪点的 Base64 SVG 图片，并以验证码 ID 为键在进程内保存明文和过期时间；
 /// 校验采用一次性核销语义，无论成功、过期还是失败都会移除记录，防止重放与暴力枚举。
+/// 服务标注为单例以在多次请求之间共享验证码存储，读取配置时按次创建 DI 作用域获取数据库客户端。
 /// </summary>
+[AutoService(AutoServiceLifetime.Singleton)]
 public class CaptchaService
 {
     /// <summary>系统配置表中控制登录验证码开关的键名，值忽略大小写等于 true 时才启用验证码。</summary>
@@ -26,17 +32,17 @@ public class CaptchaService
     private const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     /// <summary>验证码进程内存储表，键为随机 CaptchaId，值为明文验证码及 UTC 过期时间；并发访问安全。</summary>
     private readonly ConcurrentDictionary<string, CaptchaEntry> _store = new();
-    /// <summary>数据库访问入口，仅用于读取验证码开关配置。</summary>
-    private readonly ISqlSugarClient _db;
+    /// <summary>依赖注入作用域工厂，用于在单例服务中按次创建作用域解析请求级数据库客户端。</summary>
+    private readonly IServiceScopeFactory _scopeFactory;
     /// <summary>安全配置，提供验证码有效秒数等登录策略参数。</summary>
     private readonly SecuritySettings _settings;
 
     /// <summary>
-    /// 注入数据库访问与安全配置，构造时仅初始化内存存储字典，不预加载配置也不触发生成逻辑。
+    /// 注入依赖注入作用域工厂与安全配置，构造时仅初始化内存存储字典，不预加载配置也不触发生成逻辑。
     /// </summary>
-    public CaptchaService(ISqlSugarClient db, SecuritySettings settings)
+    public CaptchaService(IServiceScopeFactory scopeFactory, SecuritySettings settings)
     {
-        _db = db;
+        _scopeFactory = scopeFactory;
         _settings = settings;
     }
 
@@ -46,7 +52,10 @@ public class CaptchaService
     /// </summary>
     public async Task<bool> IsEnabledAsync()
     {
-        var config = await _db.Queryable<SysConfig>()
+        // 验证码服务为单例，不能直接持有请求作用域的数据库客户端；每次按当前请求上下文创建作用域读取配置。
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>();
+        var config = await db.Queryable<SysConfig>()
             .Where(x => x.ConfigKey == ConfigKey && !x.IsDeleted)
             .FirstAsync();
 

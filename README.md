@@ -180,12 +180,12 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：603 项全部通过
+- 接口冒烟：605 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：256 项全部通过，无控制台报错
+- 浏览器 E2E：257 项全部通过，无控制台报错
 - 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过
-- 合计 902 项断言全部通过
+- 合计 905 项断言全部通过
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -195,12 +195,12 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：603 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：605 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：256 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：257 项浏览器回归全部通过
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
-- 全量回归合计 902 项断言全部通过
+- 全量回归合计 905 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

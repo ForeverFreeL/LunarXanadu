@@ -2172,6 +2172,20 @@ async function clickRowAction(page, anchorRow, action) {
         .catch(() => {});
       check((await captchaPage.locator('input[placeholder="请输入验证码"]').count()) === 1, 'captcha input visible when enabled');
       check((await captchaPage.locator('img.captcha-image').count()) === 1, 'captcha image visible when enabled');
+      // 从 SVG 验证码图片解码字符并实际提交登录，验证验证码在获取请求与登录请求之间可被正确核销
+      const captchaSrc = await captchaPage.locator('img.captcha-image').getAttribute('src');
+      const captchaSvg = Buffer.from((captchaSrc || '').split(',')[1] || '', 'base64').toString('utf8');
+      const captchaCode = Array.from(captchaSvg.matchAll(/<text[^>]*>([^<])<\/text>/g))
+        .map((match) => match[1])
+        .join('');
+      await captchaPage.locator('input[type="password"]').fill('Admin@123456');
+      await captchaPage.locator('input[placeholder="请输入验证码"]').fill(captchaCode);
+      await captchaPage.locator('.login-card button[type="submit"]').click();
+      await captchaPage
+        .waitForURL((url) => !url.pathname.includes('/login'), { timeout: 8000 })
+        .catch(() => {});
+      const captchaLoginOk = await captchaPage.evaluate(() => !!localStorage.getItem('lunarxanadu_access_token'));
+      check(captchaLoginOk, 'captcha login succeeds via UI', captchaCode);
       await captchaContext.close();
     }
   } catch (error) {

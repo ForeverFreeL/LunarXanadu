@@ -967,6 +967,22 @@ $captchaEnabled = Invoke-Api -Method GET -Path "/api/auth/captcha"
 Assert-True ($captchaEnabled.Status -eq 200 -and $captchaEnabled.Json.data.enabled -eq $true -and $captchaEnabled.Json.data.image -like "data:image/svg+xml;base64,*") "captcha enabled returns svg"
 $noCaptchaLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = "admin"; password = "Admin@123456" }
 Assert-True ($noCaptchaLogin.Status -eq 400) "login without captcha rejected when enabled" "actual=$($noCaptchaLogin.Status)"
+# 解码验证码 SVG 中的字符并在下一个独立登录请求中提交（小写输入验证忽略大小写），确保验证码存储跨请求共享
+$captchaEnabledData = $captchaEnabled.Json.data
+$captchaSvgBase64 = ($captchaEnabledData.image -replace '^data:image/svg\+xml;base64,', '')
+$captchaSvgText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($captchaSvgBase64))
+$captchaChars = [regex]::Matches($captchaSvgText, '<text[^>]*>([^<])</text>') | ForEach-Object { $_.Groups[1].Value }
+$captchaCodeValue = (-join $captchaChars).ToLowerInvariant()
+$captchaLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{
+    account = "admin"; password = "Admin@123456"; captchaId = $captchaEnabledData.captchaId; captchaCode = $captchaCodeValue
+}
+Assert-True ($captchaLogin.Status -eq 200 -and $captchaLogin.Json.data.accessToken) "captcha login succeeds across requests" ("status=$($captchaLogin.Status) code=$captchaCodeValue content=$($captchaLogin.Content)")
+# 本次验证码登录会按同设备单会话策略撤销之前 admin 在线会话，后续请求改用最新签发的令牌
+$adminToken = $captchaLogin.Json.data.accessToken
+$captchaReplay = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{
+    account = "admin"; password = "Admin@123456"; captchaId = $captchaEnabledData.captchaId; captchaCode = $captchaCodeValue
+}
+Assert-True ($captchaReplay.Status -eq 400) "captcha is consumed after successful login" "actual=$($captchaReplay.Status)"
 $captchaOff = Invoke-Api -Method PUT -Path "/api/system/configs/$($captchaConfig.id)" -Token $adminToken -Body @{
     name = $captchaConfig.name
     configKey = $captchaConfig.configKey
