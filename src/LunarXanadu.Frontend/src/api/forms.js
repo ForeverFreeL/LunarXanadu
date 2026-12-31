@@ -62,3 +62,8 @@ export const exportFormData = (params) => http.get('/system/forms/data/export', 
  * @param {object} [params] 表单标识、分页与筛选条件
  */
 export const getFormDataList = (params) => http.get('/system/forms/data', { params });
+
+// 运行时获取在线表单定义：供菜单关联的在线表单页面与按钮弹窗加载表单内容
+export const getRuntimeForm = (formId) => http.get(`/system/forms/runtime/${formId}`);
+// 运行时提交在线表单数据：供菜单关联的在线表单页面与按钮弹窗提交表单
+export const submitRuntimeFormData = (formId, data) => http.post(`/system/forms/runtime/${formId}/data`, { data });

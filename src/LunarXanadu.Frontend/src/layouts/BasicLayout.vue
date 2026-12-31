@@ -300,10 +300,42 @@
       </div>
 
       <a-layout-content class="content">
+        <!-- 当前页面菜单下配置了关联在线表单的按钮时，在内容区顶部渲染动态按钮栏；点击以弹窗打开对应表单 -->
+        <div v-if="formLinkedButtons.length" class="page-form-button-bar" data-testid="page-form-button-bar">
+          <a-space wrap>
+            <a-button
+              v-for="btn in formLinkedButtons"
+              :key="btn.id"
+              type="primary"
+              ghost
+              :data-testid="`page-form-button-${btn.id}`"
+              @click="openLinkedForm(btn)"
+            >
+              {{ btn.name }}
+            </a-button>
+          </a-space>
+        </div>
         <router-view />
       </a-layout-content>
     </a-layout>
   </a-layout>
+
+  <!-- 按钮关联在线表单弹窗：点击页面动态按钮后在弹窗中渲染对应在线表单填写界面 -->
+  <a-modal
+    v-model:open="linkedFormModal.open"
+    :title="linkedFormModal.title"
+    width="900px"
+    :footer="null"
+    destroy-on-close
+    wrap-class-name="lx-form-modal"
+  >
+    <online-form-widget
+      v-if="linkedFormModal.formId"
+      :form-id="linkedFormModal.formId"
+      :show-title="false"
+      @submitted="handleLinkedFormSubmitted"
+    />
+  </a-modal>
 
   <!-- 安全水印层：仅当当前用户启用 watermarkEnabled 时渲染，重复 24 次用户名水印并禁用鼠标事件穿透操作 -->
   <div v-if="watermarkEnabled" class="watermark-layer" data-testid="watermark-layer" aria-hidden="true">
@@ -421,6 +453,8 @@ import { useBrandingStore } from '../stores/branding';
 import { changePassword, heartbeat } from '../api/auth';
 import { TENANT_ID_KEY } from '../api/http';
 import { getTenants } from '../api/operations';
+import { getRuntimeFormButtons } from '../api/system';
+import OnlineFormWidget from '../components/OnlineFormWidget.vue';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
 import { formatTime } from '../utils/format';
 import { resolveIcon } from '../utils/icons';
@@ -468,6 +502,41 @@ const hasMessageMenu = computed(() => hasMenuPath(userStore.menus, '/message'));
 
 // 消息抽屉状态：open 控制抽屉显隐，loading 控制列表加载中遮罩，items 保存最近 10 条站内消息。
 const messageDrawer = reactive({ open: false, loading: false, items: [] });
+
+// 当前页面菜单下配置了关联在线表单的按钮列表；点击按钮后在弹窗中打开对应在线表单
+const formLinkedButtons = ref([]);
+// 关联在线表单按钮弹窗状态：title 为按钮名称，formId 为按钮关联的在线表单主键
+const linkedFormModal = reactive({ open: false, title: '', formId: null });
+// 按钮查询请求序号，避免快速切换页面时旧请求结果覆盖当前页面按钮
+let runtimeButtonsRequestId = 0;
+// 按当前路由菜单加载关联在线表单按钮；无菜单或加载失败时保持空列表不阻断页面
+async function loadFormLinkedButtons() {
+  const menuId = route.meta?.menuId;
+  const requestId = ++runtimeButtonsRequestId;
+  if (!menuId) {
+    formLinkedButtons.value = [];
+    return;
+  }
+  try {
+    const list = await getRuntimeFormButtons(menuId);
+    if (requestId === runtimeButtonsRequestId) formLinkedButtons.value = Array.isArray(list) ? list : [];
+  } catch {
+    if (requestId === runtimeButtonsRequestId) formLinkedButtons.value = [];
+  }
+}
+// 点击动态按钮打开对应在线表单弹窗
+function openLinkedForm(btn) {
+  if (!btn?.formDefId) return;
+  linkedFormModal.title = btn.name || '在线表单';
+  linkedFormModal.formId = btn.formDefId;
+  linkedFormModal.open = true;
+}
+// 弹窗内表单提交成功后关闭弹窗
+function handleLinkedFormSubmitted() {
+  linkedFormModal.open = false;
+}
+// 当前路由菜单变化时重新加载页面关联表单按钮
+watch(() => route.meta?.menuId, () => loadFormLinkedButtons(), { immediate: true });
 
 /**
  * 加载消息抽屉列表：请求当前用户最新 10 条站内消息并写入 messageDrawer.items。
@@ -1033,6 +1102,13 @@ async function handleChangePasswordOk() {
 </script>
 
 <style scoped>
+.page-form-button-bar {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  background: var(--lx-card-bg, #fff);
+}
 .watermark-layer {
   position: fixed;
   inset: -20%;

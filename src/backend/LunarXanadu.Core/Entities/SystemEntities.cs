@@ -300,6 +300,13 @@ public class SysMenu : GlobalEntityBase
     public bool SoftDelete { get; set; }
 
     /// <summary>
+    /// 关联的在线表单定义主键（SysFormDef.Id），可为空：页面菜单关联后打开对应在线表单内容，
+    /// 按钮权限节点关联后点击按钮以弹窗打开对应在线表单；目录节点不关联表单。
+    /// </summary>
+    [SugarColumn(ColumnName = "form_def_id", IsNullable = true)]
+    public long? FormDefId { get; set; }
+
+    /// <summary>
     /// 菜单启用状态：1 启用、0 禁用；权限计算仅统计未删除且启用菜单上的权限码，禁用菜单不产生授权。
     /// </summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]

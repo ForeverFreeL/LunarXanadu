@@ -37,6 +37,7 @@ public static class TreeBuilder
         CodeField = m.CodeField,
         CodeFields = ParseCodeFields(m.CodeFieldsJson),
         CodeRule = m.CodeRule,
+        FormDefId = m.FormDefId,
         CreateTime = m.CreateTime
     };
 

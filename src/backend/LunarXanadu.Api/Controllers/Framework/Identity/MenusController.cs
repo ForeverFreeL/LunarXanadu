@@ -86,6 +86,25 @@ public class MenusController : ControllerBase
         => ApiResult<List<MenuButtonDto>>.Ok(await _menuService.GetButtonsAsync(id));
 
     /// <summary>
+    /// 查询可关联的在线表单下拉选项（启用且未删除的表单），供菜单管理弹窗为页面菜单或按钮选择关联表单。
+    /// 需要菜单列表查看权限。
+    /// </summary>
+    [HttpGet("form-options")]
+    [Permission(PermissionCodes.Menu.List)]
+    public async Task<ApiResult<List<MenuFormOptionDto>>> GetFormOptions()
+        => ApiResult<List<MenuFormOptionDto>>.Ok(await _menuService.GetFormOptionsAsync());
+
+    /// <summary>
+    /// 查询当前页面菜单下已关联在线表单且当前用户有权操作的按钮，供布局顶部动态按钮栏渲染；
+    /// 所有登录用户可访问，服务层按角色菜单授权过滤，未授权按钮不会返回。
+    /// </summary>
+    /// <param name="menuId">当前页面菜单主键。</param>
+    [HttpGet("runtime-buttons")]
+    public async Task<ApiResult<List<MenuButtonDto>>> GetRuntimeFormButtons([FromQuery] long menuId)
+        => ApiResult<List<MenuButtonDto>>.Ok(await _menuService.GetRuntimeFormButtonsAsync(
+            menuId, _currentUser.RequireUserId(), _currentUser.IsSuperAdmin));
+
+    /// <summary>
     /// 新增菜单节点（目录、菜单或按钮）。request 包含父节点 ID、名称、类型、路由、组件、权限码、图标、排序、显示/缓存/外链/软删除、状态和备注；
     /// 页面菜单（Type=2）还可携带 Buttons 列表，服务端在同一事务中创建页面及其按钮权限节点；
     /// 校验通过并保存成功后使权限缓存失效，返回新菜单 ID，同时写入“菜单管理/新增菜单”操作日志。

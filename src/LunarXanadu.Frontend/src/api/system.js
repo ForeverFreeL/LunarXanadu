@@ -443,3 +443,8 @@ export const generatePlatformIds = (count = 1) => http.get('/system/platform/id'
  * @param {object} data 目标地址、方法、请求头与请求体等
  */
 export const testRemoteHttp = (data) => http.post('/system/platform/remote-http/test', data);
+
+// 查询菜单可关联的在线表单下拉选项（启用且未删除的表单），供菜单编辑弹窗选择页面菜单/按钮关联表单
+export const getMenuFormOptions = () => http.get('/system/menus/form-options');
+// 查询当前页面菜单下已关联在线表单且当前用户有权操作的按钮，供布局顶部动态按钮栏渲染
+export const getRuntimeFormButtons = (menuId) => http.get('/system/menus/runtime-buttons', { params: { menuId } });

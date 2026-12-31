@@ -102,7 +102,66 @@ public class MenuService
                 PermissionCode = x.PermissionCode ?? string.Empty,
                 Sort = x.Sort,
                 Status = x.Status,
-                Remark = x.Remark
+                Remark = x.Remark,
+                FormDefId = x.FormDefId
+            })
+            .ToListAsync();
+    }
+
+    /// <summary>
+    /// 查询可关联的在线表单选项清单：仅返回未删除且启用的表单定义，供菜单管理弹窗为页面菜单或按钮选择关联表单。
+    /// </summary>
+    /// <returns>按主键倒序排列的在线表单选项列表。</returns>
+    public async Task<List<MenuFormOptionDto>> GetFormOptionsAsync()
+    {
+        return await _db.Queryable<SysFormDef>()
+            .Where(x => !x.IsDeleted && x.Status == 1)
+            .OrderBy(x => x.Id, OrderByType.Desc)
+            .Select(x => new MenuFormOptionDto { Id = x.Id, Name = x.Name, Code = x.Code })
+            .ToListAsync();
+    }
+
+    /// <summary>
+    /// 查询当前用户可操作的页面按钮中的“关联在线表单”按钮：仅返回启用、未删除且已配置 FormDefId 的按钮；
+    /// 普通用户仅返回其角色菜单已授权的按钮，超级管理员返回该页面全部按钮；用于页面顶部动态按钮栏与按钮弹窗打开在线表单。
+    /// </summary>
+    /// <param name="menuId">当前页面菜单主键。</param>
+    /// <param name="userId">当前登录用户主键。</param>
+    /// <param name="isSuperAdmin">是否超级管理员。</param>
+    /// <returns>关联在线表单的按钮列表。</returns>
+    public async Task<List<MenuButtonDto>> GetRuntimeFormButtonsAsync(long menuId, long userId, bool isSuperAdmin)
+    {
+        var menu = await _db.Queryable<SysMenu>().Where(x => x.Id == menuId && !x.IsDeleted && x.Status == 1).FirstAsync();
+        if (menu is null) return [];
+        List<long>? grantedMenuIds = null;
+        if (!isSuperAdmin)
+        {
+            var roleIds = await _db.Queryable<SysUserRole>().Where(x => x.UserId == userId).Select(x => x.RoleId).ToListAsync();
+            if (roleIds.Count == 0) return [];
+            grantedMenuIds = await _db.Queryable<SysRoleMenu>().Where(x => roleIds.Contains(x.RoleId)).Select(x => x.MenuId).ToListAsync();
+            // 普通用户必须拥有该页面菜单或其下按钮授权，避免未授权访问其他页面的按钮配置
+            if (!grantedMenuIds.Contains(menuId)) return [];
+        }
+        var query = _db.Queryable<SysMenu>()
+            .Where(x => x.ParentId == menuId && x.Type == 3 && !x.IsDeleted && x.Status == 1 && x.FormDefId != null);
+        if (grantedMenuIds is not null)
+        {
+            var ids = grantedMenuIds;
+            query = query.Where(x => ids.Contains(x.Id));
+        }
+        return await query
+            .OrderBy(x => x.Sort, OrderByType.Asc)
+            .OrderBy(x => x.Id, OrderByType.Asc)
+            .Select(x => new MenuButtonDto
+            {
+                Id = x.Id,
+                ParentId = x.ParentId,
+                Name = x.Name,
+                PermissionCode = x.PermissionCode ?? string.Empty,
+                Sort = x.Sort,
+                Status = x.Status,
+                Remark = x.Remark,
+                FormDefId = x.FormDefId
             })
             .ToListAsync();
     }
@@ -118,6 +177,15 @@ public class MenuService
         await ValidateAsync(request, null);
         var (bindings, syncBindings) = await ResolveBindingsAsync(request, null, null);
         var master = bindings.FirstOrDefault(x => x.IsMaster);
+        // 规范化在线表单关联：页面菜单关联后自动固定使用运行时表单组件并补齐默认访问路径
+        var formDefId = await NormalizeFormDefIdAsync(request.FormDefId, request.Type);
+        var path = TrimToNull(request.Path);
+        var component = TrimToNull(request.Component);
+        if (request.Type == 2 && formDefId.HasValue)
+        {
+            path ??= $"/online-form/{formDefId.Value}";
+            component = "system/form/runtime/index";
+        }
 
         var now = DateTime.Now;
         var menu = new SysMenu
@@ -125,8 +193,8 @@ public class MenuService
             ParentId = request.ParentId,
             Name = request.Name.Trim(),
             Type = request.Type,
-            Path = TrimToNull(request.Path),
-            Component = TrimToNull(request.Component),
+            Path = path,
+            Component = component,
             PermissionCode = TrimToNull(request.PermissionCode),
             Icon = TrimToNull(request.Icon),
             Sort = request.Sort,
@@ -142,6 +210,7 @@ public class MenuService
             CodeField = TrimToNull(request.CodeField),
             CodeFieldsJson = SerializeCodeFields(request.CodeFields),
             CodeRule = TrimToNull(request.CodeRule),
+            FormDefId = formDefId,
             CreateBy = currentAccount,
             CreateTime = now
         };
@@ -175,6 +244,14 @@ public class MenuService
     {
         var menu = await GetEntityAsync(id);
         await ValidateAsync(request, id);
+        var formDefId = await NormalizeFormDefIdAsync(request.FormDefId, request.Type);
+        var path = TrimToNull(request.Path);
+        var component = TrimToNull(request.Component);
+        if (request.Type == 2 && formDefId.HasValue)
+        {
+            path ??= $"/online-form/{formDefId.Value}";
+            component = "system/form/runtime/index";
+        }
         var existingBindings = request.Type == 2
             ? await _printDataSourceService.GetMenuBindingsAsync(id)
             : [];
@@ -198,8 +275,9 @@ public class MenuService
         menu.ParentId = request.ParentId;
         menu.Name = request.Name.Trim();
         menu.Type = request.Type;
-        menu.Path = TrimToNull(request.Path);
-        menu.Component = TrimToNull(request.Component);
+        menu.Path = path;
+        menu.Component = component;
+        menu.FormDefId = formDefId;
         menu.PermissionCode = TrimToNull(request.PermissionCode);
         menu.Icon = TrimToNull(request.Icon);
         menu.Sort = request.Sort;
@@ -321,6 +399,8 @@ public class MenuService
         foreach (var item in normalized)
         {
             var remark = TrimToNull(item.Request.Remark);
+            // 按钮可关联在线表单，保存前校验表单存在且未删除，空值统一置空
+            var buttonFormDefId = await NormalizeFormDefIdAsync(item.Request.FormDefId, 3);
             if (item.Request.Id.HasValue && item.Request.Id.Value > 0)
             {
                 var entity = existing.FirstOrDefault(x => x.Id == item.Request.Id.Value)
@@ -330,6 +410,7 @@ public class MenuService
                 entity.Sort = item.Request.Sort;
                 entity.Status = item.Request.Status;
                 entity.Remark = remark;
+                entity.FormDefId = buttonFormDefId;
                 entity.UpdateBy = currentAccount;
                 entity.UpdateTime = now;
                 await _db.Updateable(entity).ExecuteCommandAsync();
@@ -350,6 +431,7 @@ public class MenuService
                     Sort = item.Request.Sort,
                     Status = item.Request.Status,
                     Remark = remark,
+                    FormDefId = buttonFormDefId,
                     CreateBy = currentAccount,
                     CreateTime = now
                 };
@@ -429,12 +511,13 @@ public class MenuService
         }
 
         // 菜单节点需要可跳转路由与前端组件
-        if (request.Type == 2 && string.IsNullOrWhiteSpace(request.Path))
+        // 关联在线表单的页面菜单由后端自动补齐路径与运行时组件，允许不手填路径和组件
+        if (request.Type == 2 && string.IsNullOrWhiteSpace(request.Path) && !(request.FormDefId is > 0))
         {
             throw new BusinessException("菜单类型必须填写路由路径");
         }
 
-        if (request.Type == 2 && string.IsNullOrWhiteSpace(request.Component))
+        if (request.Type == 2 && string.IsNullOrWhiteSpace(request.Component) && !(request.FormDefId is > 0))
         {
             throw new BusinessException("菜单类型必须填写组件路径");
         }
@@ -565,6 +648,23 @@ public class MenuService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         return normalized.Count == 0 ? null : JsonSerializer.Serialize(normalized);
+    }
+
+    /// <summary>
+    /// 规范化并校验菜单/按钮关联的在线表单主键：空值或非正数返回 null；目录类型禁止关联表单；
+    /// 非空时要求对应表单定义存在且未删除，否则抛出业务异常。
+    /// </summary>
+    /// <param name="formDefId">请求提交的在线表单主键。</param>
+    /// <param name="menuType">节点类型（1 目录、2 菜单、3 按钮）。</param>
+    /// <returns>规范化后的表单主键或 null。</returns>
+    private async Task<long?> NormalizeFormDefIdAsync(long? formDefId, int menuType)
+    {
+        if (formDefId is not > 0) return null;
+        if (menuType == 1) throw new BusinessException("目录类型不能关联在线表单");
+        var id = formDefId.Value;
+        var exists = await _db.Queryable<SysFormDef>().AnyAsync(x => x.Id == id && !x.IsDeleted);
+        if (!exists) throw new BusinessException("关联的在线表单不存在");
+        return id;
     }
 
     /// <summary>

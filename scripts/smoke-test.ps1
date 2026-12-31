@@ -3688,6 +3688,41 @@ Assert-True ($designerBadTags.Status -eq 400) "reject checkbox value outside des
 if ($designerSubmit.Json.data.id) { [void](Invoke-Api -Method DELETE -Path "/api/system/forms/data/$($designerSubmit.Json.data.id)" -Token $adminToken) }
 if ($designerFormId) { [void](Invoke-Api -Method DELETE -Path "/api/system/forms/$designerFormId" -Token $adminToken) }
 
+# V044: 菜单/按钮关联在线表单，菜单打开表单界面、按钮弹窗打开表单与运行时访问鉴权
+$bindFormSchema = '[{"key":"title","label":"标题","type":"text","required":true,"options":[]}]'
+$bindFormCreate = Invoke-Api -Method POST -Path "/api/system/forms" -Token $adminToken -Body @{
+    name = "Smoke 关联表单 $suffix"; code = "smoke_bindform_$suffix"; schemaJson = $bindFormSchema; status = 1
+}
+$bindFormId = $bindFormCreate.Json.data
+$bindMenu = Invoke-Api -Method POST -Path "/api/system/menus" -Token $adminToken -Body @{
+    parentId = 0; name = "Smoke 在线表单菜单 $suffix"; type = 2; path = ""; component = ""; formDefId = $bindFormId
+    icon = "FileTextOutlined"; sort = 99; visible = $true; keepAlive = $true; status = 1
+    buttons = @(@{ name = "打开表单按钮"; permissionCode = "online:smoke_$suffix"; formDefId = $bindFormId; sort = 1; status = 1 })
+}
+$bindMenuId = $bindMenu.Json.data
+$bindMenuDetail = Invoke-Api -Method GET -Path "/api/system/menus/$bindMenuId" -Token $adminToken
+Assert-True ($bindFormCreate.Status -eq 200 -and $bindMenu.Status -eq 200 -and $bindMenuId -gt 0 -and $bindMenuDetail.Status -eq 200 -and $bindMenuDetail.Json.data.path -eq "/online-form/$bindFormId" -and $bindMenuDetail.Json.data.component -eq "system/form/runtime/index" -and $bindMenuDetail.Json.data.formDefId -eq $bindFormId) "create menu bound to online form auto fills runtime path and component" ("menu=$($bindMenu.Status) detail=$($bindMenuDetail.Content)")
+$bindButtons = Invoke-Api -Method GET -Path "/api/system/menus/$bindMenuId/buttons" -Token $adminToken
+$bindButtonRow = @($bindButtons.Json.data | Where-Object { $_.formDefId -eq $bindFormId }) | Select-Object -First 1
+Assert-True ($bindButtons.Status -eq 200 -and $null -ne $bindButtonRow) "button stores bound online form id" ("status=$($bindButtons.Status) content=$($bindButtons.Content)")
+$bindRuntimeForm = Invoke-Api -Method GET -Path "/api/system/forms/runtime/$bindFormId" -Token $adminToken
+Assert-True ($bindRuntimeForm.Status -eq 200 -and $bindRuntimeForm.Json.data.id -eq $bindFormId -and $bindRuntimeForm.Json.data.schemaJson -match "title") "runtime form endpoint loads form definition" ("status=$($bindRuntimeForm.Status) content=$($bindRuntimeForm.Content)")
+$bindRuntimeSubmit = Invoke-Api -Method POST -Path "/api/system/forms/runtime/$bindFormId/data" -Token $adminToken -Body @{ data = @{ title = "runtime smoke" } }
+$bindRuntimeDataId = $bindRuntimeSubmit.Json.data.id
+Assert-True ($bindRuntimeSubmit.Status -eq 200 -and $bindRuntimeSubmit.Json.data.dataJson -match "runtime smoke") "runtime form submit saves data" ("status=$($bindRuntimeSubmit.Status) content=$($bindRuntimeSubmit.Content)")
+$bindRuntimeButtons = Invoke-Api -Method GET -Path "/api/system/menus/runtime-buttons?menuId=$bindMenuId" -Token $adminToken
+$bindRuntimeButtonRow = @($bindRuntimeButtons.Json.data | Where-Object { $_.formDefId -eq $bindFormId }) | Select-Object -First 1
+Assert-True ($bindRuntimeButtons.Status -eq 200 -and $null -ne $bindRuntimeButtonRow) "runtime buttons endpoint returns form linked buttons" ("status=$($bindRuntimeButtons.Status) content=$($bindRuntimeButtons.Content)")
+$bindBadMenu = Invoke-Api -Method POST -Path "/api/system/menus" -Token $adminToken -Body @{
+    parentId = 0; name = "Smoke 非法表单菜单 $suffix"; type = 2; path = "/smoke-bad-form-$suffix"; component = "system/form/runtime/index"; formDefId = 999999; status = 1
+}
+Assert-True ($bindBadMenu.Status -eq 400) "menu rejects nonexistent online form binding" ("status=$($bindBadMenu.Status)")
+$bindDeleteBlocked = Invoke-Api -Method DELETE -Path "/api/system/forms/$bindFormId" -Token $adminToken
+Assert-True ($bindDeleteBlocked.Status -eq 400) "bound online form cannot be deleted before menu unbind" ("status=$($bindDeleteBlocked.Status)")
+if ($bindRuntimeDataId) { [void](Invoke-Api -Method DELETE -Path "/api/system/forms/data/$bindRuntimeDataId" -Token $adminToken) }
+if ($bindMenuId) { [void](Invoke-Api -Method DELETE -Path "/api/system/menus/$bindMenuId" -Token $adminToken) }
+if ($bindFormId) { [void](Invoke-Api -Method DELETE -Path "/api/system/forms/$bindFormId" -Token $adminToken) }
+
 if ($dangerFilePath) {
     Remove-Item $dangerFilePath -Force -ErrorAction SilentlyContinue
 }

@@ -126,6 +126,7 @@ npm run dev
 - OAuth2 第三方登录（GitHub/Gitee 通用授权码流程、State 防重放、自动注册与绑定、前端回调页与登录按钮，`OAuth:Providers` 配置启用）
 - 审计与异步任务增强：登录/操作日志 CSV 导出（前端按钮）；后台任务内置 `send-email` 与 `send-email-template` 邮件异步发送处理器（支持模板变量渲染）
 - 机器人通知：钉钉/企业微信 Webhook（Log/Http 模式、钉钉加签、前端测试页面，`RobotNotify` 配置）、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
+- 菜单与按钮关联在线表单：菜单管理支持页面菜单与按钮直接选择关联在线表单，页面菜单打开后直接渲染表单填写界面，页面顶部动态按钮点击以弹窗打开对应表单；运行时接口按角色菜单授权控制访问；
 - 在线表单设计器：接入 FormCreate（Ant Design Vue）可视化设计器，支持 39 个表单/布局/辅助组件、拖拽排序、大纲树、撤销重做、校验/事件/样式/联动配置、多端预览与 JSON 预览、设计 JSON 导出，填写与编辑弹窗统一由 FormCreate 渲染；
 - 审批流：图形化流程设计器（基于 `@vue-flow/core`，开始/审批/条件网关/并行网关/结束节点拖拽连线、节点属性面板）、流程固定申请变量定义与发起页固定中文控件、条件网关分支、并行网关分叉与汇聚、审批模式（单人/或签/会签/比例通过）、审批人类型（成员/角色/发起人）、驳回终止、待办提醒、抄送、审批完成回调（HTTP 与变量替换）、发起申请、待办审批（通过/驳回/意见）、转交/加签、撤回、流转记录与站内消息通知；审批实例支持 `biz_type`/`biz_id` 多态关联来源业务单据；新增租户级“单据流程”配置页面（`sys_doc_approval_flow`，超管可配置任意租户、普通管理员仅本租户、同租户同单据仅一条启用配置，单据类型包含系统菜单并列出菜单管理中的全部页面菜单，发起条件字段来自菜单绑定表/视图真实列）；系统菜单绑定的单据页（如用户管理）新增数据先进入审批待生效，审批通过后写入生效、驳回或撤回不生效，其他单据提交仅当前租户启用配置且条件满足时自动发起审批，未配置或停用不走审批
 - 在线表单构建器：字段定义（单行/多行/数字/下拉/日期/开关与必填）、动态填写提交、表单数据分页查看/编辑/删除/CSV 导出；可绑定审批流程，提交后自动发起审批并回写关联审批实例
@@ -184,12 +185,12 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：688 项全部通过
+- 接口冒烟：695 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
 - 浏览器 E2E：318 项全部通过，无控制台报错
-- 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过（40 个迁移脚本）
-- 合计 1049 项断言全部通过
+- 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过（41 个迁移脚本）
+- 合计 1056 项断言全部通过
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -199,12 +200,12 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：688 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：695 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
 - `scripts/e2e-regression.cjs`：318 项浏览器回归全部通过
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
-- 全量回归合计 1049 项断言全部通过
+- 全量回归合计 1056 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

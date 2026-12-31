@@ -594,6 +594,10 @@ public class MenuDto
     /// </summary>
     public string? CodeRule { get; set; }
     /// <summary>
+    /// 关联的在线表单定义主键（页面菜单或按钮节点使用），为空表示未关联在线表单。
+    /// </summary>
+    public long? FormDefId { get; set; }
+    /// <summary>
     /// 菜单记录创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
@@ -677,11 +681,26 @@ public class MenuButtonDto
     public int Status { get; set; } = 1;
     /// <summary>按钮备注说明，可选，最长 512 个字符。</summary>
     public string? Remark { get; set; }
+    /// <summary>关联的在线表单定义主键（可选），页面菜单或按钮节点点击时打开对应在线表单界面。</summary>
+    public long? FormDefId { get; set; }
 }
 
 /// <summary>
 /// 页面编辑弹窗内嵌按钮的保存请求模型，随页面菜单的新增/编辑请求一起提交，由服务端在同一事务中按 Id 新增、更新或软删除对应按钮节点。
 /// </summary>
+/// <summary>
+/// 菜单关联在线表单下拉选项：供菜单管理弹窗选择页面菜单或按钮要打开的在线表单。
+/// </summary>
+public class MenuFormOptionDto
+{
+    /// <summary>在线表单定义主键。</summary>
+    public long Id { get; set; }
+    /// <summary>在线表单名称。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>在线表单编码。</summary>
+    public string Code { get; set; } = string.Empty;
+}
+
 public class SaveMenuButtonRequest
 {
     /// <summary>已有按钮主键：为空表示新增按钮；有值时必须属于当前正在编辑的页面菜单。</summary>
@@ -702,6 +721,8 @@ public class SaveMenuButtonRequest
     /// <summary>按钮备注说明，可选，最长 512 个字符。</summary>
     [StringLength(512, ErrorMessage = "备注长度不能超过 512")]
     public string? Remark { get; set; }
+    /// <summary>关联的在线表单定义主键（可选），页面菜单或按钮节点点击时打开对应在线表单界面。</summary>
+    public long? FormDefId { get; set; }
 }
 
 /// <summary>
@@ -783,6 +804,12 @@ public class CreateMenuRequest
     /// </summary>
     [StringLength(512, ErrorMessage = "备注长度不能超过 512")]
     public string? Remark { get; set; }
+
+    /// <summary>
+    /// 页面菜单或按钮关联的在线表单定义主键（可选）：页面菜单关联后自动使用在线表单运行时组件并打开表单内容；
+    /// 按钮关联后点击按钮以弹窗打开对应在线表单；目录类型不允许关联。
+    /// </summary>
+    public long? FormDefId { get; set; }
 
     /// <summary>
     /// 页面内嵌按钮权限列表：仅 Type=2 页面菜单生效。创建页面时在事务中插入这些按钮；编辑页面时按 Id 同步（有 Id 更新、无 Id 新增、未出现的旧按钮软删除），传空集合表示清空该页面全部按钮，传 null 表示不修改按钮。

@@ -126,6 +126,31 @@ public class FormService
     public async Task<FormDefDto> GetFormAsync(long id) => ToFormDto(await FindFormAsync(id));
 
     /// <summary>
+    /// 校验当前登录用户访问在线表单运行时接口的权限：表单必须存在且未删除；超级管理员直接放行；
+    /// 普通用户需在其角色菜单授权中拥有关联该表单的启用菜单/按钮，或拥有在线表单提交权限 system:form:submit，
+    /// 否则抛出 403 业务异常。用于菜单关联表单页面与按钮弹窗加载/提交表单时的统一鉴权。
+    /// </summary>
+    /// <param name="formId">在线表单定义主键。</param>
+    /// <param name="userId">当前登录用户主键。</param>
+    /// <param name="isSuperAdmin">是否超级管理员。</param>
+    public async Task EnsureRuntimeAccessAsync(long formId, long userId, bool isSuperAdmin)
+    {
+        var exists = await _db.Queryable<SysFormDef>().AnyAsync(x => x.Id == formId && !x.IsDeleted);
+        if (!exists) throw new BusinessException("在线表单不存在", 404);
+        if (isSuperAdmin) return;
+        var roleIds = await _db.Queryable<SysUserRole>().Where(x => x.UserId == userId).Select(x => x.RoleId).ToListAsync();
+        if (roleIds.Count == 0) throw new BusinessException("无权访问该在线表单", 403);
+        var menuIds = await _db.Queryable<SysRoleMenu>().Where(x => roleIds.Contains(x.RoleId)).Select(x => x.MenuId).ToListAsync();
+        if (menuIds.Count == 0) throw new BusinessException("无权访问该在线表单", 403);
+        var hasFormMenu = await _db.Queryable<SysMenu>()
+            .AnyAsync(x => menuIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1 && x.FormDefId == formId);
+        if (hasFormMenu) return;
+        var hasSubmitPermission = await _db.Queryable<SysMenu>()
+            .AnyAsync(x => menuIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1 && x.PermissionCode == PermissionCodes.Form.Submit);
+        if (!hasSubmitPermission) throw new BusinessException("无权访问该在线表单", 403);
+    }
+
+    /// <summary>
     /// 新建动态表单定义：去除编码首尾空白并校验未删除记录中的编码唯一性，
     /// 解析并规范化字段 Schema JSON 后以统一 JSON 格式保存，同时写入名称、描述、状态及创建审计信息，
     /// 返回新表单主键。
@@ -190,6 +215,9 @@ public class FormService
     public async Task DeleteFormAsync(long id, string account)
     {
         _ = await FindFormAsync(id);
+        // 已被页面菜单或按钮关联的表单禁止直接删除，避免菜单打开时报错
+        if (await _db.Queryable<SysMenu>().AnyAsync(x => x.FormDefId == id && !x.IsDeleted))
+            throw new BusinessException("该表单已被菜单或按钮关联，请先解除关联后再删除");
         // 存在提交数据时禁止删除表单定义，避免历史数据失去 Schema 解释依据，引导业务改为停用。
         if (await _db.Queryable<SysFormData>().AnyAsync(x => x.FormId == id && !x.IsDeleted))
             throw new BusinessException("该表单已有提交数据，不能删除，可改为停用");

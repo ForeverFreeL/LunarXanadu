@@ -60,6 +60,29 @@ public class FormsController : ControllerBase
         => ApiResult<List<FormDefDto>>.Ok(await _formService.GetEnabledFormsAsync());
 
     /// <summary>
+    /// 运行时获取在线表单定义：供菜单关联的在线表单页面与按钮弹窗加载表单设计内容；
+    /// 仅超级管理员、拥有该表单关联菜单/按钮授权的用户或拥有表单提交权限的用户可访问。
+    /// </summary>
+    [HttpGet("runtime/{formId:long}")]
+    public async Task<ApiResult<FormDefDto>> GetRuntimeForm(long formId)
+    {
+        await _formService.EnsureRuntimeAccessAsync(formId, _currentUser.RequireUserId(), _currentUser.IsSuperAdmin);
+        return ApiResult<FormDefDto>.Ok(await _formService.GetFormAsync(formId));
+    }
+
+    /// <summary>
+    /// 运行时提交在线表单数据：供菜单关联的在线表单页面与按钮弹窗提交表单，校验访问权限后沿用普通表单提交校验与审批自动发起逻辑。
+    /// </summary>
+    [HttpPost("runtime/{formId:long}/data")]
+    public async Task<ApiResult<FormDataDto>> SubmitRuntimeForm(long formId, [FromBody] SubmitFormDataRequest request)
+    {
+        await _formService.EnsureRuntimeAccessAsync(formId, _currentUser.RequireUserId(), _currentUser.IsSuperAdmin);
+        return ApiResult<FormDataDto>.Ok(
+            await _formService.SubmitAsync(formId, request.Data, _currentUser.Account, _currentUser.Name),
+            "提交成功");
+    }
+
+    /// <summary>
     /// 按表单 ID 获取单个未删除表单定义的完整配置（名称、编码、说明、字段定义 JSON、启停状态等）；
     /// 记录不存在或已软删除时由服务层抛出 404 业务异常，前端据此展示表单设计或编辑详情。
     /// </summary>

@@ -159,7 +159,27 @@
               </a-col>
               <a-col v-if="form.type === 2" :span="12">
                 <a-form-item label="组件路径" name="component">
-                  <a-input v-model:value="form.component" placeholder="例如 system/user/index" />
+                  <a-input
+                    v-model:value="form.component"
+                    :disabled="!!form.formDefId"
+                    :placeholder="form.formDefId ? '关联在线表单后自动使用在线表单运行时组件' : '例如 system/user/index'"
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col v-if="form.type === 2" :span="12">
+                <a-form-item label="关联在线表单" name="formDefId">
+                  <!-- 页面菜单关联在线表单后：菜单点击直接打开该在线表单填写页面；留空则按组件路径打开普通页面 -->
+                  <a-select
+                    v-model:value="form.formDefId"
+                    allow-clear
+                    show-search
+                    :options="menuFormSelectOptions"
+                    :loading="menuFormLoading"
+                    option-filter-prop="label"
+                    placeholder="不关联（使用组件路径页面）"
+                    data-testid="menu-form-def"
+                    @change="handleMenuFormChange"
+                  />
                 </a-form-item>
               </a-col>
               <a-col :span="12">
@@ -218,6 +238,7 @@
                 <div class="button-grid button-grid-header">
                   <span>按钮名称</span>
                   <span>权限码</span>
+                  <span>关联在线表单</span>
                   <span>排序</span>
                   <span>状态</span>
                   <span>备注</span>
@@ -243,6 +264,19 @@
                       placeholder="如 system:user:create"
                       :maxlength="128"
                       :data-testid="`menu-button-code-${index}`"
+                    />
+                    <a-select
+                      v-model:value="btn.formDefId"
+                      size="small"
+                      allow-clear
+                      show-search
+                      :options="menuFormSelectOptions"
+                      :loading="menuFormLoading"
+                      option-filter-prop="label"
+                      placeholder="不关联"
+                      style="width: 100%"
+                      :data-testid="`menu-button-form-${index}`"
+                      @change="handleButtonFormChange(btn)"
                     />
                     <a-input-number v-model:value="btn.sort" size="small" :min="0" style="width: 100%" />
                     <a-select v-model:value="btn.status" size="small" :options="statusOptions" style="width: 100%" />
@@ -583,6 +617,7 @@ import {
   getMenu,
   getMenuDataSourceFields,
   getMenuDataSources,
+  getMenuFormOptions,
   getMenuTree,
   previewMenuCodeRule,
   updateMenu,
@@ -770,6 +805,23 @@ function collectAllKeys(nodes, result = []) {
 const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null, tab: 'basic' });
 // 菜单表单实例引用，提交前用于 validate 校验
 const formRef = ref();
+// 可关联在线表单选项原始数据与加载状态；转换为下拉选项供页面菜单与按钮关联表单选择
+const menuFormOptions = ref([]);
+const menuFormLoading = ref(false);
+const menuFormSelectOptions = computed(() =>
+  menuFormOptions.value.map((item) => ({ value: item.id, label: `${item.name}（${item.code}）` })),
+);
+// 加载启用中的在线表单选项；失败时保持空选项不阻断菜单编辑
+async function loadMenuFormOptions() {
+  menuFormLoading.value = true;
+  try {
+    menuFormOptions.value = (await getMenuFormOptions()) || [];
+  } catch {
+    menuFormOptions.value = [];
+  } finally {
+    menuFormLoading.value = false;
+  }
+}
 // 页面内嵌按钮行的本地 key 生成器：用于 v-for 稳定渲染新增但尚未保存到后端的按钮行
 let buttonKeySeed = 0;
 // 生成按钮行本地唯一 key，避免新增行使用 index 导致输入框状态错位
@@ -781,6 +833,7 @@ const emptyForm = () => ({
   type: 1,
   path: '',
   component: '',
+  formDefId: undefined,
   permissionCode: '',
   icon: '',
   sort: 0,
@@ -852,6 +905,8 @@ function buildMenuPayloadForSort(record, sort) {
     type: record.type,
     path: record.path || null,
     component: record.type === 2 ? record.component || null : null,
+    // 行内修改排序保留页面菜单关联的在线表单，避免被覆盖清空
+    formDefId: record.type === 1 ? null : (record.formDefId || null),
     permissionCode: record.permissionCode || null,
     icon: record.icon || null,
     sort,
@@ -956,6 +1011,7 @@ function openCreate(parent) {
     form.parentId = 0;
     form.type = 1;
   }
+  loadMenuFormOptions();
   modal.open = true;
 }
 
@@ -964,6 +1020,7 @@ async function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
   modal.tab = 'basic';
+  loadMenuFormOptions();
   // 详情接口返回完整 dataBindings，树列表行只保留兼容单表字段，因此编辑时以详情为准。
   const [detail, buttons] = await Promise.all([
     getMenu(record.id).catch(() => null),
@@ -976,6 +1033,7 @@ async function openEdit(record) {
     type: menuData.type,
     path: menuData.path || '',
     component: menuData.component || '',
+    formDefId: menuData.formDefId || undefined,
     permissionCode: menuData.permissionCode || '',
     icon: menuData.icon || '',
     sort: menuData.sort ?? 0,
@@ -992,6 +1050,7 @@ async function openEdit(record) {
       sort: item.sort ?? 0,
       status: item.status ?? 1,
       remark: item.remark || '',
+      formDefId: item.formDefId || undefined,
       _key: nextButtonKey(),
     })),
     dataBindings: mapBindingsFromMenu(menuData),
@@ -1013,11 +1072,29 @@ function addButton() {
     id: null,
     name: '',
     permissionCode: '',
+    formDefId: undefined,
     sort: form.buttons.length + 1,
     status: 1,
     remark: '',
     _key: nextButtonKey(),
   });
+}
+// 页面菜单选择在线表单：自动填充固定运行时组件路径与默认访问地址，便于直接挂到侧边栏打开表单内容
+function handleMenuFormChange(value) {
+  if (!value) return;
+  form.component = 'system/form/runtime/index';
+  if (!form.path || /^\/online-form\//.test(String(form.path).trim())) {
+    form.path = `/online-form/${value}`;
+  }
+  if (!String(form.permissionCode || '').trim()) {
+    form.permissionCode = `online:form:${value}`;
+  }
+}
+// 按钮选择关联在线表单：权限码为空时自动生成唯一按钮权限码，避免用户重复配置
+function handleButtonFormChange(btn) {
+  if (btn?.formDefId && !String(btn.permissionCode || '').trim()) {
+    btn.permissionCode = `online:form:${btn.formDefId}`;
+  }
 }
 
 // 删除页面按钮编辑区中的指定行；已有按钮在保存页面时由后端识别并软删除
@@ -1034,6 +1111,7 @@ function onMenuTypeChange(value) {
   // 切换为目录类型时按钮权限与编码规则标签页会被隐藏，主动切回基本信息避免停留在不可见标签页
   if (form.type !== 2) {
     modal.tab = 'basic';
+    form.formDefId = undefined;
     form.dataBindings = [];
     resetDataSourceState();
     form.codeTable = '';
@@ -1109,6 +1187,7 @@ async function handleSave() {
     type: form.type,
     path: form.path?.trim() || null,
     component: form.type === 2 ? form.component?.trim() || null : null,
+    formDefId: form.type === 1 ? null : (form.formDefId || null),
     permissionCode: form.permissionCode?.trim() || null,
     icon: form.icon?.trim() || null,
     sort: form.sort || 0,
@@ -1127,6 +1206,7 @@ async function handleSave() {
             sort: btn.sort || 0,
             status: btn.status ?? 1,
             remark: btn.remark?.trim() || null,
+            formDefId: btn.formDefId || null,
           }))
         : undefined,
     // 数据绑定：页面菜单可绑定一张主表与多张表体（明细表），同时提交主表到旧单表字段兼容老接口。
@@ -1708,7 +1788,7 @@ onMounted(loadData);
 }
 .button-grid {
   display: grid;
-  grid-template-columns: minmax(110px, 1.1fr) minmax(160px, 1.6fr) 74px 86px minmax(100px, 1fr) 48px;
+  grid-template-columns: minmax(110px, 1.1fr) minmax(150px, 1.4fr) minmax(150px, 1.5fr) 68px 80px minmax(90px, 0.9fr) 44px;
   gap: 8px;
   align-items: center;
 }

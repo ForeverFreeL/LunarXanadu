@@ -103,11 +103,14 @@ function resolveView(component) {
  * @param {Array} menus 后端下发的菜单树
  */
 export function installDynamicRoutes(menus) {
+  // 在线表单运行时页面组件：页面菜单关联在线表单时统一使用该组件并携带 formDefId 打开对应表单内容
+  const onlineFormRuntime = resolveView('system/form/runtime/index');
   for (const menu of flattenMenus(menus)) {
     if (!menu.path) {
       continue;
     }
-    const component = resolveView(menu.component);
+    const isFormBound = !!menu.formDefId && onlineFormRuntime;
+    const component = isFormBound ? onlineFormRuntime : resolveView(menu.component);
     if (!component) {
       // 后端配置了不存在的前端组件时跳过，不影响其他菜单加载。
       console.warn('[router] view component not found:', menu.component);
@@ -126,6 +129,8 @@ export function installDynamicRoutes(menus) {
         // 页面选项“是否软删除”：供业务页面判断删除数据时是否采用标记删除
         softDelete: !!menu.softDelete,
         permissionCode: menu.permissionCode,
+        // 菜单关联的在线表单主键：存在时路由组件为在线表单运行时页面
+        formDefId: menu.formDefId || null,
       },
     });
   }
