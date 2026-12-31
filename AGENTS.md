@@ -53,6 +53,15 @@
 - 手机端当前复用 Framework 共享接口/服务，仅移动端专属功能才放入 `Mobile/` 并按业务再细分。
 - 详细目录职责见 `Controllers/README.md`、`Services/README.md` 与 `docs/05-后端开发规范.md`。
 
+### 1.6 依赖注入强制约定
+
+- 应用层服务采用 Scrutor 程序集扫描自动注册，`Program.cs` 不再逐行编写应用服务的 `AddScoped`/`AddSingleton`/`AddTransient`。
+- 新增应用层服务必须放入 `Application/Services/{Framework|Mobile|Modules}/<业务>/` 对应目录并保持命名空间一致，类名以 `Service`、`Handler`、`Resolver`、`Registry`、`Publisher`、`Catalog` 结尾；扫描后默认按 `Scoped` 同时注册为自身类型和所实现的全部接口。
+- 需要其他生命周期的应用层服务必须在类上标注 `[AutoService(AutoServiceLifetime.Singleton)]` 或 `[AutoService(AutoServiceLifetime.Transient)]`（定义于 `Core/Abstractions/AutoServiceAttribute.cs`），不得在 `Program.cs` 重复手工注册。
+- 新增实现 `ITaskHandler` 的任务处理器、实现 `IEventHandler<T>` 的事件处理器或普通业务服务时，只需遵守命名与目录约定，无需修改 `Program.cs`；不符合约定的类型不会被自动注册。
+- 仅基础设施工厂、按配置动态切换实现的接口/条件注册（如 `IFileStorageProvider`、`IEventBus`、`IBackgroundTaskQueue`、`ISqlSugarClient`、`HttpClient`、缓存提供者、HostedService、SignalR 映射）允许在 `Program.cs` 显式注册；配置对象统一通过 `AddLunarXanaduSettings(...)` 批量注册为单例。
+- 扫描与生命周期解析实现位于 `src/backend/LunarXanadu.Api/DependencyInjection/ServiceCollectionExtensions.cs`，详细约定见 `docs/05-后端开发规范.md` 第 1.2 节与 `src/backend/LunarXanadu.Application/Services/README.md`。
+
 ## 2. 注释质量红线与审计流程
 
 1. **禁止使用批量模板生成空泛注释**（如“XxxController：Web API 控制器（路径）”“获取 Xxx（Class.Method）”“处理 Xxx 相关业务逻辑”“构造函数：初始化 X 实例及其依赖”“方法说明：xxx —— xxx 的业务/交互处理”“功能概述：Vue 3 管理端页面、组件与接口封装”等）。这类注释没有说明业务含义，视为未完成注释。
@@ -80,6 +89,7 @@ node scripts/check-code-comments.cjs
 - [ ] `dotnet build src/backend/LunarXanadu.sln -c Release` 通过且 0 warning
 - [ ] 前端 `npm run build` 通过
 - [ ] 涉及新依赖已登记 `docs/09-安全与许可证合规.md`（禁止 Furlex/ImageSharp 等限制性许可依赖）
+- [ ] 新增应用层服务遵守 Scrutor 命名约定与 `[AutoService]` 生命周期标注，未在 `Program.cs` 逐行手工注册（动态工厂与基础设施除外）
 - [ ] 新增接口/表/功能已同步 `docs/03`、`docs/07`、`docs/08`、`docs/10` 等文档
 - [ ] 已执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/full-regression.ps1` 且全部通过
 - [ ] 未提交未授权 `launchSettings.json` 变更

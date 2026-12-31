@@ -29,3 +29,7 @@ Services/
 - 新增业务服务必须放入对应模块目录并同步新增命名空间，控制器通过全局 using 或显式 using 引用。
 - 服务文件头、类与每个方法必须写明真实业务职责、校验规则与副作用。
 - 仅移动端使用的新服务放入 `Mobile/<业务>/`，命名空间使用 `LunarXanadu.Application.Services.Mobile.<业务>`。
+- 自动注册约定：位于 `LunarXanadu.Application.Services` 命名空间（含子命名空间）、类名以 `Service`、`Handler`、`Resolver`、`Registry`、`Publisher`、`Catalog` 结尾的公共非抽象类，会由 `src/backend/LunarXanadu.Api/DependencyInjection/ServiceCollectionExtensions.cs` 中的 Scrutor 扫描自动注册为自身与所实现全部接口，默认生命周期为 `Scoped`，新增服务无需修改 `Program.cs`。
+- 生命周期覆盖：需要单例或瞬时的服务必须在类上标注 `[AutoService(AutoServiceLifetime.Singleton)]` 或 `[AutoService(AutoServiceLifetime.Transient)]`（定义于 `Core/Abstractions/AutoServiceAttribute.cs`），禁止在 `Program.cs` 再次手工注册同一服务。
+- 处理器自动发现：实现 `ITaskHandler` 的任务处理器与实现 `IEventHandler<T>` 的事件处理器按上述约定自动注册为对应接口的 `Scoped` 实现，任务注册表、事件总线与后台任务服务会通过 `IEnumerable<ITaskHandler>` / `IEnumerable<IEventHandler<T>>` 自动发现。
+- 例外约定：按运行配置动态切换实现的接口（如 `IFileStorageProvider`）、基础设施工厂（`ISqlSugarClient`、缓存、`HttpClient`）、事件总线/任务队列接口映射、HostedService 与 SignalR 映射仍在 `Program.cs` 显式注册；配置对象通过 `AddLunarXanaduSettings(...)` 批量注册。
