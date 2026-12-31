@@ -785,7 +785,9 @@ public partial class ApprovalService
     private async Task<SysUser> FindValidUserAsync(long userId)
     {
         var user = await _db.Queryable<SysUser>()
-            .Where(x => x.Id == userId && !x.IsDeleted && x.Status == 1)
+            .ClearFilter()
+            .Where(x => x.Id == userId && !x.IsDeleted && x.Status == 1
+                && (x.TenantId == TenantContext.CurrentTenantId || x.IsSuperAdmin))
             .FirstAsync();
         if (user is null) throw new BusinessException("目标用户不存在或已被禁用");
         return user;
@@ -863,7 +865,9 @@ public partial class ApprovalService
     {
         var userIds = node.Approvers.Concat(node.Cc).Distinct().ToList();
         var users = await _db.Queryable<SysUser>()
-            .Where(x => userIds.Contains(x.Id) && !x.IsDeleted)
+            .ClearFilter()
+            .Where(x => userIds.Contains(x.Id) && !x.IsDeleted
+                && (x.TenantId == TenantContext.CurrentTenantId || x.IsSuperAdmin))
             .Select(x => new { x.Id, x.Account, x.Name })
             .ToListAsync();
         var userMap = users.ToDictionary(x => x.Id);
@@ -969,7 +973,10 @@ public partial class ApprovalService
         if (receiverId <= 0) return;
         try
         {
-            var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Id == receiverId && !x.IsDeleted && x.Status == 1);
+            var exists = await _db.Queryable<SysUser>()
+                .ClearFilter()
+                .AnyAsync(x => x.Id == receiverId && !x.IsDeleted && x.Status == 1
+                    && (x.TenantId == TenantContext.CurrentTenantId || x.IsSuperAdmin));
             if (!exists) return;
             var message = new SysMessage
             {
@@ -1070,7 +1077,9 @@ public partial class ApprovalService
         if (validateUsers && allUserIds.Count > 0)
         {
             var validCount = await _db.Queryable<SysUser>()
-                .Where(x => allUserIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1)
+                .ClearFilter()
+                .Where(x => allUserIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1
+                    && (x.TenantId == TenantContext.CurrentTenantId || x.IsSuperAdmin))
                 .CountAsync();
             if (validCount != allUserIds.Count) throw new BusinessException("流程节点中存在不存在或已禁用的用户");
         }

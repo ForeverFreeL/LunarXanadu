@@ -496,8 +496,11 @@ public partial class ApprovalService
 
         if (validateUsers && allUserIds.Count > 0)
         {
+            // 允许跨租户引用平台超级管理员账号：清除租户过滤后仅保留当前租户用户与超级管理员，避免租户内发起人解析不到跨租户超管。
             var validCount = await _db.Queryable<SysUser>()
-                .Where(x => allUserIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1)
+                .ClearFilter()
+                .Where(x => allUserIds.Contains(x.Id) && !x.IsDeleted && x.Status == 1
+                    && (x.TenantId == TenantContext.CurrentTenantId || x.IsSuperAdmin))
                 .CountAsync();
             if (validCount != allUserIds.Count) throw new BusinessException("流程节点中存在不存在或已禁用的用户");
         }
@@ -1151,8 +1154,11 @@ public partial class ApprovalService
     {
         var ids = await ResolveGraphUserIdsAsync(node.Props.AssigneeType, node.Props.AssigneeIds, node.Props.RoleCodes, instance);
         if (ids.Count == 0) return [];
+        // 清除租户过滤以兼容超级管理员跨租户发起审批时“发起人本人”审批人解析，仅允许当前租户用户与超级管理员。
         var users = await _db.Queryable<SysUser>()
-            .Where(x => ids.Contains(x.Id) && !x.IsDeleted && x.Status == 1)
+            .ClearFilter()
+            .Where(x => ids.Contains(x.Id) && !x.IsDeleted && x.Status == 1
+                && (x.TenantId == TenantContext.CurrentTenantId || x.IsSuperAdmin))
             .Select(x => new { x.Id, x.Name, x.Account })
             .ToListAsync();
         return users.OrderBy(x => x.Id)
@@ -1171,7 +1177,9 @@ public partial class ApprovalService
         var ids = await ResolveGraphUserIdsAsync(node.Props.CcType, node.Props.CcIds, node.Props.CcRoles, instance);
         if (ids.Count == 0) return [];
         var valid = await _db.Queryable<SysUser>()
-            .Where(x => ids.Contains(x.Id) && !x.IsDeleted && x.Status == 1)
+            .ClearFilter()
+            .Where(x => ids.Contains(x.Id) && !x.IsDeleted && x.Status == 1
+                && (x.TenantId == TenantContext.CurrentTenantId || x.IsSuperAdmin))
             .Select(x => x.Id)
             .ToListAsync();
         return valid.Where(id => id != instance.ApplicantId).Distinct().ToList();

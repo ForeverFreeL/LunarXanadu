@@ -335,8 +335,49 @@ public class DocApprovalFlowService
     }
 
     /// <summary>
+    /// 内置系统管理菜单路径到数据表名的映射：菜单未配置数据源绑定（如系统初始化生成的“用户管理”菜单）时，
+    /// 仍可按菜单路径/权限码识别其对应业务表，使绑定到内置用户管理等菜单的单据流程能够正常触发审批。
+    /// </summary>
+    private static readonly Dictionary<string, string> SystemMenuRouteTables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["/system/user"] = "sys_user",
+        ["/system/role"] = "sys_role",
+        ["/system/org"] = "sys_org",
+        ["/system/position"] = "sys_position",
+        ["/system/menu"] = "sys_menu"
+    };
+
+    /// <summary>
+    /// 解析内置系统菜单对应的业务表名：优先使用菜单数据源/编码规则表，其次按菜单路径与权限码第二段映射
+    /// （如 /system/user 或 system:user:list 映射为 sys_user）；无法识别时返回 null。
+    /// </summary>
+    /// <param name="menu">系统菜单实体。</param>
+    /// <returns>业务表名或 null。</returns>
+    private static string? ResolveSystemMenuTableName(SysMenu menu)
+    {
+        var path = (menu.Path ?? string.Empty).Trim().TrimEnd('/').ToLowerInvariant();
+        if (SystemMenuRouteTables.TryGetValue(path, out var routeTable)) return routeTable;
+        if (!string.IsNullOrWhiteSpace(menu.CodeTable)) return menu.CodeTable.Trim();
+        var permission = (menu.PermissionCode ?? string.Empty).Trim().ToLowerInvariant();
+        var parts = permission.Split(':', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2 && parts[0] == "system")
+        {
+            return parts[1] switch
+            {
+                "user" => "sys_user",
+                "role" => "sys_role",
+                "org" => "sys_org",
+                "position" => "sys_position",
+                "menu" => "sys_menu",
+                _ => null
+            };
+        }
+        return null;
+    }
+
+    /// <summary>
     /// 按业务表名查找当前租户启用的“系统菜单”单据流程配置：遍历当前租户启用的 sys_menu 配置，
-    /// 通过配置菜单自身数据源或菜单数据绑定（主表/表体）匹配数据表名；命中后校验目标流程存在、同租户且启用，
+    /// 通过配置菜单自身数据源、菜单数据绑定（主表/表体）或内置菜单路径映射匹配数据表名；命中后校验目标流程存在、同租户且启用，
     /// 返回配置与流程信息供菜单页面新增操作拦截使用；未命中返回 null。
     /// </summary>
     /// <param name="tableName">业务数据表名（例如 sys_user）。</param>
@@ -356,7 +397,8 @@ public class DocApprovalFlowService
             var (menu, bindings) = await LoadMenuBindingsAsync(menuId);
             if (menu is null) continue;
             var matched = string.Equals(menu.DataSourceName?.Trim(), normalizedTable, StringComparison.OrdinalIgnoreCase)
-                || bindings.Any(b => string.Equals(b.DataSourceName?.Trim(), normalizedTable, StringComparison.OrdinalIgnoreCase));
+                || bindings.Any(b => string.Equals(b.DataSourceName?.Trim(), normalizedTable, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(ResolveSystemMenuTableName(menu), normalizedTable, StringComparison.OrdinalIgnoreCase);
             if (!matched) continue;
             var flow = await FindFlowAnyTenantAsync(config.FlowId);
             if (flow is null || flow.IsDeleted || flow.TenantId != tenantId) continue;

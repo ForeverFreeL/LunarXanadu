@@ -3596,7 +3596,7 @@ $sysUserMenuCreate = Invoke-Api -Method POST -Path "/api/system/menus" -Token $a
 Assert-True ($sysUserMenuCreate.Status -eq 200 -and $sysUserMenuCreate.Json.data -gt 0) "create menu bound to sys_user for create approval" ("status=$($sysUserMenuCreate.Status) content=$($sysUserMenuCreate.Content)")
 $sysUserMenuId = $sysUserMenuCreate.Json.data
 $userCreateDocFlow = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
-    docType = "sys_menu"; docKey = "$sysUserMenuId"; flowId = $userApprovalFlowId; enabled = 1; remark = "smoke user create approval"
+    docType = "sys_menu"; docKey = "3"; flowId = $userApprovalFlowId; enabled = 1; remark = "smoke builtin user menu create approval"
 }
 Assert-True ($userCreateDocFlow.Status -eq 200 -and $userCreateDocFlow.Json.data -gt 0) "create enabled sys menu doc flow for user creation approval" ("status=$($userCreateDocFlow.Status) content=$($userCreateDocFlow.Content)")
 $userCreateDocFlowId = $userCreateDocFlow.Json.data
