@@ -714,8 +714,9 @@ public partial class ApprovalService
     /// <param name="userId">申请人用户主键。</param>
     /// <param name="account">申请人账号。</param>
     /// <param name="userName">申请人显示姓名。</param>
+    /// <param name="allowExtraVariables">是否允许申请变量包含定义清单之外的字段（系统自动发起场景为 true）。</param>
     /// <returns>新建的审批实例 DTO。</returns>
-    private async Task<ApprovalInstanceDto> StartGraphAsync(SysApprovalFlow flow, StartApprovalRequest request, long userId, string account, string userName)
+    private async Task<ApprovalInstanceDto> StartGraphAsync(SysApprovalFlow flow, StartApprovalRequest request, long userId, string account, string userName, bool allowExtraVariables = false)
     {
         var defs = ParseStoredVariableDefsOrThrow(flow.VariableDefsJson);
         var graph = await ParseAndValidateGraphAsync(flow.GraphJson!, defs, validateUsers: false);
@@ -725,7 +726,7 @@ public partial class ApprovalService
             await _bizAssociationService.EnsureAccessAsync(bizType, bizId);
         }
 
-        var allowExtra = !string.IsNullOrWhiteSpace(bizType);
+        var allowExtra = allowExtraVariables || !string.IsNullOrWhiteSpace(bizType);
         var variablesJson = NormalizeAndValidateStartVariables(defs, request.VariablesJson, allowExtra);
         var variables = ParseVariables(variablesJson);
         var now = DateTime.Now;

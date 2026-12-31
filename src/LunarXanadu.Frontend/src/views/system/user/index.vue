@@ -709,7 +709,7 @@ async function handleSave() {
       // 新增时额外提交账号与初始密码，再展开公共资料字段；超级管理员新增用户时把所选目标租户
       // 作为 X-Tenant-Id 请求头传给后端，使校验与写入落到目标租户数据库，普通管理员沿用当前租户上下文
       const targetTenantId = userStore.isSuperAdmin ? form.tenantId : undefined;
-      await createUser(
+      const createdId = await createUser(
         {
           account: form.account.trim(),
           password: form.password,
@@ -717,7 +717,12 @@ async function handleSave() {
         },
         targetTenantId,
       );
-      message.success('新增成功');
+      // 用户管理菜单绑定启用的系统菜单审批流程时，后端返回 0 表示新增已进入审批待生效，审批通过后才会出现在用户列表。
+      if (Number(createdId) > 0) {
+        message.success('新增成功');
+      } else {
+        message.info('已提交审批，审批通过后生效');
+      }
     } else {
       // 编辑仅提交可修改资料，账号与密码不随更新提交；普通用户所属机构必填且租户随机构保持当前租户，
       // 编辑超级管理员自身时所属机构为空，后端按平台级账号清空机构绑定

@@ -18,6 +18,21 @@ using LunarXanadu.Core.Entities;
 namespace LunarXanadu.Application.Services.Modules.Workflow;
 
 /// <summary>
+/// 系统菜单单据新增审批命中的流程匹配结果：包含单据流程配置、目标审批流程与菜单主键，供业务新增拦截创建待生效记录与审批实例。
+/// </summary>
+public sealed class SystemMenuDocFlowMatch
+{
+    /// <summary>命中的租户单据流程配置主键（SysDocApprovalFlow.Id）。</summary>
+    public long DocFlowId { get; set; }
+    /// <summary>命中的审批流程主键（SysApprovalFlow.Id）。</summary>
+    public long FlowId { get; set; }
+    /// <summary>命中的系统页面菜单主键（SysMenu.Id）。</summary>
+    public long MenuId { get; set; }
+    /// <summary>命中审批流程名称快照。</summary>
+    public string FlowName { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// 租户单据流程服务：按租户配置“单据 → 审批流程”映射与发起条件，并在单据提交时按当前租户配置判断是否发起审批。
 /// 配置表 sys_doc_approval_flow 继承全局实体并显式保存 TenantId，超级管理员可跨租户维护，普通租户管理员只能维护当前租户。
 /// </summary>
@@ -320,6 +335,45 @@ public class DocApprovalFlowService
     }
 
     /// <summary>
+    /// 按业务表名查找当前租户启用的“系统菜单”单据流程配置：遍历当前租户启用的 sys_menu 配置，
+    /// 通过配置菜单自身数据源或菜单数据绑定（主表/表体）匹配数据表名；命中后校验目标流程存在、同租户且启用，
+    /// 返回配置与流程信息供菜单页面新增操作拦截使用；未命中返回 null。
+    /// </summary>
+    /// <param name="tableName">业务数据表名（例如 sys_user）。</param>
+    /// <returns>命中的单据流程配置信息，未启用时返回 null。</returns>
+    public async Task<SystemMenuDocFlowMatch?> FindEnabledSystemMenuFlowByTableAsync(string tableName)
+    {
+        if (string.IsNullOrWhiteSpace(tableName)) return null;
+        var normalizedTable = tableName.Trim();
+        var tenantId = TenantContext.CurrentTenantId;
+        var configs = await _db.Queryable<SysDocApprovalFlow>()
+            .Where(x => !x.IsDeleted && x.TenantId == tenantId && x.Enabled == 1 && x.DocType == SystemMenuBizType)
+            .OrderBy(x => x.Id, OrderByType.Desc)
+            .ToListAsync();
+        foreach (var config in configs)
+        {
+            if (!long.TryParse(config.DocKey, out var menuId) || menuId <= 0) continue;
+            var (menu, bindings) = await LoadMenuBindingsAsync(menuId);
+            if (menu is null) continue;
+            var matched = string.Equals(menu.DataSourceName?.Trim(), normalizedTable, StringComparison.OrdinalIgnoreCase)
+                || bindings.Any(b => string.Equals(b.DataSourceName?.Trim(), normalizedTable, StringComparison.OrdinalIgnoreCase));
+            if (!matched) continue;
+            var flow = await FindFlowAnyTenantAsync(config.FlowId);
+            if (flow is null || flow.IsDeleted || flow.TenantId != tenantId) continue;
+            if (flow.Status != 1) throw new BusinessException("流程已停用，无法发起申请");
+            return new SystemMenuDocFlowMatch
+            {
+                DocFlowId = config.Id,
+                FlowId = config.FlowId,
+                MenuId = menuId,
+                FlowName = flow.Name
+            };
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 在线表单保存绑定审批流程时同步生成本租户的单据流程配置：
     /// 同一租户该表单若不存在配置则新增一条启用配置；已存在配置（含单据流程页面停用的配置）时保持不动，避免覆盖管理员在单据流程页面的启停控制。
     /// </summary>
@@ -444,7 +498,7 @@ public class DocApprovalFlowService
             VariablesJson = effectiveVariables,
             BizType = isSystemMenuDoc ? null : normalizedDocType,
             BizId = isSystemMenuDoc ? null : bizId
-        }, userId, account, userName);
+        }, userId, account, userName, allowExtraVariables: true);
         return (instance, null, config.Id, config.FlowId);
     }
 

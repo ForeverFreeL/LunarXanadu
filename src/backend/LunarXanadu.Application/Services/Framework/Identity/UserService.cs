@@ -6,10 +6,12 @@
 //           账号密码必填与非空校验、刷新令牌吊销与权限缓存失效。
 // ------------------------------------------------------------
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Application.Services.Framework.Auth;
+using LunarXanadu.Application.Services.Modules.Workflow;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -52,6 +54,15 @@ public class UserService
     private readonly ITenantDirectory _tenantDirectory;
     /// <summary>账号密码组合全局唯一校验服务：新增用户与重置密码前防止同账号跨租户使用相同密码。</summary>
     private readonly AccountUniquenessService _accountUniqueness;
+    /// <summary>租户单据流程服务：检查用户管理菜单是否绑定启用的系统菜单单据审批流程，用于新增用户先审批后生效。</summary>
+    private readonly DocApprovalFlowService _docApprovalFlowService;
+    /// <summary>审批服务：新增用户命中系统菜单审批流程时创建待生效记录并发起审批实例。</summary>
+    private readonly ApprovalService _approvalService;
+    /// <summary>用户新增待生效数据 JSON 序列化选项：采用 Web 默认 camelCase 命名并忽略大小写。</summary>
+    private static readonly JsonSerializerOptions PendingJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = true
+    };
 
     /// <summary>
     /// 构造函数：由依赖注入容器装配数据库客户端、密码哈希、权限缓存服务、数据范围服务、
@@ -68,7 +79,9 @@ public class UserService
         ILogger<UserService> logger,
         SecuritySettings securitySettings,
         ITenantDirectory tenantDirectory,
-        AccountUniquenessService accountUniqueness)
+        AccountUniquenessService accountUniqueness,
+        DocApprovalFlowService docApprovalFlowService,
+        ApprovalService approvalService)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -80,6 +93,8 @@ public class UserService
         _securitySettings = securitySettings;
         _tenantDirectory = tenantDirectory;
         _accountUniqueness = accountUniqueness;
+        _docApprovalFlowService = docApprovalFlowService;
+        _approvalService = approvalService;
     }
 
     /// <summary>
@@ -248,11 +263,12 @@ public class UserService
         var roleIds = await NormalizeRoleIdsAsync(request.RoleIds);
         var positionIds = await NormalizePositionIdsAsync(request.PositionIds);
 
+        var passwordHash = _passwordHasher.Hash(request.Password);
         var user = new SysUser
         {
             TenantId = tenantId,
             Account = account,
-            PasswordHash = _passwordHasher.Hash(request.Password),
+            PasswordHash = passwordHash,
             PasswordChangedTime = DateTime.Now,
             Name = request.Name.Trim(),
             Email = TrimToNull(request.Email),
@@ -266,6 +282,13 @@ public class UserService
             CreateTime = DateTime.Now
         };
 
+        // 用户管理菜单绑定启用的系统菜单单据审批流程时，新增用户先写入待生效记录并发起审批，审批通过后才真正写入 sys_user。
+        var approvalMatch = await _docApprovalFlowService.FindEnabledSystemMenuFlowByTableAsync("sys_user");
+        if (approvalMatch is not null)
+        {
+            return await SubmitPendingUserApprovalAsync(user, roleIds, positionIds, approvalMatch, currentAccount);
+        }
+
         // 用户主表与角色/职位关联必须同时成功，否则会留下缺少授权或职位的半成品账号
         var userId = 0L;
         await _db.ExecuteInTransactionAsync(async () =>
@@ -276,6 +299,216 @@ public class UserService
         });
 
         return userId;
+    }
+
+    /// <summary>
+    /// 提交新增用户的待生效审批：把已预校验并哈希密码后的用户创建数据保存到 sys_approval_pending_biz，
+    /// 发起绑定审批流程实例并回写实例主键；审批流程自动通过（无审批节点）时立即执行生效，否则等待审批状态变更事件。
+    /// 返回 0 表示未立即生效、已进入审批；前端据此提示“已提交审批，审批通过后生效”。
+    /// </summary>
+    /// <param name="user">构建好的用户实体（含密码哈希）。</param>
+    /// <param name="roleIds">已规范化的角色主键列表。</param>
+    /// <param name="positionIds">已规范化的职位主键列表。</param>
+    /// <param name="match">命中的系统菜单单据流程配置。</param>
+    /// <param name="currentAccount">提交新增的用户账号。</param>
+    /// <returns>立即生效时返回新用户主键，等待审批时返回 0。</returns>
+    private async Task<long> SubmitPendingUserApprovalAsync(
+        SysUser user,
+        List<long> roleIds,
+        List<long> positionIds,
+        SystemMenuDocFlowMatch match,
+        string currentAccount)
+    {
+        var payload = new PendingUserCreatePayload
+        {
+            Account = user.Account,
+            PasswordHash = user.PasswordHash,
+            Name = user.Name,
+            Email = user.Email,
+            Phone = user.Phone,
+            Gender = user.Gender,
+            Status = user.Status,
+            OrgId = user.OrgId,
+            Remark = user.Remark,
+            RoleIds = roleIds,
+            PositionIds = positionIds,
+            CreateBy = currentAccount
+        };
+        var now = DateTime.Now;
+        var title = $"新增用户审批 - {user.Name}（{user.Account}）";
+        if (title.Length > 200) title = title[..200];
+        var pending = new SysApprovalPendingBiz
+        {
+            DocType = DocApprovalFlowService.SystemMenuBizType,
+            DocKey = match.MenuId.ToString(CultureInfo.InvariantCulture),
+            MenuId = match.MenuId,
+            TableName = "sys_user",
+            Title = title,
+            PayloadJson = JsonSerializer.Serialize(payload, PendingJsonOptions),
+            InstanceId = 0,
+            Status = 0,
+            CreateBy = currentAccount,
+            CreateTime = now
+        };
+        pending.Id = await _db.Insertable(pending).ExecuteReturnBigIdentityAsync();
+
+        // 申请变量仅提供非敏感的用户基础字段，供流程条件分支（如按机构/角色）判断；不包含密码或密码哈希。
+        var variablesJson = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["account"] = user.Account,
+            ["name"] = user.Name,
+            ["orgId"] = user.OrgId,
+            ["gender"] = user.Gender,
+            ["status"] = user.Status,
+            ["roleIds"] = roleIds
+        }, PendingJsonOptions);
+        try
+        {
+            var instance = await _approvalService.StartAsync(new StartApprovalRequest
+            {
+                FlowId = match.FlowId,
+                Title = pending.Title,
+                Content = $"用户管理新增用户 {user.Account}（{user.Name}），审批通过后生效",
+                VariablesJson = variablesJson
+            }, _currentUser.RequireUserId(), currentAccount, _currentUser.Name, allowExtraVariables: true);
+            pending.InstanceId = instance.Id;
+            if (instance.Status == 1)
+            {
+                // 审批流程无待办节点时在发起阶段自动通过，事件尚未持久化待生效实例关联，需要在此立即执行生效。
+                try
+                {
+                    pending.AppliedBizId = await ApplyPendingUserAsync(pending.PayloadJson, currentAccount);
+                    pending.Status = 1;
+                    pending.ResultMessage = "审批通过，已生效";
+                }
+                catch (Exception ex)
+                {
+                    pending.Status = 3;
+                    pending.ResultMessage = $"生效失败：{ex.Message}"[..Math.Min(500, $"生效失败：{ex.Message}".Length)];
+                    _logger.LogError(ex, "新增用户审批自动通过后生效失败 PendingId={PendingId}", pending.Id);
+                }
+            }
+
+            pending.UpdateBy = currentAccount;
+            pending.UpdateTime = DateTime.Now;
+            await _db.Updateable(pending).ExecuteCommandAsync();
+            return pending.Status == 1 ? pending.AppliedBizId ?? 0 : 0;
+        }
+        catch
+        {
+            // 发起审批失败时清理待生效记录，避免留下没有审批实例的孤儿数据。
+            try
+            {
+                await _db.Deleteable<SysApprovalPendingBiz>().Where(x => x.Id == pending.Id).ExecuteCommandAsync();
+            }
+            catch
+            {
+                // 清理失败不覆盖原始发起异常。
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 执行审批通过后的新增用户生效：反序列化待生效数据，重新校验所属机构、租户可用性、账号唯一性与角色/职位有效性，
+    /// 在同一事务内写入 sys_user 与用户角色、用户职位关联并返回新用户主键。
+    /// 该方法供审批通过事件处理器调用，避免经过 CreateAsync 入口再次触发审批拦截造成循环。
+    /// </summary>
+    /// <param name="payloadJson">待生效用户创建数据 JSON（密码已为不可逆哈希）。</param>
+    /// <param name="operatorAccount">生效操作账号（审批处理时传入）。</param>
+    /// <returns>新创建的用户主键。</returns>
+    public async Task<long> ApplyPendingUserAsync(string payloadJson, string operatorAccount)
+    {
+        PendingUserCreatePayload? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<PendingUserCreatePayload>(payloadJson, PendingJsonOptions);
+        }
+        catch (JsonException)
+        {
+            throw new BusinessException("待生效用户数据格式异常");
+        }
+
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Account) || string.IsNullOrWhiteSpace(payload.Name) || string.IsNullOrWhiteSpace(payload.PasswordHash))
+        {
+            throw new BusinessException("待生效用户数据不完整");
+        }
+
+        var org = await RequireOrgAsync(payload.OrgId);
+        var tenant = await _tenantDirectory.GetTenantAsync(org.TenantId);
+        if (tenant is null || tenant.Status != 1 || (tenant.ExpireTime.HasValue && tenant.ExpireTime.Value <= DateTime.Now))
+        {
+            throw new BusinessException("所属租户不存在、已停用或已过期");
+        }
+
+        var account = payload.Account.Trim();
+        var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Account == account);
+        if (exists)
+        {
+            throw new BusinessException("账号已存在，审批生效失败");
+        }
+
+        var roleIds = await NormalizeRoleIdsAsync(payload.RoleIds);
+        var positionIds = await NormalizePositionIdsAsync(payload.PositionIds);
+        var now = DateTime.Now;
+        var user = new SysUser
+        {
+            TenantId = org.TenantId,
+            Account = account,
+            PasswordHash = payload.PasswordHash,
+            PasswordChangedTime = now,
+            Name = payload.Name.Trim(),
+            Email = TrimToNull(payload.Email),
+            Phone = TrimToNull(payload.Phone),
+            Gender = payload.Gender,
+            Status = payload.Status,
+            OrgId = org.Id,
+            Remark = TrimToNull(payload.Remark),
+            IsSuperAdmin = false,
+            CreateBy = string.IsNullOrWhiteSpace(payload.CreateBy) ? operatorAccount : payload.CreateBy,
+            CreateTime = now
+        };
+
+        var userId = 0L;
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            userId = await _db.Insertable(user).ExecuteReturnBigIdentityAsync();
+            await ReplaceUserRolesAsync(userId, roleIds);
+            await ReplaceUserPositionsAsync(userId, positionIds);
+        });
+        return userId;
+    }
+
+    /// <summary>
+    /// 新增用户审批待生效数据模型：仅保存已哈希的密码与用户创建参数，不保存明文密码；
+    /// 审批通过后由 ApplyPendingUserAsync 反序列化并写入业务表。
+    /// </summary>
+    private sealed class PendingUserCreatePayload
+    {
+        /// <summary>登录账号。</summary>
+        public string Account { get; set; } = string.Empty;
+        /// <summary>PBKDF2 密码哈希（不含明文密码）。</summary>
+        public string PasswordHash { get; set; } = string.Empty;
+        /// <summary>用户姓名。</summary>
+        public string Name { get; set; } = string.Empty;
+        /// <summary>邮箱，可为空。</summary>
+        public string? Email { get; set; }
+        /// <summary>手机号，可为空。</summary>
+        public string? Phone { get; set; }
+        /// <summary>性别：0 未知、1 男、2 女。</summary>
+        public int Gender { get; set; }
+        /// <summary>初始状态：0 禁用、1 启用。</summary>
+        public int Status { get; set; }
+        /// <summary>所属机构主键。</summary>
+        public long? OrgId { get; set; }
+        /// <summary>备注，可为空。</summary>
+        public string? Remark { get; set; }
+        /// <summary>角色主键列表。</summary>
+        public List<long> RoleIds { get; set; } = [];
+        /// <summary>职位主键列表。</summary>
+        public List<long> PositionIds { get; set; } = [];
+        /// <summary>原始提交人账号。</summary>
+        public string CreateBy { get; set; } = string.Empty;
     }
 
     /// <summary>

@@ -243,14 +243,14 @@ public partial class ApprovalService
     /// 事务提交后，若有待办节点则向审批人发送待办消息并向该节点抄送人发送抄送消息，否则通知申请人自动通过；
     /// 返回审批实例 DTO。事务中任何失败都会回滚实例、记录和任务写入。
     /// </summary>
-    public async Task<ApprovalInstanceDto> StartAsync(StartApprovalRequest request, long userId, string account, string userName)
+    public async Task<ApprovalInstanceDto> StartAsync(StartApprovalRequest request, long userId, string account, string userName, bool allowExtraVariables = false)
     {
         var flow = await FindFlowAsync(request.FlowId);
         if (flow.Status != 1) throw new BusinessException("流程已停用，无法发起申请");
         // 图形化流程（存在 graph_json）交由图引擎按条件网关、并行网关与节点属性执行；历史线性流程继续使用原顺序节点逻辑。
         if (HasGraph(flow.GraphJson))
         {
-            return await StartGraphAsync(flow, request, userId, account, userName);
+            return await StartGraphAsync(flow, request, userId, account, userName, allowExtraVariables);
         }
         var nodes = await ParseAndValidateNodesAsync(flow.NodesJson);
         var variablesJson = NormalizeVariablesJson(request.VariablesJson);

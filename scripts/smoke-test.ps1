@@ -3570,6 +3570,72 @@ Assert-True ($systemMenuTrigger.Status -eq 200 -and $systemMenuTrigger.Json.data
 $systemMenuFlowDelete = Invoke-Api -Method DELETE -Path "/api/approval/doc-flows/$systemMenuFlowId" -Token $adminToken
 Assert-True ($systemMenuFlowDelete.Status -eq 200) "cleanup system menu doc flow" ("status=$($systemMenuFlowDelete.Status)")
 
+# V39: 系统菜单单据新增进入审批、审批通过后才生效（以用户管理新增用户为例）
+$userApprovalGraph = @{
+    nodes = @(
+        @{ id = "start_1"; type = "start"; name = "开始"; x = 120; y = 40; props = @{} },
+        @{ id = "approval_1"; type = "approval"; name = "用户新增审批"; x = 120; y = 150; props = @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site") } },
+        @{ id = "end_1"; type = "end"; name = "结束"; x = 120; y = 260; props = @{} }
+    )
+    edges = @(
+        @{ id = "ue1"; source = "start_1"; target = "approval_1"; name = ""; condition = $null },
+        @{ id = "ue2"; source = "approval_1"; target = "end_1"; name = ""; condition = $null }
+    )
+}
+$userApprovalFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 用户新增审批 $suffix"; code = "smoke_userapprove_$suffix"; nodesJson = "[]"
+    graphJson = ($userApprovalGraph | ConvertTo-Json -Depth 10 -Compress); variableDefsJson = "[]"; status = 1
+}
+Assert-True ($userApprovalFlow.Status -eq 200 -and $userApprovalFlow.Json.data -gt 0) "create user creation approval flow" ("status=$($userApprovalFlow.Status) content=$($userApprovalFlow.Content)")
+$userApprovalFlowId = $userApprovalFlow.Json.data
+$sysUserMenuCreate = Invoke-Api -Method POST -Path "/api/system/menus" -Token $adminToken -Body @{
+    name = "Smoke 用户审批菜单 $suffix"; type = 2; path = "/smoke-user-approve-$suffix"; component = "smoke/user-approve/index"; sort = 999; visible = $false; status = 1
+    dataSourceType = "table"; dataSourceName = "sys_user"
+    dataBindings = @(@{ name = "主表"; isMaster = $true; dataSourceType = "table"; dataSourceName = "sys_user"; sort = 0 })
+}
+Assert-True ($sysUserMenuCreate.Status -eq 200 -and $sysUserMenuCreate.Json.data -gt 0) "create menu bound to sys_user for create approval" ("status=$($sysUserMenuCreate.Status) content=$($sysUserMenuCreate.Content)")
+$sysUserMenuId = $sysUserMenuCreate.Json.data
+$userCreateDocFlow = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
+    docType = "sys_menu"; docKey = "$sysUserMenuId"; flowId = $userApprovalFlowId; enabled = 1; remark = "smoke user create approval"
+}
+Assert-True ($userCreateDocFlow.Status -eq 200 -and $userCreateDocFlow.Json.data -gt 0) "create enabled sys menu doc flow for user creation approval" ("status=$($userCreateDocFlow.Status) content=$($userCreateDocFlow.Content)")
+$userCreateDocFlowId = $userCreateDocFlow.Json.data
+
+$pendingAccount = "smoke_pending_$suffix"
+$pendingCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $pendingAccount; password = "Pending@123456"; name = "Smoke Pending User"; gender = 0; status = 1; orgId = [long]$hqOrgId; roleIds = @(); positionIds = @(); remark = "pending approval"
+}
+Assert-True ($pendingCreate.Status -eq 200 -and [long]$pendingCreate.Json.data -eq 0) "user create enters approval pending state" ("status=$($pendingCreate.Status) content=$($pendingCreate.Content)")
+$pendingBefore = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=10&keyword=$pendingAccount" -Token $adminToken
+Assert-True ($pendingBefore.Status -eq 200 -and $pendingBefore.Json.data.total -eq 0) "pending user is not in user list before approval" ("status=$($pendingBefore.Status) content=$($pendingBefore.Content)")
+$pendingTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $adminToken
+$pendingTask = @($pendingTasks.Json.data.items | Where-Object { $_.instanceTitle -like "*$pendingAccount*" }) | Select-Object -First 1
+Assert-True ($null -ne $pendingTask) "pending user creation creates approval task" ("status=$($pendingTasks.Status) content=$($pendingTasks.Content)")
+$pendingHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($pendingTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "同意新增用户" }
+Assert-True ($pendingHandle.Status -eq 200 -and $pendingHandle.Json.data.instance.status -eq 1) "approve pending user creation completes approval" ("status=$($pendingHandle.Status) content=$($pendingHandle.Content)")
+$pendingAfter = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=10&keyword=$pendingAccount" -Token $adminToken
+$pendingUserRow = @($pendingAfter.Json.data.items | Where-Object { $_.account -eq $pendingAccount }) | Select-Object -First 1
+Assert-True ($pendingAfter.Status -eq 200 -and $null -ne $pendingUserRow) "approved user creation becomes effective in user list" ("status=$($pendingAfter.Status) content=$($pendingAfter.Content)")
+if ($pendingUserRow) {
+    [void](Invoke-Api -Method DELETE -Path "/api/system/users/$($pendingUserRow.id)" -Token $adminToken)
+}
+
+$rejectAccount = "smoke_rejected_$suffix"
+$rejectCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $rejectAccount; password = "Reject@123456"; name = "Smoke Rejected User"; gender = 0; status = 1; orgId = [long]$hqOrgId; roleIds = @(); positionIds = @()
+}
+Assert-True ($rejectCreate.Status -eq 200 -and [long]$rejectCreate.Json.data -eq 0) "second user create also enters approval pending state" ("status=$($rejectCreate.Status) content=$($rejectCreate.Content)")
+$rejectTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $adminToken
+$rejectTask = @($rejectTasks.Json.data.items | Where-Object { $_.instanceTitle -like "*$rejectAccount*" }) | Select-Object -First 1
+$rejectHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($rejectTask.id)/handle" -Token $adminToken -Body @{ approved = $false; comment = "驳回新增用户" }
+$rejectAfter = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=10&keyword=$rejectAccount" -Token $adminToken
+Assert-True ($null -ne $rejectTask -and $rejectHandle.Status -eq 200 -and $rejectHandle.Json.data.instance.status -eq 2 -and $rejectAfter.Json.data.total -eq 0) "rejected user creation does not take effect" ("task=$($null -ne $rejectTask) handle=$($rejectHandle.Status) total=$($rejectAfter.Json.data.total)")
+
+$userCreateDocFlowDelete = Invoke-Api -Method DELETE -Path "/api/approval/doc-flows/$userCreateDocFlowId" -Token $adminToken
+$userApprovalFlowDelete = Invoke-Api -Method DELETE -Path "/api/approval/flows/$userApprovalFlowId" -Token $adminToken
+$sysUserMenuDelete = Invoke-Api -Method DELETE -Path "/api/system/menus/$sysUserMenuId" -Token $adminToken
+Assert-True ($userCreateDocFlowDelete.Status -eq 200 -and $userApprovalFlowDelete.Status -eq 200 -and $sysUserMenuDelete.Status -eq 200) "cleanup user creation approval resources" ("docflow=$($userCreateDocFlowDelete.Status) flow=$($userApprovalFlowDelete.Status) menu=$($sysUserMenuDelete.Status)")
+
 $docFlowDelete = Invoke-Api -Method DELETE -Path "/api/approval/doc-flows/$docFlowId" -Token $adminToken
 $docMenuDelete = Invoke-Api -Method DELETE -Path "/api/system/menus/$docMenuId" -Token $adminToken
 Assert-True ($docFlowDelete.Status -eq 200 -and $docMenuDelete.Status -eq 200) "cleanup doc flow config and condition source menu" ("flow=$($docFlowDelete.Status) menu=$($docMenuDelete.Status)")
