@@ -190,6 +190,8 @@ public static class DatabaseMigrationRunner
         if (dialect == DbType.PostgreSQL)
         {
             patterns.Add(new Regex(@"\bDATETIME\b", RegexOptions.IgnoreCase));
+            // PostgreSQL 无 IFNULL 函数，翻译后不得残留
+            patterns.Add(new Regex(@"\bIFNULL\s*\(", RegexOptions.IgnoreCase));
         }
         else if (dialect == DbType.MySql)
         {
@@ -206,6 +208,8 @@ public static class DatabaseMigrationRunner
             patterns.Add(new Regex(@"\bDATETIME\b", RegexOptions.IgnoreCase));
             patterns.Add(new Regex(@"\bTEXT\b", RegexOptions.IgnoreCase));
             patterns.Add(new Regex(@"\bVARCHAR\s*\(", RegexOptions.IgnoreCase));
+            // SQL Server 无 IFNULL 函数，翻译后不得残留
+            patterns.Add(new Regex(@"\bIFNULL\s*\(", RegexOptions.IgnoreCase));
         }
 
         return patterns;

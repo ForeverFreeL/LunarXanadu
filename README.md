@@ -205,6 +205,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：26 项移动端工程结构校验全部通过
 - `scripts/e2e-regression.cjs`：319 项浏览器回归全部通过
+- SQL Server 独立租户库真实实例浏览器点击联调：10 项全部通过（界面配置 SQLServer 连接→测试连接→一键初始化基础表→独立库管理员登录→新增/发布公告→主库数据隔离，SQL Server 侧核验表与数据写入成功）
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
 - 全量回归合计 1084 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过

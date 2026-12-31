@@ -1,7 +1,9 @@
 ﻿// ------------------------------------------------------------
 // 文件说明：src/backend/LunarXanadu.Infrastructure/Data/MigrationSqlDialect.cs
 // 主要职责：将内嵌的 SQLite 方言迁移脚本按目标数据库类型（PostgreSQL / MySQL / SQL Server）做静态方言适配，
-//           覆盖自增主键、数据类型、ADD COLUMN、条件建表/建索引/删索引与 LIMIT 1 子查询等当前脚本用到的语法；
+//           覆盖自增主键、数据类型、ADD COLUMN、条件建表/建索引/删索引、LIMIT 1 子查询、IFNULL 空值函数
+//           （PostgreSQL 改写为 COALESCE、SQL Server 改写为 ISNULL）以及 SQL Server 显式插入自增主键 id 时
+//           自动包裹 SET IDENTITY_INSERT <表> ON/OFF（V026 写入默认租户 id=1 需要）；
 //           同时提供创建迁移历史表的数据库方言版本与可忽略的索引冲突异常识别，供 DatabaseMigrationRunner 调用。
 //           注意：本适配层只保证迁移脚本静态可翻译，真实跨数据库部署仍需在目标数据库执行完整回归验证。
 // ------------------------------------------------------------
@@ -40,6 +42,14 @@ public static class MigrationSqlDialect
     /// <summary>匹配 SQL Server 不支持 LIMIT 1 的子查询形式 (SELECT ... LIMIT 1)。</summary>
     private static readonly Regex LimitOneSubqueryRegex = new(
         @"\(\s*SELECT\s+(?<body>.+?)\s+LIMIT\s+1\s*\)",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+
+    /// <summary>
+    /// 匹配显式向自增主键 id 列插入数据的 INSERT 语句（如 V026 写入平台默认租户 id=1）；
+    /// SQL Server 对 IDENTITY 列必须先在当前会话开启 IDENTITY_INSERT，插入后关闭。
+    /// </summary>
+    private static readonly Regex SqlServerIdentityInsertRegex = new(
+        @"^INSERT\s+INTO\s+(?<table>[A-Za-z0-9_]+)\s*\(\s*id\s*,",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
 
     /// <summary>从 CREATE [UNIQUE] INDEX 语句中提取索引名与所属表，供 DROP INDEX IF EXISTS 改写使用。</summary>
@@ -128,7 +138,8 @@ public static class MigrationSqlDialect
     /// 将单条 SQLite 方言迁移语句转换到目标数据库方言。SQLite 原样返回；
     /// PostgreSQL 仅替换自增主键、DATETIME 与 INTEGER 类型；
     /// MySQL 处理自增主键、INTEGER 类型、去掉索引 IF NOT EXISTS 并补充 DROP INDEX 表名；
-    /// SQL Server 额外重写条件建表/建索引/删索引、去掉 ADD COLUMN 中的 COLUMN、替换 TEXT/VARCHAR/DATETIME 与 LIMIT 1 子查询。
+    /// SQL Server 额外重写条件建表/建索引/删索引、去掉 ADD COLUMN 中的 COLUMN、替换 TEXT/VARCHAR/DATETIME、
+    /// 将 LIMIT 1 子查询改写为 TOP 1、将 IFNULL 改写为 ISNULL，并为显式插入自增主键 id 的 INSERT 语句包裹 IDENTITY_INSERT 开关。
     /// </summary>
     /// <param name="statement">已按分号拆分并去除注释的单条迁移语句。</param>
     /// <param name="dbType">目标数据库类型。</param>
@@ -217,6 +228,8 @@ public static class MigrationSqlDialect
             case DbType.PostgreSQL:
                 sql = Regex.Replace(sql, @"\bDATETIME\b", "TIMESTAMP", RegexOptions.IgnoreCase);
                 sql = Regex.Replace(sql, @"\bINTEGER\b", "BIGINT", RegexOptions.IgnoreCase);
+                // PostgreSQL 不提供 MySQL/SQLite 的 IFNULL 函数，统一改写为 SQL 标准 COALESCE
+                sql = Regex.Replace(sql, @"\bIFNULL\s*\(", "COALESCE(", RegexOptions.IgnoreCase);
                 break;
             case DbType.MySql:
                 sql = Regex.Replace(sql, @"\bINTEGER\b", "BIGINT", RegexOptions.IgnoreCase);
@@ -227,8 +240,17 @@ public static class MigrationSqlDialect
                 sql = Regex.Replace(sql, @"\bTEXT\b", "NVARCHAR(MAX)", RegexOptions.IgnoreCase);
                 sql = Regex.Replace(sql, @"\bVARCHAR\s*\(", "NVARCHAR(", RegexOptions.IgnoreCase);
                 sql = Regex.Replace(sql, @"\bINTEGER\b", "BIGINT", RegexOptions.IgnoreCase);
+                // SQL Server 不提供 IFNULL 函数，需改写为等价的 ISNULL（V021 清理重复在线会话脚本使用）
+                sql = Regex.Replace(sql, @"\bIFNULL\s*\(", "ISNULL(", RegexOptions.IgnoreCase);
                 // SQL Server 标量子查询不支持 LIMIT 1，转换为 SELECT TOP 1。
                 sql = LimitOneSubqueryRegex.Replace(sql, match => $"(SELECT TOP 1 {match.Groups["body"].Value})");
+                // SQL Server 的 IDENTITY 自增列默认禁止显式插值，显式插入 id 时按表名开启/关闭 IDENTITY_INSERT。
+                var identityInsert = SqlServerIdentityInsertRegex.Match(sql);
+                if (identityInsert.Success)
+                {
+                    var identityTable = identityInsert.Groups["table"].Value;
+                    sql = $"SET IDENTITY_INSERT {identityTable} ON; {sql}; SET IDENTITY_INSERT {identityTable} OFF";
+                }
                 break;
         }
 
