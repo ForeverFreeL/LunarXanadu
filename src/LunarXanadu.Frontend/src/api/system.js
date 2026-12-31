@@ -347,8 +347,12 @@ export const updateConfig = (id, data) => http.put(`/system/configs/${id}`, data
  */
 export const deleteConfig = (id) => http.delete(`/system/configs/${id}`);
 
-// 文件管理：分页查询已上传文件记录。
+// 文件管理：分页查询已上传文件记录（支持 keyword、extension、bizType/bizId 与 directoryPath 目录筛选）。
 export const getFiles = (params) => http.get('/system/files', { params });
+/**
+ * 获取文件目录树总览：后端按文件相对目录聚合多级目录与各目录累计文件数，供左侧目录树渲染。
+ */
+export const getFileDirectories = () => http.get('/system/files/directories');
 /**
  * 上传文件：将浏览器 File 包装为 FormData 提交到文件服务；
  * 文件夹上传时额外附带 relativePath（父级目录相对路径），仅作为元数据保存，不参与服务端存储路径拼接。

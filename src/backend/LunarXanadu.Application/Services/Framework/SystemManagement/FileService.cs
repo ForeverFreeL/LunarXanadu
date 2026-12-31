@@ -76,6 +76,8 @@ public class FileService
         var extension = query.Extension?.Trim().ToLowerInvariant();
         // 业务对象类型统一去空白并转小写，与保存时规范化口径保持一致，避免大小写导致查不到关联附件。
         var bizType = query.BizType?.Trim().ToLowerInvariant();
+        // 目录筛选路径按上传时的规范化规则处理，过滤该目录及全部下级子目录中的文件（空路径表示全部目录）。
+        var directoryPath = NormalizeRelativePath(query.DirectoryPath);
         // 指定业务对象筛选附件时先校验当前用户对该业务对象的访问权限，避免借筛选接口枚举他人业务附件。
         if (!string.IsNullOrWhiteSpace(bizType) && query.BizId.HasValue)
         {
@@ -91,6 +93,8 @@ public class FileService
             .WhereIF(!string.IsNullOrWhiteSpace(extension), x => x.Extension == extension)
             .WhereIF(!string.IsNullOrWhiteSpace(bizType), x => x.BizType == bizType)
             .WhereIF(query.BizId.HasValue, x => x.BizId == query.BizId!.Value)
+            .WhereIF(!string.IsNullOrWhiteSpace(directoryPath), x => x.RelativePath == directoryPath
+                || (x.RelativePath != null && x.RelativePath.StartsWith(directoryPath + "/")))
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
 
@@ -101,6 +105,91 @@ public class FileService
             PageIndex = query.NormalizedPageIndex,
             PageSize = query.NormalizedPageSize
         };
+    }
+
+    /// <summary>
+    /// 获取当前租户文件目录树总览：读取全部未删除文件的 relative_path 元数据，按斜杠拆分路径构建多级目录树，
+    /// 每个节点统计直属文件数与包含子目录的累计文件数；单文件上传无相对目录的文件仅计入全部文件总数。
+    /// </summary>
+    /// <returns>包含未删除文件总数与顶级目录节点（递归 children）的目录树总览。</returns>
+    public async Task<FileDirectoryOverviewDto> GetDirectoryOverviewAsync()
+    {
+        // 仅读取 relative_path 一列用于聚合目录，避免加载完整文件实体；空值表示单文件上传未归入文件夹。
+        var relativePaths = await _db.Queryable<SysFile>()
+            .Where(x => !x.IsDeleted)
+            .Select(x => x.RelativePath)
+            .ToListAsync();
+
+        var directCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var path in relativePaths)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            directCounts[path] = directCounts.TryGetValue(path, out var current) ? current + 1 : 1;
+        }
+
+        var nodeMap = new Dictionary<string, FileDirectoryNodeDto>(StringComparer.Ordinal);
+        var rootNodes = new List<FileDirectoryNodeDto>();
+
+        foreach (var (path, fileCount) in directCounts)
+        {
+            var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var parentPath = string.Empty;
+            var currentPath = string.Empty;
+            for (var index = 0; index < segments.Length; index++)
+            {
+                currentPath = index == 0 ? segments[index] : $"{currentPath}/{segments[index]}";
+                if (!nodeMap.TryGetValue(currentPath, out var node))
+                {
+                    node = new FileDirectoryNodeDto
+                    {
+                        Name = segments[index],
+                        Path = currentPath,
+                        ParentPath = parentPath
+                    };
+                    nodeMap[currentPath] = node;
+                    if (parentPath.Length == 0)
+                    {
+                        rootNodes.Add(node);
+                    }
+                    else if (nodeMap.TryGetValue(parentPath, out var parentNode))
+                    {
+                        parentNode.Children.Add(node);
+                    }
+                }
+
+                // 每条目录路径上的文件数向前传播到所有祖先节点，形成便于展示的累计文件数。
+                node.TotalFileCount += fileCount;
+                parentPath = currentPath;
+            }
+
+            if (nodeMap.TryGetValue(path, out var leafNode))
+            {
+                leafNode.DirectFileCount += fileCount;
+            }
+        }
+
+        SortDirectoryNodes(rootNodes);
+        return new FileDirectoryOverviewDto
+        {
+            TotalFileCount = relativePaths.Count,
+            Directories = rootNodes
+        };
+    }
+
+    /// <summary>
+    /// 递归按目录名称排序目录树，保证同级目录在前端树控件中顺序稳定且忽略大小写。
+    /// </summary>
+    private static void SortDirectoryNodes(List<FileDirectoryNodeDto> nodes)
+    {
+        nodes.Sort((left, right) => string.Compare(left.Name, right.Name, StringComparison.OrdinalIgnoreCase));
+        foreach (var node in nodes)
+        {
+            SortDirectoryNodes(node.Children);
+        }
     }
 
     /// <summary>

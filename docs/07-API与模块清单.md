@@ -217,7 +217,8 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `` | `system:file:list` | 文件分页列表，支持 keyword（同时匹配 `originalName` 与所在目录 `relativePath`）、extension，以及 `bizType`/`bizId` 按业务对象精确筛选关联附件（指定业务对象时先校验来源对象访问权限，无权返回 403） |
+| GET | `` | `system:file:list` | 文件分页列表，支持 keyword（同时匹配 `originalName` 与所在目录 `relativePath`）、extension、`directoryPath` 目录层级筛选（返回该目录及其全部子目录下的文件），以及 `bizType`/`bizId` 按业务对象精确筛选关联附件（指定业务对象时先校验来源对象访问权限，无权返回 403） |
+| GET | `/directories` | `system:file:list` | 文件目录树总览：按未删除文件的 `relativePath` 拆分聚合多级目录，返回全部文件总数与顶级目录节点（每个节点包含目录名、完整路径、父路径、直属文件数、累计文件数及排序后的 children 子目录） |
 | POST | `/upload` | `system:file:upload` | 上传文件（multipart/form-data，字段名 file；可选 `bizType`/`bizId` 挂接业务对象并校验访问权限，可选 `relativePath` 保存文件夹上传的父级目录相对路径） |
 | GET | `/{id}/download` | `system:file:list` | 下载/预览原始文件内容（前端预览经此接口获取 Blob 后渲染图片/PDF/Markdown/CSV/文本）；已关联业务对象时复核来源对象访问权限，越权返回 403 |
 | GET | `/{id}/preview` | `system:file:list` | 结构化在线预览：服务端解析 doc/docx/xls/xlsx 返回文档 HTML、旧版 doc 文本或工作表二维数据，解析 zip/rar 返回压缩包内部目录条目列表；同样复核业务关联访问权限 |
@@ -225,7 +226,7 @@
 
 上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片（jpg/jpeg/png/gif/webp）、PDF、Office 文档（doc/docx/xls/xlsx）、文本/CSV/Markdown（`.md` 统一以 `text/markdown; charset=utf-8` 保存）和压缩包（zip/rar）；禁止可执行文件等危险类型。存储通过 `IFileStorageProvider` 抽象，`FileStorage:Provider=Local` 使用本地磁盘，`Provider=Minio` 使用 MinIO / S3 兼容对象存储。V031 起文件元数据带 `bizType`/`bizId` 多态业务关联字段，上传时两者须同时提供并校验当前用户对来源业务对象的访问权限；V036 起支持 browser 文件夹上传，保留父级目录 `relativePath` 供列表展示与检索，不参与存储路径拼接。
 
-文件管理页支持单文件上传与“上传文件夹”：文件夹上传按前端白名单过滤不支持的类型、逐文件提交并汇总成功/跳过/失败数量。点击任意已上传文件名均可打开在线预览弹窗：图片直接展示、PDF 内嵌查看、Markdown 安全渲染（原文先 HTML 转义，仅允许安全链接协议，禁用脚本注入）、CSV 表格预览、文本/旧版 doc 文本展示、docx 输出保留标题/段落/列表/表格的安全 HTML、xls/xlsx 按工作表只读表格展示、zip/rar 展示压缩包条目清单（名称/类型/大小）；预览解析带行列/条目/文本长度上限并标记截断，解析失败提供可读提示且仍可下载文件。
+文件管理页支持单文件上传与“上传文件夹”：文件夹上传按前端白名单过滤不支持的类型、逐文件提交并汇总成功/跳过/失败数量；左侧新增多级文件目录树，按 `relativePath` 逐级缩进展示目录层级与累计文件数，点击目录节点后文件列表按该目录及全部子目录筛选，点击“全部文件”或关闭当前目录标签恢复全部文件，上传/删除/重置后目录树与计数同步刷新。点击任意已上传文件名均可打开在线预览弹窗：图片直接展示、PDF 内嵌查看、Markdown 安全渲染（原文先 HTML 转义，仅允许安全链接协议，禁用脚本注入）、CSV 表格预览、文本/旧版 doc 文本展示、docx 输出保留标题/段落/列表/表格的安全 HTML、xls/xlsx 按工作表只读表格展示、zip/rar 展示压缩包条目清单（名称/类型/大小）；预览解析带行列/条目/文本长度上限并标记截断，解析失败提供可读提示且仍可下载文件。
 
 ### 8.2 业务对象关联 `/api/system/biz-associations`
 

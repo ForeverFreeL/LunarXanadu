@@ -35,13 +35,22 @@ public class FilesController : ControllerBase
     }
 
     /// <summary>
-    /// 分页查询文件列表：<paramref name="query"/> 支持按原始文件名关键字模糊匹配、按扩展名精确筛选（忽略大小写与首尾空白），
-    /// 按编号倒序返回未删除文件的名称、大小、类型、访问地址、存储提供方及上传信息。
+    /// 分页查询文件列表：<paramref name="query"/> 支持按原始文件名与所在目录关键字模糊匹配、按目录层级筛选（含全部子目录）、
+    /// 按扩展名精确筛选（忽略大小写与首尾空白），按编号倒序返回未删除文件的名称、所在目录、大小、类型、访问地址及上传信息。
     /// </summary>
     [HttpGet]
     [Permission(PermissionCodes.File.List)]
     public async Task<ApiResult<PageResult<FileDto>>> GetPage([FromQuery] FileQuery query)
         => ApiResult<PageResult<FileDto>>.Ok(await _fileService.GetPageAsync(query));
+
+    /// <summary>
+    /// 获取文件目录树总览：按 sys_file.relative_path 聚合出多级目录结构，每个目录节点返回直属文件数与累计文件数，
+    /// 供文件管理页左侧目录树按层级展示与筛选；需文件列表权限。
+    /// </summary>
+    [HttpGet("directories")]
+    [Permission(PermissionCodes.File.List)]
+    public async Task<ApiResult<FileDirectoryOverviewDto>> GetDirectories()
+        => ApiResult<FileDirectoryOverviewDto>.Ok(await _fileService.GetDirectoryOverviewAsync());
 
     /// <summary>
     /// 上传单个文件：通过表单字段 <paramref name="file"/> 接收文件流、原始文件名、内容类型与大小；

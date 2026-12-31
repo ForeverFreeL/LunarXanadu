@@ -445,25 +445,32 @@ async function clickRowAction(page, anchorRow, action) {
       return Buffer.from(pdf, 'latin1');
     };
 
-    // 文件夹上传：选择包含嵌套子目录与不支持类型文件的文件夹
+    // 文件夹上传：选择包含多级嵌套子目录与不支持类型文件的文件夹
     const folderRoot = path.join(fileTestRoot, '测试文件夹');
     const nestedDir = path.join(folderRoot, '子目录');
-    fs.mkdirSync(nestedDir, { recursive: true });
+    const deepDir = path.join(nestedDir, '二级');
+    fs.mkdirSync(deepDir, { recursive: true });
     fs.writeFileSync(path.join(nestedDir, 'folder-note.txt'), '文件夹上传文本内容', 'utf8');
     fs.writeFileSync(path.join(nestedDir, 'folder-note.md'), '# 文件夹 Markdown', 'utf8');
+    fs.writeFileSync(path.join(deepDir, 'deep-note.txt'), '深层目录文本内容', 'utf8');
     fs.writeFileSync(path.join(folderRoot, 'skip-unsupported.exe'), 'not allowed', 'utf8');
     await page.locator('[data-testid="file-folder-input"]').setInputFiles(folderRoot);
     const folderTxtRow = page.locator('tbody tr', { hasText: 'folder-note.txt' }).first();
     await folderTxtRow.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     const folderMdRow = page.locator('tbody tr', { hasText: 'folder-note.md' }).first();
     await folderMdRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    const deepTxtRow = page.locator('tbody tr', { hasText: 'deep-note.txt' }).first();
+    await deepTxtRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
     const folderTxtText = (await folderTxtRow.count()) > 0 ? await folderTxtRow.innerText() : '';
+    const deepTxtText = (await deepTxtRow.count()) > 0 ? await deepTxtRow.innerText() : '';
     check(
       (await folderTxtRow.count()) > 0 &&
         (await folderMdRow.count()) > 0 &&
-        folderTxtText.includes('测试文件夹/子目录'),
+        (await deepTxtRow.count()) > 0 &&
+        folderTxtText.includes('测试文件夹/子目录') &&
+        deepTxtText.includes('测试文件夹/子目录/二级'),
       'folder upload keeps relative path',
-      folderTxtText.slice(0, 160),
+      `${folderTxtText.slice(0, 100)} ${deepTxtText.slice(0, 100)}`,
     );
     check(
       (await page.locator('tbody tr', { hasText: 'skip-unsupported.exe' }).count()) === 0,
@@ -474,6 +481,41 @@ async function clickRowAction(page, anchorRow, action) {
       const folderPreviewText = await folderPreview.locator('[data-testid="file-preview-text"]').innerText();
       check(folderPreviewText.includes('文件夹上传文本内容'), 'folder uploaded text file preview via UI');
       await closePreviewModal(folderPreview);
+    }
+
+    // 目录树层级与筛选：校验多级目录节点渲染，点击子目录只显示该目录及下级文件，点击“全部文件”恢复列表
+    const directoryTree = page.locator('[data-testid="file-directory-tree"]');
+    const deepDirectoryRow = page.locator('.dir-row[data-path="测试文件夹/子目录/二级"]');
+    await deepDirectoryRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    const directoryTreeText = await directoryTree.innerText().catch(() => '');
+    check(
+      directoryTreeText.includes('全部文件') &&
+        directoryTreeText.includes('测试文件夹') &&
+        directoryTreeText.includes('子目录') &&
+        directoryTreeText.includes('二级'),
+      'file directory tree renders nested levels',
+      directoryTreeText.slice(0, 180),
+    );
+    const subDirectoryRow = page.locator('.dir-row[data-path="测试文件夹/子目录"]');
+    if ((await subDirectoryRow.count()) > 0) {
+      await subDirectoryRow.click();
+      await page.waitForTimeout(600);
+      const filteredFolderTxt = await page.locator('tbody tr', { hasText: 'folder-note.txt' }).count();
+      const filteredDeepTxt = await page.locator('tbody tr', { hasText: 'deep-note.txt' }).count();
+      const filteredMarkdown = await page.locator('tbody tr', { hasText: 'e2e-preview-' }).count();
+      const filterTagVisible = await page.locator('[data-testid="file-directory-filter-tag"]').count();
+      check(
+        filteredFolderTxt > 0 && filteredDeepTxt > 0 && filteredMarkdown === 0 && filterTagVisible === 1,
+        'file directory filter narrows list by subtree',
+      );
+      await page.locator('[data-testid="file-directory-all"]').click();
+      await page.waitForTimeout(600);
+      const restoredMarkdown = await page.locator('tbody tr', { hasText: 'e2e-preview-' }).count();
+      const filterTagAfterAll = await page.locator('[data-testid="file-directory-filter-tag"]').count();
+      check(
+        restoredMarkdown > 0 && filterTagAfterAll === 0,
+        'file directory all restores full list',
+      );
     }
 
     // 图片预览

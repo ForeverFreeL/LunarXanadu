@@ -1497,6 +1497,11 @@ public class FileQuery : PagedQuery
     public string? BizType { get; set; }
     /// <summary>按关联业务对象主键精确筛选文件，可为空。</summary>
     public long? BizId { get; set; }
+    /// <summary>
+    /// 按目录层级筛选文件（可空）：传入目录相对路径（如「制度文件/财务」）时返回该目录及其所有子目录下的文件；
+    /// 为空时返回全部目录文件，服务端会按相对路径规范化规则去除空段与 . / .. 段。
+    /// </summary>
+    public string? DirectoryPath { get; set; }
 }
 
 /// <summary>
@@ -1590,6 +1595,37 @@ public class FilePreviewDto
     public List<FilePreviewArchiveEntryDto> Entries { get; set; } = new();
     /// <summary>解析结果是否因保护上限被截断（超出工作表行/列、压缩包条目或文本长度限制时为 true）。</summary>
     public bool Truncated { get; set; }
+}
+
+/// <summary>
+/// 文件目录树节点模型（GET api/system/files/directories）：由 sys_file.relative_path 按斜杠路径拆分聚合而成，
+/// 支持多级目录嵌套展示；节点带目录自身直属文件数与包含所有下级子目录的累计文件数。
+/// </summary>
+public class FileDirectoryNodeDto
+{
+    /// <summary>当前层级目录名称（路径最后一段）。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>目录完整相对路径（如「制度文件/财务」），用于目录筛选参数与前端节点唯一标识。</summary>
+    public string Path { get; set; } = string.Empty;
+    /// <summary>父级目录完整相对路径，顶级目录为空字符串。</summary>
+    public string ParentPath { get; set; } = string.Empty;
+    /// <summary>直接位于该目录下的文件数量（不包含子目录中的文件）。</summary>
+    public int DirectFileCount { get; set; }
+    /// <summary>该目录及全部下级子目录中的累计文件数量，用于树节点展示。</summary>
+    public int TotalFileCount { get; set; }
+    /// <summary>按名称排序的下级子目录集合。</summary>
+    public List<FileDirectoryNodeDto> Children { get; set; } = new();
+}
+
+/// <summary>
+/// 文件目录树总览模型（GET api/system/files/directories）：返回当前租户未删除文件总数与按层级组织的目录树。
+/// </summary>
+public class FileDirectoryOverviewDto
+{
+    /// <summary>当前租户全部未删除文件数量（包含未分组到目录的单文件上传文件），用于“全部文件”根节点计数。</summary>
+    public int TotalFileCount { get; set; }
+    /// <summary>顶级目录节点集合，children 字段递归嵌套下级目录。</summary>
+    public List<FileDirectoryNodeDto> Directories { get; set; } = new();
 }
 
 #endregion

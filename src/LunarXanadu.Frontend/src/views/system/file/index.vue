@@ -1,14 +1,39 @@
 <!--
   页面说明：文件管理页（system/file）。
-  对应后端：FilesController（接口封装在 src/api/system 的 getFiles/uploadFile/downloadFile/getFilePreview/deleteFile）。
-  核心流程：按文件名/所在目录关键字分页查询已上传文件，展示原始文件名、所在目录、扩展名、大小、MIME 类型、上传人与上传时间；
+  对应后端：FilesController（接口封装在 src/api/system 的 getFiles/getFileDirectories/uploadFile/downloadFile/getFilePreview/deleteFile）。
+  核心流程：左侧展示由后端按相对目录聚合的多级文件目录树，点击目录节点可按该目录及其子目录筛选；
+  右侧按文件名/所在目录关键字分页查询已上传文件，展示原始文件名、所在目录、扩展名、大小、MIME 类型、上传人与上传时间；
   支持单文件上传与整个文件夹上传（保留父级目录相对路径，客户端按白名单跳过不支持的类型并汇总结果）；
   点击文件名打开在线预览弹窗：图片直接展示、PDF 内嵌查看、Markdown 安全渲染、CSV/文本表格或文本展示、
   Word（doc/docx）与 Excel（xls/xlsx）服务端解析后展示文档内容或工作表、压缩包（zip/rar）展示内部目录清单；
   表格操作列支持权限控制下的文件下载（请求接口获取 Blob 后触发浏览器保存）与删除（同时清理服务器物理文件）。
 -->
 <template>
-  <div>
+  <div class="file-page">
+    <!-- 左侧目录树卡片：按相对目录层级展示全部文件夹并支持点击筛选，与右侧文件列表联动 -->
+    <a-card class="page-card directory-card" :bordered="false">
+      <div class="directory-card-header">
+        <span class="directory-card-title">文件目录</span>
+        <a-button
+          type="text"
+          size="small"
+          :loading="directoryLoading"
+          title="刷新目录"
+          data-testid="file-directory-refresh"
+          @click="loadDirectories"
+        >
+          <template #icon><ReloadOutlined /></template>
+        </a-button>
+      </div>
+      <FileDirectoryTree
+        :nodes="directories"
+        :selected-path="query.directoryPath"
+        :total-count="directoryTotalCount"
+        @select="handleDirectorySelect"
+      />
+    </a-card>
+
+    <div class="file-main">
     <a-card class="page-card" :bordered="false">
       <!-- 查询条件栏：按文件名或所在目录关键字检索；上传组件与文件夹上传入口位于表格工具栏左侧并按权限显示 -->
       <div class="toolbar">
@@ -28,6 +53,17 @@
             <template #icon><ReloadOutlined /></template>
             重置
           </a-button>
+          <!-- 当前目录筛选标签：提示当前仅查看该目录及子目录文件，可点击关闭恢复全部文件 -->
+          <a-tag
+            v-if="query.directoryPath"
+            class="directory-filter-tag"
+            color="blue"
+            closable
+            data-testid="file-directory-filter-tag"
+            @close="handleDirectorySelect('')"
+          >
+            当前目录：{{ query.directoryPath }}
+          </a-tag>
         </div>
       </div>
 
@@ -113,6 +149,7 @@
         </template>
       </app-data-table>
     </a-card>
+    </div>
 
     <!-- 文件在线预览弹窗：按文件类型展示图片、PDF、Markdown、CSV、文本、Word 文档、Excel 工作表或压缩包目录 -->
     <a-modal
@@ -235,7 +272,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { FolderOpenOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons-vue';
-import { deleteFile, downloadFile, getFilePreview, getFiles, uploadFile } from '../../../api/system';
+import { deleteFile, downloadFile, getFileDirectories, getFilePreview, getFiles, uploadFile } from '../../../api/system';
+import FileDirectoryTree from '../../../components/FileDirectoryTree.vue';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { renderMarkdown } from '../../../utils/markdown';
@@ -255,8 +293,14 @@ const can = (code) => userStore.hasPermission(code);
 const loading = ref(false);
 // 当前页文件列表数据
 const rows = ref([]);
-// 文件查询条件：keyword 按原始文件名或所在目录模糊搜索
-const query = reactive({ keyword: '' });
+// 目录树加载中标志
+const directoryLoading = ref(false);
+// 目录树顶级节点集合（children 递归嵌套下级目录）
+const directories = ref([]);
+// 全部未删除文件总数，用于“全部文件”根节点计数
+const directoryTotalCount = ref(0);
+// 文件查询条件：keyword 按原始文件名或所在目录模糊搜索，directoryPath 为当前选中的目录层级筛选（空表示全部目录）
+const query = reactive({ keyword: '', directoryPath: '' });
 // 文件列表分页参数：当前页、每页条数、总条数
 const pagination = reactive({
   current: 1,
@@ -293,7 +337,7 @@ function formatSize(size) {
   return `${(size / 1024 / 1024).toFixed(2)} MB`;
 }
 
-// 分页加载文件列表：携带当前页与关键字，回填列表与总条数
+// 分页加载文件列表：携带当前页、关键字与目录路径，回填列表与总条数
 async function loadData() {
   loading.value = true;
   try {
@@ -301,6 +345,7 @@ async function loadData() {
       pageIndex: pagination.current,
       pageSize: pagination.pageSize,
       keyword: query.keyword || undefined,
+      directoryPath: query.directoryPath || undefined,
     });
     rows.value = data.items || [];
     pagination.total = data.total || 0;
@@ -309,6 +354,31 @@ async function loadData() {
   } finally {
     loading.value = false;
   }
+}
+
+// 加载多级文件目录树：后端按全部未删除文件的相对目录聚合出层级目录与累计文件数
+async function loadDirectories() {
+  directoryLoading.value = true;
+  try {
+    const data = await getFileDirectories();
+    directories.value = Array.isArray(data?.directories) ? data.directories : [];
+    directoryTotalCount.value = data?.totalFileCount || 0;
+  } catch {
+    // 错误提示由拦截器处理，保留上一次目录树展示避免界面空白。
+  } finally {
+    directoryLoading.value = false;
+  }
+}
+
+// 点击目录树节点：更新当前目录筛选路径并回到第一页重新查询文件列表
+function handleDirectorySelect(path) {
+  const nextPath = path || '';
+  if (query.directoryPath === nextPath) {
+    return;
+  }
+  query.directoryPath = nextPath;
+  pagination.current = 1;
+  loadData();
 }
 
 // 文件表格分页变化：同步页码/每页条数并重新拉取列表
@@ -324,14 +394,15 @@ function handleSearch() {
   loadData();
 }
 
-// 重置查询：清空关键字并回到第一页刷新列表
+// 重置查询：清空关键字与目录筛选并回到第一页刷新列表
 function handleReset() {
   query.keyword = '';
+  query.directoryPath = '';
   pagination.current = 1;
   loadData();
 }
 
-// 单文件上传自定义请求：把选中的 File 提交给后端，成功后回调 onSuccess 并切到第一页刷新列表；
+// 单文件上传自定义请求：把选中的 File 提交给后端，成功后回调 onSuccess 并切到第一页刷新列表与目录树；
 // 失败时回调 onError，由拦截器统一提示错误
 async function handleUpload(options) {
   try {
@@ -340,6 +411,7 @@ async function handleUpload(options) {
     options.onSuccess?.('ok');
     pagination.current = 1;
     loadData();
+    loadDirectories();
   } catch (error) {
     options.onError?.(error);
   }
@@ -439,6 +511,8 @@ async function handleFolderChange(event) {
   if (successCount > 0) {
     pagination.current = 1;
     await loadData();
+    // 文件夹上传可能新增多级目录，同步刷新左侧目录树与累计文件计数
+    await loadDirectories();
   }
 }
 
@@ -474,6 +548,8 @@ function handleDelete(record) {
         await deleteFile(record.id);
         message.success('删除成功');
         loadData();
+        // 删除目录中最后一个文件后该目录会从树中消失，需同步刷新目录树与计数
+        loadDirectories();
       } catch {
         return Promise.reject(new Error('删除失败'));
       }
@@ -615,13 +691,74 @@ function closePreview() {
   preview.open = false;
 }
 
-// 页面首次挂载时加载第一页文件列表
-onMounted(loadData);
+// 页面首次挂载时并行加载第一页文件列表与左侧目录树
+onMounted(() => {
+  loadData();
+  loadDirectories();
+});
 // 页面卸载时释放可能仍存在的预览对象 URL，避免路由切换后内存泄漏
 onBeforeUnmount(releasePreviewUrl);
 </script>
 
 <style scoped>
+/* 页面两栏布局：左侧目录树固定宽度，右侧文件列表自适应占满剩余空间 */
+.file-page {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.directory-card {
+  width: 240px;
+  flex: 0 0 240px;
+}
+.directory-card :deep(.ant-card-body) {
+  padding: 12px;
+}
+/* 目录卡片标题栏：左侧标题、右侧刷新按钮 */
+.directory-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+.directory-card-title {
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+  font-size: 14px;
+  font-weight: 600;
+}
+/* 目录树滚动区域：目录较多时在卡片内独立滚动，避免撑长整个页面 */
+.directory-card :deep(.file-directory-tree) {
+  max-height: calc(100vh - 240px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+/* 右侧文件列表容器：min-width 为 0 防止表格宽列撑破弹性布局 */
+.file-main {
+  flex: 1;
+  min-width: 0;
+}
+/* 当前目录筛选标签：过长目录路径省略显示，悬浮可查看完整路径 */
+.directory-filter-tag {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+/* 移动端/窄屏：目录树改为上方横向铺满，避免挤压文件表格操作区 */
+@media (max-width: 768px) {
+  .file-page {
+    flex-direction: column;
+  }
+  .directory-card {
+    width: 100%;
+    flex-basis: auto;
+  }
+  .directory-card :deep(.file-directory-tree) {
+    max-height: 220px;
+  }
+}
 /* 隐藏文件夹选择输入框：由「上传文件夹」按钮点击触发 */
 .hidden-folder-input {
   display: none;

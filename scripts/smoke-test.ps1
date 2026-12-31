@@ -1114,8 +1114,31 @@ $folderFileId = $folderUpload.Json.data.id
 $folderKeyword = [System.Uri]::EscapeDataString("制度文件")
 $folderList = Invoke-Api -Method GET -Path "/api/system/files?pageIndex=1&pageSize=10&keyword=$folderKeyword" -Token $adminToken
 Assert-True ($folderList.Status -eq 200 -and $folderList.Json.data.total -eq 1 -and $folderList.Json.data.items[0].id -eq $folderFileId) "query file list by relative folder path"
+
+# 多级目录：再上传一份更深层级文件并验证目录树聚合与按目录（含子目录）筛选
+$folderNestedPath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-folder-nested-$suffix.txt"
+Set-Content -Path $folderNestedPath -Value "folder nested metadata $suffix" -Encoding UTF8
+$folderNestedUpload = Invoke-UploadFile -FilePath $folderNestedPath -Token $adminToken -Fields @{ relativePath = "制度文件/财务/报销" }
+Assert-True ($folderNestedUpload.Status -eq 200 -and $folderNestedUpload.Json.data.relativePath -eq "制度文件/财务/报销") "upload file into nested relative folder" ("status=$($folderNestedUpload.Status) content=$($folderNestedUpload.Content)")
+$folderNestedFileId = $folderNestedUpload.Json.data.id
+
+$directoryOverview = Invoke-Api -Method GET -Path "/api/system/files/directories" -Token $adminToken
+$topDepartment = @($directoryOverview.Json.data.directories | Where-Object { $_.path -eq "制度文件" }) | Select-Object -First 1
+$secondDepartment = @($topDepartment.children | Where-Object { $_.path -eq "制度文件/财务" }) | Select-Object -First 1
+$thirdDepartment = @($secondDepartment.children | Where-Object { $_.path -eq "制度文件/财务/报销" }) | Select-Object -First 1
+Assert-True ($directoryOverview.Status -eq 200 -and $directoryOverview.Json.data.totalFileCount -ge 2 -and $topDepartment.totalFileCount -ge 2 -and $secondDepartment.totalFileCount -ge 2 -and $thirdDepartment.directFileCount -eq 1) "file directory tree aggregates hierarchy" ("status=$($directoryOverview.Status) content=$($directoryOverview.Content)")
+
+$folderSubtreeKeyword = [System.Uri]::EscapeDataString("制度文件/财务")
+$folderSubtreeList = Invoke-Api -Method GET -Path "/api/system/files?pageIndex=1&pageSize=10&directoryPath=$folderSubtreeKeyword" -Token $adminToken
+Assert-True ($folderSubtreeList.Status -eq 200 -and $folderSubtreeList.Json.data.total -eq 2) "filter files by directory includes subdirectories" ("status=$($folderSubtreeList.Status) content=$($folderSubtreeList.Content)")
+
+$folderDeepKeyword = [System.Uri]::EscapeDataString("制度文件/财务/报销")
+$folderDeepList = Invoke-Api -Method GET -Path "/api/system/files?pageIndex=1&pageSize=10&directoryPath=$folderDeepKeyword" -Token $adminToken
+Assert-True ($folderDeepList.Status -eq 200 -and $folderDeepList.Json.data.total -eq 1 -and $folderDeepList.Json.data.items[0].id -eq $folderNestedFileId) "filter files by nested directory" ("status=$($folderDeepList.Status) content=$($folderDeepList.Content)")
+
 [void](Invoke-Api -Method DELETE -Path "/api/system/files/$folderFileId" -Token $adminToken)
-Remove-Item $folderFilePath -Force -ErrorAction SilentlyContinue
+[void](Invoke-Api -Method DELETE -Path "/api/system/files/$folderNestedFileId" -Token $adminToken)
+Remove-Item $folderFilePath, $folderNestedPath -Force -ErrorAction SilentlyContinue
 
 # 结构化在线预览：docx 解析标题/加粗/表格并转义文本
 $docxPreviewPath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-preview-$suffix.docx"
