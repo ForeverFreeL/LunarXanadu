@@ -14,6 +14,7 @@
  */
 import axios from 'axios';
 import { message } from 'ant-design-vue';
+import { getMenuSoftDelete } from '../utils/menuDeleteMode';
 
 // 后端接口基础路径：优先使用构建时注入的 VITE_API_BASE_URL，未配置时走同源 /api 代理。
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -120,6 +121,13 @@ http.interceptors.request.use((config) => {
   const hasExplicitTenant = config.headers?.['X-Tenant-Id'] || config.headers?.['x-tenant-id'];
   if (token && tenantId && !hasExplicitTenant) {
     config.headers['X-Tenant-Id'] = tenantId;
+  }
+  // 删除请求按当前路由菜单“软删除”开关携带请求头：开启=true 走逻辑删除，关闭=false 走物理删除。
+  if ((config.method || '').toLowerCase() === 'delete') {
+    const hasExplicitDeleteMode = config.headers?.['X-Menu-Soft-Delete'] || config.headers?.['x-menu-soft-delete'];
+    if (!hasExplicitDeleteMode) {
+      config.headers['X-Menu-Soft-Delete'] = getMenuSoftDelete() ? 'true' : 'false';
+    }
   }
   return config;
 });

@@ -448,6 +448,10 @@ public class CodeGenService
             + Path.DirectorySeparatorChar;
         Directory.CreateDirectory(root);
         var count = 0;
+        var backupCount = 0;
+        // 同一批生成使用统一备份时间目录，已有文件且内容变化时先备份再覆盖，避免人工修改被静默覆盖。
+        var backupStamp = DateTime.Now.ToString("yyyyMMddHHmmssfff");
+        var backupRoot = Path.GetFullPath(Path.Combine(root, ".codegen-backup", backupStamp));
         foreach (var file in files)
         {
             var relative = file.Path
@@ -467,11 +471,34 @@ public class CodeGenService
                 Directory.CreateDirectory(directory);
             }
 
+            // 已存在同名文件且内容不同时，先写入 .codegen-backup/时间戳/相对路径 备份文件，再执行覆盖写入。
+            if (File.Exists(fullPath))
+            {
+                var existing = await File.ReadAllTextAsync(fullPath);
+                if (!string.Equals(existing, file.Content, StringComparison.Ordinal))
+                {
+                    var backupPath = Path.GetFullPath(Path.Combine(backupRoot, relative));
+                    if (!backupPath.StartsWith(backupRoot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException($"代码生成备份路径越界：{file.Path}");
+                    }
+
+                    var backupDirectory = Path.GetDirectoryName(backupPath);
+                    if (!string.IsNullOrEmpty(backupDirectory))
+                    {
+                        Directory.CreateDirectory(backupDirectory);
+                    }
+
+                    await File.WriteAllTextAsync(backupPath, existing, new UTF8Encoding(false));
+                    backupCount++;
+                }
+            }
+
             await File.WriteAllTextAsync(fullPath, file.Content, new UTF8Encoding(false));
             count++;
         }
 
-        _logger.LogInformation("代码生成文件已写入 OutputPath={OutputPath} FileCount={FileCount}", root, count);
+        _logger.LogInformation("代码生成文件已写入 OutputPath={OutputPath} FileCount={FileCount} BackupCount={BackupCount}", root, count, backupCount);
         return root;
     }
 
@@ -896,16 +923,26 @@ export const remove = (id) => http.delete(`${base}/${id}`);
       <div class="toolbar">
         <a-input v-model:value="keyword" placeholder="关键字" allow-clear style="width: 220px" @press-enter="handleSearch" />
         <a-button type="primary" @click="handleSearch">查询</a-button>
-        <a-button type="primary" @click="openCreate">新增{{EscapeVue(menuName)}}</a-button>
       </div>
-      <a-table row-key="{{ToCamel(columns.First(x => x.IsPrimaryKey).PropertyName)}}" :columns="columns" :data-source="rows" :loading="loading" :pagination="pagination" @change="handleTableChange">
+      <app-data-table
+        row-key="{{ToCamel(columns.First(x => x.IsPrimaryKey).PropertyName)}}"
+        :columns="columns"
+        :data-source="rows"
+        :loading="loading"
+        :pagination="pagination"
+        @refresh="loadData"
+        @change="handleTableChange"
+      >
+        <template #toolbar-buttons>
+          <a-button type="primary" @click="openCreate">新增{{EscapeVue(menuName)}}</a-button>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'actions'">
             <a-button type="link" size="small" @click="openEdit(record)">编辑</a-button>
             <a-button type="link" size="small" danger @click="handleDelete(record)">删除</a-button>
           </template>
         </template>
-      </a-table>
+      </app-data-table>
     </a-card>
     <a-modal v-model:open="modal.open" :title="modal.title" :confirm-loading="modal.saving" destroy-on-close @ok="handleSave">
       <a-form layout="vertical">
@@ -918,6 +955,7 @@ export const remove = (id) => http.delete(`${base}/${id}`);
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
+import AppDataTable from '../../../components/AppDataTable.vue';
 import { getPage, create, update, remove } from '../../../api/{{apiFileName}}';
 
 const loading = ref(false);

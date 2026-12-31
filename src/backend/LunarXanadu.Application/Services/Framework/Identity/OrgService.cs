@@ -274,6 +274,11 @@ public class OrgService
             throw new BusinessException("机构下存在用户，不能删除");
         }
 
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysOrg>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         org.IsDeleted = true;
         org.UpdateBy = currentAccount;
         org.UpdateTime = DateTime.Now;

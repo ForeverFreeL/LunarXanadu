@@ -261,6 +261,18 @@ public class RoleService
             throw new BusinessException("角色已分配给用户，不能删除");
         }
 
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.ExecuteInTransactionAsync(async () =>
+            {
+                await _db.Deleteable<SysRole>().Where(x => x.Id == id).ExecuteCommandAsync();
+                await _db.Deleteable<SysRoleMenu>().Where(x => x.RoleId == id).ExecuteCommandAsync();
+                await _db.Deleteable<SysRoleDataScopeOrg>().Where(x => x.RoleId == id).ExecuteCommandAsync();
+            });
+            await _permissionService.InvalidateAllAsync();
+            return;
+        }
+
         role.IsDeleted = true;
         role.UpdateBy = currentAccount;
         role.UpdateTime = DateTime.Now;

@@ -221,6 +221,11 @@ public class FormService
         // 存在提交数据时禁止删除表单定义，避免历史数据失去 Schema 解释依据，引导业务改为停用。
         if (await _db.Queryable<SysFormData>().AnyAsync(x => x.FormId == id && !x.IsDeleted))
             throw new BusinessException("该表单已有提交数据，不能删除，可改为停用");
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysFormDef>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysFormDef>()
             .SetColumns(x => new SysFormDef { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
             .Where(x => x.Id == id && !x.IsDeleted)
@@ -332,6 +337,11 @@ public class FormService
             .Where(x => x.Id == id && !x.IsDeleted)
             .FirstAsync() ?? throw new BusinessException("表单数据不存在", 404);
         await EnsureDataAccessAsync(entity);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysFormData>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysFormData>()
             .SetColumns(x => new SysFormData { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
             .Where(x => x.Id == id && !x.IsDeleted)

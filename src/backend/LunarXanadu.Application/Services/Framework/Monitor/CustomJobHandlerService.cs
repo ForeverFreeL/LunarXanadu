@@ -235,6 +235,14 @@ public class CustomJobHandlerService
     public async Task DeleteAsync(long id)
     {
         _ = await FindAsync(id);
+        if (DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Updateable<SysJobHandler>()
+                .SetColumns(x => new SysJobHandler { IsDeleted = true })
+                .Where(x => x.Id == id && !x.IsDeleted)
+                .ExecuteCommandAsync();
+            return;
+        }
         await _db.Deleteable<SysJobHandler>().Where(x => x.Id == id).ExecuteCommandAsync();
     }
 

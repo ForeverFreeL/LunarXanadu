@@ -145,6 +145,11 @@ public class MessageService
     public async Task DeleteMyMessageAsync(long id, long userId)
     {
         _ = await FindOwnMessageAsync(id, userId);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysMessage>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysMessage>()
             .SetColumns(x => new SysMessage
             {

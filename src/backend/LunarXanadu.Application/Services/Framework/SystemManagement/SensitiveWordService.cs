@@ -121,6 +121,11 @@ public class SensitiveWordService
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysSensitiveWord>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysSensitiveWord>()
             .SetColumns(x => new SysSensitiveWord
             {

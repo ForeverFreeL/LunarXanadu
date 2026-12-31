@@ -97,3 +97,8 @@ export const getLdapConfig = () => http.get('/auth/ldap/config');
  * @param {object} data LDAP 登录表单
  */
 export const ldapLogin = (data) => http.post('/auth/ldap/login', data);
+// 两步验证（TOTP）：查询启用状态、生成绑定密钥、输入动态码启用、输入动态码关闭
+export const getTotpStatus = () => http.get('/auth/totp/status');
+export const setupTotp = () => http.post('/auth/totp/setup');
+export const enableTotp = (data) => http.post('/auth/totp/enable', data);
+export const disableTotp = (data) => http.post('/auth/totp/disable', data);

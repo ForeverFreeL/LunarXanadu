@@ -27,11 +27,11 @@
           />
           <a-button type="primary" @click="handleSearch">
             <template #icon><SearchOutlined /></template>
-            查询
+            {{ t('common.search') }}
           </a-button>
           <a-button @click="handleReset">
             <template #icon><ReloadOutlined /></template>
-            重置
+            {{ t('common.reset') }}
           </a-button>
         </div>
       </div>
@@ -71,7 +71,7 @@
               <!-- 跨租户的全局超级管理员角色仅允许查看，不提供编辑、分配菜单、接口权限与删除操作 -->
               <a-tag v-if="isCrossTenantGlobalRole(record)" color="blue">全局超级管理员角色</a-tag>
               <template v-else>
-                <a-button v-if="can('system:role:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
+                <a-button v-if="can('system:role:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
                 <a-button v-if="can('system:role:assign-menu')" type="link" size="small" @click="openAssign(record)">分配菜单</a-button>
                 <a-button v-if="can('system:role:update')" type="link" size="small" data-testid="role-api-scope" @click="openApiScopes(record)">接口权限</a-button>
                 <a-button
@@ -82,7 +82,7 @@
                   :disabled="record.code === 'super_admin'"
                   @click="handleDelete(record)"
                 >
-                  删除
+                  {{ t('common.delete') }}
                 </a-button>
               </template>
             </div>
@@ -276,6 +276,10 @@ import { TENANT_ID_KEY } from '../../../api/http';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
@@ -346,10 +350,10 @@ const columns = [
   { title: '所属机构', dataIndex: 'orgName', key: 'orgName', width: 150 },
   { title: '排序', dataIndex: 'sort', key: 'sort', width: 80 },
   { title: '数据范围', dataIndex: 'dataScope', key: 'dataScope', width: 140 },
-  { title: '状态', dataIndex: 'status', key: 'status', width: 90 },
+  { title: t('common.status'), dataIndex: 'status', key: 'status', width: 90 },
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 260, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 260, fixed: 'right' },
 ];
 
 // 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID、isSuperAdminRole 标记超级管理员角色

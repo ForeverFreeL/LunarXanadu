@@ -123,6 +123,11 @@ public class PrintTemplateService
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysPrintTemplate>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysPrintTemplate>()
             .SetColumns(x => new SysPrintTemplate { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
             .Where(x => x.Id == id && !x.IsDeleted)

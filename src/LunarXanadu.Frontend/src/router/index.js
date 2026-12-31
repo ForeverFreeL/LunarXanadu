@@ -10,6 +10,7 @@
  */
 import { createRouter, createWebHistory } from 'vue-router';
 import { useUserStore } from '../stores/user';
+import { setMenuSoftDelete } from '../utils/menuDeleteMode';
 
 // 预扫描 views 目录下全部页面组件，构建“组件路径 -> 懒加载函数”映射，供动态路由按后端菜单的 component 字段解析组件。
 const viewModules = import.meta.glob('../views/**/*.vue');
@@ -186,6 +187,11 @@ router.beforeEach(async (to) => {
   }
 
   return true;
+});
+
+// 路由完成后把当前菜单的软删除开关同步给请求层，后续 DELETE 请求据此携带 X-Menu-Soft-Delete 请求头。
+router.afterEach((to) => {
+  setMenuSoftDelete(!!to.meta?.softDelete);
 });
 
 // 默认导出路由实例，供 main.js 注册到应用。

@@ -123,6 +123,65 @@
       <a-alert v-if="packageMessage" type="success" show-icon :message="packageMessage" style="margin-top: 12px" data-testid="plugin-package-result" />
     </a-card>
 
+    <!-- 已加载外部插件包：列出当前进程加载的插件，支持调用动作与卸载 -->
+    <a-card class="page-card" :bordered="false" title="已加载外部插件包">
+      <app-data-table
+        row-key="code"
+        size="small"
+        :loading="loadedLoading"
+        :columns="loadedColumns"
+        :data-source="loadedPlugins"
+        :pagination="false"
+        data-testid="plugin-loaded-table"
+      >
+        <template #toolbar-buttons>
+          <a-button size="small" :loading="loadedLoading" @click="loadLoadedPlugins">刷新已加载插件</a-button>
+        </template>
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'actions'">
+            <a-button type="link" size="small" @click="openInvoke(record)">调用动作</a-button>
+            <a-button
+              v-if="can('system:plugin:update')"
+              type="link"
+              size="small"
+              danger
+              :data-testid="`loaded-plugin-uninstall-${record.code}`"
+              @click="handleUninstallPackage(record)"
+            >
+              卸载
+            </a-button>
+          </template>
+        </template>
+      </app-data-table>
+    </a-card>
+
+    <!-- 插件动作调用弹窗：选择动作名并填写结构化参数键值对，调用成功后显示返回消息 -->
+    <a-modal
+      v-model:open="invokeModal.open"
+      :title="`调用插件动作：${invokeModal.code}`"
+      :confirm-loading="invokeModal.loading"
+      width="680px"
+      destroy-on-close
+      @ok="handleInvoke"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="动作名称" required>
+          <a-input v-model:value="invokeModal.action" :maxlength="64" placeholder="例如 echo" data-testid="plugin-invoke-action" />
+        </a-form-item>
+        <a-form-item label="调用参数">
+          <key-value-editor
+            v-model="invokeModal.payloadMap"
+            :typed="true"
+            key-placeholder="参数名"
+            value-placeholder="参数值"
+            add-label="添加参数"
+            data-testid="plugin-invoke-payload"
+          />
+        </a-form-item>
+      </a-form>
+      <a-alert v-if="invokeModal.result" type="success" show-icon :message="invokeModal.result" style="margin-top: 12px" data-testid="plugin-invoke-result" />
+    </a-modal>
+
     <!-- 版本历史弹窗：展示指定插件的全部版本、更新说明、当前版本标记与创建信息 -->
     <a-modal
       v-model:open="versions.open"
@@ -158,13 +217,17 @@ import { onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
+  getLoadedPlugins,
   getPluginMarket,
   getPluginVersions,
   installPlugin,
   installPluginPackage,
+  invokePluginPackage,
   uninstallPlugin,
+  uninstallPluginPackage,
   upgradePlugin,
 } from '../../../api/ecosystem';
+import KeyValueEditor from '../../../components/KeyValueEditor.vue';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
@@ -238,11 +301,79 @@ async function installPackage() {
     packageMessage.value = `插件 ${data.code} v${data.version} 已安装并加载（入口：${data.entryType}）`;
     message.success('安装成功');
     loadData();
+    loadLoadedPlugins();
   } catch {
     packageMessage.value = '';
   } finally {
     packageInstalling.value = false;
   }
+}
+
+// 已加载外部插件包列表与动作调用状态：loadedPlugins 展示当前进程加载的插件，invokeModal 维护调用弹窗
+const loadedPlugins = ref([]);
+const loadedLoading = ref(false);
+const loadedColumns = [
+  { title: '插件编码', dataIndex: 'code', key: 'code', width: 160 },
+  { title: '版本', dataIndex: 'version', key: 'version', width: 100 },
+  { title: '入口类型', dataIndex: 'entryType', key: 'entryType', ellipsis: true },
+  { title: '操作', key: 'actions', width: 180, fixed: 'right' },
+];
+const invokeModal = reactive({ open: false, loading: false, code: '', action: 'echo', payloadMap: {}, result: '' });
+
+// 加载当前进程已加载的外部插件包列表
+async function loadLoadedPlugins() {
+  loadedLoading.value = true;
+  try {
+    loadedPlugins.value = (await getLoadedPlugins()) || [];
+  } catch {
+    loadedPlugins.value = [];
+  } finally {
+    loadedLoading.value = false;
+  }
+}
+
+// 打开动作调用弹窗：重置动作名、参数键值对与上次结果
+function openInvoke(record) {
+  invokeModal.code = record.code;
+  invokeModal.action = 'echo';
+  invokeModal.payloadMap = {};
+  invokeModal.result = '';
+  invokeModal.open = true;
+}
+
+// 调用插件动作：把结构化参数序列化为字符串传给后端插件实例，成功后展示返回消息
+async function handleInvoke() {
+  if (!invokeModal.action.trim()) {
+    message.warning('请填写动作名称');
+    return;
+  }
+  invokeModal.loading = true;
+  try {
+    const payload = JSON.stringify(invokeModal.payloadMap || {});
+    const data = await invokePluginPackage(invokeModal.code, { action: invokeModal.action.trim(), payload });
+    invokeModal.result = data?.message || '调用成功';
+    message.success('调用成功');
+  } catch {
+    // 错误提示由响应拦截器统一处理
+  } finally {
+    invokeModal.loading = false;
+  }
+}
+
+// 卸载已加载外部插件包：二次确认后调用后端卸载并刷新已加载列表与市场列表
+function handleUninstallPackage(record) {
+  Modal.confirm({
+    title: `确认卸载外部插件包「${record.code}」？`,
+    okText: '卸载',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      await uninstallPluginPackage(record.code);
+      message.success('卸载成功');
+      loadLoadedPlugins();
+      loadData();
+    },
+  });
 }
 
 const versionColumns = [
@@ -337,8 +468,11 @@ async function openVersions(record) {
   }
 }
 
-// 页面挂载后加载第一页插件市场数据
-onMounted(loadData);
+// 页面挂载后加载第一页插件市场数据与已加载外部插件包列表
+onMounted(() => {
+  loadData();
+  loadLoadedPlugins();
+});
 </script>
 
 <style scoped>

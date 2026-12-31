@@ -237,6 +237,10 @@
                   <KeyOutlined />
                   {{ t('layout.changePassword') }}
                 </a-menu-item>
+                <a-menu-item key="twoFactor" data-testid="two-factor-entry">
+                  <SafetyOutlined />
+                  {{ t('layout.twoFactor', '两步验证') }}
+                </a-menu-item>
                 <a-menu-item key="about">
                   <InfoCircleOutlined />
                   {{ t('layout.about') }}
@@ -371,6 +375,51 @@
     <div class="password-tip">{{ t('layout.passwordTip') }}</div>
   </a-modal>
 
+  <!-- 两步验证弹窗：展示启用状态、认证器密钥/绑定地址与动态码输入，支持启用或关闭 TOTP -->
+  <a-modal
+    v-model:open="totpModal.open"
+    :title="t('layout.twoFactor', '两步验证')"
+    :confirm-loading="totpModal.saving"
+    :width="560"
+    destroy-on-close
+    data-testid="totp-modal"
+    @ok="handleTotpOk"
+  >
+    <a-alert
+      :type="totpModal.enabled ? 'success' : 'info'"
+      show-icon
+      :message="totpModal.enabled ? t('layout.twoFactorEnabled', '已启用两步验证') : t('layout.twoFactorDisabled', '未启用两步验证')"
+      style="margin-bottom: 12px"
+    />
+    <div class="password-tip" style="margin-bottom: 12px">{{ t('layout.twoFactorTip') }}</div>
+    <div v-if="!totpModal.enabled" style="margin-bottom: 12px">
+      <a-button data-testid="totp-setup-btn" :loading="totpModal.setupLoading" @click="handleTotpSetup">
+        {{ t('layout.twoFactorSetup', '生成绑定密钥') }}
+      </a-button>
+    </div>
+    <template v-if="totpModal.secret">
+      <a-descriptions bordered :column="1" size="small" style="margin-bottom: 12px">
+        <a-descriptions-item :label="t('layout.twoFactorSecretLabel', '手动录入密钥')">
+          <code data-testid="totp-secret">{{ totpModal.secret }}</code>
+        </a-descriptions-item>
+        <a-descriptions-item :label="t('layout.twoFactorUriLabel', '认证器绑定地址')">
+          <code data-testid="totp-uri" style="word-break: break-all">{{ totpModal.otpauthUri }}</code>
+        </a-descriptions-item>
+      </a-descriptions>
+    </template>
+    <a-form layout="vertical">
+      <a-form-item :label="t('layout.twoFactorCode', '6 位动态验证码')" required>
+        <a-input
+          v-model:value="totpModal.code"
+          :maxlength="8"
+          placeholder="000000"
+          autocomplete="one-time-code"
+          data-testid="totp-code"
+        />
+      </a-form-item>
+    </a-form>
+  </a-modal>
+
   <!-- 消息中心抽屉：展示最近 10 条站内消息，支持单条标记已读、全部已读，按菜单权限决定是否显示“查看全部消息”入口 -->
   <a-drawer
     v-model:open="messageDrawer.open"
@@ -441,6 +490,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   RightOutlined,
+  SafetyOutlined,
   SearchOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue';
@@ -450,7 +500,7 @@ import { useNotificationStore } from '../stores/notification';
 import { useThemeStore, themePresets, sidebarPresets, sidebarTextPresets } from '../stores/theme';
 import { useLocaleStore } from '../stores/locale';
 import { useBrandingStore } from '../stores/branding';
-import { changePassword, heartbeat } from '../api/auth';
+import { changePassword, disableTotp, enableTotp, getTotpStatus, heartbeat, setupTotp } from '../api/auth';
 import { TENANT_ID_KEY } from '../api/http';
 import { getTenants } from '../api/operations';
 import { getRuntimeFormButtons } from '../api/system';
@@ -1005,6 +1055,10 @@ function onUserMenuClick({ key }) {
     openChangePassword();
     return;
   }
+  if (key === 'twoFactor') {
+    openTotpModal();
+    return;
+  }
   if (key === 'about') {
     router.push('/about');
     return;
@@ -1022,6 +1076,73 @@ function onUserMenuClick({ key }) {
         window.location.href = '/login';
       },
     });
+  }
+}
+
+// 两步验证弹窗状态：enabled 是否已启用、secret/otpauthUri 当前绑定信息、code 用户输入动态码
+const totpModal = reactive({ open: false, enabled: false, saving: false, setupLoading: false, secret: '', otpauthUri: '', code: '' });
+
+/**
+ * 打开两步验证弹窗并加载当前启用状态；已启用时不允许重新生成密钥，需先输入动态码关闭。
+ */
+async function openTotpModal() {
+  totpModal.open = true;
+  totpModal.secret = '';
+  totpModal.otpauthUri = '';
+  totpModal.code = '';
+  try {
+    const status = await getTotpStatus();
+    totpModal.enabled = !!status?.enabled;
+  } catch {
+    totpModal.enabled = false;
+  }
+}
+
+/**
+ * 生成两步验证绑定密钥：后端返回 Base32 密钥与 otpauth 地址，用户将其录入认证器后再输入动态码启用。
+ */
+async function handleTotpSetup() {
+  totpModal.setupLoading = true;
+  try {
+    const data = await setupTotp();
+    totpModal.secret = data?.secret || '';
+    totpModal.otpauthUri = data?.otpauthUri || '';
+    message.success(t('layout.twoFactorSetup', '生成绑定密钥'));
+  } catch {
+    // 错误提示由响应拦截器统一处理
+  } finally {
+    totpModal.setupLoading = false;
+  }
+}
+
+/**
+ * 确认两步验证操作：未启用时校验动态码并启用，已启用时校验动态码并关闭；成功后刷新状态。
+ */
+async function handleTotpOk() {
+  const code = totpModal.code.trim();
+  if (!/^\d{6}$/.test(code)) {
+    message.warning(t('layout.twoFactorCodeRequired', '请输入 6 位动态验证码'));
+    return;
+  }
+  totpModal.saving = true;
+  try {
+    if (totpModal.enabled) {
+      await disableTotp({ code });
+      message.success(t('layout.twoFactorDisabled', '未启用两步验证'));
+      totpModal.enabled = false;
+    } else {
+      await enableTotp({ code });
+      message.success(t('layout.twoFactorEnabled', '已启用两步验证'));
+      totpModal.enabled = true;
+    }
+    totpModal.code = '';
+    totpModal.secret = '';
+    totpModal.otpauthUri = '';
+    totpModal.open = false;
+  } catch {
+    // 错误提示由响应拦截器统一处理
+  } finally {
+    totpModal.saving = false;
   }
 }
 

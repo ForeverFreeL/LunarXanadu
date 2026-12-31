@@ -28,11 +28,11 @@
           />
           <a-button type="primary" @click="handleSearch">
             <template #icon><SearchOutlined /></template>
-            查询
+            {{ t('common.search') }}
           </a-button>
           <a-button @click="handleReset">
             <template #icon><ReloadOutlined /></template>
-            重置
+            {{ t('common.reset') }}
           </a-button>
         </div>
       </div>
@@ -68,8 +68,8 @@
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
-              <a-button v-if="can('approval:flow:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
-              <a-button v-if="can('approval:flow:delete')" type="link" size="small" danger @click="handleDelete(record)">删除</a-button>
+              <a-button v-if="can('approval:flow:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
+              <a-button v-if="can('approval:flow:delete')" type="link" size="small" danger @click="handleDelete(record)">{{ t('common.delete') }}</a-button>
             </div>
           </template>
         </template>
@@ -189,7 +189,7 @@
                   <div v-for="(item, index) in variables" :key="index" class="variable-card" :data-testid="`flow-variable-row-${index}`">
                     <div class="variable-card-head">
                       <span>变量 {{ index + 1 }}</span>
-                      <a-button type="link" size="small" danger :data-testid="`flow-remove-variable-${index}`" @click="removeVariable(index)">删除</a-button>
+                      <a-button type="link" size="small" danger :data-testid="`flow-remove-variable-${index}`" @click="removeVariable(index)">{{ t('common.delete') }}</a-button>
                     </div>
                     <a-row :gutter="8">
                       <a-col :span="12">
@@ -541,7 +541,7 @@
                     :data-testid="`flow-condition-value-${ruleIndex}`"
                   />
                   <a-button type="link" size="small" danger :data-testid="`flow-remove-condition-${ruleIndex}`" @click="removeConditionRule(ruleIndex)">
-                    删除
+                    {{ t('common.delete') }}
                   </a-button>
                 </div>
                 <a-button type="dashed" block size="small" data-testid="flow-add-condition-rule" @click="addConditionRule">
@@ -556,7 +556,7 @@
           <div class="designer-footer">
             <span class="footer-tip">节点与连线改动会自动保留在当前弹窗，保存后生效；历史线性流程打开后按顺序转为流程图展示。</span>
             <a-space>
-              <a-button @click="modal.open = false">取消</a-button>
+              <a-button @click="modal.open = false">{{ t('common.cancel') }}</a-button>
               <a-button type="primary" :loading="modal.saving" data-testid="flow-save" @click="handleSave">保存流程</a-button>
             </a-space>
           </div>
@@ -587,6 +587,10 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 用户 store：用于校验新增/编辑/删除流程按钮的权限码。
 const userStore = useUserStore();
 // 权限判断辅助函数：传入权限码返回当前用户是否具备该操作权限。
@@ -618,9 +622,9 @@ const columns = [
   { title: '流程编码', dataIndex: 'code', key: 'code', width: 140 },
   { title: '说明', dataIndex: 'description', key: 'description', ellipsis: true },
   { title: '节点', key: 'nodes', width: 300 },
-  { title: '状态', key: 'status', width: 85 },
+  { title: t('common.status'), key: 'status', width: 85 },
   { title: '创建时间', key: 'createTime', width: 160 },
-  { title: '操作', key: 'actions', width: 130, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 130, fixed: 'right' },
 ];
 
 // 选项常量：变量类型、审批模式、审批人类型、驳回规则、提醒渠道、抄送类型、回调方法、并行/结束策略。

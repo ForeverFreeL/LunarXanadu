@@ -146,6 +146,11 @@ public class ApiKeyService
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysApiKey>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysApiKey>()
             .SetColumns(x => new SysApiKey { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
             .Where(x => x.Id == id && !x.IsDeleted)

@@ -303,6 +303,14 @@ public class AuthController : ControllerBase
     /// 返回密钥与 otpauth 协议 URI 供认证器扫码或手动录入，后续需调用启用接口完成验证。
     /// </summary>
     /// <returns>TOTP 绑定信息，包含 Base32 密钥和 otpauth URI。</returns>
+    /// <summary>
+    /// 查询当前登录用户的两步验证启用状态，供前端个人菜单展示“启用”或“关闭”操作入口。
+    /// </summary>
+    /// <returns>包含 enabled 布尔值的状态对象。</returns>
+    [HttpGet("totp/status")]
+    public async Task<ApiResult<TotpStatusDto>> TotpStatus()
+        => ApiResult<TotpStatusDto>.Ok(await _totpService.GetStatusAsync(_currentUser.RequireUserId()));
+
     [HttpPost("totp/setup")]
     public async Task<ApiResult<TotpSetupDto>> TotpSetup()
         => ApiResult<TotpSetupDto>.Ok(await _totpService.SetupAsync(_currentUser.RequireUserId(), _currentUser.Account));

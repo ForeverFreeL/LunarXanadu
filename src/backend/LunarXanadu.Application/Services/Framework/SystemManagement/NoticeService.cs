@@ -145,6 +145,11 @@ public class NoticeService
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysNotice>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysNotice>()
             .SetColumns(x => new SysNotice
             {

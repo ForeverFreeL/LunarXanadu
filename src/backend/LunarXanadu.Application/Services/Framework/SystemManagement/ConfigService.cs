@@ -132,6 +132,11 @@ public class ConfigService
             throw new BusinessException("内置配置不能删除");
         }
 
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysConfig>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         config.IsDeleted = true;
         config.UpdateBy = currentAccount;
         config.UpdateTime = DateTime.Now;

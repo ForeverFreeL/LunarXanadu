@@ -56,6 +56,17 @@
             <template #prefix><LockOutlined /></template>
           </a-input-password>
         </a-form-item>
+        <!-- 两步验证动态码：账号启用 TOTP 后登录时必填 6 位动态验证码，未启用时留空即可 -->
+        <a-form-item :label="t('login.totp', '动态验证码')" name="totpCode">
+          <a-input
+            v-model:value="form.totpCode"
+            size="large"
+            :placeholder="t('login.totpPlaceholder', '启用两步验证时请输入 6 位动态码')"
+            :maxlength="8"
+            autocomplete="one-time-code"
+            data-testid="login-totp"
+          />
+        </a-form-item>
         <!-- 记住密码选项：勾选后登录成功时以设备密钥加密保存账号密码，下次打开自动回填；公共设备建议不勾选 -->
         <div class="login-remember-row">
           <a-checkbox
@@ -166,6 +177,8 @@ const form = reactive({
   account: 'admin',
   password: '',
   captchaCode: '',
+  // 两步验证动态码：启用 TOTP 后由认证器生成 6 位数字，未启用时为空
+  totpCode: '',
 });
 // “记住密码”勾选状态：默认不勾选，读取到本地加密凭据后自动置为 true 并回填账号密码。
 const rememberMe = ref(false);
@@ -266,6 +279,8 @@ async function onSubmit() {
       password: form.password,
       captchaId: captcha.enabled ? captcha.id : undefined,
       captchaCode: captcha.enabled ? form.captchaCode.trim() : undefined,
+      // 启用两步验证的账号必须提供 6 位动态码；未启用的账号留空即可通过后端校验
+      totpCode: form.totpCode.trim() || undefined,
     };
     // 账号密码直接提交，后端按账号+密码自动匹配账号所属租户并在登录结果中返回 tenantId。
     const data = await userStore.login(payload);
@@ -281,8 +296,9 @@ async function onSubmit() {
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
     router.replace(redirect.startsWith('/') ? redirect : '/');
   } catch {
-    // 登录失败后清空并刷新验证码，错误提示已由 http 拦截器统一展示。
+    // 登录失败后清空验证码与动态码并刷新图形验证码，错误提示已由 http 拦截器统一展示。
     form.captchaCode = '';
+    form.totpCode = '';
     await loadCaptcha();
   } finally {
     loading.value = false;

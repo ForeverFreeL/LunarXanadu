@@ -349,6 +349,18 @@ public class MenuService
 
         await _db.ExecuteInTransactionAsync(async () =>
         {
+            if (!DeleteModeContext.UseSoftDelete)
+            {
+                await _db.Deleteable<SysMenu>().Where(x => x.Id == id).ExecuteCommandAsync();
+                await _db.Deleteable<SysMenuDataBinding>().Where(x => x.MenuId == id).ExecuteCommandAsync();
+                await _db.Deleteable<SysRoleMenu>().Where(x => x.MenuId == id).ExecuteCommandAsync();
+                foreach (var button in buttons)
+                {
+                    await _db.Deleteable<SysMenu>().Where(x => x.Id == button.Id).ExecuteCommandAsync();
+                    await _db.Deleteable<SysRoleMenu>().Where(x => x.MenuId == button.Id).ExecuteCommandAsync();
+                }
+                return;
+            }
             await _db.Updateable(menu).ExecuteCommandAsync();
             // 删除菜单时同时清理其主表/表体数据绑定，避免残留无效绑定记录。
             await _db.Deleteable<SysMenuDataBinding>().Where(x => x.MenuId == id).ExecuteCommandAsync();

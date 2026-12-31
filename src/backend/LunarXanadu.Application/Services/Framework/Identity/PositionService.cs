@@ -147,6 +147,11 @@ public class PositionService
             throw new BusinessException("职位已分配给用户，不能删除");
         }
 
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysPosition>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         position.IsDeleted = true;
         position.UpdateBy = currentAccount;
         position.UpdateTime = DateTime.Now;

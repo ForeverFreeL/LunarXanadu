@@ -26,9 +26,33 @@
             </template>
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
+              <template v-else-if="column.key === 'independentDatabase'">
+                <a-tag v-if="record.independentDatabase" color="green">独立库</a-tag>
+                <a-tag v-else color="default">共享库</a-tag>
+                <div v-if="record.databasePath" class="tip">{{ record.databasePath }}</div>
+              </template>
               <template v-else-if="column.key === 'expireTime'">{{ formatTime(record.expireTime) }}</template>
               <template v-else-if="column.key === 'actions'">
                 <a-button type="link" size="small" @click="openTenant(record)">编辑</a-button>
+                <a-button
+                  v-if="!record.independentDatabase"
+                  type="link"
+                  size="small"
+                  data-testid="tenant-db-init"
+                  @click="handleInitTenantDatabase(record)"
+                >
+                  初始化独立库
+                </a-button>
+                <a-button
+                  v-else
+                  type="link"
+                  size="small"
+                  danger
+                  data-testid="tenant-db-disable"
+                  @click="handleDisableTenantDatabase(record)"
+                >
+                  关闭独立库
+                </a-button>
                 <a-button type="link" size="small" danger @click="removeTenant(record)">删除</a-button>
               </template>
             </template>
@@ -263,8 +287,8 @@ import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
   createIntegration, createTenant, createTenantPackage, deleteIntegration, deleteTenant,
-  deleteTenantPackage, getIntegrations, getPlugins, getTenantPackages, getTenants,
-  togglePlugin, updateIntegration, updateTenant, updateTenantPackage,
+  deleteTenantPackage, disableTenantDatabase, getIntegrations, getPlugins, getTenantPackages, getTenants,
+  initTenantDatabase, togglePlugin, updateIntegration, updateTenant, updateTenantPackage,
 } from '../../../api/operations';
 import { getMenuTree } from '../../../api/system';
 import { formatTime } from '../../../utils/format';
@@ -306,9 +330,10 @@ const tenantColumns = [
   { title: '编码', dataIndex: 'code', key: 'code', width: 130 },
   { title: '套餐', dataIndex: 'packageName', key: 'packageName', width: 130 },
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
+  { title: '独立数据库', key: 'independentDatabase', width: 180, ellipsis: true },
   { title: '到期时间', dataIndex: 'expireTime', key: 'expireTime', width: 165 },
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
-  { title: '操作', key: 'actions', width: 130 },
+  { title: '操作', key: 'actions', width: 250, fixed: 'right' },
 ];
 // 租户套餐列表数据，同时作为租户弹窗中套餐下拉的选项来源
 const packages = ref([]);
@@ -417,6 +442,47 @@ async function saveTenant() {
 // 删除租户：确认后调用删除接口并刷新租户列表
 function removeTenant(record) {
   Modal.confirm({ title: `确认删除租户「${record.name}」？`, okType: 'danger', onOk: async () => { await deleteTenant(record.id); message.success('删除成功'); loadTenants(); } });
+}
+// 初始化租户独立 SQLite 数据库：二次确认后调用后端创建独立库并迁移种子，成功后弹窗展示初始管理员账号和新密码
+function handleInitTenantDatabase(record) {
+  Modal.confirm({
+    title: `确认为租户「${record.name}」初始化独立数据库？`,
+    content: '初始化将创建独立 SQLite 数据库文件并执行全部迁移与种子数据，该租户后续登录将读写独立库。',
+    okText: '初始化',
+    cancelText: '取消',
+    async onOk() {
+      try {
+        const data = await initTenantDatabase(record.id);
+        Modal.info({
+          title: '独立数据库初始化成功',
+          content: `数据库路径：${data.databasePath || ''}；初始管理员账号：${data.initialAdminAccount || ''}；初始密码：${data.initialAdminPassword || ''}。请妥善保存初始密码。`,
+        });
+        message.success('初始化成功');
+        loadTenants();
+      } catch {
+        // 错误提示由响应拦截器统一处理
+      }
+    },
+  });
+}
+// 关闭租户独立数据库：二次确认后清空租户数据库路径并回退共享库，磁盘独立库文件保留
+function handleDisableTenantDatabase(record) {
+  Modal.confirm({
+    title: `确认关闭租户「${record.name}」的独立数据库？`,
+    content: '关闭后该租户将回退到共享数据库运行，磁盘上的独立数据库文件会保留，可后续重新初始化启用。',
+    okText: '关闭',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      try {
+        await disableTenantDatabase(record.id);
+        message.success('已关闭独立数据库');
+        loadTenants();
+      } catch {
+        // 错误提示由响应拦截器统一处理
+      }
+    },
+  });
 }
 // 打开套餐弹窗：传入记录时回填名称、编码、说明、授权菜单与状态，否则重置为空表单
 function openPackage(record) {

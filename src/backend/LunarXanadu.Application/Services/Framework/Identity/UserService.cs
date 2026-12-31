@@ -617,6 +617,19 @@ public class UserService
             throw new BusinessException("不能删除超级管理员");
         }
 
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.ExecuteInTransactionAsync(async () =>
+            {
+                await _db.Deleteable<SysUser>().Where(x => x.Id == id).ExecuteCommandAsync();
+                await _db.Deleteable<SysUserRole>().Where(x => x.UserId == id).ExecuteCommandAsync();
+                await _db.Deleteable<SysUserPosition>().Where(x => x.UserId == id).ExecuteCommandAsync();
+                await RevokeUserTokensAsync(id);
+            });
+            await _permissionService.InvalidateUserAsync(id);
+            return;
+        }
+
         user.IsDeleted = true;
         user.UpdateBy = currentAccount;
         user.UpdateTime = DateTime.Now;

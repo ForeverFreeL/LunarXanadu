@@ -85,6 +85,44 @@ function Flatten-Menus {
     return $result
 }
 
+function Get-TotpCode {
+    param([string]$Secret)
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+    $bits = 0
+    $value = [long]0
+    $bytes = New-Object System.Collections.Generic.List[byte]
+    foreach ($ch in $Secret.ToUpperInvariant().ToCharArray()) {
+        $idx = $alphabet.IndexOf($ch)
+        if ($idx -lt 0) { continue }
+        $value = (($value -shl 5) -bor $idx) -band 0xFFFF
+        $bits += 5
+        if ($bits -ge 8) {
+            $bits -= 8
+            $bytes.Add([byte](($value -shr $bits) -band 0xFF))
+            if ($bits -gt 0) { $value = $value -band ((1 -shl $bits) - 1) } else { $value = 0 }
+        }
+    }
+    $counter = [long][math]::Floor([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() / 30)
+    $buffer = New-Object byte[] 8
+    for ($i = 7; $i -ge 0; $i--) {
+        $buffer[$i] = [byte]($counter -band 0xFF)
+        $counter = $counter -shr 8
+    }
+    $hmac = [System.Security.Cryptography.HMACSHA1]::new($bytes.ToArray())
+    try {
+        $hash = $hmac.ComputeHash($buffer)
+    } finally {
+        $hmac.Dispose()
+    }
+    $offset = [int]$hash[19] -band 0x0F
+    $b0 = [int]$hash[$offset]
+    $b1 = [int]$hash[$offset + 1]
+    $b2 = [int]$hash[$offset + 2]
+    $b3 = [int]$hash[$offset + 3]
+    $binary = (($b0 -band 0x7F) -shl 24) -bor ($b1 -shl 16) -bor ($b2 -shl 8) -bor $b3
+    return ($binary % 1000000).ToString('D6')
+}
+
 function Get-JwtPayload {
     param([string]$Token)
     if (-not $Token) {
@@ -1101,6 +1139,20 @@ Assert-True ($configGet.Status -eq 200 -and $configGet.Json.data.configValue -eq
 $configDelete = Invoke-Api -Method DELETE -Path "/api/system/configs/$configId" -Token $adminToken
 Assert-True ($configDelete.Status -eq 200) "delete config"
 $configId = $null
+# 菜单软删除开关验证：默认（无头）走逻辑删除；带 X-Menu-Soft-Delete=false 走物理删除；true 走逻辑删除
+$softConfigKey = "smoke.softdelete.$suffix"
+$softConfigCreate = Invoke-Api -Method POST -Path "/api/system/configs" -Token $adminToken -Body @{ name = "Soft Delete Config"; configKey = $softConfigKey; configValue = "v1"; groupName = "smoke"; remark = "soft" }
+Assert-True ($softConfigCreate.Status -eq 200) "create config for delete mode test"
+$softConfigId = $softConfigCreate.Json.data
+$hardDeleteConfig = Invoke-Api -Method DELETE -Path "/api/system/configs/$softConfigId" -Token $adminToken -ExtraHeaders @{ "X-Menu-Soft-Delete" = "false" }
+Assert-True ($hardDeleteConfig.Status -eq 200) "config hard delete returns 200" ("actual=$($hardDeleteConfig.Status)")
+$recreateAfterHard = Invoke-Api -Method POST -Path "/api/system/configs" -Token $adminToken -Body @{ name = "Soft Delete Config 2"; configKey = $softConfigKey; configValue = "v2"; groupName = "smoke"; remark = "recreate" }
+Assert-True ($recreateAfterHard.Status -eq 200) "config key can be recreated after hard delete" ("actual=$($recreateAfterHard.Status) content=$($recreateAfterHard.Content)")
+$softConfigId2 = $recreateAfterHard.Json.data
+$softDeleteConfig = Invoke-Api -Method DELETE -Path "/api/system/configs/$softConfigId2" -Token $adminToken -ExtraHeaders @{ "X-Menu-Soft-Delete" = "true" }
+Assert-True ($softDeleteConfig.Status -eq 200) "config soft delete returns 200" ("actual=$($softDeleteConfig.Status)")
+$recreateAfterSoft = Invoke-Api -Method POST -Path "/api/system/configs" -Token $adminToken -Body @{ name = "Soft Delete Config 3"; configKey = $softConfigKey; configValue = "v3"; groupName = "smoke"; remark = "blocked" }
+Assert-True ($recreateAfterSoft.Status -eq 409) "soft deleted config key remains reserved" ("actual=$($recreateAfterSoft.Status) content=$($recreateAfterSoft.Content)")
 
 # 文件管理测试
 $smokeFilePath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-file-$suffix.txt"
@@ -2177,6 +2229,18 @@ $totpSetup = Invoke-Api -Method POST -Path "/api/auth/totp/setup" -Token $adminT
 Assert-True ($totpSetup.Status -eq 200 -and $totpSetup.Json.data.secret -and $totpSetup.Json.data.otpauthUri -like "otpauth://totp/*") "totp setup returns secret and uri"
 $totpEnableBad = Invoke-Api -Method POST -Path "/api/auth/totp/enable" -Token $adminToken -Body @{ code = "000000" }
 Assert-True ($totpEnableBad.Status -eq 400) "totp invalid code rejected" ("actual=$($totpEnableBad.Status)")
+$totpStatusBefore = Invoke-Api -Method GET -Path "/api/auth/totp/status" -Token $adminToken
+Assert-True ($totpStatusBefore.Status -eq 200 -and $totpStatusBefore.Json.data.enabled -eq $false) "totp status disabled before enable" ("actual=$($totpStatusBefore.Status) content=$($totpStatusBefore.Content)")
+$totpCode1 = Get-TotpCode -Secret $totpSetup.Json.data.secret
+$totpEnable = Invoke-Api -Method POST -Path "/api/auth/totp/enable" -Token $adminToken -Body @{ code = $totpCode1 }
+Assert-True ($totpEnable.Status -eq 200) "totp enable with valid code" ("actual=$($totpEnable.Status) content=$($totpEnable.Content)")
+$totpStatusOn = Invoke-Api -Method GET -Path "/api/auth/totp/status" -Token $adminToken
+Assert-True ($totpStatusOn.Status -eq 200 -and $totpStatusOn.Json.data.enabled -eq $true) "totp status enabled after enable" ("actual=$($totpStatusOn.Status) content=$($totpStatusOn.Content)")
+$totpCode2 = Get-TotpCode -Secret $totpSetup.Json.data.secret
+$totpDisable = Invoke-Api -Method POST -Path "/api/auth/totp/disable" -Token $adminToken -Body @{ code = $totpCode2 }
+Assert-True ($totpDisable.Status -eq 200) "totp disable with valid code" ("actual=$($totpDisable.Status) content=$($totpDisable.Content)")
+$totpStatusOff = Invoke-Api -Method GET -Path "/api/auth/totp/status" -Token $adminToken
+Assert-True ($totpStatusOff.Status -eq 200 -and $totpStatusOff.Json.Data.enabled -eq $false) "totp status disabled after disable" ("actual=$($totpStatusOff.Status) content=$($totpStatusOff.Content)")
 $oauthProviders = Invoke-Api -Method GET -Path "/api/auth/oauth/providers"
 Assert-True ($oauthProviders.Status -eq 200 -and ($oauthProviders.Json.data | Where-Object { $_.name -eq "github" })) "oauth providers listed"
 $oauthDisabled = Invoke-Api -Method GET -Path "/api/auth/oauth/github/authorize-url"

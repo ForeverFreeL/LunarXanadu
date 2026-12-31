@@ -25,11 +25,11 @@
               />
               <a-button type="primary" @click="handleMineSearch">
                 <template #icon><SearchOutlined /></template>
-                查询
+                {{ t('common.search') }}
               </a-button>
               <a-button @click="loadMine">
                 <template #icon><ReloadOutlined /></template>
-                刷新
+                {{ t('common.refresh') }}
               </a-button>
             </div>
           </div>
@@ -103,11 +103,11 @@
               />
               <a-button type="primary" @click="handleTaskSearch">
                 <template #icon><SearchOutlined /></template>
-                查询
+                {{ t('common.search') }}
               </a-button>
               <a-button @click="loadTasks">
                 <template #icon><ReloadOutlined /></template>
-                刷新
+                {{ t('common.refresh') }}
               </a-button>
             </div>
           </div>
@@ -425,6 +425,10 @@ import { formatTime } from '../../../utils/format';
 import { formatReadableValue, safeParseObject } from '../../../utils/structuredJson';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 用户 store：用于校验发起申请、撤回审批与审批操作按钮的权限码。
 const userStore = useUserStore();
 // 权限判断辅助函数：传入权限码返回当前用户是否具备该操作权限。
@@ -488,10 +492,10 @@ const minePagination = reactive({
 const mineColumns = [
   { title: '申请标题', dataIndex: 'title', key: 'title', width: 220, ellipsis: true },
   { title: '流程', dataIndex: 'flowName', key: 'flowName', width: 150 },
-  { title: '状态', key: 'status', width: 100 },
+  { title: t('common.status'), key: 'status', width: 100 },
   { title: '申请人', dataIndex: 'applicantName', key: 'applicantName', width: 120 },
   { title: '发起时间', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 150, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 150, fixed: 'right' },
 ];
 
 // 待办任务列表请求中的加载标记。
@@ -516,13 +520,13 @@ const taskColumns = [
   { title: '签核方式', key: 'mode', width: 90 },
   { title: '申请人', dataIndex: 'applicantName', key: 'applicantName', width: 110 },
   { title: '到达时间', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 320, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 320, fixed: 'right' },
 ];
 // 详情抽屉内的审批任务明细表列：节点、审批人、任务状态与处理时间。
 const detailTaskColumns = [
   { title: '节点', dataIndex: 'nodeName', key: 'nodeName', width: 120 },
   { title: '审批人', dataIndex: 'assigneeName', key: 'assigneeName', width: 110 },
-  { title: '状态', key: 'status', width: 90 },
+  { title: t('common.status'), key: 'status', width: 90 },
   { title: '处理时间', key: 'handleTime', width: 150 },
 ];
 

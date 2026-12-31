@@ -105,6 +105,10 @@ import { getDashboardSummary } from '../../api/dashboard';
 import { useThemeStore } from '../../stores/theme';
 import { formatTime } from '../../utils/format';
 
+import { useLocaleStore } from '../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 主题 store：提供当前明暗模式与主题主色，用于驱动图表坐标轴和柱体配色。
 const themeStore = useThemeStore();
 // 仪表盘汇总数据请求中的加载标记，控制统计卡片、最近登录表格的 loading 态。

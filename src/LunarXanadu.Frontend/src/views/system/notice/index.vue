@@ -33,11 +33,11 @@
           />
           <a-button type="primary" @click="handleSearch">
             <template #icon><SearchOutlined /></template>
-            查询
+            {{ t('common.search') }}
           </a-button>
           <a-button @click="handleReset">
             <template #icon><ReloadOutlined /></template>
-            重置
+            {{ t('common.reset') }}
           </a-button>
         </div>
       </div>
@@ -99,7 +99,7 @@
                 size="small"
                 @click="openEdit(record)"
               >
-                编辑
+                {{ t('common.edit') }}
               </a-button>
               <a-button
                 v-if="can('system:notice:publish') && record.status !== 1"
@@ -124,7 +124,7 @@
                 danger
                 @click="handleDelete(record)"
               >
-                删除
+                {{ t('common.delete') }}
               </a-button>
             </div>
           </template>
@@ -202,6 +202,10 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
@@ -253,12 +257,12 @@ function statusColor(status) {
 const columns = [
   { title: '公告标题', dataIndex: 'title', key: 'title', width: 250, ellipsis: true },
   { title: '类型', dataIndex: 'type', key: 'type', width: 90 },
-  { title: '状态', dataIndex: 'status', key: 'status', width: 100 },
+  { title: t('common.status'), dataIndex: 'status', key: 'status', width: 100 },
   { title: '内容', dataIndex: 'content', key: 'content', ellipsis: true },
   { title: '发布人', dataIndex: 'publishBy', key: 'publishBy', width: 110 },
   { title: '发布时间', dataIndex: 'publishTime', key: 'publishTime', width: 165 },
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 210, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 210, fixed: 'right' },
 ];
 
 // 新增/编辑弹窗状态：open 控制显隐、saving 控制确定按钮 loading、mode 区分 create/edit、editingId 记录编辑目标 ID

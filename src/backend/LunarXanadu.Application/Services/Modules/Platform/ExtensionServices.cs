@@ -100,6 +100,12 @@ public class TenantService
     /// </summary>
     public async Task DeleteTenantAsync(long id, string account)
     {
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysTenant>().Where(x => x.Id == id).ExecuteCommandAsync();
+            await _permissionService.InvalidateAllAsync();
+            return;
+        }
         await _db.Updateable<SysTenant>().SetColumns(x => new SysTenant { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
         await _permissionService.InvalidateAllAsync();
     }
@@ -194,6 +200,12 @@ public class TenantService
     public async Task DeletePackageAsync(long id, string account)
     {
         if (await _db.Queryable<SysTenant>().AnyAsync(x => !x.IsDeleted && x.PackageId == id)) throw new BusinessException("套餐已被租户使用，无法删除");
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysTenantPackage>().Where(x => x.Id == id).ExecuteCommandAsync();
+            await _permissionService.InvalidateAllAsync();
+            return;
+        }
         await _db.Updateable<SysTenantPackage>().SetColumns(x => new SysTenantPackage { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
         await _permissionService.InvalidateAllAsync();
     }
@@ -394,7 +406,14 @@ public class IntegrationConfigService
     /// 删除后适配器调用 GetActiveAsync 将不再解析到该配置，并因配置签名变化重建连接。记录不存在时不报错。
     /// </summary>
     public async Task DeleteAsync(long id, string account)
-        => await _db.Updateable<SysIntegrationConfig>().SetColumns(x => new SysIntegrationConfig { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
+    {
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysIntegrationConfig>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
+        await _db.Updateable<SysIntegrationConfig>().SetColumns(x => new SysIntegrationConfig { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now }).Where(x => x.Id == id && !x.IsDeleted).ExecuteCommandAsync();
+    }
 
     /// <summary>
     /// 校验保存集成配置请求的业务约束：分类去空白后必须在 storage/mq/elasticsearch 白名单内（忽略大小写），

@@ -380,6 +380,19 @@ public class TotpService
     /// 写入操作人审计。返回密钥及标准 otpauth://totp 授权 URI（发行方 LunarXanadu、SHA1、6 位、30 秒），
     /// 供前端生成二维码由认证器扫码；此时尚未启用，需用户输入动态码调用 EnableAsync 完成绑定。
     /// </summary>
+    /// <summary>
+    /// 查询指定用户是否已启用两步验证：仅统计未删除且 Enabled=true 的绑定记录，返回启用状态布尔值。
+    /// </summary>
+    /// <param name="userId">当前登录用户主键。</param>
+    /// <returns>两步验证状态 DTO。</returns>
+    public async Task<TotpStatusDto> GetStatusAsync(long userId)
+    {
+        var enabled = await _db.Queryable<SysUserTotp>()
+            .Where(x => x.UserId == userId && !x.IsDeleted && x.Enabled)
+            .AnyAsync();
+        return new TotpStatusDto { Enabled = enabled };
+    }
+
     public async Task<TotpSetupDto> SetupAsync(long userId, string account)
     {
         var entity = await _db.Queryable<SysUserTotp>().Where(x => x.UserId == userId && !x.IsDeleted).FirstAsync();

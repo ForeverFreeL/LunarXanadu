@@ -38,6 +38,8 @@
       <view class="card-title">快捷入口</view>
       <view class="menu-grid">
         <view class="menu-item" @click="goNotices">公告列表</view>
+        <view class="menu-item" @click="goMessages">消息中心</view>
+        <view class="menu-item" @click="goApprovals">审批待办</view>
         <view class="menu-item" @click="goProfile">个人中心</view>
         <view class="menu-item" @click="goQrConfirm">扫码确认</view>
         <view class="menu-item" @click="refresh">刷新数据</view>
@@ -152,6 +154,14 @@ export default {
     // 跳转公告列表页（普通页面栈跳转，可返回首页）。
     goNotices() {
       uni.navigateTo({ url: '/pages/notices/index' });
+    },
+    // 跳转消息中心页：查看站内消息并标记已读
+    goMessages() {
+      uni.navigateTo({ url: '/pages/messages/index' });
+    },
+    // 跳转审批待办页：处理待办审批并查看我的申请
+    goApprovals() {
+      uni.navigateTo({ url: '/pages/approvals/index' });
     },
     // 跳转个人中心页（普通页面栈跳转，可返回首页）。
     goProfile() {

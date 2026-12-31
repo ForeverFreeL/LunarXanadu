@@ -422,12 +422,17 @@ public class FileService
         var entity = await GetEntityAsync(id);
         // 删除已关联业务对象的文件前复核来源业务对象访问权限，避免越权删除他人业务附件。
         await EnsureLinkedBizAccessAsync(entity);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysFile>().Where(x => x.Id == id).ExecuteCommandAsync();
+            // 物理删除记录时同步清理存储对象，清理失败仅记录警告不影响主流程
+            await TryDeleteStorageAsync(entity.StoragePath);
+            return;
+        }
         entity.IsDeleted = true;
         entity.UpdateBy = currentAccount;
         entity.UpdateTime = DateTime.Now;
         await _db.Updateable(entity).ExecuteCommandAsync();
-        // 逻辑删除已生效，物理清理失败不应影响主流程，因此走容错删除
-        await TryDeleteStorageAsync(entity.StoragePath);
     }
 
     /// <summary>

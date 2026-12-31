@@ -29,8 +29,8 @@
               style="width: 100px"
               :options="statusOptions"
             />
-            <a-button type="primary" @click="handleTypeSearch">查询</a-button>
-            <a-button @click="handleTypeReset">重置</a-button>
+            <a-button type="primary" @click="handleTypeSearch">{{ t('common.search') }}</a-button>
+            <a-button @click="handleTypeReset">{{ t('common.reset') }}</a-button>
           </div>
         </div>
 
@@ -57,8 +57,8 @@
               <a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag>
             </template>
             <template v-else-if="column.key === 'actions'">
-              <a-button v-if="can('system:dict:update')" type="link" size="small" @click.stop="openEditType(record)">编辑</a-button>
-              <a-button v-if="can('system:dict:delete')" type="link" size="small" danger @click.stop="handleDeleteType(record)">删除</a-button>
+              <a-button v-if="can('system:dict:update')" type="link" size="small" @click.stop="openEditType(record)">{{ t('common.edit') }}</a-button>
+              <a-button v-if="can('system:dict:delete')" type="link" size="small" danger @click.stop="handleDeleteType(record)">{{ t('common.delete') }}</a-button>
             </template>
           </template>
         </app-data-table>
@@ -85,7 +85,7 @@
               style="width: 200px"
               @press-enter="loadDataList"
             />
-            <a-button type="primary" @click="loadDataList">查询</a-button>
+            <a-button type="primary" @click="loadDataList">{{ t('common.search') }}</a-button>
           </div>
         </div>
 
@@ -120,8 +120,8 @@
               <a-tag :color="record.status === 1 ? 'green' : 'red'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag>
             </template>
             <template v-else-if="column.key === 'actions'">
-              <a-button v-if="can('system:dict:update')" type="link" size="small" @click="openEditData(record)">编辑</a-button>
-              <a-button v-if="can('system:dict:delete')" type="link" size="small" danger @click="handleDeleteData(record)">删除</a-button>
+              <a-button v-if="can('system:dict:update')" type="link" size="small" @click="openEditData(record)">{{ t('common.edit') }}</a-button>
+              <a-button v-if="can('system:dict:delete')" type="link" size="small" danger @click="handleDeleteData(record)">{{ t('common.delete') }}</a-button>
             </template>
           </template>
         </app-data-table>
@@ -240,6 +240,10 @@ import {
 import { useUserStore } from '../../../stores/user';
 import { invalidateDictOptions, useDictOptions } from '../../../composables/useDictOptions.js';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const userStore = useUserStore();
 // 权限判断工具：字典类型/数据的增删改分别校验 system:dict:create/update/delete 权限
 const can = (code) => userStore.hasPermission(code);
@@ -271,8 +275,8 @@ const typePagination = reactive({
 const typeColumns = [
   { title: '名称', dataIndex: 'name', key: 'name' },
   { title: '编码', dataIndex: 'code', key: 'code' },
-  { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
-  { title: '操作', key: 'actions', width: 120 },
+  { title: t('common.status'), dataIndex: 'status', key: 'status', width: 80 },
+  { title: t('common.actions'), key: 'actions', width: 120 },
 ];
 
 // 右侧字典数据列表加载中标志
@@ -287,9 +291,9 @@ const dataColumns = [
   { title: '值', dataIndex: 'value', key: 'value', width: 100 },
   { title: '排序', dataIndex: 'sort', key: 'sort', width: 70 },
   { title: '默认', dataIndex: 'isDefault', key: 'isDefault', width: 80 },
-  { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
+  { title: t('common.status'), dataIndex: 'status', key: 'status', width: 80 },
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
-  { title: '操作', key: 'actions', width: 130 },
+  { title: t('common.actions'), key: 'actions', width: 130 },
 ];
 
 // 字典类型弹窗状态：open 显隐、saving 提交 loading、mode 新增/编辑、editingId 被编辑类型 id

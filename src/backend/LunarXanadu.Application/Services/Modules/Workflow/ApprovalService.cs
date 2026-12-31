@@ -229,6 +229,11 @@ public partial class ApprovalService
     public async Task DeleteFlowAsync(long id, string account)
     {
         _ = await FindFlowAsync(id);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysApprovalFlow>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysApprovalFlow>()
             .SetColumns(x => new SysApprovalFlow { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
             .Where(x => x.Id == id && !x.IsDeleted)

@@ -26,11 +26,11 @@
           />
           <a-button type="primary" @click="handleSearch">
             <template #icon><SearchOutlined /></template>
-            查询
+            {{ t('common.search') }}
           </a-button>
           <a-button @click="handleReset">
             <template #icon><ReloadOutlined /></template>
-            重置
+            {{ t('common.reset') }}
           </a-button>
         </div>
       </div>
@@ -72,8 +72,8 @@
               <a-button v-if="can('system:form:data')" type="link" size="small" data-testid="form-data" @click="openData(record)">
                 数据
               </a-button>
-              <a-button v-if="can('system:form:update')" type="link" size="small" data-testid="form-edit" @click="openEdit(record)">编辑</a-button>
-              <a-button v-if="can('system:form:delete')" type="link" size="small" danger data-testid="form-delete" @click="handleDelete(record)">删除</a-button>
+              <a-button v-if="can('system:form:update')" type="link" size="small" data-testid="form-edit" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
+              <a-button v-if="can('system:form:delete')" type="link" size="small" danger data-testid="form-delete" @click="handleDelete(record)">{{ t('common.delete') }}</a-button>
             </div>
           </template>
         </template>
@@ -227,7 +227,7 @@
               data-testid="form-data-edit"
               @click="openEditData(record)"
             >
-              编辑
+              {{ t('common.edit') }}
             </a-button>
             <a-button
               v-if="can('system:form:delete')"
@@ -237,7 +237,7 @@
               data-testid="form-data-delete"
               @click="handleDeleteData(record)"
             >
-              删除
+              {{ t('common.delete') }}
             </a-button>
             <!-- 查看当前表单数据的业务关联详情（审批、附件、支付、消息、打印记录） -->
             <a-button
@@ -295,6 +295,10 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // FormCreate 表单渲染组件与可视化设计器按需在本页面注册，避免进入主包影响其他页面首屏加载
 const FormCreate = formCreatePlugin.$form();
 
@@ -328,9 +332,9 @@ const columns = [
   { title: '表单编码', dataIndex: 'code', key: 'code', width: 150 },
   { title: '说明', dataIndex: 'description', key: 'description', ellipsis: true },
   { title: '字段', key: 'fields', width: 100 },
-  { title: '状态', key: 'status', width: 90 },
+  { title: t('common.status'), key: 'status', width: 90 },
   { title: '创建时间', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 230, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 230, fixed: 'right' },
 ];
 
 // 表单设计弹窗状态：open 显隐、loading 加载中、saving 保存中、mode 新增/编辑、editingId 编辑目标表单 id
@@ -728,7 +732,7 @@ async function openData(record) {
       width: 140,
       ellipsis: true,
     })),
-    { title: '操作', key: 'actions', width: 175, fixed: 'right' },
+    { title: t('common.actions'), key: 'actions', width: 175, fixed: 'right' },
   ];
   await refreshDataRows();
 }

@@ -383,6 +383,8 @@ app.UseCors("Default");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>();
+// 删除模式中间件：解析 X-Menu-Soft-Delete 请求头控制业务删除走逻辑删除或物理删除，请求结束后自动重置。
+app.UseMiddleware<DeleteModeMiddleware>();
 // 登录 IP 黑名单拦截位于租户上下文之后、授权之前：使用当前租户数据库判定并阻止黑名单 IP 登录与刷新令牌。
 app.UseMiddleware<LoginIpBlacklistMiddleware>();
 app.UseMiddleware<ApiKeyAuthMiddleware>();

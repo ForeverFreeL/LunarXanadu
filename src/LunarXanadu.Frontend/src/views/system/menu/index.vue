@@ -34,7 +34,7 @@
           </a-button>
           <a-button @click="loadData">
             <template #icon><ReloadOutlined /></template>
-            刷新
+            {{ t('common.refresh') }}
           </a-button>
         </template>
         <template #bodyCell="{ column, record }">
@@ -107,8 +107,8 @@
               >
                 新增子项
               </a-button>
-              <a-button v-if="can('system:menu:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
-              <a-button v-if="can('system:menu:delete')" type="link" size="small" danger @click="handleDelete(record)">删除</a-button>
+              <a-button v-if="can('system:menu:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
+              <a-button v-if="can('system:menu:delete')" type="link" size="small" danger @click="handleDelete(record)">{{ t('common.delete') }}</a-button>
             </div>
           </template>
         </template>
@@ -281,7 +281,7 @@
                     <a-input-number v-model:value="btn.sort" size="small" :min="0" style="width: 100%" />
                     <a-select v-model:value="btn.status" size="small" :options="statusOptions" style="width: 100%" />
                     <a-input v-model:value="btn.remark" size="small" placeholder="选填" :maxlength="512" />
-                    <a-button type="link" size="small" danger style="padding: 0" @click="removeButton(index)">删除</a-button>
+                    <a-button type="link" size="small" danger style="padding: 0" @click="removeButton(index)">{{ t('common.delete') }}</a-button>
                   </div>
                 </div>
               </template>
@@ -626,6 +626,10 @@ import { useUserStore } from '../../../stores/user';
 import { resolveIcon } from '../../../utils/icons';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const userStore = useUserStore();
 // 路由实例：用于把菜单路由路径解析为完整前端 URL，供路由路径列链接直接打开对应功能页面
 const router = useRouter();
@@ -663,8 +667,8 @@ const columns = [
   { title: '权限码', dataIndex: 'permissionCode', key: 'permissionCode', width: 200 },
   { title: '排序', dataIndex: 'sort', key: 'sort', width: 100 },
   { title: '显示', dataIndex: 'visible', key: 'visible', width: 80 },
-  { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
-  { title: '操作', key: 'actions', width: 210, fixed: 'right' },
+  { title: t('common.status'), dataIndex: 'status', key: 'status', width: 80 },
+  { title: t('common.actions'), key: 'actions', width: 210, fixed: 'right' },
 ];
 
 // 编码规则标签页状态：可选数据表清单、当前表字段元数据、搜索关键词与规则生成预览结果

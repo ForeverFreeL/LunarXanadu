@@ -139,6 +139,11 @@ public class DbViewService
     {
         var entity = await FindAsync(id);
         await _db.Ado.ExecuteCommandAsync($"DROP VIEW IF EXISTS {ViewName(entity.Code)}");
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysDbView>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysDbView>()
             .SetColumns(x => new SysDbView { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
             .Where(x => x.Id == id && !x.IsDeleted)

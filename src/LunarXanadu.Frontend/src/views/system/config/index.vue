@@ -114,7 +114,7 @@
             >
               保存品牌配置
             </a-button>
-            <a-button :disabled="branding.loading" @click="loadBranding">重置</a-button>
+            <a-button :disabled="branding.loading" @click="loadBranding">{{ t('common.reset') }}</a-button>
           </div>
         </a-form>
       </a-spin>
@@ -140,11 +140,11 @@
           />
           <a-button type="primary" @click="handleSearch">
             <template #icon><SearchOutlined /></template>
-            查询
+            {{ t('common.search') }}
           </a-button>
           <a-button @click="handleReset">
             <template #icon><ReloadOutlined /></template>
-            重置
+            {{ t('common.reset') }}
           </a-button>
         </div>
       </div>
@@ -176,7 +176,7 @@
           <!-- 操作列：内置配置的删除按钮禁用，避免误删系统运行依赖的默认参数 -->
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
-              <a-button v-if="can('system:config:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
+              <a-button v-if="can('system:config:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
               <a-button
                 v-if="can('system:config:delete')"
                 type="link"
@@ -185,7 +185,7 @@
                 :disabled="record.isBuiltIn"
                 @click="handleDelete(record)"
               >
-                删除
+                {{ t('common.delete') }}
               </a-button>
             </div>
           </template>
@@ -253,6 +253,10 @@ import { useUserStore } from '../../../stores/user';
 import { useBrandingStore } from '../../../stores/branding';
 import { formatTime } from '../../../utils/format';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const userStore = useUserStore();
 // 全局品牌仓库：保存当前租户品牌后同步更新，登录页/后台布局的 Logo 与品牌文字无需刷新即可生效。
 const brandingStore = useBrandingStore();
@@ -284,7 +288,7 @@ const columns = [
   { title: '来源', dataIndex: 'isBuiltIn', key: 'isBuiltIn', width: 90 },
   { title: '备注', dataIndex: 'remark', key: 'remark', width: 180, ellipsis: true },
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 140, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 140, fixed: 'right' },
 ];
 
 // 新增/编辑弹窗状态：open 显隐、saving 提交 loading、mode 区分新增/编辑、editingId 当前编辑配置 id

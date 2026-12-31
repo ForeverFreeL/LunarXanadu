@@ -251,6 +251,10 @@ export const updateTenant = (id, data) => http.put(`/system/extensions/tenants/$
  * @param {string|number} id 租户 ID
  */
 export const deleteTenant = (id) => http.delete(`/system/extensions/tenants/${id}`);
+// 初始化租户独立 SQLite 数据库：后端创建独立库文件、执行迁移与种子，并返回初始管理员账号密码
+export const initTenantDatabase = (id) => http.post(`/system/extensions/tenants/${id}/database/init`);
+// 关闭租户独立数据库配置：清空租户数据库路径并回退共享库，磁盘数据文件保留
+export const disableTenantDatabase = (id) => http.delete(`/system/extensions/tenants/${id}/database`);
 /**
  * 获取全部租户套餐定义，用于租户开通时选择功能额度。
  */

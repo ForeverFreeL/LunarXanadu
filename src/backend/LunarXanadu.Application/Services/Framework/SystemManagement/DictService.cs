@@ -150,6 +150,15 @@ public class DictService
     public async Task DeleteTypeAsync(long id, string currentAccount)
     {
         var type = await GetTypeEntityAsync(id);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.ExecuteInTransactionAsync(async () =>
+            {
+                await _db.Deleteable<SysDictType>().Where(x => x.Id == id).ExecuteCommandAsync();
+                await _db.Deleteable<SysDictData>().Where(x => x.TypeCode == type.Code).ExecuteCommandAsync();
+            });
+            return;
+        }
         type.IsDeleted = true;
         type.UpdateBy = currentAccount;
         type.UpdateTime = DateTime.Now;
@@ -261,6 +270,11 @@ public class DictService
     public async Task DeleteDataAsync(long id, string currentAccount)
     {
         var data = await GetDataEntityAsync(id);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysDictData>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         data.IsDeleted = true;
         data.UpdateBy = currentAccount;
         data.UpdateTime = DateTime.Now;

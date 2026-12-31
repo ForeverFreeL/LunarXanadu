@@ -45,11 +45,11 @@
           />
           <a-button type="primary" @click="handleSearch">
             <template #icon><SearchOutlined /></template>
-            查询
+            {{ t('common.search') }}
           </a-button>
           <a-button @click="handleReset">
             <template #icon><ReloadOutlined /></template>
-            重置
+            {{ t('common.reset') }}
           </a-button>
         </div>
       </div>
@@ -80,8 +80,8 @@
           <template v-else-if="column.key === 'updateTime'">{{ formatTime(record.updateTime || record.createTime) }}</template>
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
-              <a-button v-if="can('approval:docflow:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
-              <a-button v-if="can('approval:docflow:delete')" type="link" size="small" danger @click="handleDelete(record)">删除</a-button>
+              <a-button v-if="can('approval:docflow:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
+              <a-button v-if="can('approval:docflow:delete')" type="link" size="small" danger @click="handleDelete(record)">{{ t('common.delete') }}</a-button>
             </div>
           </template>
         </template>
@@ -226,7 +226,7 @@
                     placeholder="比较值"
                     :data-testid="`docflow-condition-value-${index}`"
                   />
-                  <a-button type="link" size="small" danger @click="removeConditionRow(index)">删除</a-button>
+                  <a-button type="link" size="small" danger @click="removeConditionRow(index)">{{ t('common.delete') }}</a-button>
                 </div>
                 <a-button type="dashed" size="small" :disabled="!form.menuId" data-testid="docflow-add-condition" @click="addConditionRow">
                   <template #icon><PlusOutlined /></template>
@@ -261,6 +261,10 @@ import {
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 用户 store：用于校验新增/编辑/删除配置按钮的权限码。
 const userStore = useUserStore();
 // 权限判断辅助函数：传入权限码返回当前用户是否具备该操作权限。
@@ -338,7 +342,7 @@ const columns = [
   { title: '发起条件', key: 'condition', width: 220 },
   { title: '启用状态', key: 'enabled', width: 130 },
   { title: '更新时间', key: 'updateTime', width: 160 },
-  { title: '操作', key: 'actions', width: 120, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 120, fixed: 'right' },
 ];
 
 // 弹窗状态：open、saving、mode（create/edit）、editingId。

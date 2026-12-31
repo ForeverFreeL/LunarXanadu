@@ -198,14 +198,21 @@ public class BackupService
     public async Task DeleteAsync(long id)
     {
         var entity = await FindAsync(id);
-        await _db.Updateable<SysDbBackup>()
-            .SetColumns(x => new SysDbBackup
-            {
-                IsDeleted = true,
-                UpdateTime = DateTime.Now
-            })
-            .Where(x => x.Id == id && !x.IsDeleted)
-            .ExecuteCommandAsync();
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysDbBackup>().Where(x => x.Id == id).ExecuteCommandAsync();
+        }
+        else
+        {
+            await _db.Updateable<SysDbBackup>()
+                .SetColumns(x => new SysDbBackup
+                {
+                    IsDeleted = true,
+                    UpdateTime = DateTime.Now
+                })
+                .Where(x => x.Id == id && !x.IsDeleted)
+                .ExecuteCommandAsync();
+        }
         try
         {
             var fullPath = Path.GetFullPath(entity.FilePath);

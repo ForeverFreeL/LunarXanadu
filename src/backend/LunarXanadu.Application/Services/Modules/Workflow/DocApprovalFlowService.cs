@@ -328,6 +328,11 @@ public class DocApprovalFlowService
             ?? throw new BusinessException("单据流程配置不存在", 404);
         if (!_currentUser.IsSuperAdmin && entity.TenantId != TenantContext.CurrentTenantId)
             throw new BusinessException("只能配置本租户的单据流程", 403);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysDocApprovalFlow>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysDocApprovalFlow>()
             .SetColumns(x => new SysDocApprovalFlow { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
             .Where(x => x.Id == id && !x.IsDeleted)

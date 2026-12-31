@@ -202,6 +202,14 @@ public class OAuthUrlDto
 /// TOTP 两步验证绑定设置响应模型（POST api/auth/totp/setup）。每次调用会生成新的随机密钥并重置启用状态，
 /// 需用户将其录入验证器应用后调用启用接口并提交动态码完成绑定；已启用时调用会报错要求先关闭。
 /// </summary>
+public class TotpStatusDto
+{
+    /// <summary>
+    /// 当前用户是否已经启用两步验证：true 表示登录必须提供 6 位动态码，false 表示未启用或仅生成了未启用密钥。
+    /// </summary>
+    public bool Enabled { get; set; }
+}
+
 public class TotpSetupDto
 {
     /// <summary>

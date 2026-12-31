@@ -32,7 +32,7 @@
           </a-button>
           <a-button @click="loadData">
             <template #icon><ReloadOutlined /></template>
-            刷新
+            {{ t('common.refresh') }}
           </a-button>
         </template>
         <template #bodyCell="{ column, record }">
@@ -45,8 +45,8 @@
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
               <a-button v-if="can('system:org:create')" type="link" size="small" @click="openCreate(record)">新增子机构</a-button>
-              <a-button v-if="can('system:org:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
-              <a-button v-if="can('system:org:delete')" type="link" size="small" danger @click="handleDelete(record)">删除</a-button>
+              <a-button v-if="can('system:org:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
+              <a-button v-if="can('system:org:delete')" type="link" size="small" danger @click="handleDelete(record)">{{ t('common.delete') }}</a-button>
             </div>
           </template>
         </template>
@@ -148,6 +148,10 @@ import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
+import { useLocaleStore } from '../../../stores/locale';
+const localeStore = useLocaleStore();
+// 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
+const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
@@ -196,9 +200,9 @@ const columns = [
   { title: '负责人', dataIndex: 'leader', key: 'leader', width: 110 },
   { title: '联系电话', dataIndex: 'phone', key: 'phone', width: 140 },
   { title: '邮箱', dataIndex: 'email', key: 'email', width: 180 },
-  { title: '状态', dataIndex: 'status', key: 'status', width: 90 },
+  { title: t('common.status'), dataIndex: 'status', key: 'status', width: 90 },
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 165 },
-  { title: '操作', key: 'actions', width: 230, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 230, fixed: 'right' },
 ];
 
 // 递归把机构树转换为 TreeSelect 结构：节点 value 使用 tenantId:id 组合 rowKey（不同独立库租户机构 Id 可能重复），

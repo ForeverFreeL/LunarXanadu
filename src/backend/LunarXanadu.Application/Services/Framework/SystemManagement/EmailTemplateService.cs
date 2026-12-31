@@ -133,6 +133,11 @@ public class EmailTemplateService
     public async Task DeleteAsync(long id, string account)
     {
         _ = await FindAsync(id);
+        if (!DeleteModeContext.UseSoftDelete)
+        {
+            await _db.Deleteable<SysEmailTemplate>().Where(x => x.Id == id).ExecuteCommandAsync();
+            return;
+        }
         await _db.Updateable<SysEmailTemplate>()
             .SetColumns(x => new SysEmailTemplate
             {
