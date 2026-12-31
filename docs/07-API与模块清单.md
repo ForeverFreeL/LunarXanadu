@@ -291,6 +291,9 @@
 | --- | --- | --- | --- |
 | GET | `` | `monitor:online:list` | 会话分页，支持 `keyword` 匹配账号/姓名/IP/User-Agent；`status` 支持 `1` 当前在线（默认，未过期且最近活跃时间在 `Security:Online:IdleMinutes` 窗口内）、`0` 离线（会话过期或超过活跃窗口无心跳）、`-1` 全部；返回每条会话实时 `status` |
 | DELETE | `/{sessionId}` | `monitor:online:force-logout` | 强制下线指定会话：写入撤销标记、撤销 Refresh Token、删除会话并推送 `ForceLogout` 事件 |
+| GET | `/blacklist?keyword=` | `monitor:online:list` | 查询登录 IP 黑名单（支持按 IP/原因/操作人筛选，最多 500 条） |
+| POST | `/blacklist` | `monitor:online:blacklist` | 拉黑指定 IP（`ip` 必填、`reason` 可选）：校验 IP 格式且禁止拉黑当前操作终端 IP，写入黑名单并立即强制下线该 IP 全部在线会话 |
+| DELETE | `/blacklist?ip=` | `monitor:online:blacklist` | 取消拉黑指定 IP，物理删除黑名单记录后允许重新登录；记录不存在返回 404 |
 
 ## 17. 实时通知 Hub `/hubs/notifications`
 

@@ -1,14 +1,15 @@
 <!--
   在线用户监控页（monitor/online/index.vue）
   业务定位：查看当前生效的登录会话列表，包括账号、姓名、登录 IP 与归属地、User-Agent、登录/最近活跃/过期时间。
-  交互流程：支持关键字（账号/姓名/IP/UA）分页查询与手动刷新；具备 monitor:online:force-logout 权限时，
-  可对指定会话执行强制下线，二次确认后后端撤销该会话的访问令牌与刷新令牌并立即刷新列表。
-  表格行通过 data-session-id 输出会话标识，便于前端 E2E 定位具体会话。
+  交互流程：支持关键字（账号/姓名/IP/UA）分页查询、在线状态字典筛选与手动刷新；
+            具备 monitor:online:force-logout 权限时可对指定会话强制下线；
+            具备 monitor:online:blacklist 权限时可拉黑指定会话 IP、取消已拉黑 IP，并打开“IP 黑名单”弹窗查看与解除拉黑。
+  表格行通过 online-session-会话ID 样式类输出会话标识，便于前端 E2E 定位具体会话。
 -->
 <template>
   <div>
     <a-card class="page-card" :bordered="false">
-      <!-- 查询条件栏：按关键字与在线状态筛选；手动刷新按钮位于表格工具栏左侧 -->
+      <!-- 查询条件栏：按关键字与在线状态筛选；刷新与黑名单入口位于表格工具栏左侧 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <a-input
@@ -37,7 +38,7 @@
         </div>
       </div>
 
-      <!-- 在线会话表格：以 sessionId 为行键，按权限在操作列展示强制下线按钮 -->
+      <!-- 在线会话表格：以 sessionId 为行键，按权限展示强制下线、拉黑 IP/取消拉黑操作 -->
       <app-data-table @refresh="loadData"
         row-key="sessionId"
         :columns="columns"
@@ -45,7 +46,7 @@
         :loading="loading"
         :pagination="pagination"
         :row-class-name="onlineSessionRowClass"
-        :scroll="{ x: 1350 }"
+        :scroll="{ x: 1520 }"
         @change="handleTableChange"
       >
         <template #toolbar-buttons>
@@ -53,10 +54,18 @@
             <template #icon><ReloadOutlined /></template>
             刷新
           </a-button>
+          <!-- IP 黑名单入口：展示当前黑名单数量，点击打开黑名单管理弹窗可取消任意已拉黑 IP -->
+          <a-button data-testid="online-blacklist-list-btn" @click="openBlacklistList">
+            IP 黑名单（{{ blacklistRows.length }}）
+          </a-button>
         </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ statusLabel(record.status) }}</a-tag>
+          </template>
+          <template v-else-if="column.key === 'ip'">
+            <span>{{ record.ip || '-' }}</span>
+            <a-tag v-if="record.isBlacklisted" color="red" style="margin-left: 6px">已拉黑</a-tag>
           </template>
           <template v-else-if="column.key === 'userAgent'">
             <a-tooltip :title="record.userAgent">
@@ -73,32 +82,142 @@
             {{ formatTime(record.expiresAt) }}
           </template>
           <template v-else-if="column.key === 'actions'">
-            <a-button
-              v-if="can('monitor:online:force-logout')"
-              type="link"
-              size="small"
-              danger
-              @click="handleForceLogout(record)"
-            >
-              强制下线
-            </a-button>
+            <div class="table-actions">
+              <a-button
+                v-if="can('monitor:online:force-logout')"
+                type="link"
+                size="small"
+                danger
+                @click="handleForceLogout(record)"
+              >
+                强制下线
+              </a-button>
+              <template v-if="can('monitor:online:blacklist') && record.ip">
+                <a-button
+                  v-if="record.isBlacklisted"
+                  type="link"
+                  size="small"
+                  data-testid="online-unblacklist-btn"
+                  @click="handleRemoveBlacklist(record.ip)"
+                >
+                  取消拉黑
+                </a-button>
+                <a-button
+                  v-else
+                  type="link"
+                  size="small"
+                  danger
+                  data-testid="online-blacklist-btn"
+                  @click="openBlacklistModal(record.ip)"
+                >
+                  拉黑IP
+                </a-button>
+              </template>
+            </div>
           </template>
         </template>
       </app-data-table>
     </a-card>
+
+    <!-- 拉黑 IP 确认弹窗：填写可选拉黑原因，提示将禁止登录并踢出现有在线会话 -->
+    <a-modal
+      v-model:open="blacklistModal.open"
+      :title="`拉黑 IP：${blacklistModal.ip}`"
+      :confirm-loading="blacklistModal.saving"
+      ok-text="确认拉黑"
+      :ok-button-props="{ danger: true }"
+      destroy-on-close
+      @ok="confirmBlacklist"
+    >
+      <a-alert
+        type="warning"
+        show-icon
+        message="拉黑后该 IP 将无法登录系统，且该 IP 下的现有在线会话会立即被强制下线。"
+        style="margin-bottom: 12px"
+      />
+      <a-form layout="vertical">
+        <a-form-item label="拉黑原因（可选）">
+          <a-textarea
+            v-model:value="blacklistModal.reason"
+            :rows="3"
+            :maxlength="256"
+            show-count
+            placeholder="例如：异常登录尝试、恶意请求来源"
+            data-testid="online-blacklist-reason"
+          />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+
+    <!-- IP 黑名单管理弹窗：展示全部已拉黑 IP，可按关键字筛选并逐条取消拉黑 -->
+    <a-modal
+      v-model:open="blacklistListModal.open"
+      title="IP 黑名单"
+      width="880px"
+      :footer="null"
+      destroy-on-close
+    >
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <a-input
+            v-model:value="blacklistListModal.keyword"
+            placeholder="按 IP / 原因 / 操作人筛选"
+            allow-clear
+            style="width: 260px"
+          />
+        </div>
+        <div>
+          <a-button :loading="blacklistLoading" @click="loadBlacklist">
+            <template #icon><ReloadOutlined /></template>
+            刷新
+          </a-button>
+        </div>
+      </div>
+      <app-data-table
+        row-key="id"
+        :columns="blacklistColumns"
+        :data-source="filteredBlacklistRows"
+        :loading="blacklistLoading"
+        :pagination="{ pageSize: 8, showSizeChanger: false }"
+        data-testid="online-blacklist-table"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
+          <template v-else-if="column.key === 'actions'">
+            <a-button
+              v-if="can('monitor:online:blacklist')"
+              type="link"
+              size="small"
+              danger
+              data-testid="online-blacklist-remove"
+              @click="handleRemoveBlacklist(record.ip)"
+            >
+              取消拉黑
+            </a-button>
+          </template>
+        </template>
+      </app-data-table>
+    </a-modal>
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+// ===== 脚本逻辑：在线会话分页/筛选/强制下线、IP 拉黑/取消拉黑与黑名单管理弹窗 =====
+import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
-import { forceLogoutSession, getOnlineSessions } from '../../../api/realtime';
+import {
+  addIpBlacklist,
+  forceLogoutSession,
+  getIpBlacklist,
+  getOnlineSessions,
+  removeIpBlacklist,
+} from '../../../api/realtime';
 import { getDictDataList } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 
-// 用户 store：用于校验强制下线按钮所需的 monitor:online:force-logout 权限。
+// 用户 store：用于校验强制下线、拉黑/取消拉黑按钮所需权限。
 const userStore = useUserStore();
 // 权限判断辅助函数：传入权限码返回布尔值。
 const can = (code) => userStore.hasPermission(code);
@@ -128,16 +247,40 @@ const pagination = reactive({
 // 在线会话表格列：账号、姓名、实时状态、登录 IP、IP 归属地、User-Agent、登录/活跃/过期时间与操作列。
 const columns = [
   { title: '账号', dataIndex: 'account', key: 'account', width: 130 },
-  { title: '姓名', dataIndex: 'userName', key: 'userName', width: 120 },
-  { title: '状态', dataIndex: 'status', key: 'status', width: 100 },
-  { title: '登录 IP', dataIndex: 'ip', key: 'ip', width: 130 },
-  { title: '归属地', dataIndex: 'ipLocation', key: 'ipLocation', width: 130 },
-  { title: 'User-Agent', dataIndex: 'userAgent', key: 'userAgent', width: 240, ellipsis: true },
+  { title: '姓名', dataIndex: 'userName', key: 'userName', width: 110 },
+  { title: '状态', dataIndex: 'status', key: 'status', width: 96 },
+  { title: '登录 IP', dataIndex: 'ip', key: 'ip', width: 190 },
+  { title: '归属地', dataIndex: 'ipLocation', key: 'ipLocation', width: 120 },
+  { title: 'User-Agent', dataIndex: 'userAgent', key: 'userAgent', width: 230, ellipsis: true },
   { title: '登录时间', dataIndex: 'loginTime', key: 'loginTime', width: 165 },
   { title: '最近活跃', dataIndex: 'lastActiveTime', key: 'lastActiveTime', width: 165 },
   { title: '会话过期', dataIndex: 'expiresAt', key: 'expiresAt', width: 165 },
-  { title: '操作', key: 'actions', width: 110, fixed: 'right' },
+  { title: '操作', key: 'actions', width: 210, fixed: 'right' },
 ];
+
+// IP 黑名单数据与加载状态：页面加载时同步获取用于工具栏数量与“已拉黑”标记展示。
+const blacklistRows = ref([]);
+const blacklistLoading = ref(false);
+// 拉黑 IP 弹窗状态：ip 为待拉黑目标，reason 为可选原因，saving 控制确认按钮 loading。
+const blacklistModal = reactive({ open: false, ip: '', reason: '', saving: false });
+// 黑名单管理弹窗状态：open 控制显隐，keyword 用于前端按 IP/原因/操作人过滤列表。
+const blacklistListModal = reactive({ open: false, keyword: '' });
+// 黑名单表格列：IP、拉黑原因、操作人、拉黑时间与取消拉黑操作。
+const blacklistColumns = [
+  { title: 'IP 地址', dataIndex: 'ip', key: 'ip', width: 170, ellipsis: true },
+  { title: '拉黑原因', dataIndex: 'reason', key: 'reason', ellipsis: true },
+  { title: '操作人', dataIndex: 'createBy', key: 'createBy', width: 110 },
+  { title: '拉黑时间', key: 'createTime', width: 170 },
+  { title: '操作', key: 'actions', width: 100, fixed: 'right' },
+];
+// 按关键字过滤后的黑名单列表，供管理弹窗表格展示。
+const filteredBlacklistRows = computed(() => {
+  const keyword = blacklistListModal.keyword.trim().toLowerCase();
+  if (!keyword) return blacklistRows.value;
+  return blacklistRows.value.filter((item) =>
+    [item.ip, item.reason, item.createBy].some((value) => String(value || '').toLowerCase().includes(keyword)),
+  );
+});
 
 // 加载在线状态字典选项：字典编码 online_status 对应 1=当前在线、0=离线、-1=全部，加载失败时保留默认兜底选项。
 async function loadStatusOptions() {
@@ -169,6 +312,19 @@ function onlineSessionRowClass(record) {
   return `online-session-${record.sessionId}`;
 }
 
+// 加载登录 IP 黑名单列表，用于工具栏数量展示、行内“已拉黑”标记与黑名单管理弹窗。
+async function loadBlacklist() {
+  if (!can('monitor:online:list')) return;
+  blacklistLoading.value = true;
+  try {
+    blacklistRows.value = (await getIpBlacklist()) || [];
+  } catch {
+    // 错误提示由拦截器处理，保留已有列表。
+  } finally {
+    blacklistLoading.value = false;
+  }
+}
+
 // 按当前关键字与分页参数查询在线会话，并同步列表数据与分页总数。
 async function loadData() {
   loading.value = true;
@@ -186,6 +342,11 @@ async function loadData() {
   } finally {
     loading.value = false;
   }
+}
+
+// 同时刷新会话列表与黑名单列表，供拉黑/取消拉黑/强制下线后保持一致状态。
+async function refreshAll() {
+  await Promise.all([loadData(), loadBlacklist()]);
 }
 
 // 会话表格页码或每页条数变化时同步分页参数并重新加载。
@@ -227,7 +388,7 @@ function handleForceLogout(record) {
       try {
         await forceLogoutSession(record.sessionId);
         message.success('强制下线成功');
-        loadData();
+        refreshAll();
       } catch {
         // 返回 rejected Promise 保持确认框打开，便于用户重试。
         return Promise.reject(new Error('强制下线失败'));
@@ -236,9 +397,63 @@ function handleForceLogout(record) {
   });
 }
 
+// 打开拉黑 IP 弹窗：记录目标 IP、清空上次填写的原因。
+function openBlacklistModal(ip) {
+  blacklistModal.ip = ip;
+  blacklistModal.reason = '';
+  blacklistModal.saving = false;
+  blacklistModal.open = true;
+}
+
+// 提交拉黑 IP：调用后端创建黑名单并强制下线该 IP 会话，成功后提示并刷新会话与黑名单列表。
+async function confirmBlacklist() {
+  if (!blacklistModal.ip) return;
+  blacklistModal.saving = true;
+  try {
+    await addIpBlacklist({ ip: blacklistModal.ip, reason: blacklistModal.reason.trim() || undefined });
+    message.success('拉黑成功');
+    blacklistModal.open = false;
+    await refreshAll();
+  } catch {
+    // 返回 rejected Promise 保持弹窗打开，错误提示由拦截器处理。
+    return Promise.reject(new Error('拉黑失败'));
+  } finally {
+    blacklistModal.saving = false;
+  }
+}
+
+// 取消拉黑指定 IP：二次确认后调用后端删除黑名单记录，成功后提示并刷新列表与会话标记。
+function handleRemoveBlacklist(ip) {
+  if (!ip) return;
+  Modal.confirm({
+    title: `确认取消拉黑 IP「${ip}」？`,
+    content: '取消拉黑后该 IP 可重新登录系统。',
+    okText: '取消拉黑',
+    okType: 'danger',
+    cancelText: '取消',
+    onOk: async () => {
+      try {
+        await removeIpBlacklist(ip);
+        message.success('已取消拉黑');
+        await refreshAll();
+      } catch {
+        // 返回 rejected Promise 保持确认框打开，便于用户重试。
+        return Promise.reject(new Error('取消拉黑失败'));
+      }
+    },
+  });
+}
+
+// 打开 IP 黑名单管理弹窗并刷新黑名单列表。
+function openBlacklistList() {
+  blacklistListModal.keyword = '';
+  blacklistListModal.open = true;
+  loadBlacklist();
+}
+
 onMounted(async () => {
-  // 先加载在线状态字典选项，再按默认“当前在线”条件查询会话列表。
+  // 先加载在线状态字典选项，再并行加载会话列表与黑名单列表。
   await loadStatusOptions();
-  await loadData();
+  await refreshAll();
 });
 </script>

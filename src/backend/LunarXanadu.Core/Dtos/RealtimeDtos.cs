@@ -241,6 +241,46 @@ public class OnlineSessionDto
     /// 对应字典 online_status 的字典值，供列表状态标签与筛选使用。
     /// </summary>
     public int Status { get; set; }
+    /// <summary>
+    /// 该会话 IP 是否已在登录 IP 黑名单中，用于前端区分展示“拉黑 IP”或“取消拉黑”操作。
+    /// </summary>
+    public bool IsBlacklisted { get; set; }
+}
+
+/// <summary>
+/// 拉黑登录 IP 请求：对应 <c>POST api/system/online/blacklist</c>，指定待拉黑的客户端 IP 与可选原因。
+/// </summary>
+public class AddIpBlacklistRequest
+{
+    /// <summary>
+    /// 待拉黑的 IP 地址（IPv4 或 IPv6），必填；服务端解析校验并规范化为统一文本后保存。
+    /// </summary>
+    [Required(ErrorMessage = "IP 地址不能为空")]
+    [StringLength(64, ErrorMessage = "IP 地址长度不能超过 64")]
+    public string Ip { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 拉黑原因说明，可选，最长 256 个字符；仅用于列表展示与审计排查。
+    /// </summary>
+    [StringLength(256, ErrorMessage = "拉黑原因长度不能超过 256")]
+    public string? Reason { get; set; }
+}
+
+/// <summary>
+/// 登录 IP 黑名单响应 DTO（SysLoginIpBlacklist）：用于在线用户页黑名单列表与取消拉黑操作。
+/// </summary>
+public class IpBlacklistDto
+{
+    /// <summary>黑名单记录主键编号。</summary>
+    public long Id { get; set; }
+    /// <summary>被拉黑的规范化 IP 地址。</summary>
+    public string Ip { get; set; } = string.Empty;
+    /// <summary>拉黑原因说明，未填写时为 null。</summary>
+    public string? Reason { get; set; }
+    /// <summary>执行拉黑操作的管理员账号。</summary>
+    public string CreateBy { get; set; } = string.Empty;
+    /// <summary>拉黑时间。</summary>
+    public DateTime CreateTime { get; set; }
 }
 
 #endregion

@@ -281,6 +281,7 @@ builder.Services.AddScoped<ConfigService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<CodeGenService>();
 builder.Services.AddScoped<OnlineSessionService>();
+builder.Services.AddScoped<LoginIpBlacklistService>();
 builder.Services.AddScoped<NoticeService>();
 builder.Services.AddScoped<MessageService>();
 builder.Services.AddScoped<SensitiveWordService>();
@@ -471,6 +472,8 @@ app.UseCors("Default");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>();
+// 登录 IP 黑名单拦截位于租户上下文之后、授权之前：使用当前租户数据库判定并阻止黑名单 IP 登录与刷新令牌。
+app.UseMiddleware<LoginIpBlacklistMiddleware>();
 app.UseMiddleware<ApiKeyAuthMiddleware>();
 app.UseAuthorization();
 

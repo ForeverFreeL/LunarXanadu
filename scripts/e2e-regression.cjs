@@ -1127,6 +1127,76 @@ async function clickRowAction(page, anchorRow, action) {
     await victimContext.close();
   }
 
+  // 在线用户 IP 拉黑/取消拉黑：使用自定义 X-Forwarded-For 与 User-Agent 创建独立来源会话，
+  // 在在线用户页拉黑该 IP 后验证已有令牌失效与登录被拒，再通过 IP 黑名单弹窗取消拉黑并恢复登录。
+  const blacklistIp = '198.51.100.88';
+  const blacklistContext = await browser.newContext({
+    userAgent: 'LunarXanadu-E2E-Blacklist/1.0',
+    extraHTTPHeaders: { 'X-Forwarded-For': blacklistIp },
+  });
+  try {
+    const blockedLoginSetup = await blacklistContext.request.post(`${apiUrl}/api/auth/login`, {
+      data: { account: 'admin', password: 'Admin@123456' },
+    });
+    const blockedLoginData = await blockedLoginSetup.json();
+    const blacklistVictimToken = blockedLoginData?.data?.accessToken || '';
+    check(!!blacklistVictimToken, 'blacklist scenario session created');
+    await page.goto(`${frontendUrl}/monitor/online`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const blacklistRow = page.locator('tbody tr', { hasText: blacklistIp }).first();
+    await blacklistRow.waitFor({ state: 'visible', timeout: 8000 });
+    await clickRowAction(page, blacklistRow, '[data-testid="online-blacklist-btn"]');
+    await page.locator('.ant-modal:visible [data-testid="online-blacklist-reason"]').fill('E2E 异常登录');
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('拉黑成功'), 'blacklist ip via online page UI');
+    const blockedProfileResp = await page.request.get(`${apiUrl}/api/auth/profile`, {
+      headers: { Authorization: `Bearer ${blacklistVictimToken}` },
+    });
+    check(blockedProfileResp.status() === 401, 'blacklist ip revokes existing session', `status=${blockedProfileResp.status()}`);
+    const blockedLoginResp = await page.request.post(`${apiUrl}/api/auth/login`, {
+      headers: { 'X-Forwarded-For': blacklistIp },
+      data: { account: 'admin', password: 'Admin@123456' },
+    });
+    const blockedLoginBody = await blockedLoginResp.json();
+    check(
+      blockedLoginResp.status() === 403 && String(blockedLoginBody?.message || '').includes('禁止登录'),
+      'blacklisted ip login blocked',
+      `status=${blockedLoginResp.status()} body=${JSON.stringify(blockedLoginBody).slice(0, 120)}`,
+    );
+    await page.locator('[data-testid="online-blacklist-list-btn"]').click();
+    await page.locator('.ant-modal:visible [data-testid="online-blacklist-table"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(500);
+    check(
+      (await page.locator('.ant-modal:visible [data-testid="online-blacklist-table"]').innerText()).includes(blacklistIp),
+      'blacklist management lists blocked ip',
+    );
+    await page.locator('.ant-modal:visible [data-testid="online-blacklist-remove"]').first().click();
+    await page.locator('.ant-modal-confirm .ant-btn-dangerous').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('.ant-modal-confirm .ant-btn-dangerous').click();
+    check(await waitToast('已取消拉黑'), 'unblacklist ip via blacklist modal UI');
+    await page.waitForTimeout(600);
+    check(
+      !(await page.locator('.ant-modal:visible [data-testid="online-blacklist-table"]').innerText()).includes(blacklistIp),
+      'blacklist management removes unblocked ip',
+    );
+    const unblockedLoginResp = await page.request.post(`${apiUrl}/api/auth/login`, {
+      headers: { 'X-Forwarded-For': blacklistIp },
+      data: { account: 'admin', password: 'Admin@123456' },
+    });
+    const unblockedLoginBody = await unblockedLoginResp.json();
+    check(
+      unblockedLoginResp.status() === 200 && !!unblockedLoginBody?.data?.accessToken,
+      'ip login restored after unblacklist',
+      `status=${unblockedLoginResp.status()}`,
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  } catch (error) {
+    fail('online blacklist scenario', error.message);
+  } finally {
+    await blacklistContext.close();
+  }
+
   // V4：小工具、服务监控、敏感词、定时任务与后台任务页面
   try {
     await page.goto(`${frontendUrl}/tools`, { waitUntil: 'networkidle' });

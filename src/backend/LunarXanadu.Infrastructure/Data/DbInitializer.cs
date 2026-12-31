@@ -87,6 +87,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysNotice>();
             db.CodeFirst.InitTables<SysMessage>();
             db.CodeFirst.InitTables<SysOnlineSession>();
+            db.CodeFirst.InitTables<SysLoginIpBlacklist>();
             db.CodeFirst.InitTables<SysJob>();
             db.CodeFirst.InitTables<SysJobLog>();
             db.CodeFirst.InitTables<SysJobHandler>();
@@ -152,6 +153,8 @@ public static class DbInitializer
         await EnsureV14SeedAsync(db);
         await EnsureV15SeedAsync(db);
         await EnsureJobAdvancedSeedAsync(db);
+        // 为在线用户菜单幂等补充 IP 黑名单管理权限按钮并绑定超级管理员角色。
+        await EnsureOnlineBlacklistSeedAsync(db);
         await EnsureCommonDictSeedAsync(db);
     }
 
@@ -247,6 +250,62 @@ public static class DbInitializer
                         CssClass = item.CssClass,
                         Remark = dictionary.Remark,
                         CreateBy = "system",
+                        CreateTime = now
+                    }).ExecuteCommandAsync();
+                }
+            }
+
+            await db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await db.Ado.RollbackTranAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 在线用户 IP 黑名单管理权限增量种子（幂等）：在“在线用户”页面菜单下补充“IP黑名单”按钮
+    /// （权限码 monitor:online:blacklist），并绑定超级管理员角色；已存在该权限码或角色关联时跳过，
+    /// 整体在事务中执行，失败回滚并抛出异常。
+    /// </summary>
+    private static async Task EnsureOnlineBlacklistSeedAsync(ISqlSugarClient db)
+    {
+        var now = DateTime.Now;
+        await db.Ado.BeginTranAsync();
+        try
+        {
+            var onlineMenu = await db.Queryable<SysMenu>()
+                .Where(x => x.PermissionCode == PermissionCodes.Online.List && !x.IsDeleted)
+                .FirstAsync();
+            if (onlineMenu is not null
+                && !await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Online.Blacklist && !x.IsDeleted))
+            {
+                var buttonId = await db.Insertable(new SysMenu
+                {
+                    ParentId = onlineMenu.Id,
+                    Name = "IP黑名单",
+                    Type = 3,
+                    PermissionCode = PermissionCodes.Online.Blacklist,
+                    Sort = 2,
+                    Visible = false,
+                    KeepAlive = false,
+                    IsExternal = false,
+                    Status = 1,
+                    CreateBy = "system",
+                    CreateTime = now
+                }).ExecuteReturnBigIdentityAsync();
+
+                var superRole = await db.Queryable<SysRole>()
+                    .Where(x => x.Code == RoleCodes.SuperAdmin && !x.IsDeleted)
+                    .FirstAsync();
+                if (superRole is not null
+                    && !await db.Queryable<SysRoleMenu>().AnyAsync(x => x.RoleId == superRole.Id && x.MenuId == buttonId))
+                {
+                    await db.Insertable(new SysRoleMenu
+                    {
+                        RoleId = superRole.Id,
+                        MenuId = buttonId,
                         CreateTime = now
                     }).ExecuteCommandAsync();
                 }
@@ -691,6 +750,8 @@ public static class DbInitializer
             await EnsureV14SeedAsync(db);
             await EnsureV15SeedAsync(db);
             await EnsureJobAdvancedSeedAsync(db);
+            // 独立库租户同样补齐在线用户 IP 黑名单管理权限按钮并绑定该库超级管理员角色。
+            await EnsureOnlineBlacklistSeedAsync(db);
         }
         finally
         {

@@ -729,6 +729,10 @@ public static class PermissionCodes
         /// 强制指定在线用户会话下线的权限码；会推送强制退出通知。
         /// </summary>
         public const string ForceLogout = "monitor:online:force-logout";
+        /// <summary>
+        /// 在线用户 IP 黑名单管理权限码：用于拉黑 IP 与取消拉黑。
+        /// </summary>
+        public const string Blacklist = "monitor:online:blacklist";
     }
 
     // 定时任务权限组：用于控制调度任务配置与手动触发。

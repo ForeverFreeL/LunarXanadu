@@ -5,6 +5,7 @@
 // ------------------------------------------------------------
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using LunarXanadu.Api.Common;
 using LunarXanadu.Api.Filters;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
@@ -34,14 +35,24 @@ public class OnlineController : ControllerBase
     private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 注入在线会话服务与当前登录用户上下文，用于查询在线会话并以当前管理员身份执行强制下线。
+    /// 登录 IP 黑名单服务：负责黑名单查询、拉黑与取消拉黑，并在拉黑时强制下线该 IP 的现有会话。
+    /// </summary>
+    private readonly LoginIpBlacklistService _blacklistService;
+
+    /// <summary>
+    /// 注入在线会话服务、当前登录用户上下文与登录 IP 黑名单服务。
     /// </summary>
     /// <param name="onlineSessionService">在线会话应用服务，负责会话查询、撤销与实时通知。</param>
     /// <param name="currentUser">当前请求的登录用户信息，用于获取管理员操作账号。</param>
-    public OnlineController(OnlineSessionService onlineSessionService, ICurrentUser currentUser)
+    /// <param name="blacklistService">登录 IP 黑名单服务，负责拉黑、取消拉黑与列表查询。</param>
+    public OnlineController(
+        OnlineSessionService onlineSessionService,
+        ICurrentUser currentUser,
+        LoginIpBlacklistService blacklistService)
     {
         _onlineSessionService = onlineSessionService;
         _currentUser = currentUser;
+        _blacklistService = blacklistService;
     }
 
     /// <summary>
@@ -71,5 +82,46 @@ public class OnlineController : ControllerBase
     {
         await _onlineSessionService.ForceLogoutAsync(sessionId, _currentUser.Account);
         return ApiResult.Ok(null, "强制下线成功");
+    }
+
+    /// <summary>
+    /// 查询登录 IP 黑名单列表，支持按 IP、拉黑原因或操作人关键字模糊过滤，按拉黑时间倒序返回（最多 500 条）。
+    /// 供在线用户页“IP 黑名单”弹窗展示与取消拉黑操作；要求具备在线用户列表查看权限。
+    /// </summary>
+    /// <param name="keyword">可选关键字筛选条件。</param>
+    /// <returns>黑名单记录列表。</returns>
+    [HttpGet("blacklist")]
+    [Permission(PermissionCodes.Online.List)]
+    public async Task<ApiResult<List<IpBlacklistDto>>> GetBlacklist([FromQuery] string? keyword)
+        => ApiResult<List<IpBlacklistDto>>.Ok(await _blacklistService.GetListAsync(keyword));
+
+    /// <summary>
+    /// 拉黑指定 IP：校验 IP 格式并禁止拉黑当前操作终端 IP，写入黑名单记录后立即强制下线该 IP 的所有在线会话；
+    /// 拉黑后该 IP 在账号登录、LDAP/OAuth/微信/扫码登录及刷新令牌入口均会被拒绝访问。
+    /// 成功写入“在线用户/拉黑 IP”操作日志并返回新记录主键。
+    /// </summary>
+    /// <param name="request">包含待拉黑 IP 与可选原因。</param>
+    /// <returns>新创建的黑名单记录主键。</returns>
+    [HttpPost("blacklist")]
+    [Permission(PermissionCodes.Online.Blacklist)]
+    [OperationLog("在线用户", "拉黑IP")]
+    public async Task<ApiResult<long>> AddBlacklist([FromBody] AddIpBlacklistRequest request)
+        => ApiResult<long>.Ok(
+            await _blacklistService.AddAsync(request, HttpContext.GetClientIp(), _currentUser.Account),
+            "拉黑成功");
+
+    /// <summary>
+    /// 取消拉黑指定 IP：通过查询参数传入待解除的 IP，物理删除黑名单记录后该 IP 可重新登录；
+    /// 记录不存在时返回 404 业务异常，成功写入“在线用户/取消拉黑IP”操作日志。
+    /// </summary>
+    /// <param name="ip">待取消拉黑的 IP 地址。</param>
+    /// <returns>不带业务数据的成功响应。</returns>
+    [HttpDelete("blacklist")]
+    [Permission(PermissionCodes.Online.Blacklist)]
+    [OperationLog("在线用户", "取消拉黑IP")]
+    public async Task<ApiResult<object?>> RemoveBlacklist([FromQuery] string ip)
+    {
+        await _blacklistService.RemoveAsync(ip, _currentUser.Account);
+        return ApiResult.Ok(null, "已取消拉黑");
     }
 }

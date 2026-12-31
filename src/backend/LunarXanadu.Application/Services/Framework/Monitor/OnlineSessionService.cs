@@ -192,19 +192,20 @@ public class OnlineSessionService
 
         // 首次登录创建在线会话：先撤销同一用户在同一 IP 与 User-Agent 设备上的旧会话，
         // 防止重复登录产生多条完全相同的“当前在线”记录，并让旧设备的访问令牌与刷新令牌立即失效。
-        var normalizedIp = Truncate(ip, 64) ?? string.Empty;
+        // IP 先规范化为统一文本（IPv4 映射地址还原、IPv6 压缩形式统一），便于黑名单与同设备去重精确匹配。
+        var normalizedIp = Truncate(LoginIpBlacklistService.NormalizeIp(ip) ?? ip, 64) ?? string.Empty;
         var normalizedUserAgent = Truncate(userAgent, 512) ?? string.Empty;
         var existingSessions = await _db.Queryable<SysOnlineSession>()
             .Where(x => x.UserId == user.Id && x.TenantId == currentTenantId)
             .ToListAsync();
         foreach (var oldSession in existingSessions.Where(x =>
-                     string.Equals((x.Ip ?? string.Empty).Trim(), normalizedIp.Trim(), StringComparison.OrdinalIgnoreCase)
+                     string.Equals((LoginIpBlacklistService.NormalizeIp(x.Ip) ?? (x.Ip ?? string.Empty).Trim()), normalizedIp.Trim(), StringComparison.OrdinalIgnoreCase)
                      && string.Equals((x.UserAgent ?? string.Empty).Trim(), normalizedUserAgent.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
             await RevokeSessionAsync(oldSession, "账号已在同一设备重新登录", notify: false);
         }
 
-        // IP 与 UserAgent 按数据库列长度截断，避免超长请求头导致写入失败。
+        // IP 与 UserAgent 按数据库列长度截断，避免超长请求头导致写入失败；空 IP 仍保存为 null。
         await _db.Insertable(new SysOnlineSession
         {
             SessionId = sessionId,
@@ -212,7 +213,7 @@ public class OnlineSessionService
             UserId = user.Id,
             Account = user.Account,
             UserName = user.Name,
-            Ip = Truncate(ip, 64),
+            Ip = normalizedIp.Length == 0 ? null : normalizedIp,
             UserAgent = Truncate(userAgent, 512),
             LoginTime = now,
             LastActiveTime = now,
@@ -252,6 +253,15 @@ public class OnlineSessionService
 
         // 批量解析当前页 IP 归属地，查询时一并展示在线用户来源地区。
         var ipLocations = await _ipLocationService.ResolveManyAsync(list.Select(x => x.Ip));
+        // 查询有效黑名单 IP 集合并规范化，用于给当前页会话回填是否已拉黑标记。
+        var blacklistedIps = (await _db.Queryable<SysLoginIpBlacklist>()
+                .Where(x => !x.IsDeleted)
+                .Select(x => x.Ip)
+                .ToListAsync())
+            .Select(LoginIpBlacklistService.NormalizeIp)
+            .Where(x => x is not null)
+            .Select(x => x!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return new PageResult<OnlineSessionDto>
         {
             Items = list.Select(x => new OnlineSessionDto
@@ -268,7 +278,8 @@ public class OnlineSessionService
                 LoginTime = x.LoginTime,
                 LastActiveTime = x.LastActiveTime,
                 ExpiresAt = x.ExpiresAt,
-                Status = x.ExpiresAt > now && x.LastActiveTime > cutoff ? 1 : 0
+                Status = x.ExpiresAt > now && x.LastActiveTime > cutoff ? 1 : 0,
+                IsBlacklisted = x.Ip is not null && blacklistedIps.Contains(LoginIpBlacklistService.NormalizeIp(x.Ip) ?? string.Empty)
             }).ToList(),
             Total = total,
             PageIndex = query.NormalizedPageIndex,
@@ -329,6 +340,36 @@ public class OnlineSessionService
         {
             await RevokeSessionAsync(session, reason, notify);
         }
+    }
+
+    /// <summary>
+    /// 撤销指定 IP 的全部在线会话（含共享库下不同租户的会话）：按规范化 IP 匹配在线会话并逐一执行撤销流程，
+    /// 写入访问令牌撤销标记、作废对应刷新令牌、删除会话记录并推送强制下线通知；用于 IP 拉黑时立即踢出已有会话。
+    /// </summary>
+    /// <param name="ip">已规范化的客户端 IP 文本。</param>
+    /// <param name="reason">展示给被下线用户的原因说明，可为空。</param>
+    /// <returns>实际撤销的在线会话数量。</returns>
+    public async Task<int> RevokeSessionsByIpAsync(string ip, string? reason)
+    {
+        var normalizedIp = LoginIpBlacklistService.NormalizeIp(ip);
+        if (normalizedIp is null)
+        {
+            return 0;
+        }
+
+        // 在线会话表不参与租户全局过滤，这里读取全部会话后按规范化 IP 精确匹配，保证跨租户共享库会话也能被撤销。
+        var sessions = await _db.Queryable<SysOnlineSession>()
+            .Where(x => x.Ip != null)
+            .ToListAsync();
+        var matched = sessions
+            .Where(x => string.Equals(LoginIpBlacklistService.NormalizeIp(x.Ip), normalizedIp, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var session in matched)
+        {
+            await RevokeSessionAsync(session, reason, true);
+        }
+
+        return matched.Count;
     }
 
     /// <summary>

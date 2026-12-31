@@ -86,3 +86,18 @@ export const getOnlineSessions = (params) => http.get('/system/online', { params
  */
 export const forceLogoutSession = (sessionId) =>
   http.delete(`/system/online/${encodeURIComponent(sessionId)}`);
+/**
+ * 查询登录 IP 黑名单列表，可按 IP、原因或操作人关键字过滤。
+ * @param {object} [params] 查询参数，支持 { keyword }
+ */
+export const getIpBlacklist = (params) => http.get('/system/online/blacklist', { params });
+/**
+ * 拉黑指定 IP：拉黑后该 IP 无法登录，且该 IP 现有在线会话会被强制下线。
+ * @param {object} data { ip, reason }
+ */
+export const addIpBlacklist = (data) => http.post('/system/online/blacklist', data);
+/**
+ * 取消拉黑指定 IP，取消后该 IP 可重新登录系统。
+ * @param {string} ip 待解除拉黑的 IP 地址
+ */
+export const removeIpBlacklist = (ip) => http.delete('/system/online/blacklist', { params: { ip } });

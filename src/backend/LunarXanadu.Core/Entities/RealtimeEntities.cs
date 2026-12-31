@@ -203,3 +203,25 @@ public class SysOnlineSession
     [SugarColumn(ColumnName = "refresh_token_hash", Length = 128, IsNullable = false)]
     public string RefreshTokenHash { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// 登录 IP 黑名单（sys_login_ip_blacklist）：记录被管理员拉黑的客户端 IP 与原因，
+/// 黑名单中的 IP 在登录、刷新令牌、LDAP/OAuth/微信/扫码登录等入口均被拒绝；
+/// 解除拉黑采用物理删除并保留操作日志审计，IP 统一保存为规范化文本并由唯一索引防重复。
+/// </summary>
+[SugarTable("sys_login_ip_blacklist")]
+[SugarIndex("ux_sys_login_ip_blacklist_ip", nameof(Ip), OrderByType.Asc, true)]
+public class SysLoginIpBlacklist : GlobalEntityBase
+{
+    /// <summary>
+    /// 被拉黑的客户端 IP（规范化后的 IPv4 或 IPv6 文本），唯一索引保证同一 IP 只存在一条有效记录。
+    /// </summary>
+    [SugarColumn(ColumnName = "ip", Length = 64, IsNullable = false)]
+    public string Ip { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 拉黑原因说明，可选，最长 256 个字符，便于后续审计与排查。
+    /// </summary>
+    [SugarColumn(ColumnName = "reason", Length = 256, IsNullable = true)]
+    public string? Reason { get; set; }
+}

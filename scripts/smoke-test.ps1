@@ -396,7 +396,8 @@ $v3Permissions = @(
     "system:message:list",
     "system:message:send",
     "monitor:online:list",
-    "monitor:online:force-logout"
+    "monitor:online:force-logout",
+    "monitor:online:blacklist"
 )
 $missingV3Permissions = @()
 foreach ($perm in $v3Permissions) {
@@ -1275,6 +1276,37 @@ Assert-True ($onlineAfter.Status -eq 200 -and $null -eq $importedSessionAfter) "
 
 $forceLogoutAgain = Invoke-Api -Method DELETE -Path "/api/system/online/$importedSessionId" -Token $adminToken
 Assert-True ($forceLogoutAgain.Status -eq 404) "force logout missing session returns 404" ("actual=$($forceLogoutAgain.Status)")
+
+# V29: 在线用户 IP 黑名单：拉黑后禁止登录并撤销现有会话，取消拉黑后可重新登录
+$blockedIp = "198.51.100.23"
+$blockedIpHeaders = @{ "X-Forwarded-For" = $blockedIp }
+$preBlockLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = "admin"; password = "Admin@123456" } -ExtraHeaders $blockedIpHeaders
+Assert-True ($preBlockLogin.Status -eq 200 -and $preBlockLogin.Json.data.accessToken) "login from ip before blacklist succeeds" ("status=$($preBlockLogin.Status) content=$($preBlockLogin.Content)")
+$preBlockToken = $preBlockLogin.Json.data.accessToken
+$blocklistAdd = Invoke-Api -Method POST -Path "/api/system/online/blacklist" -Token $adminToken -Body @{ ip = $blockedIp; reason = "smoke block ip" }
+Assert-True ($blocklistAdd.Status -eq 200 -and $blocklistAdd.Json.data -gt 0) "blacklist ip succeeds" ("status=$($blocklistAdd.Status) content=$($blocklistAdd.Content)")
+$preBlockProfile = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $preBlockToken
+Assert-True ($preBlockProfile.Status -eq 401) "blacklist revokes existing session of ip" ("actual=$($preBlockProfile.Status)")
+$blockedLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = "admin"; password = "Admin@123456" } -ExtraHeaders $blockedIpHeaders
+Assert-True ($blockedLogin.Status -eq 403 -and $blockedLogin.Json.message -match "禁止登录") "blacklisted ip login rejected" ("status=$($blockedLogin.Status) content=$($blockedLogin.Content)")
+$blacklistList = Invoke-Api -Method GET -Path "/api/system/online/blacklist?keyword=$([uri]::EscapeDataString($blockedIp))" -Token $adminToken
+$blacklistHit = @($blacklistList.Json.data | Where-Object { $_.ip -eq $blockedIp }).Count
+Assert-True ($blacklistList.Status -eq 200 -and $blacklistHit -eq 1) "blacklist list shows blocked ip" ("status=$($blacklistList.Status) content=$($blacklistList.Content)")
+$blacklistSelf = Invoke-Api -Method POST -Path "/api/system/online/blacklist" -Token $adminToken -Body @{ ip = "127.0.0.1" }
+Assert-True ($blacklistSelf.Status -eq 400) "cannot blacklist current operator ip" ("status=$($blacklistSelf.Status) content=$($blacklistSelf.Content)")
+$blacklistInvalid = Invoke-Api -Method POST -Path "/api/system/online/blacklist" -Token $adminToken -Body @{ ip = "not-an-ip" }
+Assert-True ($blacklistInvalid.Status -eq 400) "blacklist rejects invalid ip" ("status=$($blacklistInvalid.Status)")
+$blacklistRemove = Invoke-Api -Method DELETE -Path "/api/system/online/blacklist?ip=$([uri]::EscapeDataString($blockedIp))" -Token $adminToken
+Assert-True ($blacklistRemove.Status -eq 200) "remove ip from blacklist" ("status=$($blacklistRemove.Status) content=$($blacklistRemove.Content)")
+$unblockedLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = "admin"; password = "Admin@123456" } -ExtraHeaders $blockedIpHeaders
+Assert-True ($unblockedLogin.Status -eq 200 -and $unblockedLogin.Json.data.accessToken) "login succeeds after unblacklist" ("status=$($unblockedLogin.Status) content=$($unblockedLogin.Content)")
+if ($unblockedLogin.Status -eq 200 -and $unblockedLogin.Json.data.accessToken) {
+    $unblockedPayload = Get-JwtPayload -Token $unblockedLogin.Json.data.accessToken
+    $unblockedSessionId = [string]$unblockedPayload.sid
+    if ($unblockedSessionId) {
+        Invoke-Api -Method DELETE -Path "/api/system/online/$unblockedSessionId" -Token $adminToken | Out-Null
+    }
+}
 
 # V4: jobs, background tasks, server monitor, sensitive words, tools
 $jobHandlers = Invoke-Api -Method GET -Path "/api/system/jobs/handlers" -Token $adminToken
