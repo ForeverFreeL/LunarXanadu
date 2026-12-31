@@ -103,6 +103,10 @@ async function clickRowAction(page, anchorRow, action) {
   await page.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
   check((await page.title()).includes('LunarXanadu'), 'login page title');
   check((await page.locator('input[placeholder="请输入验证码"]').count()) === 0, 'captcha hidden by default');
+  check(
+    (await page.locator('[data-testid="login-remember"]').count()) === 1,
+    'remember password checkbox rendered',
+  );
 
   await page.locator('[data-testid="login-theme-toggle"]').click();
   await page.waitForTimeout(300);
@@ -127,6 +131,7 @@ async function clickRowAction(page, anchorRow, action) {
 
   await page.locator('input').nth(0).fill('admin');
   await page.locator('input[type="password"]').fill('Admin@123456');
+  await page.locator('[data-testid="login-remember"]').click();
   await page.locator('form button[type="submit"]').first().click();
   await page.waitForURL('**/dashboard', { timeout: 15000 });
   await page.waitForTimeout(1200);
@@ -167,6 +172,42 @@ async function clickRowAction(page, anchorRow, action) {
       dashboardText.includes('关于项目'),
     'dynamic sidebar menus rendered',
   );
+  // 记住密码：勾选后登录成功以 AES-GCM 加密保存凭据，localStorage 不出现明文密码或账号
+  const rememberedRecord = await page.evaluate(() => localStorage.getItem('lunarxanadu_remember_credentials'));
+  check(
+    !!rememberedRecord &&
+      rememberedRecord.includes('"v":1') &&
+      !rememberedRecord.includes('Admin@123456') &&
+      !rememberedRecord.includes('"account"'),
+    'remembered password stored as ciphertext',
+    rememberedRecord ? rememberedRecord.slice(0, 80) : 'null',
+  );
+  // 清除登录令牌模拟重新打开登录页，验证自动回填账号密码并保持“记住密码”勾选
+  await page.evaluate(() => {
+    localStorage.removeItem('lunarxanadu_access_token');
+    localStorage.removeItem('lunarxanadu_refresh_token');
+    localStorage.removeItem('lunarxanadu_tenant_id');
+  });
+  await page.goto(`${frontendUrl}/login`, { waitUntil: 'networkidle' });
+  await page
+    .waitForFunction(
+      () => document.querySelector('[data-testid="login-remember"]')?.checked === true,
+      { timeout: 5000 },
+    )
+    .catch(() => {});
+  await page.waitForTimeout(300);
+  const restoredAccount = await page.locator('input').nth(0).inputValue();
+  const restoredPassword = await page.locator('input[type="password"]').inputValue();
+  const restoredChecked = await page.locator('[data-testid="login-remember"]').isChecked();
+  check(
+    restoredAccount === 'admin' && restoredPassword === 'Admin@123456' && restoredChecked,
+    'remembered credentials restored on login page',
+    `account=${restoredAccount} checked=${restoredChecked}`,
+  );
+  // 使用回填凭据重新登录，继续后续页面回归
+  await page.locator('form button[type="submit"]').first().click();
+  await page.waitForURL('**/dashboard', { timeout: 15000 });
+  await page.waitForTimeout(1000);
   // 系统管理一级目录下按业务功能分为五个二级目录，默认折叠，点击一级与二级目录可展开对应页面菜单
   await page.locator('.sider-menu .ant-menu-submenu-title', { hasText: '系统管理' }).click();
   await page.waitForTimeout(300);

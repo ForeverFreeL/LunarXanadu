@@ -53,6 +53,18 @@
             <template #prefix><LockOutlined /></template>
           </a-input-password>
         </a-form-item>
+        <!-- 记住密码选项：勾选后登录成功时以设备密钥加密保存账号密码，下次打开自动回填；公共设备建议不勾选 -->
+        <div class="login-remember-row">
+          <a-checkbox
+            v-model:checked="rememberMe"
+            :disabled="!rememberSupported"
+            data-testid="login-remember"
+            @change="onRememberChange"
+          >
+            {{ t('login.rememberPassword') }}
+          </a-checkbox>
+          <span class="login-remember-tip" :title="rememberHint">{{ rememberHint }}</span>
+        </div>
         <!-- 图形验证码：后端开启时显示，点击验证码图片可重新获取 -->
         <a-form-item v-if="captcha.enabled" :label="t('login.captcha')" name="captchaCode">
           <div class="captcha-row">
@@ -120,6 +132,12 @@ import { useUserStore } from '../../stores/user';
 import { useThemeStore } from '../../stores/theme';
 import { useLocaleStore } from '../../stores/locale';
 import { createQrLogin, getCaptcha, getLdapConfig, getOAuthAuthorizeUrl, getOAuthProviders, getQrLoginStatus, getWechatConfig, ldapLogin, wechatLogin } from '../../api/auth';
+import {
+  clearRememberedCredentials,
+  isRememberPasswordSupported,
+  loadRememberedCredentials,
+  saveRememberedCredentials,
+} from '../../utils/rememberPassword';
 
 // 路由对象用于读取登录成功后的 redirect 回跳地址并执行站内导航。
 const route = useRoute();
@@ -143,6 +161,14 @@ const form = reactive({
   password: '',
   captchaCode: '',
 });
+// “记住密码”勾选状态：默认不勾选，读取到本地加密凭据后自动置为 true 并回填账号密码。
+const rememberMe = ref(false);
+// 当前浏览器是否支持基于 Web Crypto 与 IndexedDB 的安全凭据保存。
+const rememberSupported = ref(isRememberPasswordSupported());
+// 记住密码提示文案：支持时说明仅本机加密保存，不支持时提示需要 HTTPS 或 localhost。
+const rememberHint = computed(() =>
+  rememberSupported.value ? t('login.rememberPasswordTip') : t('login.rememberUnsupported'),
+);
 
 // 图形验证码状态：enabled 控制表单项显隐，id 为服务端验证码标识，image 为验证码图片 Data URL。
 const captcha = reactive({
@@ -193,7 +219,39 @@ async function loadCaptcha() {
   }
 }
 
-// 账号密码登录提交：整理参数（仅验证码启用时携带验证码），登录成功后处理密码过期提示并按站内 redirect 跳转。
+// 读取登录页本地已记住的账号密码：解密成功时回填表单并勾选“记住密码”，失败或不存在则保持空值。
+async function restoreRememberedCredentials() {
+  if (!rememberSupported.value) return;
+  const saved = await loadRememberedCredentials();
+  if (!saved) return;
+  form.account = saved.account;
+  form.password = saved.password;
+  rememberMe.value = true;
+}
+// “记住密码”勾选变化：取消勾选时立即清除本地保存的加密凭据，避免用户以为已关闭但仍残留。
+function onRememberChange(event) {
+  if (!event?.target?.checked) {
+    clearRememberedCredentials();
+  }
+}
+// 登录成功后按“记住密码”选项保存或清除凭据：仅在支持安全存储的环境保存，失败只提示不影响登录。
+async function persistRememberedCredentials() {
+  if (!rememberMe.value) {
+    clearRememberedCredentials();
+    return;
+  }
+  if (!rememberSupported.value) {
+    message.warning(t('login.rememberUnsupported'));
+    return;
+  }
+  try {
+    await saveRememberedCredentials(form.account.trim(), form.password);
+  } catch {
+    message.warning(t('login.rememberSaveFailed'));
+  }
+}
+
+// 账号密码登录提交：整理参数（仅验证码启用时携带验证码），登录成功后处理记住密码、密码过期提示并按站内 redirect 跳转。
 async function onSubmit() {
   loading.value = true;
   try {
@@ -205,6 +263,8 @@ async function onSubmit() {
     };
     // 账号密码直接提交，后端按账号+密码自动匹配账号所属租户并在登录结果中返回 tenantId。
     const data = await userStore.login(payload);
+    // 登录成功后再保存或清除“记住密码”凭据，登录失败不会覆盖原有记录。
+    await persistRememberedCredentials();
     // 后端标记密码已过期时写入本地标记，后续路由守卫/页面据此强制提示修改密码。
     if (data?.passwordExpired) {
       localStorage.setItem('lunarxanadu_force_password_change', '1');
@@ -302,6 +362,8 @@ async function onLdapLogin() {
   try {
     const data = await ldapLogin({ username: form.account.trim(), password: form.password });
     userStore.setTokens(data.accessToken, data.refreshToken);
+    // LDAP/AD 登录同样复用“记住密码”选项，按勾选状态加密保存或清除本地凭据。
+    await persistRememberedCredentials();
     if (data.passwordExpired) localStorage.setItem('lunarxanadu_force_password_change', '1');
     message.success('登录成功');
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
@@ -371,7 +433,8 @@ function closeQrLogin() {
 }
 
 onMounted(() => {
-  // 首屏并行初始化验证码及各类扩展登录方式的可用配置。
+  // 首屏并行初始化验证码及各类扩展登录方式的可用配置，并尝试恢复本地记住的账号密码。
+  restoreRememberedCredentials();
   loadCaptcha();
   loadOAuthProviders();
   loadWechatConfig();
@@ -440,6 +503,21 @@ onUnmounted(stopQrPolling);
 }
 .login-alert {
   margin-bottom: 16px;
+}
+/* 记住密码行：左侧复选框，右侧说明文字在窄屏下自动换行且保持紧凑 */
+.login-remember-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: -6px 0 14px;
+}
+.login-remember-tip {
+  flex: 1;
+  text-align: right;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--lx-text-secondary);
 }
 .login-tip {
   margin-top: 16px;

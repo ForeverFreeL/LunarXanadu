@@ -421,6 +421,7 @@ import { getTenants } from '../api/operations';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
 import { formatTime } from '../utils/format';
 import { resolveIcon } from '../utils/icons';
+import { clearRememberedCredentials } from '../utils/rememberPassword';
 
 // 当前路由对象：用于读取路由 meta 标题与同步菜单选中状态。
 const route = useRoute();
@@ -1010,6 +1011,8 @@ async function handleChangePasswordOk() {
     });
     message.success(t('layout.passwordChanged'));
     passwordModal.open = false;
+    // 密码修改成功后旧密码已失效，清除“记住密码”本地加密凭据，避免下次登录自动回填旧密码。
+    clearRememberedCredentials();
     notificationStore.disconnect();
     await userStore.logout();
     notificationStore.reset();

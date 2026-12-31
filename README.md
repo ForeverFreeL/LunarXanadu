@@ -144,6 +144,7 @@ npm run dev
 - V5 收尾增强：租户套餐菜单授权生效（菜单树/权限码按套餐过滤及缓存失效）、接口脱敏（用户列表/导出/短信日志）、密码过期策略（`Security:Password:ExpireDays`）、扫码登录（登录页二维码 + 移端确认页 + 一次性票据）、阿里云/腾讯云短信真实签名协议（`Sms:Mode=Aliyun/Tencent`）
 - V5.5 扩展：LDAP/AD 登录（`/api/auth/ldap/login`，真实 LDAPv3 Bind/Search）、钉钉/企业微信通讯录拉取与本地同步（`/system/contacts`）、二维码小工具（QRCoder SVG）、数据库视图管理（`/system/db-view`，安全 SQL 校验/预览）、APIJSON 查询（`/api/apijson`，白名单表与字段 + 参数化）、拖拽式在线表单设计器、服务端 PDF 导出（PDFsharp + 中文字体）、外部插件包真实加载（ZIP + `AssemblyLoadContext`，示例插件 `src/backend/LunarXanadu.SamplePlugin`）
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
+- 登录体验：登录页支持“记住密码”，勾选后登录成功使用 Web Crypto AES-GCM 加密（不可导出设备密钥存于 IndexedDB）保存账号密码，下次打开自动回填；不提供明文降级，修改密码后自动清除本地凭据
 - Swagger UI：`/swagger` 与 `/swagger/v1/swagger.json`，启动配置自动打开文档页
 - 统一响应、全局异常、参数校验、TraceId
 - SQLite 迁移脚本建库与幂等种子数据
@@ -177,10 +178,10 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：505 项全部通过
+- 接口冒烟：506 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：239 项全部通过，无控制台报错
+- 浏览器 E2E：242 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -190,10 +191,10 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：505 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：506 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：239 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：242 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。
