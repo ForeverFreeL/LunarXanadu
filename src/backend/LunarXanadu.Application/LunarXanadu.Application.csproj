@@ -14,5 +14,9 @@
     <ProjectReference Include="..\LunarXanadu.Core\LunarXanadu.Core.csproj" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.5" />
     <PackageReference Include="MiniExcel" Version="1.45.0" />
+    <!-- Office 文档与压缩包在线预览解析：ExcelDataReader 解析 xls/xlsx，SharpCompress 列出 zip/rar 目录，WordDocTextExtractor 提取旧版 .doc 文本 -->
+    <PackageReference Include="ExcelDataReader" Version="3.7.0" />
+    <PackageReference Include="SharpCompress" Version="0.50.1" />
+    <PackageReference Include="GHSoftware.WordDocTextExtractor" Version="1.0.4" />
   </ItemGroup>
 </Project>

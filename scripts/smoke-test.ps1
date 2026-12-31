@@ -233,6 +233,32 @@ function New-SmokeXlsx {
     }
 }
 
+function New-SmokeDocx {
+    param(
+        [string]$Path
+    )
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $entries = @{
+            '[Content_Types].xml' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+            '_rels/.rels' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+            'word/document.xml' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Smoke 文档标题</w:t></w:r></w:p><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>加粗正文 A &amp; B</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>单元格A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>单元格B</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>'
+        }
+        foreach ($name in $entries.Keys) {
+            $entry = $zip.CreateEntry($name)
+            $stream = $entry.Open()
+            $writer = New-Object System.IO.StreamWriter($stream, (New-Object System.Text.UTF8Encoding($false)))
+            $writer.Write($entries[$name])
+            $writer.Dispose()
+            $stream.Dispose()
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
+
 $suffix = Get-Date -Format "yyyyMMddHHmmss"
 $roleId = $null
 $positionId = $null
@@ -1078,6 +1104,77 @@ Assert-True ($markdownDownload.Status -eq 200 -and $markdownContent -match "# Sm
 $markdownDelete = Invoke-Api -Method DELETE -Path "/api/system/files/$markdownFileId" -Token $adminToken
 Assert-True ($markdownDelete.Status -eq 200) "delete markdown file" ("actual=$($markdownDelete.Status)")
 Remove-Item $markdownFilePath -Force -ErrorAction SilentlyContinue
+
+# 文件夹上传元数据：相对目录随文件保存并可按目录关键字检索
+$folderFilePath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-folder-$suffix.txt"
+Set-Content -Path $folderFilePath -Value "folder metadata $suffix" -Encoding UTF8
+$folderUpload = Invoke-UploadFile -FilePath $folderFilePath -Token $adminToken -Fields @{ relativePath = "制度文件/财务" }
+Assert-True ($folderUpload.Status -eq 200 -and $folderUpload.Json.data.relativePath -eq "制度文件/财务") "upload file with relative folder path" ("status=$($folderUpload.Status) content=$($folderUpload.Content)")
+$folderFileId = $folderUpload.Json.data.id
+$folderKeyword = [System.Uri]::EscapeDataString("制度文件")
+$folderList = Invoke-Api -Method GET -Path "/api/system/files?pageIndex=1&pageSize=10&keyword=$folderKeyword" -Token $adminToken
+Assert-True ($folderList.Status -eq 200 -and $folderList.Json.data.total -eq 1 -and $folderList.Json.data.items[0].id -eq $folderFileId) "query file list by relative folder path"
+[void](Invoke-Api -Method DELETE -Path "/api/system/files/$folderFileId" -Token $adminToken)
+Remove-Item $folderFilePath -Force -ErrorAction SilentlyContinue
+
+# 结构化在线预览：docx 解析标题/加粗/表格并转义文本
+$docxPreviewPath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-preview-$suffix.docx"
+New-SmokeDocx -Path $docxPreviewPath
+$docxUpload = Invoke-UploadFile -FilePath $docxPreviewPath -Token $adminToken
+$docxPreview = Invoke-Api -Method GET -Path "/api/system/files/$($docxUpload.Json.data.id)/preview" -Token $adminToken
+Assert-True ($docxUpload.Status -eq 200 -and $docxPreview.Status -eq 200 -and $docxPreview.Json.data.kind -eq "html" -and $docxPreview.Json.data.html -match "<h1>Smoke 文档标题</h1>" -and $docxPreview.Json.data.html -match "<strong>加粗正文 A &amp; B</strong>" -and $docxPreview.Json.data.html -match "单元格A") "preview docx document structure and escaped text" ("status=$($docxPreview.Status) content=$($docxPreview.Content)")
+[void](Invoke-Api -Method DELETE -Path "/api/system/files/$($docxUpload.Json.data.id)" -Token $adminToken)
+Remove-Item $docxPreviewPath -Force -ErrorAction SilentlyContinue
+
+# 结构化在线预览：xlsx 返回工作表二维数据
+$xlsxPreviewPath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-preview-$suffix.xlsx"
+New-SmokeXlsx -Path $xlsxPreviewPath -Rows @(@("名称", "数量"), @("预览测试", "42"))
+$xlsxUpload = Invoke-UploadFile -FilePath $xlsxPreviewPath -Token $adminToken
+$xlsxPreview = Invoke-Api -Method GET -Path "/api/system/files/$($xlsxUpload.Json.data.id)/preview" -Token $adminToken
+Assert-True ($xlsxUpload.Status -eq 200 -and $xlsxPreview.Status -eq 200 -and $xlsxPreview.Json.data.kind -eq "sheets" -and $xlsxPreview.Json.data.sheets[0].name -eq "Sheet1" -and $xlsxPreview.Json.data.sheets[0].rows[1][0] -eq "预览测试" -and $xlsxPreview.Json.data.sheets[0].rows[1][1] -eq "42") "preview xlsx workbook sheets" ("status=$($xlsxPreview.Status) content=$($xlsxPreview.Content)")
+[void](Invoke-Api -Method DELETE -Path "/api/system/files/$($xlsxUpload.Json.data.id)" -Token $adminToken)
+Remove-Item $xlsxPreviewPath -Force -ErrorAction SilentlyContinue
+
+# 结构化在线预览：zip 返回压缩包内部目录列表
+$zipPreviewPath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-preview-$suffix.zip"
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zipPreviewArchive = [System.IO.Compression.ZipFile]::Open($zipPreviewPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    $zipEntry = $zipPreviewArchive.CreateEntry("docs/readme.txt")
+    $zipEntryStream = $zipEntry.Open()
+    $zipEntryWriter = New-Object System.IO.StreamWriter($zipEntryStream, (New-Object System.Text.UTF8Encoding($false)))
+    $zipEntryWriter.Write("archive preview content")
+    $zipEntryWriter.Dispose()
+    $zipEntryStream.Dispose()
+} finally {
+    $zipPreviewArchive.Dispose()
+}
+$zipUpload = Invoke-UploadFile -FilePath $zipPreviewPath -Token $adminToken
+$zipPreview = Invoke-Api -Method GET -Path "/api/system/files/$($zipUpload.Json.data.id)/preview" -Token $adminToken
+Assert-True ($zipUpload.Status -eq 200 -and $zipPreview.Status -eq 200 -and $zipPreview.Json.data.kind -eq "archive" -and @($zipPreview.Json.data.entries).Count -eq 1 -and $zipPreview.Json.data.entries[0].name -eq "docs/readme.txt") "preview zip archive entries" ("status=$($zipPreview.Status) content=$($zipPreview.Content)")
+[void](Invoke-Api -Method DELETE -Path "/api/system/files/$($zipUpload.Json.data.id)" -Token $adminToken)
+Remove-Item $zipPreviewPath -Force -ErrorAction SilentlyContinue
+
+# 结构化在线预览：旧版 doc / xls / rar 测试夹具（解析旧格式 Word 文本、Excel 工作表与 RAR 条目）
+$fixturesPath = Join-Path $PSScriptRoot "fixtures"
+$docFixturePath = Join-Path $fixturesPath "preview-sample.doc"
+$docFixtureUpload = Invoke-UploadFile -FilePath $docFixturePath -Token $adminToken
+$docFixturePreview = Invoke-Api -Method GET -Path "/api/system/files/$($docFixtureUpload.Json.data.id)/preview" -Token $adminToken
+Assert-True ($docFixtureUpload.Status -eq 200 -and $docFixturePreview.Status -eq 200 -and $docFixturePreview.Json.data.kind -eq "text" -and $docFixturePreview.Json.data.text -match "quick brown fox") "preview legacy doc text" ("status=$($docFixturePreview.Status) content=$($docFixturePreview.Content)")
+[void](Invoke-Api -Method DELETE -Path "/api/system/files/$($docFixtureUpload.Json.data.id)" -Token $adminToken)
+
+$xlsFixturePath = Join-Path $fixturesPath "preview-sample.xls"
+$xlsFixtureUpload = Invoke-UploadFile -FilePath $xlsFixturePath -Token $adminToken
+$xlsFixturePreview = Invoke-Api -Method GET -Path "/api/system/files/$($xlsFixtureUpload.Json.data.id)/preview" -Token $adminToken
+Assert-True ($xlsFixtureUpload.Status -eq 200 -and $xlsFixturePreview.Status -eq 200 -and $xlsFixturePreview.Json.data.kind -eq "sheets" -and $xlsFixturePreview.Json.data.sheets[0].name -eq "provinces" -and $xlsFixturePreview.Json.data.sheets[0].rows[0][0] -eq "Provinces in China") "preview legacy xls workbook" ("status=$($xlsFixturePreview.Status) content=$($xlsFixturePreview.Content)")
+[void](Invoke-Api -Method DELETE -Path "/api/system/files/$($xlsFixtureUpload.Json.data.id)" -Token $adminToken)
+
+$rarFixturePath = Join-Path $fixturesPath "preview-sample.rar"
+$rarFixtureUpload = Invoke-UploadFile -FilePath $rarFixturePath -Token $adminToken
+$rarFixturePreview = Invoke-Api -Method GET -Path "/api/system/files/$($rarFixtureUpload.Json.data.id)/preview" -Token $adminToken
+Assert-True ($rarFixtureUpload.Status -eq 200 -and $rarFixturePreview.Status -eq 200 -and $rarFixturePreview.Json.data.kind -eq "archive" -and @($rarFixturePreview.Json.data.entries).Count -ge 1 -and $rarFixturePreview.Json.data.entries[0].name -eq "large.bin") "preview rar archive entries" ("status=$($rarFixturePreview.Status) content=$($rarFixturePreview.Content)")
+[void](Invoke-Api -Method DELETE -Path "/api/system/files/$($rarFixtureUpload.Json.data.id)" -Token $adminToken)
 
 $dangerUpload = Invoke-UploadFile -FilePath $dangerFilePath -Token $adminToken
 Assert-True ($dangerUpload.Status -eq 400) "disallowed file extension rejected" "actual=$($dangerUpload.Status)"

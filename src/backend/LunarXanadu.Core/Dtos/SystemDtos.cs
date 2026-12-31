@@ -1544,6 +1544,52 @@ public class FileDto
     public string? BizType { get; set; }
     /// <summary>关联业务对象主键，未关联时为 null。</summary>
     public long? BizId { get; set; }
+    /// <summary>文件夹上传时保留的父级目录相对路径（如「资料/制度」），单文件上传时为 null。</summary>
+    public string? RelativePath { get; set; }
+}
+
+/// <summary>
+/// 文件在线预览的表格工作表模型：用于 xls/xlsx 按工作表返回二维字符串矩阵，供前端渲染为只读表格。
+/// </summary>
+public class FilePreviewSheetDto
+{
+    /// <summary>工作表名称（来自工作簿内 sheet 名称）。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>工作表行数据：每行为单元格显示文本数组，空单元格使用空字符串占位。</summary>
+    public List<List<string>> Rows { get; set; } = new();
+}
+
+/// <summary>
+/// 文件在线预览的压缩包条目模型：用于 zip/rar 展示压缩包内部目录与文件列表，不执行解压落盘。
+/// </summary>
+public class FilePreviewArchiveEntryDto
+{
+    /// <summary>压缩包内条目的相对路径（目录以 / 结尾）。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>条目原始字节大小；目录或未知大小显示为 0。</summary>
+    public long Size { get; set; }
+    /// <summary>是否为目录条目。</summary>
+    public bool IsDirectory { get; set; }
+}
+
+/// <summary>
+/// 文件在线预览响应模型（GET api/system/files/{id}/preview）：由服务端解析 Office 文档与压缩包并返回安全结构化内容，
+/// 图片、PDF、纯文本、CSV 与 Markdown 由前端通过下载接口读取 Blob 后直接渲染，无需调用本接口。
+/// </summary>
+public class FilePreviewDto
+{
+    /// <summary>预览类型：html 表示服务端已转义的文档 HTML，text 表示纯文本，sheets 表示电子表格，archive 表示压缩包目录。</summary>
+    public string Kind { get; set; } = "text";
+    /// <summary>文档 HTML 内容（仅 docx 使用，服务端已对正文文本做 HTML 转义，可安全用于只读展示容器）。</summary>
+    public string? Html { get; set; }
+    /// <summary>纯文本内容（doc 旧格式使用）。</summary>
+    public string? Text { get; set; }
+    /// <summary>电子表格工作表集合（xls/xlsx 使用）。</summary>
+    public List<FilePreviewSheetDto> Sheets { get; set; } = new();
+    /// <summary>压缩包条目列表（zip/rar 使用）。</summary>
+    public List<FilePreviewArchiveEntryDto> Entries { get; set; } = new();
+    /// <summary>解析结果是否因保护上限被截断（超出工作表行/列、压缩包条目或文本长度限制时为 true）。</summary>
+    public bool Truncated { get; set; }
 }
 
 #endregion

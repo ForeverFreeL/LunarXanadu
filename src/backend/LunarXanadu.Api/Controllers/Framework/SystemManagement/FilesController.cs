@@ -46,7 +46,8 @@ public class FilesController : ControllerBase
     /// <summary>
     /// 上传单个文件：通过表单字段 <paramref name="file"/> 接收文件流、原始文件名、内容类型与大小；
     /// 可选表单字段 <paramref name="bizType"/> 与 <paramref name="bizId"/> 用于把文件挂接到上游业务单据
-    /// （如 form_data、pay_order、approval_instance），两者须同时提供并由服务层校验当前用户访问权限。
+    /// （如 form_data、pay_order、approval_instance），两者须同时提供并由服务层校验当前用户访问权限；
+    /// 可选表单字段 <paramref name="relativePath"/> 用于文件夹上传时保留父级目录相对路径。
     /// 未选择文件或文件为空时直接抛出业务异常；服务层进一步校验最大体积、文件名长度、必须带扩展名以及扩展名白名单，
     /// 成功后保存到文件存储并生成 <c>/api/system/files/{id}/download</c> 访问地址，返回文件元数据。
     /// 该操作需要文件上传权限并记录“文件管理/上传文件”操作日志。
@@ -57,7 +58,8 @@ public class FilesController : ControllerBase
     public async Task<ApiResult<FileDto>> Upload(
         IFormFile? file,
         [FromForm] string? bizType = null,
-        [FromForm] long? bizId = null)
+        [FromForm] long? bizId = null,
+        [FromForm] string? relativePath = null)
     {
         if (file is null || file.Length == 0)
         {
@@ -72,9 +74,20 @@ public class FilesController : ControllerBase
             file.Length,
             _currentUser.Account,
             bizType,
-            bizId);
+            bizId,
+            relativePath);
         return ApiResult<FileDto>.Ok(result, "上传成功");
     }
+
+    /// <summary>
+    /// 获取文件结构化预览内容：支持 doc/docx/xls/xlsx 文档与 zip/rar 压缩包目录解析，
+    /// 返回统一预览模型供前端只读展示；同样需要文件列表权限并复核业务关联访问权限。
+    /// 图片、PDF、文本、CSV、Markdown 由前端通过下载接口读取 Blob 直接渲染，无需调用本接口。
+    /// </summary>
+    [HttpGet("{id:long}/preview")]
+    [Permission(PermissionCodes.File.List)]
+    public async Task<ApiResult<FilePreviewDto>> Preview(long id)
+        => ApiResult<FilePreviewDto>.Ok(await _fileService.GetPreviewAsync(id));
 
     /// <summary>
     /// 下载指定文件：根据 <paramref name="id"/> 查找未删除文件记录并从存储提供方打开读取流，以原始文件名和内容类型返回二进制文件响应。

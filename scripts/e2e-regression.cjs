@@ -1,8 +1,10 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const frontendDir = path.resolve(__dirname, '..', 'src', 'LunarXanadu.Frontend');
 const { chromium } = require(path.join(frontendDir, 'node_modules', 'playwright-core'));
+const JSZip = require(path.join(frontendDir, 'node_modules', 'jszip'));
 
 const args = process.argv.slice(2);
 function argValue(name, fallback) {
@@ -317,6 +319,7 @@ async function clickRowAction(page, anchorRow, action) {
   await page.goto(`${frontendUrl}/system/file`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
   check((await page.getByRole('button', { name: /上传文件/ }).count()) > 0, 'file upload button visible');
+  check((await page.locator('[data-testid="file-folder-upload-trigger"]').count()) === 1, 'folder upload button visible');
   // 文件管理：上传 Markdown 文件后点击文件名打开预览弹窗，校验 Markdown 标题/列表/加粗渲染
   try {
     const mdContent = '# E2E Markdown 标题\n\n- 第一项\n\n**加粗文本**';
@@ -343,6 +346,300 @@ async function clickRowAction(page, anchorRow, action) {
     await page.waitForTimeout(300);
   } catch (error) {
     fail('file preview UI scenario', error.message);
+  }
+
+  // 文件管理：文件夹上传（保留相对路径并跳过不支持类型）以及所有可上传类型的在线预览
+  const fileTestRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lx-e2e-files-'));
+  try {
+    // 打开指定表格行的在线预览并等待对应预览容器出现
+    const openPreviewByRow = async (row, testId) => {
+      await clickRowAction(page, row, '[data-testid="file-open"]');
+      const modal = page.locator('.ant-modal:visible').last();
+      await modal.locator(`[data-testid="${testId}"]`).waitFor({ state: 'visible', timeout: 10000 });
+      return modal;
+    };
+    // 关闭预览弹窗并等待遮罩消失，避免影响下一次点击
+    const closePreviewModal = async (modal) => {
+      await modal.locator('.ant-modal-close').click();
+      await modal.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(200);
+    };
+    // 通过单文件上传控件上传测试文件，返回文件列表中对应的行定位器
+    const uploadSingle = async (payload, rowName) => {
+      await page.locator('.ant-upload input[type="file"]').setInputFiles(payload);
+      const row = page.locator('tbody tr', { hasText: rowName }).first();
+      await row.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(150);
+      return row;
+    };
+    // 生成最小 docx 测试文档（标题与加粗段落）
+    const buildDocxBuffer = async () => {
+      const zip = new JSZip();
+      zip.file(
+        '[Content_Types].xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+      );
+      zip.file(
+        '_rels/.rels',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+      );
+      zip.file(
+        'word/document.xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>E2E 文档标题</w:t></w:r></w:p><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>加粗文档</w:t></w:r></w:p></w:body></w:document>',
+      );
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    // 生成最小 xlsx 测试工作簿（Sheet1 含一个中文文本单元格）
+    const buildXlsxBuffer = async () => {
+      const zip = new JSZip();
+      zip.file(
+        '[Content_Types].xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+      );
+      zip.file(
+        '_rels/.rels',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+      );
+      zip.file(
+        'xl/workbook.xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      );
+      zip.file(
+        'xl/_rels/workbook.xml.rels',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+      );
+      zip.file(
+        'xl/worksheets/sheet1.xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>工作表预览值</t></is></c></row></sheetData></worksheet>',
+      );
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    // 生成最小 zip 测试压缩包（含一个文档条目）
+    const buildZipBuffer = async () => {
+      const zip = new JSZip();
+      zip.file('docs/zip-entry.txt', '压缩包内文件内容');
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    // 构造带正确 xref 偏移的最小 PDF，确保浏览器内置 PDF 查看器可以打开
+    const buildPdfBuffer = () => {
+      const stream = 'BT /F1 14 Tf 30 100 Td (E2E PDF Preview) Tj ET';
+      const objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+        `<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream`,
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      ];
+      let pdf = '%PDF-1.4\n';
+      const offsets = [0];
+      objects.forEach((body, index) => {
+        offsets.push(Buffer.byteLength(pdf, 'latin1'));
+        pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+      });
+      const xrefOffset = Buffer.byteLength(pdf, 'latin1');
+      pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+      for (let i = 1; i <= objects.length; i += 1) {
+        pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+      }
+      pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+      return Buffer.from(pdf, 'latin1');
+    };
+
+    // 文件夹上传：选择包含嵌套子目录与不支持类型文件的文件夹
+    const folderRoot = path.join(fileTestRoot, '测试文件夹');
+    const nestedDir = path.join(folderRoot, '子目录');
+    fs.mkdirSync(nestedDir, { recursive: true });
+    fs.writeFileSync(path.join(nestedDir, 'folder-note.txt'), '文件夹上传文本内容', 'utf8');
+    fs.writeFileSync(path.join(nestedDir, 'folder-note.md'), '# 文件夹 Markdown', 'utf8');
+    fs.writeFileSync(path.join(folderRoot, 'skip-unsupported.exe'), 'not allowed', 'utf8');
+    await page.locator('[data-testid="file-folder-input"]').setInputFiles(folderRoot);
+    const folderTxtRow = page.locator('tbody tr', { hasText: 'folder-note.txt' }).first();
+    await folderTxtRow.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    const folderMdRow = page.locator('tbody tr', { hasText: 'folder-note.md' }).first();
+    await folderMdRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    const folderTxtText = (await folderTxtRow.count()) > 0 ? await folderTxtRow.innerText() : '';
+    check(
+      (await folderTxtRow.count()) > 0 &&
+        (await folderMdRow.count()) > 0 &&
+        folderTxtText.includes('测试文件夹/子目录'),
+      'folder upload keeps relative path',
+      folderTxtText.slice(0, 160),
+    );
+    check(
+      (await page.locator('tbody tr', { hasText: 'skip-unsupported.exe' }).count()) === 0,
+      'folder upload skips unsupported file',
+    );
+    if ((await folderTxtRow.count()) > 0) {
+      const folderPreview = await openPreviewByRow(folderTxtRow, 'file-preview-text');
+      const folderPreviewText = await folderPreview.locator('[data-testid="file-preview-text"]').innerText();
+      check(folderPreviewText.includes('文件夹上传文本内容'), 'folder uploaded text file preview via UI');
+      await closePreviewModal(folderPreview);
+    }
+
+    // 图片预览
+    const imageName = `e2e-image-${Date.now()}.png`;
+    const imageRow = await uploadSingle(
+      {
+        name: imageName,
+        mimeType: 'image/png',
+        buffer: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64',
+        ),
+      },
+      imageName,
+    );
+    check((await imageRow.count()) > 0, 'image file uploaded via UI');
+    if ((await imageRow.count()) > 0) {
+      const imageModal = await openPreviewByRow(imageRow, 'file-preview-image-wrap');
+      await page.waitForTimeout(200);
+      const imageLoaded = await imageModal
+        .locator('img.file-preview-image')
+        .evaluate((img) => img.complete && img.naturalWidth > 0);
+      check(imageLoaded, 'image file preview rendered via UI');
+      await closePreviewModal(imageModal);
+    }
+
+    // PDF 预览
+    const pdfName = `e2e-pdf-${Date.now()}.pdf`;
+    const pdfRow = await uploadSingle(
+      { name: pdfName, mimeType: 'application/pdf', buffer: buildPdfBuffer() },
+      pdfName,
+    );
+    check((await pdfRow.count()) > 0, 'pdf file uploaded via UI');
+    if ((await pdfRow.count()) > 0) {
+      const pdfModal = await openPreviewByRow(pdfRow, 'file-preview-pdf');
+      check((await pdfModal.locator('iframe.file-preview-pdf').count()) === 1, 'pdf file preview rendered via UI');
+      await closePreviewModal(pdfModal);
+    }
+
+    // CSV 预览
+    const csvName = `e2e-csv-${Date.now()}.csv`;
+    const csvRow = await uploadSingle(
+      { name: csvName, mimeType: 'text/csv', buffer: Buffer.from('名称,金额\n测试,99', 'utf8') },
+      csvName,
+    );
+    check((await csvRow.count()) > 0, 'csv file uploaded via UI');
+    if ((await csvRow.count()) > 0) {
+      const csvModal = await openPreviewByRow(csvRow, 'file-preview-csv');
+      const csvText = await csvModal.locator('[data-testid="file-preview-csv"]').innerText();
+      check(csvText.includes('测试') && csvText.includes('99'), 'csv file preview rendered via UI');
+      await closePreviewModal(csvModal);
+    }
+
+    // DOCX 文档预览
+    const docxName = `e2e-docx-${Date.now()}.docx`;
+    const docxRow = await uploadSingle(
+      {
+        name: docxName,
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        buffer: await buildDocxBuffer(),
+      },
+      docxName,
+    );
+    check((await docxRow.count()) > 0, 'docx file uploaded via UI');
+    if ((await docxRow.count()) > 0) {
+      const docxModal = await openPreviewByRow(docxRow, 'file-preview-doc');
+      const docHtml = await docxModal.locator('[data-testid="file-preview-doc"]').innerHTML();
+      check(
+        docHtml.includes('E2E 文档标题') && docHtml.includes('<strong>加粗文档</strong>'),
+        'docx document preview rendered via UI',
+      );
+      await closePreviewModal(docxModal);
+    }
+
+    // XLSX 工作簿预览
+    const xlsxName = `e2e-xlsx-${Date.now()}.xlsx`;
+    const xlsxRow = await uploadSingle(
+      {
+        name: xlsxName,
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: await buildXlsxBuffer(),
+      },
+      xlsxName,
+    );
+    check((await xlsxRow.count()) > 0, 'xlsx file uploaded via UI');
+    if ((await xlsxRow.count()) > 0) {
+      const xlsxModal = await openPreviewByRow(xlsxRow, 'file-preview-sheets');
+      const xlsxText = await xlsxModal.locator('[data-testid="file-preview-sheets"]').innerText();
+      check(
+        xlsxText.includes('工作表预览值') && xlsxText.includes('Sheet1'),
+        'xlsx workbook preview rendered via UI',
+      );
+      await closePreviewModal(xlsxModal);
+    }
+
+    // XLS 旧格式工作簿预览（夹具文件）
+    const xlsName = `e2e-xls-${Date.now()}.xls`;
+    const xlsRow = await uploadSingle(
+      {
+        name: xlsName,
+        mimeType: 'application/vnd.ms-excel',
+        buffer: fs.readFileSync(path.join(__dirname, 'fixtures', 'preview-sample.xls')),
+      },
+      xlsName,
+    );
+    check((await xlsRow.count()) > 0, 'xls file uploaded via UI');
+    if ((await xlsRow.count()) > 0) {
+      const xlsModal = await openPreviewByRow(xlsRow, 'file-preview-sheets');
+      const xlsText = await xlsModal.locator('[data-testid="file-preview-sheets"]').innerText();
+      check(xlsText.includes('Provinces in China'), 'legacy xls workbook preview rendered via UI');
+      await closePreviewModal(xlsModal);
+    }
+
+    // DOC 旧格式文档预览（夹具文件）
+    const docName = `e2e-doc-${Date.now()}.doc`;
+    const docRow = await uploadSingle(
+      {
+        name: docName,
+        mimeType: 'application/msword',
+        buffer: fs.readFileSync(path.join(__dirname, 'fixtures', 'preview-sample.doc')),
+      },
+      docName,
+    );
+    check((await docRow.count()) > 0, 'doc file uploaded via UI');
+    if ((await docRow.count()) > 0) {
+      const docModal = await openPreviewByRow(docRow, 'file-preview-text');
+      const docText = await docModal.locator('[data-testid="file-preview-text"]').innerText();
+      check(docText.includes('quick brown fox'), 'legacy doc document preview rendered via UI');
+      await closePreviewModal(docModal);
+    }
+
+    // ZIP 压缩包预览
+    const zipName = `e2e-zip-${Date.now()}.zip`;
+    const zipRow = await uploadSingle(
+      { name: zipName, mimeType: 'application/zip', buffer: await buildZipBuffer() },
+      zipName,
+    );
+    check((await zipRow.count()) > 0, 'zip file uploaded via UI');
+    if ((await zipRow.count()) > 0) {
+      const zipModal = await openPreviewByRow(zipRow, 'file-preview-archive');
+      const zipText = await zipModal.locator('[data-testid="file-preview-archive"]').innerText();
+      check(zipText.includes('docs/zip-entry.txt'), 'zip archive preview rendered via UI');
+      await closePreviewModal(zipModal);
+    }
+
+    // RAR 压缩包预览（夹具文件）
+    const rarName = `e2e-rar-${Date.now()}.rar`;
+    const rarRow = await uploadSingle(
+      {
+        name: rarName,
+        mimeType: 'application/vnd.rar',
+        buffer: fs.readFileSync(path.join(__dirname, 'fixtures', 'preview-sample.rar')),
+      },
+      rarName,
+    );
+    check((await rarRow.count()) > 0, 'rar file uploaded via UI');
+    if ((await rarRow.count()) > 0) {
+      const rarModal = await openPreviewByRow(rarRow, 'file-preview-archive');
+      const rarText = await rarModal.locator('[data-testid="file-preview-archive"]').innerText();
+      check(rarText.includes('large.bin'), 'rar archive preview rendered via UI');
+      await closePreviewModal(rarModal);
+    }
+  } catch (error) {
+    fail('all file types preview and folder upload UI scenario', error.message);
+  } finally {
+    fs.rmSync(fileTestRoot, { recursive: true, force: true });
   }
 
   await page.goto(`${frontendUrl}/system/user`, { waitUntil: 'networkidle' });

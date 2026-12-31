@@ -540,6 +540,12 @@ public class SysFile : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "biz_id", IsNullable = true)]
     public long? BizId { get; set; }
+
+    /// <summary>
+    /// 文件夹上传时保留的父级目录相对路径（例如「制度文件/财务」），仅作展示与检索元数据，不参与底层存储路径拼接；单个文件上传时为空。
+    /// </summary>
+    [SugarColumn(ColumnName = "relative_path", Length = 512, IsNullable = true)]
+    public string? RelativePath { get; set; }
 }
 
 /// <summary>

@@ -1,8 +1,9 @@
 // ------------------------------------------------------------
 // 文件说明：src/backend/LunarXanadu.Application/Services/Framework/SystemManagement/FileService.cs（文件管理应用服务）
-// 主要职责：负责系统上传文件的分页检索、上传校验（非空、大小上限、扩展名白名单）、
+// 主要职责：负责系统上传文件的分页检索（含文件夹相对目录关键字匹配）、上传校验（非空、大小上限、扩展名白名单）、
 //           生成唯一存储名并通过 IFileStorageProvider 落盘到本地或 MinIO，
-//           维护 sys_file 元数据与逻辑删除，以及下载时按水印配置为 txt/csv 追加水印文本。
+//           维护 sys_file 元数据（含文件夹相对目录）与逻辑删除，下载时按租户品牌配置为 txt/csv 追加水印文本，
+//           并为 doc/docx/xls/xlsx/zip/rar 提供结构化在线预览解析入口。
 // ------------------------------------------------------------
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -21,14 +22,14 @@ namespace LunarXanadu.Application.Services.Framework.SystemManagement;
 public sealed record FileDownloadInfo(Stream Stream, string ContentType, string DownloadName);
 
 /// <summary>
-/// 文件管理应用服务：承载系统文件的上传、分页查询、下载与逻辑删除业务。
+/// 文件管理应用服务：承载系统文件的上传、分页查询、下载、结构化预览与逻辑删除业务。
 /// 上传时按 FileStorageSettings 校验大小与扩展名白名单，使用“yyyyMM/GUID+扩展名”作为存储路径，
-/// 通过 IFileStorageProvider（本地磁盘或 MinIO）落地；元数据持久化到 sys_file，
-/// 下载时可按 system.watermark.* 配置为 txt/csv 追加水印；删除采用逻辑删除并尝试清理物理/对象存储文件。
+/// 通过 IFileStorageProvider（本地磁盘或 MinIO）落地；元数据持久化到 sys_file（含文件夹上传相对目录），
+/// 下载时按当前租户品牌配置的水印开关与文本为 txt/csv 追加水印；删除采用逻辑删除并尝试清理物理/对象存储文件。
 /// </summary>
 public class FileService
 {
-    /// <summary>SqlSugar 数据库客户端，用于读写 sys_file 与 sys_config（水印开关/文本）。</summary>
+    /// <summary>SqlSugar 数据库客户端，用于读写 sys_file 文件元数据（水印配置由 BrandingService 统一读取租户品牌表）。</summary>
     private readonly ISqlSugarClient _db;
     /// <summary>文件存储配置：根路径、最大 MB 数、Provider 类型及允许的扩展名白名单。</summary>
     private readonly FileStorageSettings _settings;
@@ -85,7 +86,8 @@ public class FileService
 
         var list = await _db.Queryable<SysFile>()
             .Where(x => !x.IsDeleted)
-            .WhereIF(!string.IsNullOrWhiteSpace(keyword), x => x.OriginalName.Contains(keyword!))
+            .WhereIF(!string.IsNullOrWhiteSpace(keyword), x => x.OriginalName.Contains(keyword!)
+                || (x.RelativePath != null && x.RelativePath.Contains(keyword!)))
             .WhereIF(!string.IsNullOrWhiteSpace(extension), x => x.Extension == extension)
             .WhereIF(!string.IsNullOrWhiteSpace(bizType), x => x.BizType == bizType)
             .WhereIF(query.BizId.HasValue, x => x.BizId == query.BizId!.Value)
@@ -114,6 +116,7 @@ public class FileService
     /// <param name="currentAccount">当前操作账号，写入 CreateBy 便于审计。</param>
     /// <param name="bizType">可选关联业务对象类型（例如 form_data），与 bizId 同时填写并校验访问权限。</param>
     /// <param name="bizId">可选关联业务对象主键，与 bizType 同时填写。</param>
+    /// <param name="relativePath">可选文件夹上传保留的父级目录相对路径，仅作元数据存储，不参与底层存储路径拼接。</param>
     /// <returns>已落库并补齐下载地址的文件 DTO。</returns>
     public async Task<FileDto> UploadAsync(
         Stream stream,
@@ -122,7 +125,8 @@ public class FileService
         long length,
         string currentAccount,
         string? bizType = null,
-        long? bizId = null)
+        long? bizId = null,
+        string? relativePath = null)
     {
         // 禁止空文件：长度为 0 或负数直接视为非法上传
         if (length <= 0)
@@ -208,6 +212,7 @@ public class FileService
             Provider = _storage.Name,
             BizType = normalizedBizType,
             BizId = normalizedBizId,
+            RelativePath = NormalizeRelativePath(relativePath),
             CreateBy = currentAccount,
             CreateTime = DateTime.Now
         };
@@ -280,6 +285,44 @@ public class FileService
     }
 
     /// <summary>
+    /// 获取文件结构化在线预览：校验文件存在且未删除、复核业务关联访问权限后，读取原始文件内容交由 FilePreviewBuilder 解析。
+    /// Office（doc/docx/xls/xlsx）与压缩包（zip/rar）返回结构化内容，便于前端在弹窗中只读展示；
+    /// 图片、PDF、文本、CSV、Markdown 等类型由前端直接通过下载接口读取 Blob 渲染，不经过该方法。
+    /// </summary>
+    /// <param name="id">sys_file 主键。</param>
+    /// <returns>结构化预览模型；解析失败时抛出业务异常由统一异常处理返回提示。</returns>
+    public async Task<FilePreviewDto> GetPreviewAsync(long id)
+    {
+        var entity = await GetEntityAsync(id);
+        // 预览同样属于读取文件内容，必须复核文件所关联业务对象的访问权限，避免越权查看附件。
+        await EnsureLinkedBizAccessAsync(entity);
+
+        byte[] bytes;
+        using (var source = await _storage.OpenReadAsync(entity.StoragePath))
+        using (var memory = new MemoryStream())
+        {
+            // 上传时已受 MaxSizeMb 限制，这里整体读入内存便于 Office/压缩包解析器多次定位读取。
+            await source.CopyToAsync(memory);
+            bytes = memory.ToArray();
+        }
+
+        try
+        {
+            return FilePreviewBuilder.Build(entity.Extension.ToLowerInvariant(), bytes);
+        }
+        catch (BusinessException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // 结构化解析异常不应暴露内部堆栈细节，记录日志后统一转为可读业务提示。
+            _logger.LogWarning(ex, "解析文件预览失败: FileId={FileId}, Extension={Extension}", entity.Id, entity.Extension);
+            throw new BusinessException("文件预览解析失败，文件可能已损坏或格式不受支持");
+        }
+    }
+
+    /// <summary>
     /// 逻辑删除文件：将 sys_file 记录标记 IsDeleted=true 并写入更新人与时间，
     /// 随后尽力删除存储 Provider 中的物理/对象文件；存储删除失败只记录警告，不回滚逻辑删除。
     /// </summary>
@@ -344,6 +387,32 @@ public class FileService
     }
 
     /// <summary>
+    /// 规范化文件夹上传携带的父级目录相对路径：统一使用正斜杠、去除首尾空白与空目录段，
+    /// 丢弃 "." 与 ".." 段并移除控制字符，超过 512 字符时截断；结果为空字符串时返回 null。
+    /// 该值仅用于界面展示与关键字检索，不会参与底层存储路径拼接。
+    /// </summary>
+    private static string? NormalizeRelativePath(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var segments = raw.Replace('\\', '/')
+            .Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Select(segment => new string(segment.Trim().Where(ch => !char.IsControl(ch)).ToArray()))
+            .Where(segment => segment.Length > 0 && segment is not "." and not "..")
+            .ToArray();
+        if (segments.Length == 0)
+        {
+            return null;
+        }
+
+        var normalized = string.Join('/', segments);
+        return normalized.Length > 512 ? normalized[..512] : normalized;
+    }
+
+    /// <summary>
     /// 本地路径越界校验：确保目标绝对路径位于指定根目录前缀之下（大小写不敏感），
     /// 防止通过 ../ 或绝对路径拼接逃逸根目录；当前文件 IO 已由存储 Provider 承担同类校验，此方法供本地路径安全校验复用。
     /// </summary>
@@ -388,6 +457,7 @@ public class FileService
         Provider = entity.Provider,
         BizType = entity.BizType,
         BizId = entity.BizId,
+        RelativePath = entity.RelativePath,
         CreateBy = entity.CreateBy,
         CreateTime = entity.CreateTime
     };

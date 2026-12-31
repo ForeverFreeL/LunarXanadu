@@ -350,20 +350,30 @@ export const deleteConfig = (id) => http.delete(`/system/configs/${id}`);
 // 文件管理：分页查询已上传文件记录。
 export const getFiles = (params) => http.get('/system/files', { params });
 /**
- * 上传文件：将浏览器 File 包装为 FormData 提交到文件服务。
+ * 上传文件：将浏览器 File 包装为 FormData 提交到文件服务；
+ * 文件夹上传时额外附带 relativePath（父级目录相对路径），仅作为元数据保存，不参与服务端存储路径拼接。
  * @param {File} file 待上传文件
+ * @param {string} [relativePath] 文件夹上传时保留的父级目录相对路径
  */
-export const uploadFile = (file) => {
+export const uploadFile = (file, relativePath) => {
   const formData = new FormData();
   formData.append('file', file);
+  if (relativePath) {
+    formData.append('relativePath', relativePath);
+  }
   return http.post('/system/files/upload', formData);
 };
 /**
- * 下载指定文件记录对应的文件内容（二进制 blob 流）。
+ * 下载指定文件记录对应的文件内容（二进制 blob 流），用于下载以及图片/PDF/文本/Markdown/CSV 本地预览。
  * @param {string|number} id 文件记录 ID
  */
 export const downloadFile = (id) =>
   http.get(`/system/files/${id}/download`, { responseType: 'blob' });
+/**
+ * 获取文件结构化预览内容：由后端解析 doc/docx/xls/xlsx/zip/rar 返回 HTML、文本、工作表或压缩包目录。
+ * @param {string|number} id 文件记录 ID
+ */
+export const getFilePreview = (id) => http.get(`/system/files/${id}/preview`);
 /**
  * 删除指定文件记录及存储文件。
  * @param {string|number} id 文件记录 ID
