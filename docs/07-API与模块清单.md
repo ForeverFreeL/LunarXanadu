@@ -222,9 +222,9 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/{bizType}/{bizId}` | 登录（由服务层校验来源业务对象数据权限或审批参与关系） | 按 `biz_type + biz_id` 聚合查询业务对象摘要及其关联审批实例、附件与支付订单；支持 `form_data`、`pay_order`、`approval_instance`，来源不存在返回 404，越权返回 403 |
+| GET | `/{bizType}/{bizId}` | 登录（由 `IBizObjectResolver` 解析器校验来源业务对象访问权限） | 按 `biz_type + biz_id` 聚合查询业务对象摘要及其关联审批实例、附件、支付订单与站内消息；支持 `form_data`、`pay_order`、`approval_instance`、`notice`，来源不存在返回 404，越权返回 403 |
 
-该接口不依赖统一单据主表，而是按多态关联字段跨模块查找：审批实例、文件与支付订单只需写入对应的 `biz_type`/`biz_id` 即可被业务对象详情页一次性聚合展示；响应包含来源对象的 `creatorId`/`creatorOrgId` 创建人快照与 `approvals`/`files`/`payOrders` 列表。
+该接口不依赖统一单据主表，而是按多态关联字段跨模块查找：审批实例、文件、支付订单与消息只需写入对应的 `biz_type`/`biz_id` 即可被业务对象详情页一次性聚合展示；响应包含来源对象的 `creatorId`/`creatorOrgId` 创建人快照与 `approvals`/`files`/`payOrders`/`messages` 列表（非超级管理员仅返回本人接收或发送的关联消息）。业务对象类型通过 `IBizObjectResolver` 解析器扩展注册，新增模块实现接口并自动扫描即可接入。
 
 ## 9. 日志管理 `/api/system/logs`
 
@@ -277,21 +277,21 @@
 | POST | `` | `system:notice:create` | 新增公告（草稿） |
 | PUT | `/{id}` | `system:notice:update` | 编辑公告；已发布公告需先关闭 |
 | DELETE | `/{id}` | `system:notice:delete` | 软删除公告 |
-| POST | `/{id}/publish` | `system:notice:publish` | 发布公告：状态改为已发布，写入发布人/时间，向所有启用用户写入未读站内消息并推送 `NoticePublished` 事件 |
+| POST | `/{id}/publish` | `system:notice:publish` | 发布公告：状态改为已发布，写入发布人/时间，向所有启用用户写入未读站内消息（`biz_type=notice`、`biz_id=公告主键`）并推送 `NoticePublished` 事件 |
 | POST | `/{id}/close` | `system:notice:publish` | 关闭已发布公告（状态改为已关闭） |
 
 ## 15. 站内消息 `/api/system/messages`
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/my` | 登录 | 我的消息分页，支持 `keyword`、`isRead`、`type` 筛选 |
+| GET | `/my` | 登录 | 我的消息分页，支持 `keyword`、`isRead`、`type` 以及 `bizType`/`bizId` 业务关联筛选；消息 DTO 含 `bizType`/`bizId` |
 | GET | `/unread-count` | 登录 | 当前用户未读消息数 |
 | POST | `/{id}/read` | 登录 | 标记单条消息已读（仅本人消息，重复标记幂等） |
 | POST | `/read-all` | 登录 | 当前用户全部未读消息标记已读，返回更新条数 |
 | DELETE | `/{id}` | 登录 | 删除我的消息（仅本人消息） |
 | GET | `/receivers` | `system:message:send` | 查询可接收消息的启用用户（最多 50 条，支持 `keyword`） |
-| POST | `/send` | `system:message:send` | 发送定向站内消息，接收用户最多 200 个，逐个推送 `MessageCreated` 事件 |
-| POST | `/{id}/resend` | `system:message:send` | 重新发送本人历史消息：复制原消息内容与类型生成新的未读消息（`sourceType=resend`、`sourceId=原消息ID`），校验原接收用户启用状态与敏感词，并重新推送 `MessageCreated` 与 `MessageSentEvent`；前端点击需经二次确认 |
+| POST | `/send` | `system:message:send` | 发送定向站内消息，接收用户最多 200 个，逐个推送 `MessageCreated` 事件；可选 `bizType`/`bizId` 关联业务对象并校验发送人对来源对象的访问权限 |
+| POST | `/{id}/resend` | `system:message:send` | 重新发送本人历史消息：复制原消息内容、类型与业务关联（`bizType`/`bizId`）生成新的未读消息（`sourceType=resend`、`sourceId=原消息ID`），校验原接收用户启用状态与敏感词，并重新推送 `MessageCreated` 与 `MessageSentEvent`；前端点击需经二次确认 |
 
 ## 16. 在线用户 `/api/system/online`
 
@@ -490,10 +490,10 @@
 | PUT | `/flows/{id}` | `approval:flow:update` | 编辑流程 |
 | DELETE | `/flows/{id}` | `approval:flow:delete` | 删除流程 |
 | POST | `/instances` | `approval:instance:create` | 发起申请，创建首节点任务并发送站内消息；可选 `bizType`/`bizId` 成对提供并校验当前用户对来源业务对象的访问权限 |
-| GET | `/instances/mine` | `approval:instance:list` | 我发起的申请分页（含 `bizType`/`bizId` 关联字段） |
+| GET | `/instances/mine` | `approval:instance:list` | 我发起的申请分页（含 `bizType`/`bizId` 关联字段；产生的审批通知消息同样继承该业务关联） |
 | GET | `/instances/{id}` | `approval:instance:list` | 申请详情（任务与流转记录；仅申请人、审批人或超管可查看；实例 DTO 含 `bizType`/`bizId`） |
 | POST | `/instances/{id}/withdraw` | `approval:instance:create` | 撤回进行中的申请（仅申请人） |
-| GET | `/tasks/mine` | `approval:approve` | 我的待办任务分页 |
+| GET | `/tasks/mine` | `approval:approve` | 我的待办任务分页（返回所属实例关联的 `bizType`/`bizId`） |
 | POST | `/tasks/{id}/handle` | `approval:approve` | 通过/驳回任务；或签任一通过推进节点，会签需全部通过，比例通过达到阈值即推进，驳回结束流程，节点完成后自动进入下一节点并通知审批人/抄送人/申请人 |
 | POST | `/tasks/{id}/transfer` | `approval:approve` | 转交当前待办任务给目标用户并发送待办通知 |
 | POST | `/tasks/{id}/add-sign` | `approval:approve` | 为当前节点加签一名审批人并发送待办通知 |
@@ -511,7 +511,7 @@
 | PUT | `/{id}` | `system:form:update` | 编辑表单（可更新或清空 `approvalFlowId` 绑定） |
 | DELETE | `/{id}` | `system:form:delete` | 删除表单（已有提交数据时需改为停用） |
 | POST | `/{id}/data` | `system:form:submit` | 提交表单数据，按字段定义校验必填、类型、下拉选项与日期；配置了 `approvalFlowId` 时自动发起审批（`biz_type=form_data`）并回写 `approvalInstanceId`，审批失败自动补偿删除本次提交 |
-| GET | `/data` | `system:form:data` | 表单提交数据分页（按 formId、关键字筛选；应用当前用户对 `system:form:data` 的行级数据权限，返回 `approvalInstanceId`） |
+| GET | `/data` | `system:form:data` | 表单提交数据分页（按 formId、关键字筛选；应用当前用户对 `system:form:data` 的行级数据权限，返回 `approvalInstanceId`、`approvalStatus` 与中文 `approvalStatusText`） |
 | PUT | `/data/{id}` | `system:form:update` | 编辑表单提交数据（按表单定义重新校验，并校验当前用户对目标数据的数据权限） |
 | DELETE | `/data/{id}` | `system:form:delete` | 删除表单提交数据（软删除，并校验当前用户对目标数据的数据权限） |
 | GET | `/data/export?formId=` | `system:form:data` | 导出表单提交数据为带 UTF-8 BOM 的 CSV（表头为字段名称，最多 5000 条；与列表一致应用行级数据权限） |

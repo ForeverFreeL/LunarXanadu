@@ -309,6 +309,15 @@
         </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'submitTime'">{{ formatTime(record.submitTime) }}</template>
+          <template v-else-if="column.key === 'approvalStatus'">
+            <a-tag
+              v-if="record.approvalStatus !== null && record.approvalStatus !== undefined"
+              :color="approvalStatusColor(record.approvalStatus)"
+            >
+              {{ record.approvalStatusText || '-' }}
+            </a-tag>
+            <span v-else>-</span>
+          </template>
           <template v-else-if="column.key === 'approvalInstanceId'">
             <a-tag v-if="record.approvalInstanceId" color="blue">#{{ record.approvalInstanceId }}</a-tag>
             <span v-else>-</span>
@@ -741,6 +750,13 @@ function fieldValue(record, key) {
     return undefined;
   }
 }
+// 审批状态标签颜色映射：0 审批中橙色、1 已通过绿色、2 已驳回红色、3 已撤回默认灰色
+function approvalStatusColor(status) {
+  if (status === 0) return 'orange';
+  if (status === 1) return 'green';
+  if (status === 2) return 'red';
+  return 'default';
+}
 // 格式化数据表格中的字段展示值：空值显示“-”，开关字段转为“是/否”，其他值转字符串
 function formatFieldValue(value, field) {
   if (value === null || value === undefined || value === '') return '-';
@@ -769,6 +785,8 @@ async function openData(record) {
   dataModal.columns = [
     { title: '提交人', dataIndex: 'submitBy', key: 'submitBy', width: 110 },
     { title: '提交时间', key: 'submitTime', width: 160 },
+    // 展示提交数据关联审批实例的当前状态文本（审批中/已通过/已驳回/已撤回），未关联时显示占位符
+    { title: '审批状态', key: 'approvalStatus', width: 110 },
     // 展示提交数据自动关联的审批实例主键，未配置审批流程时由单元格显示占位符
     { title: '审批实例', key: 'approvalInstanceId', width: 110 },
     ...dataModal.fields.map((field) => ({

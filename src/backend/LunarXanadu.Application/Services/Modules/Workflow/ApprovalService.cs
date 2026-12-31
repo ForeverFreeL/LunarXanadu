@@ -230,7 +230,7 @@ public class ApprovalService
         var variablesJson = NormalizeVariablesJson(request.VariablesJson);
         // 规范化多态业务关联字段：bizType 与 bizId 必须同时提供，并对来源业务单据执行数据权限访问校验，
         // 避免把审批实例挂接到当前用户无权访问的业务数据上形成越权引用。
-        var (bizType, bizId) = BizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
+        var (bizType, bizId) = _bizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
         if (bizType is not null && bizId.HasValue)
         {
             await _bizAssociationService.EnsureAccessAsync(bizType, bizId);
@@ -300,12 +300,12 @@ public class ApprovalService
         // 通知在事务提交后发送，避免事务回滚后仍向用户推送不存在的待办或结果消息。
         if (pendingNodeIndex >= 0)
         {
-            await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{flow.Name}，申请人：{instance.ApplicantName}");
+            await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{flow.Name}，申请人：{instance.ApplicantName}", instance.BizType, instance.BizId);
             await NotifyCcAsync(instance, nodes[pendingNodeIndex], account, now);
         }
         else
         {
-            await NotifyUserAsync(instance.ApplicantId, $"[审批通过] {instance.Title}", $"流程：{flow.Name}，无满足条件的审批节点，自动通过", instance.Id, account, now);
+            await NotifyUserAsync(instance.ApplicantId, $"[审批通过] {instance.Title}", $"流程：{flow.Name}，无满足条件的审批节点，自动通过", instance.Id, account, now, "approval", instance.BizType, instance.BizId);
         }
 
         return ToInstanceDto(instance);
@@ -530,16 +530,16 @@ public class ApprovalService
 
         if (finalStatus == 1)
         {
-            await NotifyUserAsync(instance.ApplicantId, $"[审批通过] {instance.Title}", $"流程：{instance.FlowName}，审批人：{operatorName}", instance.Id, account, now);
+            await NotifyUserAsync(instance.ApplicantId, $"[审批通过] {instance.Title}", $"流程：{instance.FlowName}，审批人：{operatorName}", instance.Id, account, now, "approval", instance.BizType, instance.BizId);
         }
         else if (finalStatus == 2)
         {
-            await NotifyUserAsync(instance.ApplicantId, $"[审批驳回] {instance.Title}", $"流程：{instance.FlowName}，审批人：{operatorName}，意见：{comment ?? "无"}", instance.Id, account, now);
+            await NotifyUserAsync(instance.ApplicantId, $"[审批驳回] {instance.Title}", $"流程：{instance.FlowName}，审批人：{operatorName}，意见：{comment ?? "无"}", instance.Id, account, now, "approval", instance.BizType, instance.BizId);
         }
         else if (nextNodeIndex >= 0)
         {
             var nextNode = nodes[nextNodeIndex];
-            await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，当前节点：{nextNode.Name}");
+            await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，当前节点：{nextNode.Name}", instance.BizType, instance.BizId);
             await NotifyCcAsync(instance, nextNode, account, now);
         }
 
@@ -582,7 +582,7 @@ public class ApprovalService
             CreateBy = account,
             CreateTime = now
         }).ExecuteCommandAsync();
-        await NotifyUserAsync(task.AssigneeId, $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，节点：{task.NodeName}（由 {operatorName} 转交）", instance.Id, account, now, "approval-todo");
+        await NotifyUserAsync(task.AssigneeId, $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，节点：{task.NodeName}（由 {operatorName} 转交）", instance.Id, account, now, "approval-todo", instance.BizType, instance.BizId);
     }
 
     /// <summary>
@@ -629,7 +629,7 @@ public class ApprovalService
             CreateBy = account,
             CreateTime = now
         }).ExecuteCommandAsync();
-        await NotifyUserAsync(target.Id, $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，节点：{task.NodeName}（{operatorName} 加签）", instance.Id, account, now, "approval-todo");
+        await NotifyUserAsync(target.Id, $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，节点：{task.NodeName}（{operatorName} 加签）", instance.Id, account, now, "approval-todo", instance.BizType, instance.BizId);
     }
 
     /// <summary>
@@ -821,7 +821,7 @@ public class ApprovalService
         foreach (var ccId in node.Cc.Distinct())
         {
             if (ccId == instance.ApplicantId) continue;
-            await NotifyUserAsync(ccId, $"[审批抄送] {instance.Title}", $"流程：{instance.FlowName}，节点：{node.Name}，申请人：{instance.ApplicantName}", instance.Id, account, now);
+            await NotifyUserAsync(ccId, $"[审批抄送] {instance.Title}", $"流程：{instance.FlowName}，节点：{node.Name}，申请人：{instance.ApplicantName}", instance.Id, account, now, "approval", instance.BizType, instance.BizId);
         }
     }
 
@@ -850,26 +850,36 @@ public class ApprovalService
     /// <summary>
     /// 向指定实例当前所有待办任务的受理人发送待办通知：查询该实例未删除且 Status = 0 的任务，
     /// 按受理人去重后逐一调用 NotifyUserAsync，消息来源类型使用传入的 sourceType（如 approval-todo），
-    /// 操作账号固定记为 system。
+    /// 操作账号固定记为 system；可选传入审批实例关联的 bizType/bizId，使待办消息继承业务对象关联。
     /// </summary>
-    private async Task NotifyPendingAsync(long instanceId, string sourceType, string title, string content)
+    private async Task NotifyPendingAsync(long instanceId, string sourceType, string title, string content, string? bizType = null, long? bizId = null)
     {
         var tasks = await _db.Queryable<SysApprovalTask>()
             .Where(x => x.InstanceId == instanceId && x.Status == 0 && !x.IsDeleted)
             .ToListAsync();
         foreach (var assigneeId in tasks.Select(x => x.AssigneeId).Distinct())
         {
-            await NotifyUserAsync(assigneeId, title, content, instanceId, "system", DateTime.Now, sourceType);
+            await NotifyUserAsync(assigneeId, title, content, instanceId, "system", DateTime.Now, sourceType, bizType, bizId);
         }
     }
 
     /// <summary>
     /// 向有效用户发送审批站内消息并实时推送：跳过非正数接收人以及不存在、已删除或禁用用户；
     /// 将标题截断至 128 字符、内容截断至 2000 字符后写入 SysMessage（Type = 1 未读消息，
-    /// SourceType 默认 approval，SourceId 关联审批实例或任务来源）；落库成功后调用实时通知器推送
+    /// SourceType 默认 approval，SourceId 关联审批实例或任务来源）；审批实例带业务关联时同步写入
+    /// biz_type/biz_id 使消息可通过业务对象聚合查询；落库成功后调用实时通知器推送
     /// MessageCreatedEvent（发送方显示“审批中心”），推送结果不返回给调用方。
     /// </summary>
-    private async Task NotifyUserAsync(long receiverId, string title, string content, long sourceId, string account, DateTime now, string sourceType = "approval")
+    private async Task NotifyUserAsync(
+        long receiverId,
+        string title,
+        string content,
+        long sourceId,
+        string account,
+        DateTime now,
+        string sourceType = "approval",
+        string? bizType = null,
+        long? bizId = null)
     {
         if (receiverId <= 0) return;
         var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Id == receiverId && !x.IsDeleted && x.Status == 1);
@@ -884,6 +894,8 @@ public class ApprovalService
             IsRead = false,
             SourceType = sourceType,
             SourceId = sourceId,
+            BizType = bizType,
+            BizId = bizId,
             CreateBy = account,
             CreateTime = now
         };
@@ -1139,7 +1151,9 @@ public class ApprovalService
                 InstanceTitle = ins?.Title ?? string.Empty,
                 FlowName = ins?.FlowName ?? string.Empty,
                 ApplicantName = ins?.ApplicantName ?? string.Empty,
-                InstanceStatus = ins?.Status ?? 0
+                InstanceStatus = ins?.Status ?? 0,
+                BizType = ins?.BizType,
+                BizId = ins?.BizId
             };
         }).ToList();
     }

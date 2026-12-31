@@ -121,7 +121,7 @@ public class FileService
         }
 
         // 在写入存储前完成业务关联字段规范化和访问校验，避免存储已落盘后才发现越权或参数非法。
-        var (normalizedBizType, normalizedBizId) = BizAssociationService.NormalizeOptionalLink(bizType, bizId);
+        var (normalizedBizType, normalizedBizId) = _bizAssociationService.NormalizeOptionalLink(bizType, bizId);
         if (normalizedBizType is not null && normalizedBizId.HasValue)
         {
             await _bizAssociationService.EnsureAccessAsync(normalizedBizType, normalizedBizId);

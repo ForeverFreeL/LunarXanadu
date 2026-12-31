@@ -241,6 +241,10 @@ public class ApprovalTaskDto
     /// 所属审批实例的当前状态（0 审批中、1 已通过、2 已驳回、3 已撤回），用于待办列表提示整体进度。
     /// </summary>
     public int InstanceStatus { get; set; }
+    /// <summary>所属审批实例关联的业务对象类型（例如 form_data），独立审批任务为 null。</summary>
+    public string? BizType { get; set; }
+    /// <summary>所属审批实例关联的业务对象主键，独立审批任务为 null。</summary>
+    public long? BizId { get; set; }
 }
 
 /// <summary>
@@ -564,6 +568,10 @@ public class FormDataDto
     public DateTime CreateTime { get; set; }
     /// <summary>提交后自动创建的审批实例主键，未配置审批流程时为 null。</summary>
     public long? ApprovalInstanceId { get; set; }
+    /// <summary>关联审批实例的当前状态（0 审批中、1 已通过、2 已驳回、3 已撤回），未关联审批流程时为 null。</summary>
+    public int? ApprovalStatus { get; set; }
+    /// <summary>关联审批实例状态的中文文本，未关联审批流程时为 null。</summary>
+    public string? ApprovalStatusText { get; set; }
 }
 
 /// <summary>

@@ -10,7 +10,7 @@ namespace LunarXanadu.Core.Dtos;
 /// </summary>
 public class BizAssociationDto
 {
-    /// <summary>业务对象类型标识，例如 form_data、pay_order、approval_instance。</summary>
+    /// <summary>业务对象类型标识，例如 form_data、pay_order、approval_instance、notice。</summary>
     public string BizType { get; set; } = string.Empty;
     /// <summary>业务对象主键。</summary>
     public long BizId { get; set; }
@@ -36,6 +36,8 @@ public class BizAssociationDto
     public List<FileDto> Files { get; set; } = [];
     /// <summary>通过 biz_type + biz_id 关联的支付订单列表。</summary>
     public List<BizPayOrderRefDto> PayOrders { get; set; } = [];
+    /// <summary>通过 biz_type + biz_id 关联的站内消息列表（非超级管理员仅返回其接收或发送的消息）。</summary>
+    public List<BizMessageRefDto> Messages { get; set; } = [];
 }
 
 /// <summary>业务对象关联的审批实例摘要，用于在任意业务详情页展示审批进度。</summary>
@@ -71,5 +73,28 @@ public class BizPayOrderRefDto
     /// <summary>支付渠道：wechat 或 alipay。</summary>
     public string Channel { get; set; } = string.Empty;
     /// <summary>订单创建时间。</summary>
+    public DateTime CreateTime { get; set; }
+}
+
+/// <summary>业务对象关联的站内消息摘要，用于在业务详情页展示与该业务对象相关的通知消息。</summary>
+public class BizMessageRefDto
+{
+    /// <summary>站内消息主键。</summary>
+    public long Id { get; set; }
+    /// <summary>消息标题。</summary>
+    public string Title { get; set; } = string.Empty;
+    /// <summary>消息正文。</summary>
+    public string Content { get; set; } = string.Empty;
+    /// <summary>消息类型：1 系统通知、2 公告通知。</summary>
+    public int Type { get; set; }
+    /// <summary>接收人用户主键。</summary>
+    public long ReceiverId { get; set; }
+    /// <summary>接收人显示名称（优先姓名，缺失时回退账号）。</summary>
+    public string ReceiverName { get; set; } = string.Empty;
+    /// <summary>接收人是否已读。</summary>
+    public bool IsRead { get; set; }
+    /// <summary>消息来源类型（direct、notice、resend、approval 等）。</summary>
+    public string? SourceType { get; set; }
+    /// <summary>消息创建时间。</summary>
     public DateTime CreateTime { get; set; }
 }

@@ -11,7 +11,7 @@ namespace LunarXanadu.Core.Entities;
 /// </summary>
 [SugarTable("sys_notice")]
 [SugarIndex("ix_sys_notice_status", nameof(Status), OrderByType.Asc)]
-public class SysNotice : EntityBase
+public class SysNotice : BusinessEntityBase
 {
     /// <summary>
     /// 公告标题，最长 128 字符，创建和更新时经敏感词校验；发布后复制为每个接收用户站内消息的标题。
@@ -122,6 +122,19 @@ public class SysMessage : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "source_id", IsNullable = true)]
     public long? SourceId { get; set; }
+
+    /// <summary>
+    /// 关联业务对象类型（多态关联，例如 form_data、pay_order、approval_instance、notice），
+    /// 由发送接口可选传入或审批/公告通知自动继承来源业务对象；为空表示未关联业务对象。
+    /// </summary>
+    [SugarColumn(ColumnName = "biz_type", Length = 64, IsNullable = true)]
+    public string? BizType { get; set; }
+
+    /// <summary>
+    /// 关联业务对象主键（与 BizType 共同定位业务记录），为空表示未关联业务对象。
+    /// </summary>
+    [SugarColumn(ColumnName = "biz_id", IsNullable = true)]
+    public long? BizId { get; set; }
 }
 
 /// <summary>

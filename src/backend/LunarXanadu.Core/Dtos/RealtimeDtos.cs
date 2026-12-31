@@ -99,6 +99,10 @@ public class MyMessageQuery : PagedQuery
     public bool? IsRead { get; set; }
     /// <summary>消息类型筛选，可选：1=通知，2=公告/系统推送；为 null 时不筛选。</summary>
     public int? Type { get; set; }
+    /// <summary>按关联业务对象类型精确筛选消息（如 form_data、notice），可为空；为空时不过滤。</summary>
+    public string? BizType { get; set; }
+    /// <summary>按关联业务对象主键精确筛选消息，可为空；为空时不过滤。</summary>
+    public long? BizId { get; set; }
 }
 
 /// <summary>
@@ -137,6 +141,10 @@ public class MessageDto
     /// direct 来源时通常为 null。
     /// </summary>
     public long? SourceId { get; set; }
+    /// <summary>关联业务对象类型（多态关联，例如 form_data、pay_order、approval_instance、notice），未关联时为 null。</summary>
+    public string? BizType { get; set; }
+    /// <summary>关联业务对象主键，未关联时为 null。</summary>
+    public long? BizId { get; set; }
     /// <summary>消息创建时间。</summary>
     public DateTime CreateTime { get; set; }
 }
@@ -183,6 +191,17 @@ public class SendMessageRequest
     /// <summary>消息类型：1=通知，2=公告（消息分类标识），仅支持这两个值，默认 1（通知）。</summary>
     [Range(1, 2, ErrorMessage = "消息类型仅支持 1（通知）或 2（公告）")]
     public int Type { get; set; } = 1;
+
+    /// <summary>
+    /// 可选关联业务对象类型（例如 form_data、pay_order、approval_instance、notice），
+    /// 与 BizId 同时填写时校验当前用户对来源业务对象的访问权限并写入消息关联字段。
+    /// </summary>
+    [StringLength(64, ErrorMessage = "业务对象类型长度不能超过 64")]
+    public string? BizType { get; set; }
+
+    /// <summary>可选关联业务对象主键，与 BizType 同时填写；当前用户无权访问来源业务对象时返回 403。</summary>
+    [Range(1, long.MaxValue, ErrorMessage = "业务对象主键必须大于 0")]
+    public long? BizId { get; set; }
 }
 
 #endregion

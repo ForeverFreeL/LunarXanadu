@@ -229,7 +229,8 @@ public class FormService
             entity.ApprovalInstanceId = approval.Id;
             // 回写审批实例主键到表单数据；整实体更新由 SqlSugar AOP 自动填充更新人和更新时间。
             await _db.Updateable(entity).ExecuteCommandAsync();
-            return ToDataDto(entity, form.Name);
+            // 返回的 DTO 同步带上审批实例当前状态，便于前端提交成功后立即展示审批进度。
+            return ToDataDto(entity, form.Name, approval.Status);
         }
         catch
         {
@@ -264,7 +265,17 @@ public class FormService
         entity.UpdateBy = account;
         entity.UpdateTime = DateTime.Now;
         await _db.Updateable(entity).ExecuteCommandAsync();
-        return ToDataDto(entity, form.Name);
+        // 修改数据后按关联审批实例回填最新审批状态，保证编辑弹窗返回的 DTO 与列表口径一致。
+        int? approvalStatus = null;
+        if (entity.ApprovalInstanceId.HasValue)
+        {
+            approvalStatus = await _db.Queryable<SysApprovalInstance>()
+                .Where(x => x.Id == entity.ApprovalInstanceId.Value && !x.IsDeleted)
+                .Select(x => (int?)x.Status)
+                .FirstAsync();
+        }
+
+        return ToDataDto(entity, form.Name, approvalStatus);
     }
 
     /// <summary>
@@ -417,9 +428,10 @@ public class FormService
     }
 
     /// <summary>
-    /// 将表单提交数据实体映射为对外 DTO，并填充调用方已知的表单名称。
+    /// 将表单提交数据实体映射为对外 DTO，并填充调用方已知的表单名称与关联审批状态；
+    /// 审批状态为空时 DTO 中审批状态与中文文本同样保持 null，表示未配置或未关联审批流程。
     /// </summary>
-    private static FormDataDto ToDataDto(SysFormData entity, string? formName) => new()
+    private static FormDataDto ToDataDto(SysFormData entity, string? formName, int? approvalStatus = null) => new()
     {
         Id = entity.Id,
         FormId = entity.FormId,
@@ -429,7 +441,9 @@ public class FormService
         SubmitBy = entity.SubmitBy,
         SubmitTime = entity.SubmitTime,
         CreateTime = entity.CreateTime,
-        ApprovalInstanceId = entity.ApprovalInstanceId
+        ApprovalInstanceId = entity.ApprovalInstanceId,
+        ApprovalStatus = approvalStatus,
+        ApprovalStatusText = approvalStatus.HasValue ? BizAssociationService.ApprovalStatusText(approvalStatus.Value) : null
     };
 
     /// <summary>
@@ -458,6 +472,18 @@ public class FormService
             ? []
             : await _db.Queryable<SysFormDef>().Where(x => formIds.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync();
         var formMap = forms.ToDictionary(x => x.Id, x => x.Name);
+        // 批量查询当前页表单数据关联的审批实例状态，避免逐行查询造成 N+1 数据库往返。
+        var approvalIds = list
+            .Where(x => x.ApprovalInstanceId.HasValue)
+            .Select(x => x.ApprovalInstanceId!.Value)
+            .Distinct()
+            .ToList();
+        var approvalMap = approvalIds.Count == 0
+            ? new Dictionary<long, int>()
+            : (await _db.Queryable<SysApprovalInstance>()
+                .Where(x => approvalIds.Contains(x.Id) && !x.IsDeleted)
+                .Select(x => new { x.Id, x.Status })
+                .ToListAsync()).ToDictionary(x => x.Id, x => x.Status);
         return new PageResult<FormDataDto>
         {
             Items = list.Select(x => new FormDataDto
@@ -470,7 +496,11 @@ public class FormService
                 SubmitBy = x.SubmitBy,
                 SubmitTime = x.SubmitTime,
                 CreateTime = x.CreateTime,
-                ApprovalInstanceId = x.ApprovalInstanceId
+                ApprovalInstanceId = x.ApprovalInstanceId,
+                ApprovalStatus = x.ApprovalInstanceId.HasValue && approvalMap.TryGetValue(x.ApprovalInstanceId.Value, out var status) ? status : null,
+                ApprovalStatusText = x.ApprovalInstanceId.HasValue && approvalMap.TryGetValue(x.ApprovalInstanceId.Value, out var statusText)
+                    ? BizAssociationService.ApprovalStatusText(statusText)
+                    : null
             }).ToList(),
             Total = total,
             PageIndex = query.NormalizedPageIndex,

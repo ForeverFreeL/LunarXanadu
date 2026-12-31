@@ -2697,7 +2697,7 @@ $bizRoleResp = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminTo
 $bizRoleId = $bizRoleResp.Json.data
 $bizPermCodes = @(
     "system:form:list", "system:form:create", "system:form:submit", "system:form:data", "system:form:update", "system:form:delete",
-    "pay:order:list", "pay:order:manage", "system:file:upload", "approval:instance:create"
+    "pay:order:list", "pay:order:manage", "system:file:upload", "approval:instance:create", "system:message:send"
 )
 $bizMenuIds = @()
 foreach ($bizPermCode in $bizPermCodes) {
@@ -2707,7 +2707,7 @@ foreach ($bizPermCode in $bizPermCodes) {
     }
 }
 $bizRoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$bizRoleId/menus" -Token $adminToken -Body @{ menuIds = $bizMenuIds }
-Assert-True ($bizRoleResp.Status -eq 200 -and $bizRoleId -gt 0 -and $bizRoleMenus.Status -eq 200 -and $bizMenuIds.Count -eq 10) "create biz scope role with form and pay permissions" ("status=$($bizRoleResp.Status) menus=$($bizMenuIds.Count) content=$($bizRoleMenus.Content)")
+Assert-True ($bizRoleResp.Status -eq 200 -and $bizRoleId -gt 0 -and $bizRoleMenus.Status -eq 200 -and $bizMenuIds.Count -eq 11) "create biz scope role with form and pay permissions" ("status=$($bizRoleResp.Status) menus=$($bizMenuIds.Count) content=$($bizRoleMenus.Content)")
 
 # 在机构 A、机构 B 各创建一名业务用户并登录，用于验证创建人机构快照与跨机构越权
 $bizPassword = "Biz@123456"
@@ -2882,7 +2882,101 @@ $bizFlowRestore = Invoke-Api -Method PUT -Path "/api/approval/flows/$approvalFlo
 }
 Assert-True ($bizFlowRestore.Status -eq 200) "restore approval flow status"
 
+# V032: 可扩展业务对象解析器、消息业务关联、公告业务对象与表单审批状态回显
+# 表单数据列表与关联聚合应实时反映关联审批状态，审批任务列表携带所属业务对象关联
+$bizFormDataPending = Invoke-Api -Method GET -Path "/api/system/forms/data?pageIndex=1&pageSize=10&formId=$bizFormId" -Token $bizTokenA
+Assert-True ($bizFormDataPending.Status -eq 200 -and $bizFormDataPending.Json.data.total -eq 1 -and $bizFormDataPending.Json.data.items[0].approvalStatus -eq 0 -and $bizFormDataPending.Json.data.items[0].approvalStatusText -eq "审批中") "form data exposes pending approval status" ("status=$($bizFormDataPending.Status) content=$($bizFormDataPending.Content)")
+$bizTaskList = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=50" -Token $adminToken
+$bizTask = $bizTaskList.Json.data.items | Where-Object { $_.instanceId -eq $bizApprovalId -and $_.status -eq 0 } | Select-Object -First 1
+Assert-True ($bizTaskList.Status -eq 200 -and $null -ne $bizTask -and $bizTask.bizType -eq "form_data" -and [long]$bizTask.bizId -eq [long]$bizFormDataId) "approval task carries biz link" ("status=$($bizTaskList.Status) content=$($bizTaskList.Content)")
+$bizTaskHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($bizTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "biz approve" }
+Assert-True ($bizTaskHandle.Status -eq 200 -and $bizTaskHandle.Json.data.instance.status -eq 1) "approval linked to form data approved" ("status=$($bizTaskHandle.Status) content=$($bizTaskHandle.Content)")
+$bizFormDataApproved = Invoke-Api -Method GET -Path "/api/system/forms/data?pageIndex=1&pageSize=10&formId=$bizFormId" -Token $bizTokenA
+Assert-True ($bizFormDataApproved.Status -eq 200 -and $bizFormDataApproved.Json.data.items[0].approvalStatus -eq 1 -and $bizFormDataApproved.Json.data.items[0].approvalStatusText -eq "已通过") "form data reflects approved status" ("status=$($bizFormDataApproved.Status) content=$($bizFormDataApproved.Content)")
+$bizAssocApproved = Invoke-Api -Method GET -Path "/api/system/biz-associations/form_data/$bizFormDataId" -Token $bizTokenA
+Assert-True ($bizAssocApproved.Status -eq 200 -and $bizAssocApproved.Json.data.status -eq 1 -and $bizAssocApproved.Json.data.statusText -eq "已通过") "association reflects latest approval status" ("status=$($bizAssocApproved.Status) content=$($bizAssocApproved.Content)")
+
+# 站内消息支持关联业务对象并按来源对象校验权限：管理员与创建人可关联，跨机构用户被拒绝，非法类型返回 400
+$bizMsgAdmin = Invoke-Api -Method POST -Path "/api/system/messages/send" -Token $adminToken -Body @{
+    receiverIds = @([long]$bizUserIdA)
+    title = "biz-msg-admin"
+    content = "linked to form data"
+    type = 1
+    bizType = "form_data"
+    bizId = [long]$bizFormDataId
+}
+Assert-True ($bizMsgAdmin.Status -eq 200 -and $bizMsgAdmin.Json.data -eq 1) "admin sends message linked to form data" ("status=$($bizMsgAdmin.Status) content=$($bizMsgAdmin.Content)")
+$bizMsgA = Invoke-Api -Method POST -Path "/api/system/messages/send" -Token $bizTokenA -Body @{
+    receiverIds = @([long]1)
+    title = "biz-msg-A"
+    content = "from creator"
+    type = 1
+    bizType = "form_data"
+    bizId = [long]$bizFormDataId
+}
+Assert-True ($bizMsgA.Status -eq 200 -and $bizMsgA.Json.data -eq 1) "creator sends message linked to own form data" ("status=$($bizMsgA.Status) content=$($bizMsgA.Content)")
+$bizMsgB = Invoke-Api -Method POST -Path "/api/system/messages/send" -Token $bizTokenB -Body @{
+    receiverIds = @([long]1)
+    title = "biz-msg-B"
+    content = "denied"
+    type = 1
+    bizType = "form_data"
+    bizId = [long]$bizFormDataId
+}
+Assert-True ($bizMsgB.Status -eq 403) "message send denies inaccessible biz link" ("actual=$($bizMsgB.Status)")
+$bizMsgBad = Invoke-Api -Method POST -Path "/api/system/messages/send" -Token $adminToken -Body @{
+    receiverIds = @([long]$bizUserIdA)
+    title = "biz-msg-bad"
+    content = "bad type"
+    type = 1
+    bizType = "not_supported_biz"
+    bizId = 1
+}
+Assert-True ($bizMsgBad.Status -eq 400) "message send rejects unsupported biz type" ("actual=$($bizMsgBad.Status)")
+$bizMyMsg = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=20&bizType=form_data&bizId=$bizFormDataId&keyword=biz-msg-admin" -Token $bizTokenA
+Assert-True ($bizMyMsg.Status -eq 200 -and $bizMyMsg.Json.data.total -eq 1 -and $bizMyMsg.Json.data.items[0].bizType -eq "form_data" -and [long]$bizMyMsg.Json.data.items[0].bizId -eq [long]$bizFormDataId) "my messages filter by biz link" ("status=$($bizMyMsg.Status) content=$($bizMyMsg.Content)")
+$bizAssocMsg = Invoke-Api -Method GET -Path "/api/system/biz-associations/form_data/$bizFormDataId" -Token $adminToken
+$bizAssocMsgTitles = @($bizAssocMsg.Json.data.messages | ForEach-Object { $_.title })
+Assert-True ($bizAssocMsg.Status -eq 200 -and ($bizAssocMsgTitles -contains "biz-msg-admin") -and ($bizAssocMsgTitles -contains "biz-msg-A")) "association aggregates linked messages" ("status=$($bizAssocMsg.Status) titles=$($bizAssocMsgTitles -join ',')")
+$bizApprovalMsgs = Invoke-Api -Method GET -Path "/api/system/messages/my?pageIndex=1&pageSize=50&bizType=form_data&bizId=$bizFormDataId" -Token $bizTokenA
+$bizApprovalNoticeCount = @($bizApprovalMsgs.Json.data.items | Where-Object { $_.sourceType -eq "approval" -and $_.bizType -eq "form_data" -and [long]$_.bizId -eq [long]$bizFormDataId }).Count
+Assert-True ($bizApprovalMsgs.Status -eq 200 -and $bizApprovalNoticeCount -ge 1) "approval notification message inherits biz link" ("status=$($bizApprovalMsgs.Status) count=$bizApprovalNoticeCount")
+
+# 系统公告作为业务对象接入关联体系：草稿仅创建人/超管可见，发布后普通用户可访问并聚合发布消息与附件
+$bizNoticeCreate = Invoke-Api -Method POST -Path "/api/system/notices" -Token $adminToken -Body @{
+    title = "Biz Notice $suffix"
+    type = 1
+    content = "notice linked biz content"
+    isPinned = $false
+}
+$bizNoticeId = $bizNoticeCreate.Json.data
+Assert-True ($bizNoticeCreate.Status -eq 200 -and $bizNoticeId -gt 0) "create notice for biz association" ("status=$($bizNoticeCreate.Status) content=$($bizNoticeCreate.Content)")
+$bizNoticeDraftAdmin = Invoke-Api -Method GET -Path "/api/system/biz-associations/notice/$bizNoticeId" -Token $adminToken
+Assert-True ($bizNoticeDraftAdmin.Status -eq 200 -and $bizNoticeDraftAdmin.Json.data.status -eq 0 -and $bizNoticeDraftAdmin.Json.data.statusText -eq "草稿" -and [long]$bizNoticeDraftAdmin.Json.data.creatorId -eq 1) "draft notice association visible to admin with creator snapshot" ("status=$($bizNoticeDraftAdmin.Status) content=$($bizNoticeDraftAdmin.Content)")
+$bizNoticeDraftA = Invoke-Api -Method GET -Path "/api/system/biz-associations/notice/$bizNoticeId" -Token $bizTokenA
+Assert-True ($bizNoticeDraftA.Status -eq 403) "draft notice association denied to non-creator" ("actual=$($bizNoticeDraftA.Status)")
+$bizNoticePublish = Invoke-Api -Method POST -Path "/api/system/notices/$bizNoticeId/publish" -Token $adminToken
+Assert-True ($bizNoticePublish.Status -eq 200 -and $bizNoticePublish.Json.data.status -eq 1) "publish notice for biz association" ("status=$($bizNoticePublish.Status) content=$($bizNoticePublish.Content)")
+$bizNoticeAssocA = Invoke-Api -Method GET -Path "/api/system/biz-associations/notice/$bizNoticeId" -Token $bizTokenA
+Assert-True ($bizNoticeAssocA.Status -eq 200 -and $bizNoticeAssocA.Json.data.status -eq 1 -and $bizNoticeAssocA.Json.data.statusText -eq "已发布" -and @($bizNoticeAssocA.Json.data.messages).Count -ge 1) "published notice association visible with publish messages" ("status=$($bizNoticeAssocA.Status) content=$($bizNoticeAssocA.Content)")
+$bizNoticeUpload = Invoke-UploadFile -FilePath $bizFilePath -Token $bizTokenA -Fields @{ bizType = "notice"; bizId = [long]$bizNoticeId }
+Assert-True ($bizNoticeUpload.Status -eq 200 -and $bizNoticeUpload.Json.data.bizType -eq "notice" -and [long]$bizNoticeUpload.Json.data.bizId -eq [long]$bizNoticeId) "creator uploads file linked to published notice" ("status=$($bizNoticeUpload.Status) content=$($bizNoticeUpload.Content)")
+$bizNoticeFileId = $bizNoticeUpload.Json.data.id
+$bizNoticeAssocFinal = Invoke-Api -Method GET -Path "/api/system/biz-associations/notice/$bizNoticeId" -Token $adminToken
+Assert-True ($bizNoticeAssocFinal.Status -eq 200 -and @($bizNoticeAssocFinal.Json.data.files).Count -eq 1 -and @($bizNoticeAssocFinal.Json.data.messages).Count -ge 1) "notice association aggregates file and messages" ("status=$($bizNoticeAssocFinal.Status) content=$($bizNoticeAssocFinal.Content)")
+
+# 其余业务对象解析器同样生效：支付订单按机构数据范围校验，审批实例按申请人/审批人参与关系校验
+$bizPayAssocA = Invoke-Api -Method GET -Path "/api/system/biz-associations/pay_order/$bizPayId" -Token $bizTokenA
+$bizPayAssocB = Invoke-Api -Method GET -Path "/api/system/biz-associations/pay_order/$bizPayId" -Token $bizTokenB
+Assert-True ($bizPayAssocA.Status -eq 200 -and $bizPayAssocA.Json.data.bizType -eq "pay_order" -and $bizPayAssocB.Status -eq 403) "pay order resolver enforces org scope" ("a=$($bizPayAssocA.Status) b=$($bizPayAssocB.Status)")
+$bizApprovalAssocAdmin = Invoke-Api -Method GET -Path "/api/system/biz-associations/approval_instance/$bizApprovalId" -Token $adminToken
+$bizApprovalAssocB = Invoke-Api -Method GET -Path "/api/system/biz-associations/approval_instance/$bizApprovalId" -Token $bizTokenB
+Assert-True ($bizApprovalAssocAdmin.Status -eq 200 -and $bizApprovalAssocAdmin.Json.data.bizType -eq "approval_instance" -and $bizApprovalAssocB.Status -eq 403) "approval instance resolver enforces participation" ("admin=$($bizApprovalAssocAdmin.Status) b=$($bizApprovalAssocB.Status)")
+
 # 清理本轮新增的关联文件、测试用户与角色，避免影响后续清理统计
+if ($bizNoticeFileId) {
+    Invoke-Api -Method DELETE -Path "/api/system/files/$bizNoticeFileId" -Token $adminToken | Out-Null
+}
 if ($bizFileId) {
     Invoke-Api -Method DELETE -Path "/api/system/files/$bizFileId" -Token $adminToken | Out-Null
 }

@@ -153,7 +153,7 @@ public class PaymentService
         var subject = request.Subject.Trim();
         // 先规范化并校验可选的上游业务关联（biz_type + biz_id），必须在调用真实支付渠道下单前完成，
         // 避免业务关联非法时已在渠道侧产生订单却无法落库。
-        var (bizType, bizId) = BizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
+        var (bizType, bizId) = _bizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
         if (bizType is not null && bizId.HasValue)
         {
             await _bizAssociationService.EnsureAccessAsync(bizType, bizId);

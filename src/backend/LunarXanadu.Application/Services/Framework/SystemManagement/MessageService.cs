@@ -30,21 +30,25 @@ public class MessageService
     private readonly SensitiveWordService _sensitiveWordService;
     /// <summary>领域事件总线，消息发送/重发成功后广播 MessageSentEvent 供审计或统计订阅。</summary>
     private readonly IEventBus _eventBus;
+    /// <summary>业务对象关联服务，规范化消息可选 biz_type/biz_id 关联并校验当前用户对来源业务对象的访问权限。</summary>
+    private readonly BizAssociationService _bizAssociationService;
 
     /// <summary>
-    /// 注入数据库客户端、实时通知器、敏感词服务与事件总线；
-    /// 敏感词校验在写入前执行，实时通知与领域事件在消息落库后执行。
+    /// 注入数据库客户端、实时通知器、敏感词服务、事件总线与业务对象关联服务；
+    /// 敏感词校验与业务关联权限校验在写入前执行，实时通知与领域事件在消息落库后执行。
     /// </summary>
     public MessageService(
         ISqlSugarClient db,
         IRealtimeNotifier notifier,
         SensitiveWordService sensitiveWordService,
-        IEventBus eventBus)
+        IEventBus eventBus,
+        BizAssociationService bizAssociationService)
     {
         _db = db;
         _notifier = notifier;
         _sensitiveWordService = sensitiveWordService;
         _eventBus = eventBus;
+        _bizAssociationService = bizAssociationService;
     }
 
     /// <summary>
@@ -55,11 +59,15 @@ public class MessageService
     public async Task<PageResult<MessageDto>> GetMyPageAsync(long userId, MyMessageQuery query)
     {
         var keyword = query.Keyword?.Trim();
+        // 业务对象类型统一去空白转小写，与消息保存时规范化口径一致，支持按业务对象筛选我的消息。
+        var bizType = query.BizType?.Trim().ToLowerInvariant();
         RefAsync<int> total = 0;
         var list = await _db.Queryable<SysMessage>()
             .Where(x => !x.IsDeleted && x.ReceiverId == userId)
             .WhereIF(query.IsRead.HasValue, x => x.IsRead == query.IsRead!.Value)
             .WhereIF(query.Type.HasValue, x => x.Type == query.Type!.Value)
+            .WhereIF(!string.IsNullOrWhiteSpace(bizType), x => x.BizType == bizType)
+            .WhereIF(query.BizId.HasValue, x => x.BizId == query.BizId!.Value)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x => x.Title.Contains(keyword!) || x.Content.Contains(keyword!))
             .OrderBy(x => x.IsRead, OrderByType.Asc)
             .OrderBy(x => x.CreateTime, OrderByType.Desc)
@@ -209,6 +217,14 @@ public class MessageService
 
         await _sensitiveWordService.EnsureCleanAsync(title, content);
 
+        // 可选业务对象关联：bizType 与 bizId 须同时提供，并校验当前发送用户对来源业务对象具有访问权限，
+        // 避免通过消息发送接口把消息挂接到无权访问的业务单据上。
+        var (bizType, bizId) = _bizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
+        if (bizType is not null && bizId.HasValue)
+        {
+            await _bizAssociationService.EnsureAccessAsync(bizType, bizId);
+        }
+
         var now = DateTime.Now;
         var sender = string.IsNullOrWhiteSpace(senderName) ? senderAccount : senderName.Trim();
         var messages = receiverIds.Select(receiverId => new SysMessage
@@ -221,6 +237,8 @@ public class MessageService
             ReceiverId = receiverId,
             IsRead = false,
             SourceType = "direct",
+            BizType = bizType,
+            BizId = bizId,
             CreateBy = senderAccount,
             CreateTime = now
         }).ToList();
@@ -281,6 +299,9 @@ public class MessageService
             ReadTime = null,
             SourceType = "resend",
             SourceId = original.Id,
+            // 重新发送历史消息时继承原消息的业务对象关联，保持关联查询链路连续。
+            BizType = original.BizType,
+            BizId = original.BizId,
             CreateBy = currentAccount,
             CreateTime = now
         };
@@ -354,6 +375,8 @@ public class MessageService
         ReadTime = x.ReadTime,
         SourceType = x.SourceType,
         SourceId = x.SourceId,
+        BizType = x.BizType,
+        BizId = x.BizId,
         CreateTime = x.CreateTime
     };
 }
