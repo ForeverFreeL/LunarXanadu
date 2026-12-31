@@ -60,6 +60,8 @@ public class TenantService
                 IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath) || !string.IsNullOrWhiteSpace(x.DbConnection),
                 DatabaseType = string.IsNullOrWhiteSpace(x.DbType) ? (string.IsNullOrWhiteSpace(x.DbPath) ? null : "Sqlite") : x.DbType,
                 DatabasePath = x.DbPath,
+                RedisMode = string.IsNullOrWhiteSpace(x.RedisMode) ? "shared" : x.RedisMode,
+                DedicatedRedis = string.Equals(x.RedisMode, "dedicated", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(x.RedisConnection),
                 CreateBy = x.CreateBy, CreateTime = x.CreateTime
             }).ToList(),
             Total = total, PageIndex = q.NormalizedPageIndex, PageSize = q.NormalizedPageSize
@@ -129,6 +131,8 @@ public class TenantService
             IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath) || !string.IsNullOrWhiteSpace(x.DbConnection),
             DatabaseType = string.IsNullOrWhiteSpace(x.DbType) ? (string.IsNullOrWhiteSpace(x.DbPath) ? null : "Sqlite") : x.DbType,
             DatabasePath = x.DbPath,
+            RedisMode = string.IsNullOrWhiteSpace(x.RedisMode) ? "shared" : x.RedisMode,
+            DedicatedRedis = string.Equals(x.RedisMode, "dedicated", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(x.RedisConnection),
             CreateBy = x.CreateBy, CreateTime = x.CreateTime
         };
     }
@@ -170,6 +174,25 @@ public class TenantService
         entity.DbPath = databasePath;
         entity.DbType = databaseType;
         entity.DbConnection = encryptedConnection;
+        entity.UpdateBy = account;
+        entity.UpdateTime = DateTime.Now;
+        await _db.Updateable(entity).ExecuteCommandAsync();
+    }
+
+    /// <summary>
+    /// 保存租户级缓存配置：redisMode 为 shared 时清空独立连接串；dedicated 时保存加密后的 Redis 连接串；
+    /// 不修改租户其他字段，并记录操作人与更新时间。
+    /// </summary>
+    /// <param name="id">租户主键。</param>
+    /// <param name="redisMode">缓存模式 shared/dedicated。</param>
+    /// <param name="encryptedConnection">加密后的 Redis 连接串，shared 时为 null。</param>
+    /// <param name="account">操作人账号。</param>
+    public async Task SetTenantRedisConfigAsync(long id, string redisMode, string? encryptedConnection, string account)
+    {
+        var entity = await _db.Queryable<SysTenant>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync()
+            ?? throw new BusinessException("租户不存在", 404);
+        entity.RedisMode = redisMode;
+        entity.RedisConnection = encryptedConnection;
         entity.UpdateBy = account;
         entity.UpdateTime = DateTime.Now;
         await _db.Updateable(entity).ExecuteCommandAsync();

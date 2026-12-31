@@ -140,6 +140,18 @@ public class SysTenant : GlobalEntityBase
     /// </summary>
     [SugarColumn(ColumnName = "db_connection", IsNullable = true)]
     public string? DbConnection { get; set; }
+
+    /// <summary>
+    /// 租户缓存模式：shared=使用平台共享缓存（默认，按租户键前缀隔离）；dedicated=使用独立 Redis 连接。
+    /// </summary>
+    [SugarColumn(ColumnName = "redis_mode", Length = 16, IsNullable = true)]
+    public string? RedisMode { get; set; }
+
+    /// <summary>
+    /// 租户独立 Redis 连接串（AES-GCM 加密保存，不返回前端）；redis_mode=dedicated 时使用。
+    /// </summary>
+    [SugarColumn(ColumnName = "redis_connection", IsNullable = true)]
+    public string? RedisConnection { get; set; }
 }
 
 /// <summary>

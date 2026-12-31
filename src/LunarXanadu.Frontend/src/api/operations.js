@@ -257,6 +257,10 @@ export const initTenantDatabase = (id, data) => http.post(`/system/extensions/te
 export const testTenantDatabase = (id, data) => http.post(`/system/extensions/tenants/${id}/database/test`, data);
 // 关闭租户独立数据库配置：清空租户数据库路径/加密连接串并回退共享库，磁盘数据文件保留
 export const disableTenantDatabase = (id) => http.delete(`/system/extensions/tenants/${id}/database`);
+// 测试租户级 Redis 缓存连接：shared 返回共享缓存提示，dedicated 按连接串执行 Ping
+export const testTenantRedis = (id, data) => http.post(`/system/extensions/tenants/${id}/redis/test`, data);
+// 保存租户级 Redis 缓存配置：shared 清空独立连接，dedicated 加密保存连接串并立即生效
+export const saveTenantRedisConfig = (id, data) => http.put(`/system/extensions/tenants/${id}/redis`, data);
 /**
  * 获取全部租户套餐定义，用于租户开通时选择功能额度。
  */

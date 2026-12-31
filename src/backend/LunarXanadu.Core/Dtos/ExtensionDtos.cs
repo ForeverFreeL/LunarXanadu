@@ -55,6 +55,10 @@ public class TenantDto
     /// 关闭独立数据库后此字段清空，但磁盘上的数据库文件仍会保留。
     /// </summary>
     public string? DatabasePath { get; set; }
+    /// <summary>租户缓存模式：shared=平台共享缓存，dedicated=独立 Redis。</summary>
+    public string RedisMode { get; set; } = "shared";
+    /// <summary>是否已配置独立 Redis 连接（连接串加密保存，不返回前端）。</summary>
+    public bool DedicatedRedis { get; set; }
     /// <summary>创建该租户的操作人账号，系统初始化数据时为 system。</summary>
     public string CreateBy { get; set; } = string.Empty;
     /// <summary>租户创建时间（服务器本地时间）。</summary>
@@ -93,6 +97,37 @@ public class SaveTenantDatabaseRequest
     /// <summary>数据库登录密码；仅写入时提交，服务端加密保存，任何接口均不返回明文。</summary>
     [StringLength(512)]
     public string? Password { get; set; }
+}
+
+/// <summary>
+/// 租户级 Redis 缓存配置请求：shared 使用平台共享缓存（按租户前缀隔离），
+/// dedicated 使用独立 Redis 连接串（服务端加密保存，不返回明文）。
+/// </summary>
+public class SaveTenantRedisRequest
+{
+    /// <summary>缓存模式：shared 或 dedicated（不区分大小写）。</summary>
+    [Required(ErrorMessage = "缓存模式不能为空")]
+    [StringLength(16)]
+    public string RedisMode { get; set; } = "shared";
+
+    /// <summary>独立 Redis 连接串，仅 dedicated 模式必填。</summary>
+    [StringLength(1024)]
+    public string? RedisConfiguration { get; set; }
+}
+
+/// <summary>
+/// 租户 Redis 连接测试结果：展示测试成功标记、模式、耗时与失败原因，不修改配置。
+/// </summary>
+public class TenantRedisTestResultDto
+{
+    /// <summary>测试是否成功。</summary>
+    public bool Success { get; set; }
+    /// <summary>缓存模式 shared/dedicated。</summary>
+    public string RedisMode { get; set; } = "shared";
+    /// <summary>中文结果说明或失败原因。</summary>
+    public string Message { get; set; } = string.Empty;
+    /// <summary>测试耗时（毫秒）。</summary>
+    public long ElapsedMs { get; set; }
 }
 
 /// <summary>

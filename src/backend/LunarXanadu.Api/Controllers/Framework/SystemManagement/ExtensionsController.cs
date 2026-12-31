@@ -9,10 +9,12 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
+using StackExchange.Redis;
 using LunarXanadu.Api.Filters;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
+using LunarXanadu.Infrastructure.Cache;
 using LunarXanadu.Infrastructure.Data;
 
 namespace LunarXanadu.Api.Controllers.Framework.SystemManagement;
@@ -253,6 +255,92 @@ public class ExtensionsController : ControllerBase
     {
         await _tenantService.SetIndependentDatabaseAsync(id, null, _currentUser.Account);
         return ApiResult.Ok(null, "已关闭独立数据库配置（原有数据保持不变）");
+    }
+
+    /// <summary>
+    /// 测试租户级 Redis 缓存配置：shared 模式直接返回共享缓存提示；dedicated 模式按给定连接串连接并执行 Ping，
+    /// 返回连通性与耗时，不保存任何配置。
+    /// </summary>
+    [HttpPost("tenants/{id:long}/redis/test")]
+    [Permission(PermissionCodes.Extension.TenantManage)]
+    public async Task<ApiResult<TenantRedisTestResultDto>> TestTenantRedis(long id, [FromBody] SaveTenantRedisRequest request)
+    {
+        _ = await _tenantService.GetAsync(id);
+        var mode = NormalizeRedisMode(request.RedisMode);
+        var stopwatch = Stopwatch.StartNew();
+        if (mode == "shared")
+        {
+            return ApiResult<TenantRedisTestResultDto>.Ok(new TenantRedisTestResultDto
+            {
+                Success = true,
+                RedisMode = mode,
+                Message = "使用平台共享缓存（自动按租户键前缀隔离）",
+                ElapsedMs = stopwatch.ElapsedMilliseconds
+            });
+        }
+
+        var connectionString = request.RedisConfiguration?.Trim();
+        if (string.IsNullOrWhiteSpace(connectionString)) throw new BusinessException("独立 Redis 连接串不能为空");
+        try
+        {
+            var options = ConfigurationOptions.Parse(connectionString);
+            options.AbortOnConnectFail = false;
+            options.ConnectTimeout = Math.Min(options.ConnectTimeout <= 0 ? 3000 : options.ConnectTimeout, 5000);
+            using var multiplexer = ConnectionMultiplexer.Connect(options);
+            await multiplexer.GetDatabase().PingAsync();
+            return ApiResult<TenantRedisTestResultDto>.Ok(new TenantRedisTestResultDto
+            {
+                Success = true,
+                RedisMode = mode,
+                Message = "Redis 连接成功",
+                ElapsedMs = stopwatch.ElapsedMilliseconds
+            });
+        }
+        catch (Exception ex)
+        {
+            return ApiResult<TenantRedisTestResultDto>.Ok(new TenantRedisTestResultDto
+            {
+                Success = false,
+                RedisMode = mode,
+                Message = $"连接失败：{ex.Message}",
+                ElapsedMs = stopwatch.ElapsedMilliseconds
+            });
+        }
+    }
+
+    /// <summary>
+    /// 保存租户级 Redis 缓存配置：shared 清空独立连接串，dedicated 校验并加密保存连接串；
+    /// 保存后主动失效该租户的 Redis 配置缓存，使其立即生效。
+    /// </summary>
+    [HttpPut("tenants/{id:long}/redis")]
+    [Permission(PermissionCodes.Extension.TenantManage)]
+    [OperationLog("多租户", "配置租户缓存")]
+    public async Task<ApiResult<object?>> SaveTenantRedis(long id, [FromBody] SaveTenantRedisRequest request)
+    {
+        _ = await _tenantService.GetAsync(id);
+        var mode = NormalizeRedisMode(request.RedisMode);
+        string? encrypted = null;
+        if (mode == "dedicated")
+        {
+            var connectionString = request.RedisConfiguration?.Trim();
+            if (string.IsNullOrWhiteSpace(connectionString)) throw new BusinessException("独立 Redis 连接串不能为空");
+            try { _ = ConfigurationOptions.Parse(connectionString); }
+            catch (Exception) { throw new BusinessException("Redis 连接串格式不正确"); }
+            encrypted = TenantSecretProtector.Protect(_configuration, connectionString);
+        }
+        await _tenantService.SetTenantRedisConfigAsync(id, mode, encrypted, _currentUser.Account);
+        TenantAwareCacheService.InvalidateTenant(id);
+        return ApiResult.Ok(null, mode == "dedicated" ? "已保存独立 Redis 配置并立即生效" : "已切换为平台共享缓存");
+    }
+
+    /// <summary>
+    /// 规范化租户缓存模式文本：仅接受 shared/dedicated（忽略大小写），其他值抛业务异常。
+    /// </summary>
+    private static string NormalizeRedisMode(string? mode)
+    {
+        var value = (mode ?? string.Empty).Trim().ToLowerInvariant();
+        if (value is "shared" or "dedicated") return value;
+        throw new BusinessException("缓存模式仅支持 shared 或 dedicated");
     }
 
     /// <summary>

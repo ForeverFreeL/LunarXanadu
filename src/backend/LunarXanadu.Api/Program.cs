@@ -231,12 +231,9 @@ if (string.Equals(cacheSettings.Provider, "Redis", StringComparison.OrdinalIgnor
         options.AbortOnConnectFail = false;
         return ConnectionMultiplexer.Connect(options);
     });
-    builder.Services.AddSingleton<CacheService, RedisCacheService>();
 }
-else
-{
-    builder.Services.AddSingleton<CacheService, MemoryCacheService>();
-}
+// 统一注册租户感知缓存：共享模式按租户键前缀隔离，独立 Redis 租户按租户配置动态连接。
+builder.Services.AddSingleton<CacheService, LunarXanadu.Infrastructure.Cache.TenantAwareCacheService>();
 
 // 远程 HTTP 客户端使用 IHttpClientFactory 管理连接池与生命周期，超时时间限制在 1~120 秒防止配置异常。
 builder.Services.AddHttpClient<IHttpClientService, RemoteHttpClient>(client =>

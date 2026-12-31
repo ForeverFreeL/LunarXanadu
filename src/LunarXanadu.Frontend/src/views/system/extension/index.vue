@@ -31,6 +31,9 @@
                 <a-tag v-else color="default">共享库</a-tag>
                 <div v-if="record.independentDatabase" class="tip">{{ record.databaseType || 'Sqlite' }}<span v-if="record.databasePath"> · {{ record.databasePath }}</span></div>
               </template>
+              <template v-else-if="column.key === 'redisMode'">
+                <a-tag :color="record.dedicatedRedis ? 'blue' : 'default'">{{ record.dedicatedRedis ? '独立 Redis' : '共享缓存' }}</a-tag>
+              </template>
               <template v-else-if="column.key === 'expireTime'">{{ formatTime(record.expireTime) }}</template>
               <template v-else-if="column.key === 'actions'">
                 <a-button type="link" size="small" @click="openTenant(record)">编辑</a-button>
@@ -41,6 +44,14 @@
                   @click="openDatabaseConfig(record)"
                 >
                   数据库配置
+                </a-button>
+                <a-button
+                  type="link"
+                  size="small"
+                  data-testid="tenant-redis-config"
+                  @click="openRedisConfig(record)"
+                >
+                  缓存配置
                 </a-button>
                 <a-button
                   v-if="record.independentDatabase"
@@ -188,6 +199,51 @@
           </template>
         </a-row>
         <a-button :loading="dbModal.testing" data-testid="tenant-db-test" @click="handleTestTenantDatabase">测试连接</a-button>
+      </a-form>
+    </a-modal>
+
+    <!-- 租户缓存配置弹窗：可选择平台共享缓存（按租户键前缀隔离）或独立 Redis 连接串 -->
+    <a-modal
+      v-model:open="redisModal.open"
+      :title="`缓存配置：${redisModal.tenant?.name || ''}`"
+      :width="620"
+      :confirm-loading="redisModal.saving"
+      ok-text="保存缓存配置"
+      cancel-text="取消"
+      data-testid="tenant-redis-modal"
+      @ok="handleSaveTenantRedis"
+    >
+      <a-alert
+        v-if="redisModal.result"
+        :type="redisModal.resultSuccess ? 'success' : 'error'"
+        show-icon
+        :message="redisModal.result"
+        style="margin-bottom: 12px"
+        data-testid="tenant-redis-test-result"
+      />
+      <a-form layout="vertical">
+        <a-form-item label="缓存模式" required>
+          <a-radio-group v-model:value="redisModal.form.redisMode" data-testid="tenant-redis-mode">
+            <a-radio-button value="shared">平台共享缓存</a-radio-button>
+            <a-radio-button value="dedicated">独立 Redis</a-radio-button>
+          </a-radio-group>
+        </a-form-item>
+        <div v-if="redisModal.form.redisMode === 'shared'" class="tip">
+          使用系统统一缓存（全局配置 Memory 或 Redis），不同租户的缓存键会自动加 tenant:{租户ID}: 前缀隔离。
+        </div>
+        <template v-else>
+          <a-form-item label="Redis 连接串" required>
+            <a-input-password
+              v-model:value="redisModal.form.redisConfiguration"
+              placeholder="例如 127.0.0.1:6379,password=xxx,defaultDatabase=1"
+              data-testid="tenant-redis-connection"
+            />
+          </a-form-item>
+          <div class="tip">连接串会加密保存，任何接口不返回明文；修改已有独立 Redis 配置时请重新填写完整连接串。</div>
+        </template>
+        <a-button :loading="redisModal.testing" data-testid="tenant-redis-test" @click="handleTestTenantRedis">
+          测试缓存连接
+        </a-button>
       </a-form>
     </a-modal>
 
@@ -362,7 +418,8 @@ import { PlusOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
   createIntegration, createTenant, createTenantPackage, deleteIntegration, deleteTenant,
   deleteTenantPackage, disableTenantDatabase, getIntegrations, getPlugins, getTenantPackages, getTenants,
-  initTenantDatabase, testTenantDatabase, togglePlugin, updateIntegration, updateTenant, updateTenantPackage,
+  initTenantDatabase, saveTenantRedisConfig, testTenantDatabase, testTenantRedis, togglePlugin,
+  updateIntegration, updateTenant, updateTenantPackage,
 } from '../../../api/operations';
 import { getMenuTree } from '../../../api/system';
 import { formatTime } from '../../../utils/format';
@@ -405,6 +462,7 @@ const tenantColumns = [
   { title: '套餐', dataIndex: 'packageName', key: 'packageName', width: 130 },
   { title: '状态', dataIndex: 'status', key: 'status', width: 80 },
   { title: '独立数据库', key: 'independentDatabase', width: 180, ellipsis: true },
+  { title: '缓存模式', key: 'redisMode', width: 120 },
   { title: '到期时间', dataIndex: 'expireTime', key: 'expireTime', width: 165 },
   { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
   { title: '操作', key: 'actions', width: 250, fixed: 'right' },
@@ -605,6 +663,72 @@ async function handleSaveTenantDatabase() {
     dbModal.saving = false;
   }
 }
+// 租户缓存配置弹窗状态：当前租户、缓存模式 shared/dedicated、连接串与测试结果
+const redisModal = reactive({
+  open: false, saving: false, testing: false, tenant: null, result: '', resultSuccess: false,
+  form: { redisMode: 'shared', redisConfiguration: '' },
+});
+
+// 打开缓存配置弹窗：回填当前模式，连接串需重新输入（后端不返回明文）
+function openRedisConfig(record) {
+  redisModal.tenant = record;
+  redisModal.result = '';
+  redisModal.resultSuccess = false;
+  Object.assign(redisModal.form, {
+    redisMode: record.dedicatedRedis ? 'dedicated' : 'shared',
+    redisConfiguration: '',
+  });
+  redisModal.open = true;
+}
+
+// 校验 Redis 配置并构造请求体
+function buildRedisPayload() {
+  const mode = redisModal.form.redisMode;
+  if (mode === 'dedicated' && !redisModal.form.redisConfiguration.trim()) {
+    message.warning('请填写独立 Redis 连接串');
+    return null;
+  }
+  return {
+    redisMode: mode,
+    redisConfiguration: mode === 'dedicated' ? redisModal.form.redisConfiguration.trim() : undefined,
+  };
+}
+
+// 测试租户缓存连接并展示结果
+async function handleTestTenantRedis() {
+  const payload = buildRedisPayload();
+  if (!payload) return;
+  redisModal.testing = true;
+  redisModal.result = '';
+  try {
+    const data = await testTenantRedis(redisModal.tenant.id, payload);
+    redisModal.resultSuccess = !!data?.success;
+    redisModal.result = data?.message || (data?.success ? '连接成功' : '连接失败');
+    message[data?.success ? 'success' : 'error'](redisModal.result);
+  } catch {
+    // 错误提示由响应拦截器统一处理
+  } finally {
+    redisModal.testing = false;
+  }
+}
+
+// 保存租户缓存配置：成功后关闭弹窗并刷新租户列表；切换后下一次缓存访问立即生效
+async function handleSaveTenantRedis() {
+  const payload = buildRedisPayload();
+  if (!payload) return;
+  redisModal.saving = true;
+  try {
+    await saveTenantRedisConfig(redisModal.tenant.id, payload);
+    message.success(payload.redisMode === 'dedicated' ? '独立 Redis 配置已保存' : '已切换为平台共享缓存');
+    redisModal.open = false;
+    loadTenants();
+  } catch {
+    // 错误提示由响应拦截器统一处理
+  } finally {
+    redisModal.saving = false;
+  }
+}
+
 // 关闭租户独立数据库：二次确认后清空租户数据库路径并回退共享库，磁盘独立库文件保留
 function handleDisableTenantDatabase(record) {
   Modal.confirm({
