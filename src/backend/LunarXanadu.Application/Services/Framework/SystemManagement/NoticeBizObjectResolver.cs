@@ -15,8 +15,8 @@ namespace LunarXanadu.Application.Services.Framework.SystemManagement;
 /// <summary>
 /// 系统公告业务对象解析器：负责 notice 类型来源对象的加载与访问控制。
 /// 公告继承 BusinessEntityBase，具有创建人用户与创建机构快照；
-/// 访问规则为：超级管理员或创建人可访问任意状态公告，其他用户仅能访问已发布（Status=1）公告，
-/// 避免通过关联查询读取他人草稿或已关闭公告内容。
+/// 访问规则为：超级管理员或创建人可访问任意状态公告，其他用户可访问已发布（Status=1）与已关闭（Status=2）公告，
+/// 但不可访问草稿（Status=0），避免通过关联查询读取未公开内容。
 /// </summary>
 public class NoticeBizObjectResolver : IBizObjectResolver
 {
@@ -55,8 +55,9 @@ public class NoticeBizObjectResolver : IBizObjectResolver
             return null;
         }
 
-        // 公告访问规则：已发布公告对当前租户内所有登录用户可见；草稿与已关闭公告仅超管或创建人可访问。
-        var canAccess = entity.Status == 1 || _currentUser.IsSuperAdmin || entity.CreatorId == userId;
+        // 公告访问规则：已发布与已关闭公告对当前租户内所有登录用户可见（保留历史查阅与消息跳转）；
+        // 草稿仅超级管理员或创建人可访问，避免通过关联接口读取未公开内容。
+        var canAccess = entity.Status is 1 or 2 || _currentUser.IsSuperAdmin || entity.CreatorId == userId;
         if (!canAccess)
         {
             throw new BusinessException("无权访问该公告", 403);

@@ -24,14 +24,20 @@ public class FormDataBizObjectResolver : IBizObjectResolver
     private readonly ISqlSugarClient _db;
     /// <summary>数据权限服务：按当前用户启用角色计算创建人/创建机构可见范围。</summary>
     private readonly DataScopeService _dataScopeService;
+    /// <summary>审批参与关系服务：数据范围不覆盖时，放行关联审批实例的申请人与审批任务处理人读取来源单据。</summary>
+    private readonly ApprovalParticipationService _approvalParticipationService;
 
     /// <summary>
-    /// 注入数据库客户端与数据权限服务，用于加载表单数据并执行创建人创建机构快照权限校验。
+    /// 注入数据库客户端、数据权限服务与审批参与关系服务，用于加载表单数据并执行数据权限或审批参与权限校验。
     /// </summary>
-    public FormDataBizObjectResolver(ISqlSugarClient db, DataScopeService dataScopeService)
+    public FormDataBizObjectResolver(
+        ISqlSugarClient db,
+        DataScopeService dataScopeService,
+        ApprovalParticipationService approvalParticipationService)
     {
         _db = db;
         _dataScopeService = dataScopeService;
+        _approvalParticipationService = approvalParticipationService;
     }
 
     /// <summary>该解析器负责的业务对象类型标识：在线表单提交数据。</summary>
@@ -55,9 +61,11 @@ public class FormDataBizObjectResolver : IBizObjectResolver
             return null;
         }
 
-        // 与表单数据列表使用同一接口数据范围编码，保证角色接口覆盖后列表与关联查询权限口径一致。
+        // 与表单数据列表使用同一接口数据范围编码，保证角色接口覆盖后列表与关联查询权限口径一致；
+        // 非数据范围内用户若是该表单数据关联审批实例的申请人或审批人，仍允许读取来源单据用于审批处理与追溯。
         var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.FormDataList);
-        if (!scope.CanAccess(entity, userId))
+        if (!scope.CanAccess(entity, userId)
+            && !await _approvalParticipationService.HasParticipationAsync(BizType, bizId, userId))
         {
             throw new BusinessException("无权访问该业务数据", 403);
         }

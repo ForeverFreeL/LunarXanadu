@@ -5,6 +5,7 @@
 // 提供我的申请、我的待办、审批详情与审批记录查询，并通过站内消息与实时通知推送审批进展。
 // ------------------------------------------------------------
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Application.Services.Framework.SystemManagement;
@@ -50,15 +51,31 @@ public class ApprovalService
     /// 业务对象关联服务：审批发起时规范化可选的 biz_type/biz_id 关联字段，并校验当前用户对来源业务单据具有访问权限。
     /// </summary>
     private readonly BizAssociationService _bizAssociationService;
+    /// <summary>
+    /// 领域事件总线：审批最终通过、驳回或撤回后发布 ApprovalStatusChangedEvent，供业务模块订阅推进单据状态。
+    /// </summary>
+    private readonly IEventBus _eventBus;
+    /// <summary>
+    /// 日志记录器：审批通知发送失败或领域事件发布失败时记录告警，不阻断已提交的审批主流程。
+    /// </summary>
+    private readonly ILogger<ApprovalService> _logger;
 
     /// <summary>
-    /// 构造函数：注入数据库客户端、实时通知器与业务对象关联服务，分别用于审批数据持久化、审批消息实时推送及来源业务对象访问校验。
+    /// 构造函数：注入数据库客户端、实时通知器、业务对象关联服务、领域事件总线与日志记录器，
+    /// 分别用于审批数据持久化、审批消息实时推送、来源业务对象访问校验、状态变更事件发布及失败告警记录。
     /// </summary>
-    public ApprovalService(ISqlSugarClient db, IRealtimeNotifier notifier, BizAssociationService bizAssociationService)
+    public ApprovalService(
+        ISqlSugarClient db,
+        IRealtimeNotifier notifier,
+        BizAssociationService bizAssociationService,
+        IEventBus eventBus,
+        ILogger<ApprovalService> logger)
     {
         _db = db;
         _notifier = notifier;
         _bizAssociationService = bizAssociationService;
+        _eventBus = eventBus;
+        _logger = logger;
     }
 
     /// <summary>
@@ -306,6 +323,8 @@ public class ApprovalService
         else
         {
             await NotifyUserAsync(instance.ApplicantId, $"[审批通过] {instance.Title}", $"流程：{flow.Name}，无满足条件的审批节点，自动通过", instance.Id, account, now, "approval", instance.BizType, instance.BizId);
+            // 无待办节点时实例在发起后即自动通过，发布状态变更事件通知订阅方推进业务状态。
+            await TryPublishStatusChangedAsync(instance, userId, instance.ApplicantName, now);
         }
 
         return ToInstanceDto(instance);
@@ -543,6 +562,12 @@ public class ApprovalService
             await NotifyCcAsync(instance, nextNode, account, now);
         }
 
+        if (finalStatus is 1 or 2)
+        {
+            // 审批通过或驳回已提交后发布状态变更领域事件，发布失败仅告警不影响审批结果返回。
+            await TryPublishStatusChangedAsync(instance, userId, operatorName, now);
+        }
+
         return await GetDetailAsync(instance.Id, userId, true);
     }
 
@@ -671,6 +696,38 @@ public class ApprovalService
         {
             await _db.Ado.RollbackTranAsync();
             throw;
+        }
+
+        // 撤回事务提交后发布状态变更领域事件，使订阅方同步回滚或关闭关联业务单据状态。
+        await TryPublishStatusChangedAsync(instance, userId, instance.ApplicantName, now);
+    }
+
+    /// <summary>
+    /// 发布审批状态变更领域事件：仅在审批实例进入最终状态（通过/驳回/撤回）后调用，
+    /// 事件携带实例、流程、业务关联与操作人信息；发布或订阅方异常统一记录告警并吞掉，避免影响已提交的审批主流程。
+    /// </summary>
+    private async Task TryPublishStatusChangedAsync(SysApprovalInstance instance, long operatorId, string operatorName, DateTime occurredAt)
+    {
+        try
+        {
+            await _eventBus.PublishAsync(new ApprovalStatusChangedEvent
+            {
+                InstanceId = instance.Id,
+                FlowId = instance.FlowId,
+                FlowName = instance.FlowName,
+                Title = instance.Title,
+                Status = instance.Status,
+                BizType = instance.BizType,
+                BizId = instance.BizId,
+                ApplicantId = instance.ApplicantId,
+                OperatorId = operatorId,
+                OperatorName = operatorName,
+                OccurredAt = occurredAt
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "发布审批状态变更事件失败 InstanceId={InstanceId} Status={Status}", instance.Id, instance.Status);
         }
     }
 
@@ -854,12 +911,20 @@ public class ApprovalService
     /// </summary>
     private async Task NotifyPendingAsync(long instanceId, string sourceType, string title, string content, string? bizType = null, long? bizId = null)
     {
-        var tasks = await _db.Queryable<SysApprovalTask>()
-            .Where(x => x.InstanceId == instanceId && x.Status == 0 && !x.IsDeleted)
-            .ToListAsync();
-        foreach (var assigneeId in tasks.Select(x => x.AssigneeId).Distinct())
+        try
         {
-            await NotifyUserAsync(assigneeId, title, content, instanceId, "system", DateTime.Now, sourceType, bizType, bizId);
+            var tasks = await _db.Queryable<SysApprovalTask>()
+                .Where(x => x.InstanceId == instanceId && x.Status == 0 && !x.IsDeleted)
+                .ToListAsync();
+            foreach (var assigneeId in tasks.Select(x => x.AssigneeId).Distinct())
+            {
+                await NotifyUserAsync(assigneeId, title, content, instanceId, "system", DateTime.Now, sourceType, bizType, bizId);
+            }
+        }
+        catch (Exception ex)
+        {
+            // 待办提醒为尽力而为的辅助动作，查询或推送失败不影响已提交的审批流转。
+            _logger.LogWarning(ex, "发送审批待办通知失败 InstanceId={InstanceId}", instanceId);
         }
     }
 
@@ -882,32 +947,40 @@ public class ApprovalService
         long? bizId = null)
     {
         if (receiverId <= 0) return;
-        var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Id == receiverId && !x.IsDeleted && x.Status == 1);
-        if (!exists) return;
-        var message = new SysMessage
+        try
         {
-            // 数据库字段长度受限，发送前按上限截断，避免长标题或长审批意见导致消息落库失败。
-            Title = title.Length > 128 ? title[..128] : title,
-            Content = content.Length > 2000 ? content[..2000] : content,
-            Type = 1,
-            ReceiverId = receiverId,
-            IsRead = false,
-            SourceType = sourceType,
-            SourceId = sourceId,
-            BizType = bizType,
-            BizId = bizId,
-            CreateBy = account,
-            CreateTime = now
-        };
-        message.Id = await _db.Insertable(message).ExecuteReturnBigIdentityAsync();
-        await _notifier.NotifyMessageCreatedAsync(message.ReceiverId, new MessageCreatedEvent
+            var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Id == receiverId && !x.IsDeleted && x.Status == 1);
+            if (!exists) return;
+            var message = new SysMessage
+            {
+                // 数据库字段长度受限，发送前按上限截断，避免长标题或长审批意见导致消息落库失败。
+                Title = title.Length > 128 ? title[..128] : title,
+                Content = content.Length > 2000 ? content[..2000] : content,
+                Type = 1,
+                ReceiverId = receiverId,
+                IsRead = false,
+                SourceType = sourceType,
+                SourceId = sourceId,
+                BizType = bizType,
+                BizId = bizId,
+                CreateBy = account,
+                CreateTime = now
+            };
+            message.Id = await _db.Insertable(message).ExecuteReturnBigIdentityAsync();
+            await _notifier.NotifyMessageCreatedAsync(message.ReceiverId, new MessageCreatedEvent
+            {
+                Title = message.Title,
+                Content = message.Content,
+                Type = message.Type,
+                SenderName = "审批中心",
+                CreateTime = message.CreateTime
+            });
+        }
+        catch (Exception ex)
         {
-            Title = message.Title,
-            Content = message.Content,
-            Type = message.Type,
-            SenderName = "审批中心",
-            CreateTime = message.CreateTime
-        });
+            // 消息落库或实时推送失败只记录告警：审批事务已提交，通知异常不得触发调用方误判为审批失败。
+            _logger.LogWarning(ex, "发送审批站内消息失败 ReceiverId={ReceiverId} SourceId={SourceId}", receiverId, sourceId);
+        }
     }
 
     /// <summary>

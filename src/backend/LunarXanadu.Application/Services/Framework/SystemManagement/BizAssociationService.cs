@@ -124,17 +124,26 @@ public class BizAssociationService
         }
 
         var summary = await ResolveAccessibleAsync(type, id.Value);
+        // 各类关联数据统一按主键倒序取最近 100 条，避免关联数据量很大时响应体无限膨胀。
         var approvals = await _db.Queryable<SysApprovalInstance>()
             .Where(x => !x.IsDeleted && x.BizType == type && x.BizId == id.Value)
             .OrderBy(x => x.Id, OrderByType.Desc)
+            .Take(100)
             .ToListAsync();
         var files = await _db.Queryable<SysFile>()
             .Where(x => !x.IsDeleted && x.BizType == type && x.BizId == id.Value)
             .OrderBy(x => x.Id, OrderByType.Desc)
+            .Take(100)
             .ToListAsync();
         var orders = await _db.Queryable<SysPayOrder>()
             .Where(x => !x.IsDeleted && x.BizType == type && x.BizId == id.Value)
             .OrderBy(x => x.Id, OrderByType.Desc)
+            .Take(100)
+            .ToListAsync();
+        var prints = await _db.Queryable<SysPrintRecord>()
+            .Where(x => !x.IsDeleted && x.BizType == type && x.BizId == id.Value)
+            .OrderBy(x => x.Id, OrderByType.Desc)
+            .Take(100)
             .ToListAsync();
 
         // 站内消息隐私控制：超级管理员可查看与业务对象关联的全部消息，其他用户只能看到发给自己的或自己发送的消息。
@@ -193,6 +202,18 @@ public class BizAssociationService
             ReceiverName = receiverMap.TryGetValue(x.ReceiverId, out var name) ? name : string.Empty,
             IsRead = x.IsRead,
             SourceType = x.SourceType,
+            CreateTime = x.CreateTime
+        }).ToList();
+        summary.Prints = prints.Select(x => new BizPrintRefDto
+        {
+            Id = x.Id,
+            TemplateId = x.TemplateId,
+            TemplateCode = x.TemplateCode,
+            TemplateName = x.TemplateName,
+            Format = x.Format,
+            CreateBy = x.CreateBy,
+            CreatorId = x.CreatorId,
+            CreatorOrgId = x.CreatorOrgId,
             CreateTime = x.CreateTime
         }).ToList();
         return summary;

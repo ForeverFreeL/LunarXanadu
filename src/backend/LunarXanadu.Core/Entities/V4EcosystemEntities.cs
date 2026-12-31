@@ -133,3 +133,36 @@ public class SysPrintTemplate : EntityBase
     [SugarColumn(ColumnName = "layout_config", ColumnDataType = "TEXT", IsNullable = true)]
     public string? LayoutConfig { get; set; }
 }
+
+/// <summary>
+/// 业务打印记录（sys_print_record）。当打印模板渲染请求携带 biz_type/biz_id 业务关联时写入一条记录，
+/// 保存模板主键与名称编码快照、业务关联、渲染格式（html/pdf）及操作人创建人快照；
+/// 使业务单据详情页可通过通用关联接口按 biz_type + biz_id 查询其历史打印轨迹，不建立统一单据主表。
+/// </summary>
+[SugarTable("sys_print_record")]
+public class SysPrintRecord : BusinessEntityBase
+{
+    /// <summary>渲染使用的打印模板主键（SysPrintTemplate.Id）。</summary>
+    [SugarColumn(ColumnName = "template_id", IsNullable = false)]
+    public long TemplateId { get; set; }
+
+    /// <summary>打印模板业务编码快照，模板后续修改或删除不影响历史打印记录追溯。</summary>
+    [SugarColumn(ColumnName = "template_code", Length = 64, IsNullable = false)]
+    public string TemplateCode { get; set; } = string.Empty;
+
+    /// <summary>打印模板名称快照，便于业务详情页直接展示打印所用模板。</summary>
+    [SugarColumn(ColumnName = "template_name", Length = 128, IsNullable = false)]
+    public string TemplateName { get; set; } = string.Empty;
+
+    /// <summary>关联业务对象类型（多态关联，例如 form_data、pay_order、approval_instance、notice）。</summary>
+    [SugarColumn(ColumnName = "biz_type", Length = 64, IsNullable = false)]
+    public string BizType { get; set; } = string.Empty;
+
+    /// <summary>关联业务对象主键（与 BizType 共同定位业务记录）。</summary>
+    [SugarColumn(ColumnName = "biz_id", IsNullable = false)]
+    public long BizId { get; set; }
+
+    /// <summary>渲染输出格式：html 表示预览/浏览器打印，pdf 表示服务端导出 PDF。</summary>
+    [SugarColumn(ColumnName = "format", Length = 16, IsNullable = false)]
+    public string Format { get; set; } = "html";
+}

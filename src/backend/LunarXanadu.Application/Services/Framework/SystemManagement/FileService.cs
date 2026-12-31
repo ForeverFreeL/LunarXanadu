@@ -71,6 +71,12 @@ public class FileService
         var extension = query.Extension?.Trim().ToLowerInvariant();
         // 业务对象类型统一去空白并转小写，与保存时规范化口径保持一致，避免大小写导致查不到关联附件。
         var bizType = query.BizType?.Trim().ToLowerInvariant();
+        // 指定业务对象筛选附件时先校验当前用户对该业务对象的访问权限，避免借筛选接口枚举他人业务附件。
+        if (!string.IsNullOrWhiteSpace(bizType) && query.BizId.HasValue)
+        {
+            await _bizAssociationService.EnsureAccessAsync(bizType, query.BizId);
+        }
+
         RefAsync<int> total = 0;
 
         var list = await _db.Queryable<SysFile>()
@@ -226,6 +232,8 @@ public class FileService
     public async Task<FileDownloadInfo> GetDownloadAsync(long id)
     {
         var entity = await GetEntityAsync(id);
+        // 下载已关联业务对象的文件前复核来源业务对象访问权限，阻断越权下载他人业务附件。
+        await EnsureLinkedBizAccessAsync(entity);
         Stream stream = await _storage.OpenReadAsync(entity.StoragePath);
         // 仅对纯文本/CSV 追加水印，二进制格式直接追加文本会破坏文件内容
         if (entity.Extension is ".txt" or ".csv")
@@ -274,6 +282,8 @@ public class FileService
     public async Task DeleteAsync(long id, string currentAccount)
     {
         var entity = await GetEntityAsync(id);
+        // 删除已关联业务对象的文件前复核来源业务对象访问权限，避免越权删除他人业务附件。
+        await EnsureLinkedBizAccessAsync(entity);
         entity.IsDeleted = true;
         entity.UpdateBy = currentAccount;
         entity.UpdateTime = DateTime.Now;
@@ -296,6 +306,21 @@ public class FileService
         {
             _logger.LogWarning(ex, "删除存储文件失败: {Path}", storagePath);
         }
+    }
+
+    /// <summary>
+    /// 校验当前用户是否有权访问文件关联的业务对象：未关联业务对象（biz_type/biz_id 为空）时直接放行，
+    /// 已关联时复用 BizAssociationService 的解析器权限规则（表单/支付数据范围、审批参与、公告状态），
+    /// 防止拥有文件权限的用户越权下载或删除挂接在他人业务单据上的附件。
+    /// </summary>
+    private async Task EnsureLinkedBizAccessAsync(SysFile entity)
+    {
+        if (string.IsNullOrWhiteSpace(entity.BizType) || !entity.BizId.HasValue)
+        {
+            return;
+        }
+
+        await _bizAssociationService.EnsureAccessAsync(entity.BizType, entity.BizId);
     }
 
     /// <summary>

@@ -211,10 +211,10 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `` | `system:file:list` | 文件分页列表，支持 keyword、extension，以及 `bizType`/`bizId` 按业务对象精确筛选关联附件 |
+| GET | `` | `system:file:list` | 文件分页列表，支持 keyword、extension，以及 `bizType`/`bizId` 按业务对象精确筛选关联附件（指定业务对象时先校验来源对象访问权限，无权返回 403） |
 | POST | `/upload` | `system:file:upload` | 上传文件（multipart/form-data，字段名 file；可选 `bizType`/`bizId` 挂接业务对象并校验访问权限） |
-| GET | `/{id}/download` | `system:file:list` | 下载文件 |
-| DELETE | `/{id}` | `system:file:delete` | 删除文件并移除物理文件 |
+| GET | `/{id}/download` | `system:file:list` | 下载文件；已关联业务对象时复核来源对象访问权限，越权返回 403 |
+| DELETE | `/{id}` | `system:file:delete` | 删除文件并移除物理文件；已关联业务对象时复核来源对象访问权限，越权返回 403 |
 
 上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片、文档、表格、文本和压缩包；禁止可执行文件等危险类型。存储通过 `IFileStorageProvider` 抽象，`FileStorage:Provider=Local` 使用本地磁盘，`Provider=Minio` 使用 MinIO / S3 兼容对象存储。V031 起文件元数据带 `bizType`/`bizId` 多态业务关联字段，上传时两者须同时提供并校验当前用户对来源业务对象的访问权限。
 
@@ -222,9 +222,9 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/{bizType}/{bizId}` | 登录（由 `IBizObjectResolver` 解析器校验来源业务对象访问权限） | 按 `biz_type + biz_id` 聚合查询业务对象摘要及其关联审批实例、附件、支付订单与站内消息；支持 `form_data`、`pay_order`、`approval_instance`、`notice`，来源不存在返回 404，越权返回 403 |
+| GET | `/{bizType}/{bizId}` | 登录（由 `IBizObjectResolver` 解析器校验来源业务对象访问权限） | 按 `biz_type + biz_id` 聚合查询业务对象摘要及其关联审批实例、附件、支付订单、站内消息与打印记录；支持 `form_data`、`pay_order`、`approval_instance`、`notice`，来源不存在返回 404，越权返回 403 |
 
-该接口不依赖统一单据主表，而是按多态关联字段跨模块查找：审批实例、文件、支付订单与消息只需写入对应的 `biz_type`/`biz_id` 即可被业务对象详情页一次性聚合展示；响应包含来源对象的 `creatorId`/`creatorOrgId` 创建人快照与 `approvals`/`files`/`payOrders`/`messages` 列表（非超级管理员仅返回本人接收或发送的关联消息）。业务对象类型通过 `IBizObjectResolver` 解析器扩展注册，新增模块实现接口并自动扫描即可接入。
+该接口不依赖统一单据主表，而是按多态关联字段跨模块查找：审批实例、文件、支付订单、消息与打印记录只需写入对应的 `biz_type`/`biz_id` 即可被业务对象详情页一次性聚合展示；响应包含来源对象的 `creatorId`/`creatorOrgId` 创建人快照与 `approvals`/`files`/`payOrders`/`messages`/`prints` 列表（各类关联最多返回最近 100 条，非超级管理员仅返回本人接收或发送的关联消息）。业务对象类型通过 `IBizObjectResolver` 解析器扩展注册，新增模块实现接口并自动扫描即可接入；表单/支付解析器在数据范围之外，还允许该业务对象关联审批实例的申请人或审批任务处理人读取来源单据摘要。
 
 ## 9. 日志管理 `/api/system/logs`
 
@@ -498,7 +498,7 @@
 | POST | `/tasks/{id}/transfer` | `approval:approve` | 转交当前待办任务给目标用户并发送待办通知 |
 | POST | `/tasks/{id}/add-sign` | `approval:approve` | 为当前节点加签一名审批人并发送待办通知 |
 
-节点定义示例：`[{"name":"部门审批","mode":"all","approvers":[1],"cc":[2]},{"name":"比例审批","mode":"ratio","approveRatio":0.6,"approvers":[1,2],"condition":{"field":"days","operator":"gte","value":3}}]`。条件运算符支持 `eq/ne/gt/gte/lt/lte/contains/in`，不满足条件的节点自动跳过并记录 `skip`；发起申请可携带 `variablesJson` 作为条件变量；前端流程编辑采用可视化节点设计器（拖动排序、节点属性面板配置）。V031 起审批实例支持 `biz_type`/`biz_id` 多态关联来源业务单据，表单提交自动发起的审批会以表单数据作为变量并关联 `form_data`。
+节点定义示例：`[{"name":"部门审批","mode":"all","approvers":[1],"cc":[2]},{"name":"比例审批","mode":"ratio","approveRatio":0.6,"approvers":[1,2],"condition":{"field":"days","operator":"gte","value":3}}]`。条件运算符支持 `eq/ne/gt/gte/lt/lte/contains/in`，不满足条件的节点自动跳过并记录 `skip`；发起申请可携带 `variablesJson` 作为条件变量；前端流程编辑采用可视化节点设计器（拖动排序、节点属性面板配置）。V031 起审批实例支持 `biz_type`/`biz_id` 多态关联来源业务单据，表单提交自动发起的审批会以表单数据作为变量并关联 `form_data`。审批自动通过、人工通过/驳回或申请人撤回后发布领域事件 `ApprovalStatusChangedEvent`（含实例、流程快照、最终状态与业务关联），供订阅方幂等推进业务状态；审批通知失败只记录告警，不影响已提交审批结果。
 
 ## 31. 在线表单 `/api/system/forms`
 
@@ -546,7 +546,8 @@
 | POST | `` | `system:print:create` | 新增模板：兼容旧版 HTML 或结构化布局（`menuId` + `layoutConfig`，校验绑定菜单数据源与字段存在） |
 | PUT | `/{id}` | `system:print:update` | 编辑模板（旧版 HTML 或结构化布局） |
 | DELETE | `/{id}` | `system:print:delete` | 删除模板 |
-| POST | `/render` | `system:print:render` | 旧版模板按 `variables` 替换占位符并 HTML 转义；结构化模板按 `recordId` 或前 50 条查询主表数据，并按 `layoutConfig.tableBinding` 选择主表或表体作为明细表格数据源（表体按关联字段查询）生成打印 HTML；前端在 iframe 中预览并调用浏览器打印/另存为 PDF |
+| POST | `/render` | `system:print:render` | 旧版模板按 `variables` 替换占位符并 HTML 转义；结构化模板按 `recordId` 或前 50 条查询主表数据，并按 `layoutConfig.tableBinding` 选择主表或表体作为明细表格数据源（表体按关联字段查询）生成打印 HTML；请求可选 `bizType`/`bizId` 关联业务对象，渲染前校验来源对象访问权限，成功后写入 `sys_print_record` 打印记录（format=html）；前端在 iframe 中预览并调用浏览器打印/另存为 PDF |
+| POST | `/render-pdf` | `system:print:render` | 服务端渲染 PDF 并下载；同样支持可选 `bizType`/`bizId` 业务关联校验与打印记录（format=pdf） |
 | GET | `/printable-menus` | `system:print:list` | 查询已绑定数据表/视图的页面菜单清单（含绑定数量），供打印模板设计器选择绑定菜单 |
 | GET | `/menu-source/{menuId}` | `system:print:list` | 查询指定菜单主表与全部表体绑定的字段元数据与最多 3 条示例数据（`bindings` 分组，顶层字段保留主表兼容），供设计器字段面板与预览 |
 | POST | `/design-preview` | `system:print:render` | 设计器即时预览：不保存模板，按绑定菜单与布局配置渲染结构化打印 HTML |

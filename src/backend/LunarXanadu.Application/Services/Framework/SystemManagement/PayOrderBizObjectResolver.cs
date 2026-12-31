@@ -24,14 +24,20 @@ public class PayOrderBizObjectResolver : IBizObjectResolver
     private readonly ISqlSugarClient _db;
     /// <summary>数据权限服务：按当前用户启用角色计算创建人/创建机构可见范围。</summary>
     private readonly DataScopeService _dataScopeService;
+    /// <summary>审批参与关系服务：数据范围不覆盖时，放行关联审批实例的申请人与审批任务处理人读取来源订单。</summary>
+    private readonly ApprovalParticipationService _approvalParticipationService;
 
     /// <summary>
-    /// 注入数据库客户端与数据权限服务，用于加载支付订单并执行创建人创建机构快照权限校验。
+    /// 注入数据库客户端、数据权限服务与审批参与关系服务，用于加载支付订单并执行数据权限或审批参与权限校验。
     /// </summary>
-    public PayOrderBizObjectResolver(ISqlSugarClient db, DataScopeService dataScopeService)
+    public PayOrderBizObjectResolver(
+        ISqlSugarClient db,
+        DataScopeService dataScopeService,
+        ApprovalParticipationService approvalParticipationService)
     {
         _db = db;
         _dataScopeService = dataScopeService;
+        _approvalParticipationService = approvalParticipationService;
     }
 
     /// <summary>该解析器负责的业务对象类型标识：支付订单。</summary>
@@ -55,9 +61,11 @@ public class PayOrderBizObjectResolver : IBizObjectResolver
             return null;
         }
 
-        // 与支付订单列表/详情使用同一接口数据范围编码，确保角色接口级覆盖后权限判断一致。
+        // 与支付订单列表/详情使用同一接口数据范围编码，确保角色接口级覆盖后权限判断一致；
+        // 非数据范围内用户若是该支付订单关联审批实例的申请人或审批人，仍允许读取来源订单用于审批处理与追溯。
         var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.PayOrderList);
-        if (!scope.CanAccess(entity, userId))
+        if (!scope.CanAccess(entity, userId)
+            && !await _approvalParticipationService.HasParticipationAsync(BizType, bizId, userId))
         {
             throw new BusinessException("无权访问该业务数据", 403);
         }

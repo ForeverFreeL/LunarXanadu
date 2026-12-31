@@ -307,6 +307,17 @@ public class PrintRenderRequest
 
     /// <summary>结构化模板按数据源主键打印单条记录时的记录 ID；留空时取数据源前 50 条用于预览/列表打印。</summary>
     public long? RecordId { get; set; }
+
+    /// <summary>
+    /// 可选关联业务对象类型（例如 form_data、pay_order、approval_instance、notice），
+    /// 与 BizId 同时提供时先校验当前用户对来源业务对象的访问权限，渲染成功后写入打印记录并可通过通用关联查询追溯。
+    /// </summary>
+    [StringLength(64, ErrorMessage = "业务对象类型长度不能超过 64")]
+    public string? BizType { get; set; }
+
+    /// <summary>可选关联业务对象主键，与 BizType 同时填写；当前用户无权访问来源业务对象时返回 403。</summary>
+    [Range(1, long.MaxValue, ErrorMessage = "业务对象主键必须大于 0")]
+    public long? BizId { get; set; }
 }
 
 /// <summary>

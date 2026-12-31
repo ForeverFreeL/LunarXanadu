@@ -38,6 +38,8 @@ public class BizAssociationDto
     public List<BizPayOrderRefDto> PayOrders { get; set; } = [];
     /// <summary>通过 biz_type + biz_id 关联的站内消息列表（非超级管理员仅返回其接收或发送的消息）。</summary>
     public List<BizMessageRefDto> Messages { get; set; } = [];
+    /// <summary>通过 biz_type + biz_id 关联的打印记录列表（按记录主键倒序，最多返回最近 100 条）。</summary>
+    public List<BizPrintRefDto> Prints { get; set; } = [];
 }
 
 /// <summary>业务对象关联的审批实例摘要，用于在任意业务详情页展示审批进度。</summary>
@@ -96,5 +98,28 @@ public class BizMessageRefDto
     /// <summary>消息来源类型（direct、notice、resend、approval 等）。</summary>
     public string? SourceType { get; set; }
     /// <summary>消息创建时间。</summary>
+    public DateTime CreateTime { get; set; }
+}
+
+/// <summary>业务对象关联的打印记录摘要，用于在业务详情页展示历史打印所用模板、格式、操作人与时间。</summary>
+public class BizPrintRefDto
+{
+    /// <summary>打印记录主键。</summary>
+    public long Id { get; set; }
+    /// <summary>渲染使用的打印模板主键。</summary>
+    public long TemplateId { get; set; }
+    /// <summary>打印模板业务编码快照。</summary>
+    public string TemplateCode { get; set; } = string.Empty;
+    /// <summary>打印模板名称快照。</summary>
+    public string TemplateName { get; set; } = string.Empty;
+    /// <summary>渲染输出格式：html 或 pdf。</summary>
+    public string Format { get; set; } = string.Empty;
+    /// <summary>执行打印操作的用户账号（CreateBy 审计字段）。</summary>
+    public string CreateBy { get; set; } = string.Empty;
+    /// <summary>执行打印操作的用户主键快照。</summary>
+    public long CreatorId { get; set; }
+    /// <summary>执行打印操作时用户所属机构主键快照。</summary>
+    public long CreatorOrgId { get; set; }
+    /// <summary>打印时间。</summary>
     public DateTime CreateTime { get; set; }
 }

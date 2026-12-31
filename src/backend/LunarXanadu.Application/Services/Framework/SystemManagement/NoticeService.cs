@@ -193,7 +193,7 @@ public class NoticeService
                     SourceType = "notice",
                     SourceId = entity.Id,
                     // 公告推送消息同时写入多态业务关联，便于按业务对象（notice）聚合查询关联消息与附件。
-                    BizType = "notice",
+                    BizType = BizAssociationService.NoticeBizType,
                     BizId = entity.Id,
                     CreateBy = publisherAccount,
                     CreateTime = now

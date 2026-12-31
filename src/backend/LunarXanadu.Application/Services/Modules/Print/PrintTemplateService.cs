@@ -7,9 +7,11 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SqlSugar;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
+using LunarXanadu.Application.Services.Framework.SystemManagement;
 
 namespace LunarXanadu.Application.Services.Modules.Print;
 
@@ -32,12 +34,22 @@ public class PrintTemplateService
     private readonly ISqlSugarClient _db;
     /// <summary>打印数据源服务：校验绑定菜单的数据源并查询字段元数据与打印数据行。</summary>
     private readonly PrintDataSourceService _dataSources;
+    /// <summary>业务对象关联服务：校验渲染请求可选的 biz_type/biz_id 业务关联与当前用户访问权限。</summary>
+    private readonly BizAssociationService _bizAssociationService;
+    /// <summary>当前登录用户上下文：渲染成功写入打印记录时提供操作人账号，创建人快照由 AOP 自动填充。</summary>
+    private readonly ICurrentUser _currentUser;
 
-    /// <summary>注入数据库客户端与打印数据源服务。</summary>
-    public PrintTemplateService(ISqlSugarClient db, PrintDataSourceService dataSources)
+    /// <summary>注入数据库客户端、打印数据源服务、业务对象关联服务与当前登录用户上下文。</summary>
+    public PrintTemplateService(
+        ISqlSugarClient db,
+        PrintDataSourceService dataSources,
+        BizAssociationService bizAssociationService,
+        ICurrentUser currentUser)
     {
         _db = db;
         _dataSources = dataSources;
+        _bizAssociationService = bizAssociationService;
+        _currentUser = currentUser;
     }
 
     /// <summary>分页查询未删除的打印模板，支持状态精确筛选与名称/编码/备注关键字匹配。</summary>
@@ -171,9 +183,10 @@ public class PrintTemplateService
         return rendered;
     }
 
-    /// <summary>PDF 渲染入口：返回渲染结果以及结构化文档模型，供 PdfService 直接绘制表格与分页。</summary>
+    /// <summary>PDF 渲染入口：返回渲染结果以及结构化文档模型，供 PdfService 直接绘制表格与分页；
+    /// 请求携带业务对象关联时打印记录格式记为 pdf。</summary>
     public async Task<(PrintRenderResultDto Rendered, PrintStructuredDocument? Structured)> RenderForPdfAsync(PrintRenderRequest request)
-        => await RenderCoreAsync(request);
+        => await RenderCoreAsync(request, "pdf");
 
     /// <summary>
     /// 设计器即时预览：不保存模板，直接按请求中的菜单与布局配置查询数据源并渲染 HTML，
@@ -192,11 +205,22 @@ public class PrintTemplateService
     }
 
     /// <summary>
-    /// 渲染核心：读取模板，若存在结构化布局配置则按数据源生成结构化文档；否则按旧版 HTML 占位符渲染。
+    /// 渲染核心：先规范化并校验可选的业务对象关联（biz_type/biz_id 须成对且当前用户对来源对象有访问权限），
+    /// 再读取模板：存在结构化布局配置时按数据源生成结构化文档，否则按旧版 HTML 占位符渲染；
+    /// 渲染成功后若请求携带业务关联，则写入一条业务打印记录供关联查询追溯，format 标识 html 或 pdf。
     /// </summary>
-    private async Task<(PrintRenderResultDto Rendered, PrintStructuredDocument? Structured)> RenderCoreAsync(PrintRenderRequest request)
+    private async Task<(PrintRenderResultDto Rendered, PrintStructuredDocument? Structured)> RenderCoreAsync(PrintRenderRequest request, string format = "html")
     {
+        // 业务关联权限校验必须在查询模板数据源与渲染前完成，避免无权用户借打印接口读取他人业务数据。
+        var (bizType, bizId) = _bizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
+        if (bizType is not null && bizId.HasValue)
+        {
+            await _bizAssociationService.EnsureAccessAsync(bizType, bizId);
+        }
+
         var entity = await FindAsync(request.TemplateId);
+        PrintRenderResultDto rendered;
+        PrintStructuredDocument? structured = null;
         if (!string.IsNullOrWhiteSpace(entity.LayoutConfig))
         {
             if (!entity.MenuId.HasValue)
@@ -206,27 +230,49 @@ public class PrintTemplateService
 
             var layout = ParseLayout(entity.LayoutConfig);
             var document = await BuildStructuredDocumentAsync(entity.MenuId.Value, layout, request.RecordId, request.Variables);
-            return (new PrintRenderResultDto
+            structured = document;
+            rendered = new PrintRenderResultDto
             {
                 TemplateCode = entity.Code,
                 Title = string.IsNullOrWhiteSpace(layout.Title) ? entity.Name : layout.Title!,
                 Html = StructuredPrintRenderer.BuildHtml(document)
-            }, document);
+            };
+        }
+        else
+        {
+            var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (request.Variables is not null)
+            {
+                foreach (var item in request.Variables) variables[item.Key] = item.Value ?? string.Empty;
+            }
+
+            var html = PlaceholderRegex.Replace(entity.Content ?? string.Empty, match =>
+            {
+                var key = match.Groups[1].Value;
+                // 变量值来自外部输入，必须 HTML 编码后写入模板；缺失变量保留原占位符便于调用方识别。
+                return variables.TryGetValue(key, out var value) ? WebUtility.HtmlEncode(value) : match.Value;
+            });
+            rendered = new PrintRenderResultDto { TemplateCode = entity.Code, Title = entity.Name, Html = html };
         }
 
-        var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (request.Variables is not null)
+        if (bizType is not null && bizId.HasValue)
         {
-            foreach (var item in request.Variables) variables[item.Key] = item.Value ?? string.Empty;
+            // 仅当请求显式关联业务对象时记录打印轨迹，避免无业务关联的预览/打印产生无主记录；
+            // 打印记录继承 BusinessEntityBase，租户与创建人/机构快照由 AOP 自动填充。
+            await _db.Insertable(new SysPrintRecord
+            {
+                TemplateId = entity.Id,
+                TemplateCode = entity.Code,
+                TemplateName = entity.Name,
+                BizType = bizType,
+                BizId = bizId.Value,
+                Format = format,
+                CreateBy = _currentUser.Account,
+                CreateTime = DateTime.Now
+            }).ExecuteCommandAsync();
         }
 
-        var html = PlaceholderRegex.Replace(entity.Content ?? string.Empty, match =>
-        {
-            var key = match.Groups[1].Value;
-            // 变量值来自外部输入，必须 HTML 编码后写入模板；缺失变量保留原占位符便于调用方识别。
-            return variables.TryGetValue(key, out var value) ? WebUtility.HtmlEncode(value) : match.Value;
-        });
-        return (new PrintRenderResultDto { TemplateCode = entity.Code, Title = entity.Name, Html = html }, null);
+        return (rendered, structured);
     }
 
     /// <summary>
