@@ -196,39 +196,80 @@
               <a-textarea v-model:value="startForm.content" :rows="3" :maxlength="4000" placeholder="请输入申请说明" />
             </a-form-item>
           </a-col>
-          <a-col :span="24">
-            <a-form-item label="申请变量（可选，用于流程条件分支）">
-              <!-- 流程条件提示：自动读取所选流程的节点条件字段，预生成对应变量行并说明类型与运算符 -->
+          <a-col v-if="startVariableDefs.length" :span="24">
+            <a-form-item label="申请变量">
+              <!-- 流程条件提示：当前流程包含条件网关或节点条件时提示申请人按固定变量填写，系统按变量值流转分支 -->
               <a-alert
-                v-if="requiredFlowFields.length"
+                v-if="startFlowHasCondition"
                 type="info"
                 show-icon
                 class="flow-variable-alert"
                 data-testid="approval-variable-hint"
-                message="当前流程包含条件分支，请填写以下变量，系统会按变量值决定节点是否执行"
-              >
-                <template #description>
-                  <div class="flow-variable-tags">
-                    <a-tag v-for="item in requiredFlowFields" :key="item.field" color="blue">
-                      {{ item.field }}（{{ variableTypeLabel(item.type) }}，条件：{{ conditionOperatorLabel(item.operator) }}）
-                    </a-tag>
-                  </div>
-                </template>
-              </a-alert>
-              <div v-else class="flow-variable-empty">当前流程未设置条件分支，申请变量可选填；如需扩展可点击下方按钮添加</div>
-              <!-- 结构化变量编辑器：逐行填写变量名称、值类型与变量值，提交时自动组装为后端需要的变量 JSON -->
-              <key-value-editor
-                ref="approvalVariablesRef"
-                v-model="startForm.variables"
-                typed
-                :type-hints="variableTypeHints"
-                testid="approval-variables"
-                key-placeholder="变量名称，如 days"
-                value-placeholder-typed="变量值（多值用逗号分隔）"
-                add-label="添加申请变量"
-                empty-text="暂无申请变量"
-                :hint="variableEditorHint"
+                message="当前流程包含条件分支，请按流程要求填写以下申请变量，系统会按变量值决定流转分支"
               />
+              <!-- 固定变量区：按流程预先定义的变量清单渲染中文控件（文本/数字/布尔/多值），申请人不能自行新增或修改变量名 -->
+              <div class="approval-variables" data-testid="approval-variables">
+                <div
+                  v-for="def in startVariableDefs"
+                  :key="def.key"
+                  class="approval-variable-item"
+                  :data-testid="`approval-variable-item-${def.key}`"
+                >
+                  <div class="approval-variable-label">
+                    <span>{{ def.label }}<span v-if="def.required" class="required-mark">*</span></span>
+                    <span class="approval-variable-key">{{ def.key }}</span>
+                  </div>
+                  <a-select
+                    v-if="def.type === 'string' && def.options.length"
+                    v-model:value="startForm.variables[def.key]"
+                    :placeholder="`请选择${def.label}`"
+                    allow-clear
+                    style="width: 100%"
+                    :options="variableOptionList(def.options)"
+                    :data-testid="`approval-variable-${def.key}`"
+                  />
+                  <a-input
+                    v-else-if="def.type === 'string'"
+                    v-model:value="startForm.variables[def.key]"
+                    :maxlength="500"
+                    :placeholder="`请输入${def.label}`"
+                    :data-testid="`approval-variable-${def.key}`"
+                  />
+                  <a-input-number
+                    v-else-if="def.type === 'number'"
+                    v-model:value="startForm.variables[def.key]"
+                    :placeholder="`请输入${def.label}`"
+                    style="width: 100%"
+                    :data-testid="`approval-variable-${def.key}`"
+                  />
+                  <a-select
+                    v-else-if="def.type === 'boolean'"
+                    v-model:value="startForm.variables[def.key]"
+                    :placeholder="`请选择${def.label}`"
+                    allow-clear
+                    style="width: 100%"
+                    :options="booleanVariableOptions"
+                    :data-testid="`approval-variable-${def.key}`"
+                  />
+                  <a-select
+                    v-else-if="def.type === 'list' && def.options.length"
+                    v-model:value="startForm.variables[def.key]"
+                    mode="multiple"
+                    :placeholder="`请选择${def.label}`"
+                    style="width: 100%"
+                    :options="variableOptionList(def.options)"
+                    :data-testid="`approval-variable-${def.key}`"
+                  />
+                  <a-select
+                    v-else
+                    v-model:value="startForm.variables[def.key]"
+                    mode="tags"
+                    :placeholder="`请输入${def.label}，可添加多个`"
+                    style="width: 100%"
+                    :data-testid="`approval-variable-${def.key}`"
+                  />
+                </div>
+              </div>
             </a-form-item>
           </a-col>
         </a-row>
@@ -379,11 +420,9 @@ import {
 } from '../../../api/approval';
 import { getUsers } from '../../../api/system';
 import BizAssociationModal from '../../../components/BizAssociationModal.vue';
-// 申请变量键值对编辑器：以“变量名 + 类型 + 值”的逐行表单替代原始 JSON 变量输入。
-import KeyValueEditor from '../../../components/KeyValueEditor.vue';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
-import { formatReadableValue, isNumericText, safeParseObject } from '../../../utils/structuredJson';
+import { formatReadableValue, safeParseObject } from '../../../utils/structuredJson';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 // 用户 store：用于校验发起申请、撤回审批与审批操作按钮的权限码。
@@ -553,120 +592,154 @@ function handleTaskTableChange(pager) {
 const startModal = reactive({ open: false, saving: false });
 // 可发起的已启用审批流程下拉选项（value 为流程 ID，label 为流程名称）。
 const flowOptions = ref([]);
-// 已启用审批流程完整列表：保留流程的 nodesJson 节点定义，用于自动识别条件分支需要填写的申请变量。
+// 已启用审批流程完整列表：保留流程变量定义 variableDefsJson 用于渲染固定中文申请控件。
 const flowDefs = ref([]);
-// 发起申请表单：flowId 选中流程，title/content 为申请信息，variables 为结构化变量对象
-// （键为变量名，值按类型为文本、数字、布尔或数组，提交时序列化为后端需要的 variablesJson）。
+// 发起申请表单：flowId 选中流程，title/content 为申请信息，variables 键为变量标识、值为按类型填写的值。
 const startForm = reactive({ flowId: undefined, title: '', content: '', variables: {} });
-// 申请变量编辑器引用：提交前调用 validate() 校验行级错误，并通过 getValue() 取得最终变量对象。
-const approvalVariablesRef = ref(null);
+// 布尔类型变量下拉选项：是/否映射后端 true/false。
+const booleanVariableOptions = [
+  { value: true, label: '是' },
+  { value: false, label: '否' },
+];
 
-// 变量类型选项中文名称映射：用于流程条件提示标签。
-const variableTypeLabels = { string: '文本', number: '数字', boolean: '布尔', list: '多值' };
-// 审批条件运算符中文名称映射：与后端 ApprovalService 支持的运算符保持一致。
-const conditionOperatorLabels = {
-  eq: '等于',
-  ne: '不等于',
-  gt: '大于',
-  gte: '大于等于',
-  lt: '小于',
-  lte: '小于等于',
-  contains: '包含',
-  in: '属于任一值',
-};
-// 将变量类型编码转为中文名称，未知类型按文本展示。
-function variableTypeLabel(type) {
-  return variableTypeLabels[type] || '文本';
-}
-// 将条件运算符编码转为中文名称，未知运算符原样返回。
-function conditionOperatorLabel(operator) {
-  return conditionOperatorLabels[operator] || operator || '等于';
-}
-
-// 解析流程节点 JSON：兼容空值、非法 JSON 与非数组内容，统一安全回退为空数组。
-function parseFlowNodes(nodesJson) {
-  if (typeof nodesJson !== 'string' || !nodesJson.trim()) return [];
+// 安全解析 JSON 文本：空值或格式错误时返回兜底值，避免流程配置异常阻断弹窗渲染。
+function safeParseJson(text, fallback) {
+  if (typeof text !== 'string' || !text.trim() || text.trim() === '{}' || text.trim() === '[]') return fallback;
   try {
-    const parsed = JSON.parse(nodesJson);
-    return Array.isArray(parsed) ? parsed : [];
+    return JSON.parse(text);
   } catch {
-    return [];
+    return fallback;
   }
 }
 
-// 根据条件运算符与条件值推断变量类型：数值比较类运算符或数字/布尔/数组条件值决定预选类型，
-// 便于发起申请时直接按正确类型填写变量，减少流程条件判断失败。
-function inferVariableType(condition) {
-  const value = condition?.value;
-  const operator = String(condition?.operator || 'eq').toLowerCase();
-  if (typeof value === 'number') return 'number';
-  if (typeof value === 'boolean') return 'boolean';
-  if (Array.isArray(value)) return 'list';
-  if (['gt', 'gte', 'lt', 'lte'].includes(operator) && (typeof value === 'number' || isNumericText(value))) {
-    return 'number';
-  }
-  return 'string';
+// 解析流程兼容节点 JSON：兼容空值、非法 JSON 与非数组内容，统一安全回退为空数组。
+function parseFlowNodes(nodesJson) {
+  const parsed = safeParseJson(nodesJson, []);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
-// 当前所选流程需要填写的条件变量列表：遍历节点 condition.field 去重并记录类型与运算符。
-const requiredFlowFields = computed(() => {
-  const flow = flowDefs.value.find((item) => item.id === startForm.flowId);
-  if (!flow) return [];
+// 解析流程图形拓扑 JSON：返回 { nodes, edges }，格式异常时保持空数组以安全回退。
+function parseFlowGraph(graphJson) {
+  const parsed = safeParseJson(graphJson, {});
+  return {
+    nodes: Array.isArray(parsed?.nodes) ? parsed.nodes : [],
+    edges: Array.isArray(parsed?.edges) ? parsed.edges : [],
+  };
+}
+
+// 规范化单个变量定义：类型仅支持 string/number/boolean/list，选项始终为去重非空字符串数组，
+// 默认值按类型保留原始值，供渲染默认值回填与前端校验使用。
+function normalizeVariableDef(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.key || !/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(String(raw.key).trim())) return null;
+  const type = ['string', 'number', 'boolean', 'list'].includes(raw.type) ? raw.type : 'string';
+  const options = Array.isArray(raw.options)
+    ? [...new Set(raw.options.map((x) => String(x ?? '').trim()).filter(Boolean))]
+    : [];
+  return {
+    key: String(raw.key).trim(),
+    label: String(raw.label || raw.key).trim(),
+    type,
+    required: !!raw.required,
+    options,
+    defaultValue: raw.defaultValue,
+  };
+}
+
+// 历史条件流程变量推导：流程未保存 variableDefsJson 时，按节点 condition 字段去重推导非必填变量定义，
+// 与后端派生口径保持一致（数字/布尔/多值/文本）。
+function deriveLegacyVariableDefs(nodes) {
   const result = [];
   const seen = new Set();
-  for (const node of parseFlowNodes(flow.nodesJson)) {
+  for (const node of nodes) {
     const condition = node && typeof node === 'object' ? node.condition : null;
     const field = condition && typeof condition.field === 'string' ? condition.field.trim() : '';
     if (!field) continue;
     const dedupeKey = field.toLowerCase();
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
-    result.push({
-      field,
-      operator: String(condition.operator || 'eq').toLowerCase(),
-      type: inferVariableType(condition),
-    });
+    const value = condition.value;
+    let type = 'string';
+    if (typeof value === 'number') type = 'number';
+    else if (typeof value === 'boolean') type = 'boolean';
+    else if (Array.isArray(value)) type = 'list';
+    result.push({ key: field, label: field, type, required: false, options: [], defaultValue: null });
   }
   return result;
+}
+
+// 解析流程变量定义清单：优先读取 variableDefsJson；历史无定义流程回退按节点条件字段推导固定变量。
+function parseFlowVariableDefs(flow) {
+  const raw = safeParseJson(flow?.variableDefsJson, []);
+  if (Array.isArray(raw) && raw.length) {
+    return raw.map(normalizeVariableDef).filter(Boolean);
+  }
+  return deriveLegacyVariableDefs(parseFlowNodes(flow?.nodesJson));
+}
+
+// 当前所选流程的固定申请变量定义列表。
+const startVariableDefs = computed(() => {
+  const flow = flowDefs.value.find((item) => item.id === startForm.flowId);
+  if (!flow) return [];
+  return parseFlowVariableDefs(flow);
 });
 
-// 变量编辑器类型提示：条件变量字段默认按推断类型展示，用户无需手动切换数字或布尔类型。
-const variableTypeHints = computed(() => {
-  const hints = {};
-  for (const item of requiredFlowFields.value) hints[item.field] = item.type;
-  return hints;
+// 当前所选流程是否包含条件分支：图形流程检查连线条件，历史流程检查节点条件，用于展示条件提示。
+const startFlowHasCondition = computed(() => {
+  const flow = flowDefs.value.find((item) => item.id === startForm.flowId);
+  if (!flow) return false;
+  const graph = parseFlowGraph(flow.graphJson);
+  if (graph.edges.some((edge) => Array.isArray(edge?.condition?.conditions) && edge.condition.conditions.length > 0)) return true;
+  if (graph.nodes.some((node) => node?.type === 'condition')) return true;
+  return parseFlowNodes(flow.nodesJson).some((node) => node?.condition && String(node.condition.field || '').trim());
 });
 
-// 变量编辑器填写说明：按流程是否包含条件分支给出不同提示。
-const variableEditorHint = computed(() =>
-  requiredFlowFields.value.length
-    ? '变量名称需与上方流程条件字段一致，变量类型需与条件比较值一致；数字类型请填写数值，布尔类型填写 true 或 false'
-    : '可自定义变量名称与变量值，变量类型支持文本、数字、布尔与多值（多值用逗号分隔）',
-);
+// 将字符串选项列表转换为 a-select 所需的 { label, value } 选项结构。
+function variableOptionList(options) {
+  return (options || []).map((item) => ({ value: item, label: item }));
+}
 
-// 按当前所选流程同步申请变量行：保留已填写的同名字段值，移除流程不再需要且未填写的空行，
-// 新增流程条件字段时预生成空值行并交由编辑器按类型提示展示。
+// 判断变量值是否为空：空字符串、空白文本、null/undefined 与空数组均视为未填写；数字 0 与布尔 false 为有效值。
+function isEmptyVariableValue(value) {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'string') return value.trim() === '';
+  if (Array.isArray(value)) return value.length === 0;
+  return false;
+}
+
+// 按变量类型计算默认值：仅当默认值非空且类型匹配时返回，数值与布尔保持原始类型，列表返回浅拷贝。
+function defaultVariableValue(def) {
+  const dv = def.defaultValue;
+  if (def.type === 'boolean') return typeof dv === 'boolean' ? dv : undefined;
+  if (def.type === 'number') {
+    if (typeof dv === 'number') return dv;
+    if (typeof dv === 'string' && dv.trim() !== '' && !Number.isNaN(Number(dv))) return Number(dv);
+    return undefined;
+  }
+  if (def.type === 'list') return Array.isArray(dv) && dv.length ? dv.map(String) : undefined;
+  return typeof dv === 'string' && dv.trim() !== '' ? dv : undefined;
+}
+
+// 切换流程时同步变量值：保留同名字段已填写内容，未填写字段按定义回填默认值，丢弃不属于当前流程的变量键。
 function syncFlowVariables(preserve) {
   const prev = preserve && startForm.variables ? startForm.variables : {};
   const next = {};
-  const requiredNames = new Set(requiredFlowFields.value.map((item) => item.field));
-  for (const item of requiredFlowFields.value) {
-    next[item.field] = Object.prototype.hasOwnProperty.call(prev, item.field) ? prev[item.field] : '';
-  }
-  for (const [key, value] of Object.entries(prev)) {
-    if (requiredNames.has(key)) continue;
-    const isEmpty = value === '' || value === null || value === undefined;
-    if (!isEmpty) next[key] = value;
+  for (const def of startVariableDefs.value) {
+    if (Object.prototype.hasOwnProperty.call(prev, def.key) && !isEmptyVariableValue(prev[def.key])) {
+      next[def.key] = prev[def.key];
+      continue;
+    }
+    const defaultValue = defaultVariableValue(def);
+    if (defaultValue !== undefined) next[def.key] = defaultValue;
   }
   startForm.variables = next;
 }
 
-// 切换审批流程：按新流程节点条件重新同步变量行，已填写的同名字段值保持不变。
+// 切换审批流程：按新流程的固定变量定义同步变量值与默认值。
 function handleFlowChange() {
   syncFlowVariables(true);
 }
 
-// 打开发起申请弹窗：先拉取已启用流程列表作为下拉选项，默认选中第一个流程并按流程条件预生成变量行。
+// 打开发起申请弹窗：拉取启用流程列表，默认选中第一个流程并按流程变量定义初始化固定控件与默认值。
 async function openStart() {
   try {
     const flows = (await getEnabledApprovalFlows()) || [];
@@ -681,9 +754,45 @@ async function openStart() {
   startModal.open = true;
 }
 
-// 提交发起申请：校验流程与标题必填，再调用变量编辑器校验行级错误；
-// 变量对象非空时序列化为紧凑 JSON 传给后端 variablesJson（字段结构保持兼容），
-// 提交成功后关闭弹窗、切回“我的申请”并刷新我的申请与待办列表。
+// 收集并校验固定变量：按变量定义执行必填、数字、布尔、文本选项与多值选项校验，只收集已填写的变量；
+// 校验失败返回 { error }，校验通过返回 { variables } 供序列化为 variablesJson 提交。
+function collectStartVariables() {
+  const variables = {};
+  for (const def of startVariableDefs.value) {
+    let value = startForm.variables?.[def.key];
+    if (isEmptyVariableValue(value)) {
+      if (def.required) return { error: `请填写「${def.label}」` };
+      continue;
+    }
+    if (def.type === 'number') {
+      const num = typeof value === 'number' ? value : Number(value);
+      if (typeof value === 'boolean' || Number.isNaN(num)) return { error: `「${def.label}」必须是数字` };
+      value = num;
+    } else if (def.type === 'boolean') {
+      if (typeof value !== 'boolean') return { error: `「${def.label}」必须是布尔值` };
+    } else if (def.type === 'string') {
+      value = String(value);
+      if (def.options.length && !def.options.includes(value)) return { error: `「${def.label}」取值不在可选范围内` };
+    } else if (def.type === 'list') {
+      const items = (Array.isArray(value) ? value : [value])
+        .filter((item) => !isEmptyVariableValue(item))
+        .map((item) => String(item).trim());
+      if (!items.length) {
+        if (def.required) return { error: `请填写「${def.label}」` };
+        continue;
+      }
+      if (def.options.length) {
+        const invalid = items.find((item) => !def.options.includes(item));
+        if (invalid) return { error: `「${def.label}」包含不可选值：${invalid}` };
+      }
+      value = items;
+    }
+    variables[def.key] = value;
+  }
+  return { variables };
+}
+
+// 提交发起申请：校验流程、标题与固定变量，已填写变量序列化为 JSON 后提交，成功后刷新我的申请与待办列表。
 async function handleStart() {
   if (!startForm.flowId) {
     message.warning('请选择审批流程');
@@ -693,12 +802,12 @@ async function handleStart() {
     message.warning('请输入申请标题');
     return;
   }
-  const variableError = approvalVariablesRef.value?.validate?.();
-  if (variableError) {
-    message.warning(`申请变量：${variableError}`);
+  const collected = collectStartVariables();
+  if (collected.error) {
+    message.warning(collected.error);
     return;
   }
-  const variables = approvalVariablesRef.value?.getValue?.() || {};
+  const variables = collected.variables || {};
   const variablesJson = Object.keys(variables).length ? JSON.stringify(variables) : undefined;
   startModal.saving = true;
   try {
@@ -901,6 +1010,32 @@ onMounted(() => {
   margin-bottom: 8px;
   font-size: 12px;
   color: var(--lx-text-secondary, #8c8c8c);
+}
+/* 固定申请变量区：按流程变量定义逐项渲染中文控件，两列网格布局适配宽弹窗 */
+.approval-variables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.approval-variable-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.approval-variable-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--lx-text-primary, #262626);
+}
+.approval-variable-key {
+  font-size: 12px;
+  color: var(--lx-text-secondary, #8c8c8c);
+}
+.required-mark {
+  margin-left: 2px;
+  color: #ff4d4f;
 }
 /* 详情抽屉申请变量逐行展示：左列变量名、右列可读值，边框分隔便于阅读 */
 .variable-list {

@@ -481,6 +481,22 @@ public static class PermissionCodes
         /// 处理审批任务的权限码；允许对待办任务执行通过、驳回、转交、加签等审批操作。
         /// </summary>
         public const string Approve = "approval:approve";
+        /// <summary>
+        /// 查询租户单据流程配置列表与字段目录的权限码。
+        /// </summary>
+        public const string DocFlowList = "approval:docflow:list";
+        /// <summary>
+        /// 新增租户单据流程配置的权限码；允许将单据绑定到审批流程。
+        /// </summary>
+        public const string DocFlowCreate = "approval:docflow:create";
+        /// <summary>
+        /// 编辑租户单据流程配置的权限码；允许调整流程、启用状态与发起条件。
+        /// </summary>
+        public const string DocFlowUpdate = "approval:docflow:update";
+        /// <summary>
+        /// 删除租户单据流程配置的权限码。
+        /// </summary>
+        public const string DocFlowDelete = "approval:docflow:delete";
     }
 
     // 在线表单权限组：用于控制表单设计、填报与数据查看。

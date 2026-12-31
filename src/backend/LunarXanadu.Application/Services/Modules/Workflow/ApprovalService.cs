@@ -21,7 +21,7 @@ namespace LunarXanadu.Application.Services.Modules.Workflow;
 /// 并可通过条件表达式按实例 VariablesJson 决定节点是否执行或跳过；实例启动、审批处理与撤回使用事务保证
 /// 实例状态、任务和审批记录的一致性，事务提交后再发送站内消息与实时通知。
 /// </summary>
-public class ApprovalService
+public partial class ApprovalService
 {
     /// <summary>
     /// 流程节点与申请变量 JSON 序列化选项：使用 Web 默认命名（camelCase）并忽略属性名大小写，
@@ -182,13 +182,15 @@ public class ApprovalService
         var code = request.Code.Trim();
         if (await _db.Queryable<SysApprovalFlow>().AnyAsync(x => x.Code == code && !x.IsDeleted))
             throw new BusinessException("流程编码已存在");
-        var nodes = await ParseAndValidateNodesAsync(request.NodesJson);
+        var prepared = await PrepareFlowDefinitionAsync(request.NodesJson, request.GraphJson, request.VariableDefsJson, null, null, validateUsers: true);
         var entity = new SysApprovalFlow
         {
             Name = request.Name.Trim(),
             Code = code,
             Description = request.Description?.Trim(),
-            NodesJson = JsonSerializer.Serialize(nodes, JsonOptions),
+            NodesJson = prepared.NodesJson,
+            GraphJson = prepared.GraphJson,
+            VariableDefsJson = prepared.VariableDefsJson,
             Status = request.Status,
             CreateBy = account,
             CreateTime = DateTime.Now
@@ -207,11 +209,13 @@ public class ApprovalService
         var code = request.Code.Trim();
         if (await _db.Queryable<SysApprovalFlow>().AnyAsync(x => x.Code == code && x.Id != id && !x.IsDeleted))
             throw new BusinessException("流程编码已存在");
-        var nodes = await ParseAndValidateNodesAsync(request.NodesJson);
+        var prepared = await PrepareFlowDefinitionAsync(request.NodesJson, request.GraphJson, request.VariableDefsJson, entity.GraphJson, entity.VariableDefsJson, validateUsers: true);
         entity.Name = request.Name.Trim();
         entity.Code = code;
         entity.Description = request.Description?.Trim();
-        entity.NodesJson = JsonSerializer.Serialize(nodes, JsonOptions);
+        entity.NodesJson = prepared.NodesJson;
+        entity.GraphJson = prepared.GraphJson;
+        entity.VariableDefsJson = prepared.VariableDefsJson;
         entity.Status = request.Status;
         entity.UpdateBy = account;
         entity.UpdateTime = DateTime.Now;
@@ -243,6 +247,11 @@ public class ApprovalService
     {
         var flow = await FindFlowAsync(request.FlowId);
         if (flow.Status != 1) throw new BusinessException("流程已停用，无法发起申请");
+        // 图形化流程（存在 graph_json）交由图引擎按条件网关、并行网关与节点属性执行；历史线性流程继续使用原顺序节点逻辑。
+        if (HasGraph(flow.GraphJson))
+        {
+            return await StartGraphAsync(flow, request, userId, account, userName);
+        }
         var nodes = await ParseAndValidateNodesAsync(flow.NodesJson);
         var variablesJson = NormalizeVariablesJson(request.VariablesJson);
         // 规范化多态业务关联字段：bizType 与 bizId 必须同时提供，并对来源业务单据执行数据权限访问校验，
@@ -454,6 +463,11 @@ public class ApprovalService
         var flow = await _db.Queryable<SysApprovalFlow>()
             .Where(x => x.Id == instance.FlowId && !x.IsDeleted)
             .FirstAsync() ?? throw new BusinessException("审批流程不存在");
+        // 图形化流程按任务节点标识定位图节点并按节点审批模式推进；历史线性流程继续按 node_index 顺序推进。
+        if (HasGraph(flow.GraphJson))
+        {
+            return await HandleGraphTaskAsync(task, instance, flow, userId, account, userName, request);
+        }
         var nodes = await ParseAndValidateNodesAsync(flow.NodesJson, validateUsers: false);
         if (task.NodeIndex < 0 || task.NodeIndex >= nodes.Count) throw new BusinessException("审批流程节点配置异常");
         var node = nodes[task.NodeIndex];
@@ -632,6 +646,7 @@ public class ApprovalService
         {
             InstanceId = task.InstanceId,
             NodeIndex = task.NodeIndex,
+            NodeId = task.NodeId,
             NodeName = task.NodeName,
             AssigneeId = target.Id,
             AssigneeName = targetName,
@@ -674,6 +689,11 @@ public class ApprovalService
         try
         {
             await ClosePendingTasksAsync(instance.Id, null, account, now);
+            // 图流程撤回时同步取消全部等待中的执行令牌，避免后续节点推进逻辑误判仍有活跃分支。
+            await _db.Updateable<SysApprovalToken>()
+                .SetColumns(x => new SysApprovalToken { Status = 2, UpdateBy = account, UpdateTime = now })
+                .Where(x => x.InstanceId == instance.Id && x.Status != 2 && !x.IsDeleted)
+                .ExecuteCommandAsync();
             instance.Status = 3;
             instance.UpdateBy = account;
             instance.UpdateTime = now;
@@ -1241,6 +1261,8 @@ public class ApprovalService
         Code = x.Code,
         Description = x.Description,
         NodesJson = x.NodesJson,
+        GraphJson = string.IsNullOrWhiteSpace(x.GraphJson) ? "{}" : x.GraphJson!,
+        VariableDefsJson = ResolveFlowVariableDefsJson(x),
         Status = x.Status,
         CreateBy = x.CreateBy,
         CreateTime = x.CreateTime,

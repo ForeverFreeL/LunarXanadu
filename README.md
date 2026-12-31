@@ -126,7 +126,7 @@ npm run dev
 - OAuth2 第三方登录（GitHub/Gitee 通用授权码流程、State 防重放、自动注册与绑定、前端回调页与登录按钮，`OAuth:Providers` 配置启用）
 - 审计与异步任务增强：登录/操作日志 CSV 导出（前端按钮）；后台任务内置 `send-email` 与 `send-email-template` 邮件异步发送处理器（支持模板变量渲染）
 - 机器人通知：钉钉/企业微信 Webhook（Log/Http 模式、钉钉加签、前端测试页面，`RobotNotify` 配置）、内置插件自动发现与启停、对象存储/MQ/ES 集成配置中心、动态 API 目录与调用（`/api/dynamic`）
-- 审批流：流程定义（可视化节点设计器、拖动排序、节点属性面板）、或签/会签/比例通过、条件分支（申请变量 + 条件运算符，自动跳过不满足节点）、抄送、发起申请、待办审批（通过/驳回/意见）、转交/加签、撤回、流转记录与站内消息通知；审批实例支持 `biz_type`/`biz_id` 多态关联来源业务单据
+- 审批流：图形化流程设计器（基于 `@vue-flow/core`，开始/审批/条件网关/并行网关/结束节点拖拽连线、节点属性面板）、流程固定申请变量定义与发起页固定中文控件、条件网关分支、并行网关分叉与汇聚、审批模式（单人/或签/会签/比例通过）、审批人类型（成员/角色/发起人）、驳回终止、待办提醒、抄送、审批完成回调（HTTP 与变量替换）、发起申请、待办审批（通过/驳回/意见）、转交/加签、撤回、流转记录与站内消息通知；审批实例支持 `biz_type`/`biz_id` 多态关联来源业务单据；新增租户级“单据流程”配置页面（`sys_doc_approval_flow`，超管可配置任意租户、普通管理员仅本租户、同租户同单据仅一条启用配置，发起条件字段来自菜单绑定表/视图真实列），单据提交仅当前租户启用配置且条件满足时自动发起审批，未配置或停用不走审批
 - 在线表单构建器：字段定义（单行/多行/数字/下拉/日期/开关与必填）、动态填写提交、表单数据分页查看/编辑/删除/CSV 导出；可绑定审批流程，提交后自动发起审批并回写关联审批实例
 - 生产级业务底座：`BusinessEntityBase` 业务单据基类（创建人用户/创建机构快照由 AOP 自动填充）、JWT `org` 声明、通用行级数据权限（`DataScopeQueryExtensions` 已接入表单数据、支付订单、系统公告与定时任务，支持角色接口级覆盖）、基于 `biz_type`/`biz_id` 的多态业务关联（不新增统一单据表；审批、附件、支付订单、站内消息、打印记录可挂接任意业务对象并通过 `/api/system/biz-associations` 聚合查询，非超管仅见本人相关消息）；业务对象类型通过 `IBizObjectResolver` 解析器插件化扩展（已内置 `form_data`/`pay_order`/`approval_instance`/`notice`）；表单数据列表与详情返回关联审批状态，审批通知与公告推送消息自动继承业务关联，公告支持挂接附件；关联文件筛选/下载/删除与打印渲染复核来源业务对象权限，跨机构审批人可按审批参与关系读取来源单据摘要，审批最终状态发布 `ApprovalStatusChangedEvent` 领域事件，打印模板渲染支持业务关联并记录 `sys_print_record` 历史打印轨迹；前端提供通用业务关联详情弹窗并在表单数据、支付订单、公告、审批申请/待办页面提供关联入口与打印记录展示；每租户唯一品牌配置 `sys_tenant_brand` 合并 Logo、品牌文字与水印设置；迁移脚本增加 `MigrationSqlDialect` 方言适配层与四数据库静态兼容性检查
 - 微信生态与支付宝：小程序登录（Mock/Real `jscode2session`、自动注册绑定）、公众号服务器 sha1 签名校验、微信支付 V3 Native 下单/退款/回调验签解密、支付宝 RSA2 `precreate`/退款/回调验签；Mock 模式可在本地完成下单-支付-退款全流程
@@ -145,7 +145,7 @@ npm run dev
 - 安全合规：安全基线扫描扩展至 19 项，新增 `docs/12-安全渗透测试与合规加固报告.md`（OWASP Top 10 对照、发现与整改跟踪、合规加固清单）
 - V5 收尾增强：租户套餐菜单授权生效（菜单树/权限码按套餐过滤及缓存失效）、接口脱敏（用户列表/导出/短信日志）、密码过期策略（`Security:Password:ExpireDays`）、扫码登录（登录页二维码 + 移端确认页 + 一次性票据）、阿里云/腾讯云短信真实签名协议（`Sms:Mode=Aliyun/Tencent`）
 - V5.5 扩展：LDAP/AD 登录（`/api/auth/ldap/login`，真实 LDAPv3 Bind/Search）、钉钉/企业微信通讯录拉取与本地同步（`/system/contacts`）、二维码小工具（QRCoder SVG）、数据库视图管理（`/system/db-view`，安全 SQL 校验/预览）、APIJSON 查询（`/api/apijson`，白名单表与字段 + 参数化，小工具页改为可视化查询构造器并从 `/api/apijson/schema` 读取表列中文标签）、拖拽式在线表单设计器、服务端 PDF 导出（PDFsharp + 中文字体）、外部插件包真实加载（ZIP + `AssemblyLoadContext`，示例插件 `src/backend/LunarXanadu.SamplePlugin`）
-- 结构化参数表单：面向用户的页面全部移除原始 JSON 文本输入，统一使用 `KeyValueEditor`（键值对/变量/参数）、`StepsEditor`（工作流步骤编排）、`TaskPayloadFields`（任务动态参数）与 `ApiJsonQueryBuilder`（APIJSON 查询构造器）；覆盖审批申请变量（按流程条件字段自动预填并提示类型）、邮件模板测试变量、打印模板变量、MQTT/K3 生态参数、自定义处理器参数模板与后台任务参数，底部仅保留自动生成结果的只读预览，提交时仍按既有接口契约组装 JSON
+- 结构化参数表单：面向用户的页面全部移除原始 JSON 文本输入，统一使用 `KeyValueEditor`（键值对/变量/参数）、`StepsEditor`（工作流步骤编排）、`TaskPayloadFields`（任务动态参数）与 `ApiJsonQueryBuilder`（APIJSON 查询构造器）；覆盖审批申请变量（按流程固定变量定义渲染中文控件并校验必填/类型/选项，历史条件流程自动推导兼容字段）、邮件模板测试变量、打印模板变量、MQTT/K3 生态参数、自定义处理器参数模板与后台任务参数，底部仅保留自动生成结果的只读预览，提交时仍按既有接口契约组装 JSON
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - 登录体验：登录页支持“记住密码”，勾选后登录成功使用 Web Crypto AES-GCM 加密（不可导出设备密钥存于 IndexedDB）保存账号密码，下次打开自动回填；不提供明文降级，修改密码后自动清除本地凭据；图形验证码服务改为单例跨请求共享存储，正确验证码可正常登录并一次性核销
 - 租户品牌配置：每个租户唯一一条 `sys_tenant_brand` 记录（系统配置页“租户品牌配置”卡片），统一配置品牌名称、登录页副标题、Logo 图片（Base64/外链/站内路径）或 Logo 文字标记、页面/文件水印开关与水印文本，合并替代原 `system.name`、`system.watermark.enabled`、`system.watermark.text` 三条分散配置；登录页与后台左上角动态渲染租户品牌，提供匿名公开品牌接口与租户隔离保存接口
@@ -182,12 +182,12 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：632 项全部通过
+- 接口冒烟：662 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：300 项全部通过，无控制台报错
-- 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过
-- 合计 975 项断言全部通过
+- 浏览器 E2E：312 项全部通过，无控制台报错
+- 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过（38 个迁移脚本）
+- 合计 1017 项断言全部通过
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -197,12 +197,12 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：632 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：662 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：300 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：312 项浏览器回归全部通过
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
-- 全量回归合计 975 项断言全部通过
+- 全量回归合计 1017 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

@@ -11,6 +11,7 @@
   "dependencies": {
     "@ant-design/icons-vue": "^7.0.1",
     "@microsoft/signalr": "^11.0.0",
+    "@vue-flow/core": "^1.48.2",
     "@vxe-ui/core": "^4.5.18",
     "@vxe-ui/plugin-export-xlsx": "^4.5.4",
     "ant-design-vue": "^4.2.6",

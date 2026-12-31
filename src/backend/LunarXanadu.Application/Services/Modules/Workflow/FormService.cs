@@ -47,9 +47,9 @@ public class FormService
     /// </summary>
     private readonly ISqlSugarClient _db;
     /// <summary>
-    /// 审批服务：表单定义配置审批流程后，提交数据时自动发起审批并关联来源表单数据，形成表单与审批的业务串联。
+    /// 租户单据流程服务：按当前租户的单据流程配置与发起条件判断表单提交后是否自动发起审批并关联来源表单数据。
     /// </summary>
-    private readonly ApprovalService _approvalService;
+    private readonly DocApprovalFlowService _docApprovalFlowService;
     /// <summary>
     /// 数据权限服务：按当前用户角色数据范围计算表单数据可见机构集合与仅本人范围，用于列表、导出过滤及单条操作校验。
     /// </summary>
@@ -65,12 +65,12 @@ public class FormService
     /// </summary>
     public FormService(
         ISqlSugarClient db,
-        ApprovalService approvalService,
+        DocApprovalFlowService docApprovalFlowService,
         DataScopeService dataScopeService,
         ICurrentUser currentUser)
     {
         _db = db;
-        _approvalService = approvalService;
+        _docApprovalFlowService = docApprovalFlowService;
         _dataScopeService = dataScopeService;
         _currentUser = currentUser;
     }
@@ -140,7 +140,10 @@ public class FormService
             CreateBy = account,
             CreateTime = DateTime.Now
         };
-        return await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
+        var formId = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
+        // 表单绑定审批流程时同步生成当前租户的单据流程配置，使自动发起统一走租户单据流程判断。
+        await _docApprovalFlowService.SyncFormApprovalFlowAsync(formId, entity.Name, request.ApprovalFlowId, account);
+        return formId;
     }
 
     /// <summary>
@@ -164,6 +167,8 @@ public class FormService
         entity.UpdateBy = account;
         entity.UpdateTime = DateTime.Now;
         await _db.Updateable(entity).ExecuteCommandAsync();
+        // 表单编辑绑定审批流程后如本租户尚无该表单配置，则补充生成启用配置；已存在配置保持单据流程页面控制。
+        await _docApprovalFlowService.SyncFormApprovalFlowAsync(entity.Id, entity.Name, request.ApprovalFlowId, account);
     }
 
     /// <summary>
@@ -209,23 +214,22 @@ public class FormService
             CreateTime = now
         };
         entity.Id = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
-        if (!form.ApprovalFlowId.HasValue)
-        {
-            return ToDataDto(entity, form.Name);
-        }
-
+        // 统一按当前租户的单据流程配置判断是否走审批：未配置、已停用、流程停用或发起条件不满足时只保存表单数据。
         try
         {
-            var approval = await _approvalService.StartAsync(new StartApprovalRequest
-            {
-                FlowId = form.ApprovalFlowId.Value,
-                Title = $"{form.Name}提交申请",
-                Content = $"在线表单 {form.Code} 提交数据 #{entity.Id} 自动发起审批",
+            var result = await _docApprovalFlowService.TryStartAsync(
+                BizAssociationService.FormDataBizType,
+                form.Id.ToString(),
+                entity.Id,
+                $"{form.Name}提交申请",
+                $"在线表单 {form.Code} 提交数据 #{entity.Id} 自动发起审批",
                 // 表单规范化数据本身为 JSON 对象，直接作为申请变量，供审批节点按表单字段值做条件分支。
-                VariablesJson = dataJson,
-                BizType = BizAssociationService.FormDataBizType,
-                BizId = entity.Id
-            }, _currentUser.RequireUserId(), account, submitterName);
+                dataJson,
+                _currentUser.RequireUserId(),
+                account,
+                submitterName);
+            if (result.Instance is null) return ToDataDto(entity, form.Name);
+            var approval = result.Instance;
             entity.ApprovalInstanceId = approval.Id;
             // 回写审批实例主键到表单数据；整实体更新由 SqlSugar AOP 自动填充更新人和更新时间。
             await _db.Updateable(entity).ExecuteCommandAsync();

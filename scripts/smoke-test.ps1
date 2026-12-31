@@ -3379,6 +3379,180 @@ if ($fileId) {
     $deleteCleanupFile = Invoke-Api -Method DELETE -Path "/api/system/files/$fileId" -Token $adminToken
     Assert-True ($deleteCleanupFile.Status -eq 200) "cleanup smoke file"
 }
+# V38: 图形化审批流程（条件网关/并行网关）与租户单据流程配置
+$graphVarsJson = ConvertTo-Json -InputObject @(@{ key = "days"; label = "资费天数"; type = "number"; required = $true; defaultValue = $null; options = @() }) -Depth 5 -Compress
+$graphModel = @{
+    nodes = @(
+        @{ id = "start_1"; type = "start"; name = "开始"; x = 120; y = 40; props = @{} },
+        @{ id = "gw_1"; type = "condition"; name = "天数判断"; x = 120; y = 140; props = @{} },
+        @{ id = "approval_big"; type = "approval"; name = "大额审批"; x = 40; y = 250; props = @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site") } },
+        @{ id = "approval_small"; type = "approval"; name = "小额审批"; x = 280; y = 250; props = @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site"); callback = @{ enabled = $true; method = "POST"; url = "/api/noop/callback"; headers = ""; body = '{"instanceId":"${instanceId}"}' } } },
+        @{ id = "end_1"; type = "end"; name = "结束"; x = 120; y = 380; props = @{} }
+    )
+    edges = @(
+        @{ id = "edge_1"; source = "start_1"; target = "gw_1"; name = ""; condition = $null },
+        @{ id = "edge_2"; source = "gw_1"; target = "approval_big"; name = "大于1"; condition = @{ logic = "and"; conditions = @(@{ field = "days"; operator = "gt"; value = 1 }) } },
+        @{ id = "edge_3"; source = "gw_1"; target = "approval_small"; name = "默认"; condition = $null },
+        @{ id = "edge_4"; source = "approval_big"; target = "end_1"; name = ""; condition = $null },
+        @{ id = "edge_5"; source = "approval_small"; target = "end_1"; name = ""; condition = $null }
+    )
+}
+$graphFlowName = "Smoke 图流程 $suffix"
+$graphFlowCreate = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = $graphFlowName; code = "smoke_graph_$suffix"; description = "图形化条件分支流程"; nodesJson = "[]"
+    graphJson = ($graphModel | ConvertTo-Json -Depth 10 -Compress); variableDefsJson = $graphVarsJson; status = 1
+}
+Assert-True ($graphFlowCreate.Status -eq 200 -and $graphFlowCreate.Json.data -gt 0) "create graph approval flow with condition gateway" ("status=$($graphFlowCreate.Status) content=$($graphFlowCreate.Content)")
+$graphFlowId = $graphFlowCreate.Json.data
+
+$badGraphVars = ConvertTo-Json -InputObject @(@{ key = "reason"; label = "事由"; type = "string"; required = $false; options = @() }) -Depth 5 -Compress
+$badGraphField = $graphModel | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+$badGraphField.edges[1].condition.conditions[0].field = "unknownField"
+$badGraphFieldFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 非法条件字段 $suffix"; code = "smoke_badgraph_$suffix"; nodesJson = "[]"
+    graphJson = ($badGraphField | ConvertTo-Json -Depth 10 -Compress); variableDefsJson = $badGraphVars; status = 1
+}
+Assert-True ($badGraphFieldFlow.Status -eq 400) "graph flow rejects condition field not defined in variables" ("status=$($badGraphFieldFlow.Status) content=$($badGraphFieldFlow.Content)")
+
+$graphMissingRequired = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $graphFlowId; title = "Smoke 缺必填图变量"; variablesJson = '{}' }
+Assert-True ($graphMissingRequired.Status -eq 400) "graph flow start rejects missing required variable" ("status=$($graphMissingRequired.Status) content=$($graphMissingRequired.Content)")
+$graphUnknownKey = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $graphFlowId; title = "Smoke 未知图变量"; variablesJson = '{"days":2,"extraKey":1}' }
+Assert-True ($graphUnknownKey.Status -eq 400) "graph flow start rejects unknown variable key" ("status=$($graphUnknownKey.Status) content=$($graphUnknownKey.Content)")
+$graphWrongType = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $graphFlowId; title = "Smoke 类型错误"; variablesJson = '{"days":"abc"}' }
+Assert-True ($graphWrongType.Status -eq 400) "graph flow start rejects wrong variable type" ("status=$($graphWrongType.Status) content=$($graphWrongType.Content)")
+
+$graphStartBig = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $graphFlowId; title = "Smoke 大额分支 $suffix"; variablesJson = '{"days":5}' }
+Assert-True ($graphStartBig.Status -eq 200 -and $graphStartBig.Json.data.status -eq 0) "graph flow start routes to condition branch" ("status=$($graphStartBig.Status) content=$($graphStartBig.Content)")
+$graphBigDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($graphStartBig.Json.data.id)" -Token $adminToken
+$graphBigTask = @($graphBigDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($null -ne $graphBigTask -and $graphBigTask.nodeName -eq "大额审批") "condition branch selects matching approval node" ("content=$($graphBigDetail.Content)")
+$graphBigHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($graphBigTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "同意" }
+Assert-True ($graphBigHandle.Status -eq 200 -and $graphBigHandle.Json.data.instance.status -eq 1) "graph condition branch approval completes instance" ("status=$($graphBigHandle.Status) content=$($graphBigHandle.Content)")
+
+$graphStartSmall = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $graphFlowId; title = "Smoke 默认分支 $suffix"; variablesJson = '{"days":0}' }
+$graphSmallDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($graphStartSmall.Json.data.id)" -Token $adminToken
+$graphSmallTask = @($graphSmallDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($graphStartSmall.Status -eq 200 -and $null -ne $graphSmallTask -and $graphSmallTask.nodeName -eq "小额审批") "condition gateway falls back to default edge node" ("content=$($graphSmallDetail.Content)")
+$graphSmallHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($graphSmallTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "同意" }
+Assert-True ($graphSmallHandle.Status -eq 200 -and $graphSmallHandle.Json.data.instance.status -eq 1) "graph callback failure does not block approval completion" ("status=$($graphSmallHandle.Status) content=$($graphSmallHandle.Content)")
+
+$parallelModel = @{
+    nodes = @(
+        @{ id = "start_1"; type = "start"; name = "开始"; x = 160; y = 40; props = @{} },
+        @{ id = "parallel_1"; type = "parallel"; name = "并行分叉"; x = 160; y = 130; props = @{ groupNo = 1; parallelStrategy = "all" } },
+        @{ id = "approval_a"; type = "approval"; name = "并行审批A"; x = 60; y = 230; props = @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site") } },
+        @{ id = "approval_b"; type = "approval"; name = "并行审批B"; x = 260; y = 230; props = @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site") } },
+        @{ id = "parallel_2"; type = "parallel"; name = "并行汇聚"; x = 160; y = 330; props = @{ groupNo = 1; parallelStrategy = "all" } },
+        @{ id = "end_1"; type = "end"; name = "结束"; x = 160; y = 420; props = @{} }
+    )
+    edges = @(
+        @{ id = "pe1"; source = "start_1"; target = "parallel_1"; name = ""; condition = $null },
+        @{ id = "pe2"; source = "parallel_1"; target = "approval_a"; name = ""; condition = $null },
+        @{ id = "pe3"; source = "parallel_1"; target = "approval_b"; name = ""; condition = $null },
+        @{ id = "pe4"; source = "approval_a"; target = "parallel_2"; name = ""; condition = $null },
+        @{ id = "pe5"; source = "approval_b"; target = "parallel_2"; name = ""; condition = $null },
+        @{ id = "pe6"; source = "parallel_2"; target = "end_1"; name = ""; condition = $null }
+    )
+}
+$parallelFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 并行流程 $suffix"; code = "smoke_parallel_$suffix"; nodesJson = "[]"
+    graphJson = ($parallelModel | ConvertTo-Json -Depth 10 -Compress); variableDefsJson = "[]"; status = 1
+}
+Assert-True ($parallelFlow.Status -eq 200 -and $parallelFlow.Json.data -gt 0) "create parallel gateway approval flow" ("status=$($parallelFlow.Status) content=$($parallelFlow.Content)")
+$parallelStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $parallelFlow.Json.data; title = "Smoke 并行审批 $suffix" }
+$parallelDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($parallelStart.Json.data.id)" -Token $adminToken
+$parallelPending = @($parallelDetail.Json.data.tasks | Where-Object { $_.status -eq 0 })
+Assert-True ($parallelStart.Status -eq 200 -and $parallelPending.Count -eq 2) "parallel gateway creates tasks for both branches" ("content=$($parallelDetail.Content)")
+$parallelFirst = Invoke-Api -Method POST -Path "/api/approval/tasks/$($parallelPending[0].id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "A通过" }
+Assert-True ($parallelFirst.Status -eq 200 -and $parallelFirst.Json.data.instance.status -eq 0) "parallel gateway waits for remaining branch" ("status=$($parallelFirst.Status) content=$($parallelFirst.Content)")
+$parallelSecond = Invoke-Api -Method POST -Path "/api/approval/tasks/$($parallelPending[1].id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "B通过" }
+Assert-True ($parallelSecond.Status -eq 200 -and $parallelSecond.Json.data.instance.status -eq 1) "parallel gateway completes instance after merge" ("status=$($parallelSecond.Status) content=$($parallelSecond.Content)")
+
+# V38: 租户单据流程配置、字段来源与自动触发
+$docFormSchema = (@(
+    @{ key = "applyReason"; label = "申请事由"; type = "text"; required = $true; options = @() },
+    @{ key = "days"; label = "申请天数"; type = "number"; required = $false; options = @() }
+) | ConvertTo-Json -Depth 5 -Compress)
+$docFormCreate = Invoke-Api -Method POST -Path "/api/system/forms" -Token $adminToken -Body @{
+    name = "Smoke 单据流程表单 $suffix"; code = "smoke_docform_$suffix"; schemaJson = $docFormSchema; status = 1
+}
+Assert-True ($docFormCreate.Status -eq 200 -and $docFormCreate.Json.data -gt 0) "create form for doc approval flow" ("status=$($docFormCreate.Status) content=$($docFormCreate.Content)")
+$docFormId = $docFormCreate.Json.data
+
+$docMenuCreate = Invoke-Api -Method POST -Path "/api/system/menus" -Token $adminToken -Body @{
+    name = "Smoke 单据字段菜单 $suffix"; type = 2; path = "/smoke-docflow-$suffix"; component = "smoke/docflow/index"; sort = 999; visible = $false; status = 1
+    dataSourceType = "table"; dataSourceName = "sys_form_data"
+    dataBindings = @(@{ name = "主表"; isMaster = $true; dataSourceType = "table"; dataSourceName = "sys_form_data"; sort = 0 })
+}
+Assert-True ($docMenuCreate.Status -eq 200 -and $docMenuCreate.Json.data -gt 0) "create menu bound to form data table for condition fields" ("status=$($docMenuCreate.Status) content=$($docMenuCreate.Content)")
+$docMenuId = $docMenuCreate.Json.data
+$docMenuFields = Invoke-Api -Method GET -Path "/api/approval/doc-flows/fields?menuId=$docMenuId" -Token $adminToken
+$docMenuColumns = @($docMenuFields.Json.data.bindings[0].columns | ForEach-Object { $_.name })
+Assert-True ($docMenuFields.Status -eq 200 -and ($docMenuColumns -contains "form_id") -and ($docMenuColumns -contains "id")) "doc flow menu fields come from bound table columns" ("status=$($docMenuFields.Status) content=$($docMenuFields.Content)")
+
+$docOptions = Invoke-Api -Method GET -Path "/api/approval/doc-flows/options" -Token $adminToken
+$docOptionTypes = @($docOptions.Json.data.docTypes | ForEach-Object { $_.bizType })
+Assert-True ($docOptions.Status -eq 200 -and ($docOptionTypes -contains "form_data") -and ($docOptionTypes -contains "pay_order") -and $docOptions.Json.data.canSelectTenant -eq $true) "doc flow options expose registered business types and tenant selection" ("status=$($docOptions.Status)")
+
+$docBadCondition = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
+    docType = "form_data"; docKey = "$docFormId"; flowId = $graphFlowId; enabled = 1; menuId = $docMenuId
+    conditionJson = '[{"source":"master","field":"no_such_column","operator":"eq","value":1}]'
+}
+Assert-True ($docBadCondition.Status -eq 400) "doc flow rejects condition field not in menu binding" ("status=$($docBadCondition.Status) content=$($docBadCondition.Content)")
+
+$docFlowCondition = ConvertTo-Json -InputObject @(@{ source = "master"; field = "form_id"; operator = "eq"; value = $docFormId }) -Depth 5 -Compress
+$docFlowCreate = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
+    docType = "form_data"; docKey = "$docFormId"; docName = "Smoke 单据流程 $suffix"; flowId = $parallelFlow.Json.data
+    enabled = 1; menuId = $docMenuId; conditionJson = $docFlowCondition; remark = "smoke doc flow"
+}
+Assert-True ($docFlowCreate.Status -eq 200 -and $docFlowCreate.Json.data -gt 0) "create tenant doc approval flow with condition from menu field" ("status=$($docFlowCreate.Status) content=$($docFlowCreate.Content)")
+$docFlowId = $docFlowCreate.Json.data
+
+$docFlowDuplicate = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
+    docType = "form_data"; docKey = "$docFormId"; flowId = $parallelFlow.Json.data; enabled = 1; menuId = $docMenuId; conditionJson = $docFlowCondition
+}
+Assert-True ($docFlowDuplicate.Status -eq 400) "same tenant and document rejects second enabled doc flow" ("status=$($docFlowDuplicate.Status) content=$($docFlowDuplicate.Content)")
+
+$docFlowSecondTenantCheck = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
+    tenantId = 99999; docType = "form_data"; docKey = "$docFormId"; flowId = $parallelFlow.Json.Data; enabled = 0
+}
+Assert-True ($docFlowSecondTenantCheck.Status -eq 400) "doc flow rejects nonexistent target tenant" ("status=$($docFlowSecondTenantCheck.Status)")
+
+$docSubmit = Invoke-Api -Method POST -Path "/api/system/forms/$docFormId/data" -Token $adminToken -Body @{ data = @{ applyReason = "smoke doc flow"; days = 2 } }
+Assert-True ($docSubmit.Status -eq 200 -and $docSubmit.Json.data.approvalInstanceId -gt 0) "form submit triggers approval through enabled tenant doc flow with satisfied condition" ("status=$($docSubmit.Status) content=$($docSubmit.Content)")
+
+$docFlowDisable = Invoke-Api -Method PUT -Path "/api/approval/doc-flows/$docFlowId" -Token $adminToken -Body @{
+    docType = "form_data"; docKey = "$docFormId"; docName = "Smoke 单据流程 $suffix"; flowId = $parallelFlow.Json.data
+    enabled = 0; menuId = $docMenuId; conditionJson = $docFlowCondition; remark = "smoke doc flow disabled"
+}
+Assert-True ($docFlowDisable.Status -eq 200) "disable tenant doc approval flow" ("status=$($docFlowDisable.Status) content=$($docFlowDisable.Content)")
+$docSubmitDisabled = Invoke-Api -Method POST -Path "/api/system/forms/$docFormId/data" -Token $adminToken -Body @{ data = @{ applyReason = "smoke disabled"; days = 1 } }
+Assert-True ($docSubmitDisabled.Status -eq 200 -and $null -eq $docSubmitDisabled.Json.data.approvalInstanceId) "disabled tenant doc flow does not start approval" ("status=$($docSubmitDisabled.Status) content=$($docSubmitDisabled.Content)")
+
+$docFlowUnmetUpdate = Invoke-Api -Method PUT -Path "/api/approval/doc-flows/$docFlowId" -Token $adminToken -Body @{
+    docType = "form_data"; docKey = "$docFormId"; docName = "Smoke 单据流程 $suffix"; flowId = $parallelFlow.Json.data
+    enabled = 1; menuId = $docMenuId
+    conditionJson = (ConvertTo-Json -InputObject @(@{ source = "master"; field = "form_id"; operator = "eq"; value = -1 }) -Depth 5 -Compress)
+}
+Assert-True ($docFlowUnmetUpdate.Status -eq 200) "enable doc flow with unsatisfied condition" ("status=$($docFlowUnmetUpdate.Status) content=$($docFlowUnmetUpdate.Content)")
+$docSubmitUnmet = Invoke-Api -Method POST -Path "/api/system/forms/$docFormId/data" -Token $adminToken -Body @{ data = @{ applyReason = "smoke unmet"; days = 1 } }
+Assert-True ($docSubmitUnmet.Status -eq 200 -and $null -eq $docSubmitUnmet.Json.data.approvalInstanceId) "doc flow condition not satisfied does not start approval" ("status=$($docSubmitUnmet.Status) content=$($docSubmitUnmet.Content)")
+
+$docTriggerPayload = @{ docType = "form_data"; docKey = "$docFormId"; bizId = $docSubmit.Json.data.id; title = "Smoke 单据触发审批 $suffix" }
+$docFlowRestore = Invoke-Api -Method PUT -Path "/api/approval/doc-flows/$docFlowId" -Token $adminToken -Body @{
+    docType = "form_data"; docKey = "$docFormId"; docName = "Smoke 单据流程 $suffix"; flowId = $parallelFlow.Json.data
+    enabled = 1; menuId = $docMenuId; conditionJson = $docFlowCondition
+}
+$docTrigger = Invoke-Api -Method POST -Path "/api/approval/doc-flows/trigger" -Token $adminToken -Body $docTriggerPayload
+Assert-True ($docFlowRestore.Status -eq 200 -and $docTrigger.Status -eq 200 -and $docTrigger.Json.data.started -eq $true -and $docTrigger.Json.data.instance.id -gt 0) "doc flow trigger endpoint starts approval when enabled and condition satisfied" ("status=$($docTrigger.Status) content=$($docTrigger.Content)")
+
+$docFlowList = Invoke-Api -Method GET -Path "/api/approval/doc-flows?pageIndex=1&pageSize=50&keyword=Smoke%20%E5%8D%95%E6%8D%AE%E6%B5%81%E7%A8%8B&tenantId=1" -Token $adminToken
+Assert-True ($docFlowList.Status -eq 200 -and $docFlowList.Json.data.total -ge 1 -and $docFlowList.Json.data.items[0].conditionText -match "form_id") "doc flow page returns condition summary" ("status=$($docFlowList.Status) content=$($docFlowList.Content)")
+
+$docFlowDelete = Invoke-Api -Method DELETE -Path "/api/approval/doc-flows/$docFlowId" -Token $adminToken
+$docMenuDelete = Invoke-Api -Method DELETE -Path "/api/system/menus/$docMenuId" -Token $adminToken
+Assert-True ($docFlowDelete.Status -eq 200 -and $docMenuDelete.Status -eq 200) "cleanup doc flow config and condition source menu" ("flow=$($docFlowDelete.Status) menu=$($docMenuDelete.Status)")
+
 if ($smokeFilePath) {
     Remove-Item $smokeFilePath -Force -ErrorAction SilentlyContinue
 }

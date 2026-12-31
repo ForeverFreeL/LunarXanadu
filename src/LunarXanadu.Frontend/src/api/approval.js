@@ -79,3 +79,40 @@ export const transferApprovalTask = (id, data) => http.post(`/approval/tasks/${i
  * @param {object} data 加签人员与加签方式
  */
 export const addSignApprovalTask = (id, data) => http.post(`/approval/tasks/${id}/add-sign`, data);
+
+/**
+ * 查询租户单据流程配置分页列表。
+ * @param {object} [params] 分页与筛选条件（tenantId、docType、enabled、keyword 等）
+ */
+export const getDocApprovalFlows = (params) => http.get('/approval/doc-flows', { params });
+/**
+ * 查询单据流程配置页面选项（租户、单据类型、在线表单、审批流程、字段来源菜单）。
+ * @param {string|number} [tenantId] 超级管理员选择的租户主键
+ */
+export const getDocApprovalFlowOptions = (tenantId) => http.get('/approval/doc-flows/options', { params: tenantId ? { tenantId } : {} });
+/**
+ * 查询菜单绑定表/视图的真实字段目录，用于发起条件字段下拉选择。
+ * @param {string|number} menuId 菜单主键
+ */
+export const getDocApprovalMenuFields = (menuId) => http.get('/approval/doc-flows/fields', { params: { menuId } });
+/**
+ * 新增租户单据流程配置。
+ * @param {object} data 配置内容
+ */
+export const createDocApprovalFlow = (data) => http.post('/approval/doc-flows', data);
+/**
+ * 编辑租户单据流程配置。
+ * @param {string|number} id 配置主键
+ * @param {object} data 配置内容
+ */
+export const updateDocApprovalFlow = (id, data) => http.put(`/approval/doc-flows/${id}`, data);
+/**
+ * 删除租户单据流程配置。
+ * @param {string|number} id 配置主键
+ */
+export const deleteDocApprovalFlow = (id) => http.delete(`/approval/doc-flows/${id}`);
+/**
+ * 通用单据触发审批：按当前租户启用配置与发起条件判断是否发起审批。
+ * @param {object} data 触发参数
+ */
+export const triggerDocApprovalFlow = (data) => http.post('/approval/doc-flows/trigger', data);

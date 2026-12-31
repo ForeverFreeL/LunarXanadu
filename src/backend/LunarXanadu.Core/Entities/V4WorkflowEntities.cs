@@ -37,6 +37,18 @@ public class SysApprovalFlow : EntityBase
     public string NodesJson { get; set; } = "[]";
 
     /// <summary>
+    /// 图形化流程拓扑 JSON（TEXT）：包含 nodes（start 开始、approval 审批、condition 条件网关、parallel 并行网关、end 结束，含画布坐标 x/y 与节点属性 props）与 edges（source/target 连接及边条件 condition）；为空表示历史线性流程，继续按 NodesJson 顺序执行。
+    /// </summary>
+    [SugarColumn(ColumnName = "graph_json", ColumnDataType = "TEXT", IsNullable = true)]
+    public string? GraphJson { get; set; }
+
+    /// <summary>
+    /// 申请变量定义 JSON 数组（TEXT）：定义手动发起审批时固定展示的变量清单（key、label、type、required、defaultValue、options）；图流程条件分支只能引用此处定义的变量，为空时历史流程按节点条件推导兼容定义。
+    /// </summary>
+    [SugarColumn(ColumnName = "variable_defs_json", ColumnDataType = "TEXT", IsNullable = true)]
+    public string? VariableDefsJson { get; set; }
+
+    /// <summary>
     /// 流程启用状态：1 启用、0 停用；仅未删除且启用的流程允许发起审批申请。
     /// </summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]
@@ -135,6 +147,12 @@ public class SysApprovalTask : EntityBase
     public int NodeIndex { get; set; }
 
     /// <summary>
+    /// 图流程节点标识（同 GraphJson 中的 node.id）：用于并行分支下按节点汇总审批进度；历史线性流程为空。
+    /// </summary>
+    [SugarColumn(ColumnName = "node_id", Length = 64, IsNullable = true)]
+    public string? NodeId { get; set; }
+
+    /// <summary>
     /// 节点名称快照，来源于流程节点定义中的 name。
     /// </summary>
     [SugarColumn(ColumnName = "node_name", Length = 128, IsNullable = false)]
@@ -194,6 +212,12 @@ public class SysApprovalRecord : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "node_index", IsNullable = false)]
     public int NodeIndex { get; set; }
+
+    /// <summary>
+    /// 图流程节点标识（同 GraphJson 中的 node.id）：记录审批动作发生的图节点；历史线性流程为空。
+    /// </summary>
+    [SugarColumn(ColumnName = "node_id", Length = 64, IsNullable = true)]
+    public string? NodeId { get; set; }
 
     /// <summary>
     /// 节点名称或动作名称快照（发起申请、撤回申请或具体审批节点名称）。

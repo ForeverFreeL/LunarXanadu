@@ -2250,57 +2250,186 @@ async function clickRowAction(page, anchorRow, action) {
     fail('online form UI scenario', error.message);
   }
 
-  // 审批流程可视化设计器
+  // 图形化审批流程设计器：新建画布添加节点，编辑已有图流程并保存申请变量
+  const e2eDesignerFlowName = `E2E 设计器流程 ${Date.now()}`;
   try {
     await page.goto(`${frontendUrl}/approval/flow`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(600);
     await page.locator('[data-testid="flow-create"]').click();
-    await page.locator('[data-testid="flow-designer"]').waitFor({ state: 'visible', timeout: 5000 });
-    check((await page.locator('[data-testid="flow-node-card-0"]').count()) === 1, 'flow designer initial node rendered');
-    await page.locator('[data-testid="flow-add-node"]').click();
-    await page.waitForTimeout(300);
-    check((await page.locator('[data-testid="flow-node-card-1"]').count()) === 1, 'flow designer adds node');
-    await page.keyboard.press('Escape');
+    await page.locator('[data-testid="flow-designer"]').waitFor({ state: 'visible', timeout: 8000 });
     await page.waitForTimeout(500);
-  } catch (error) {
-    fail('approval flow designer UI scenario', error.message);
-  }
+    check((await page.locator('.vue-flow__node').count()) >= 2, 'flow designer initial start and end nodes rendered');
+    await page.locator('[data-testid="flow-add-approval"]').click();
+    await page.waitForTimeout(300);
+    check((await page.locator('.vue-flow__node').count()) === 3, 'flow designer adds approval node');
+    const nodeNameInput = page.locator('[data-testid^="flow-node-name-"]').first();
+    await nodeNameInput.waitFor({ state: 'visible', timeout: 5000 });
+    await nodeNameInput.fill('请假审批');
+    await page.locator('[data-testid="flow-node-assignee-type"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: '发起人本人' })
+      .first()
+      .click();
+    await page.locator('.designer-footer .ant-btn').first().click();
+    await page.waitForTimeout(400);
 
-  // 审批中心：发起申请时按流程条件字段自动生成结构化变量行，无需手写 JSON；详情按行展示变量
-  const e2eApprovalTitle = `E2E 条件审批 ${Date.now()}`;
-  const e2eApprovalFlowName = `E2E 条件审批流程 ${Date.now()}`;
-  try {
-    // 准备专用条件流程：审批人为内置管理员（编号 1），避免复用冒烟测试流程中已删除的测试审批人
-    await page.goto(`${frontendUrl}/approval/instance`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(600);
-    const flowSetup = await page.evaluate(async ({ baseApi, flowName }) => {
+    // 准备一条已连线的图形流程，通过列表“编辑”打开设计器，定义变量后保存验证
+    const designerSetup = await page.evaluate(async ({ baseApi, flowName }) => {
       const token = localStorage.getItem('lunarxanadu_access_token');
       const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-      const nodes = [
-        {
-          name: '条件审批',
-          mode: 'any',
-          approvers: [1],
-          cc: [],
-          condition: { field: 'days', operator: 'gt', value: 1 },
-        },
-      ];
+      const graph = {
+        nodes: [
+          { id: 'start_1', type: 'start', name: '开始', x: 200, y: 40, props: {} },
+          {
+            id: 'approval_1',
+            type: 'approval',
+            name: '请假审批',
+            x: 200,
+            y: 150,
+            props: { approveMode: 'single', assigneeType: 'member', assigneeIds: [1], rejectRule: 'terminate', notifyChannels: ['site'] },
+          },
+          { id: 'end_1', type: 'end', name: '结束', x: 200, y: 280, props: {} },
+        ],
+        edges: [
+          { id: 'edge_1', source: 'start_1', target: 'approval_1', name: '', condition: null },
+          { id: 'edge_2', source: 'approval_1', target: 'end_1', name: '', condition: null },
+        ],
+      };
       const created = await fetch(`${baseApi}/api/approval/flows`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
           name: flowName,
-          code: `e2e_cond_${Date.now()}`,
-          description: 'e2e approval structured variables',
-          nodesJson: JSON.stringify(nodes),
+          code: `e2e_design_${Date.now()}`,
+          description: 'e2e graph designer edit',
+          nodesJson: '[]',
+          graphJson: JSON.stringify(graph),
+          variableDefsJson: '[]',
           status: 1,
         }),
       }).then((res) => res.json());
-      return { ok: !!created?.data, created };
-    }, { baseApi: apiUrl, flowName: e2eApprovalFlowName });
-    check(flowSetup.ok, 'e2e approval flow prepared via API', JSON.stringify(flowSetup));
+      return { ok: !!created?.data, flowId: created?.data };
+    }, { baseApi: apiUrl, flowName: e2eDesignerFlowName });
+    check(designerSetup.ok, 'graph flow prepared for designer edit', JSON.stringify(designerSetup));
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(600);
+    const designerRow = page.locator('tbody tr', { hasText: e2eDesignerFlowName }).first();
+    await designerRow.waitFor({ state: 'visible', timeout: 8000 });
+    await clickRowAction(page, designerRow, '编辑');
+    await page.locator('[data-testid="flow-designer"]').waitFor({ state: 'visible', timeout: 8000 });
+    await page.waitForTimeout(700);
+    check((await page.locator('.vue-flow__node').count()) === 3, 'graph flow loaded into designer with nodes');
+    await page.locator('.vue-flow__pane').click({ position: { x: 24, y: 24 } });
+    await page.locator('[data-testid="flow-variables"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="flow-add-variable"]').click();
+    await page.locator('[data-testid="flow-variable-key-0"]').fill('days');
+    await page.locator('[data-testid="flow-variable-label-0"]').fill('请假天数');
+    await page.locator('[data-testid="flow-variable-type-0"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: '数字' })
+      .first()
+      .click();
+    await page.locator('[data-testid="flow-save"]').click();
+    check(await waitToast('修改成功'), 'graphical flow designer saved flow via UI');
+    const savedVariable = await page.evaluate(async ({ baseApi, flowId }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const result = await fetch(`${baseApi}/api/approval/flows/${flowId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }).then((res) => res.json());
+      const defs = JSON.parse(result?.data?.variableDefsJson || '[]');
+      const graph = JSON.parse(result?.data?.graphJson || '{}');
+      return {
+        hasDays: Array.isArray(defs) && defs.some((item) => item.key === 'days' && item.label === '请假天数' && item.type === 'number'),
+        nodeCount: Array.isArray(graph?.nodes) ? graph.nodes.length : 0,
+        edgeCount: Array.isArray(graph?.edges) ? graph.edges.length : 0,
+      };
+    }, { baseApi: apiUrl, flowId: designerSetup.flowId });
+    check(savedVariable.hasDays && savedVariable.nodeCount === 3 && savedVariable.edgeCount === 2, 'designer save persists graph and variable definitions', JSON.stringify(savedVariable));
+  } catch (error) {
+    fail('approval flow designer UI scenario', error.message);
+  }
+
+  // 审批中心：固定变量控件（历史条件流程派生定义、图形流程必填校验与默认值、无变量流程隐藏变量区）
+  const e2eApprovalTitle = `E2E 条件审批 ${Date.now()}`;
+  const e2eApprovalFlowName = `E2E 条件审批流程 ${Date.now()}`;
+  const e2eFixedFlowName = `E2E 固定变量流程 ${Date.now()}`;
+  const e2ePlainFlowName = `E2E 普通审批流程 ${Date.now()}`;
+  try {
+    // 准备三类流程：历史条件流程（无变量定义，由后端推导兼容定义）、图形固定变量流程、无变量普通流程
+    await page.goto(`${frontendUrl}/approval/instance`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    const flowSetup = await page.evaluate(async ({ baseApi, flowName, fixedFlowName, plainFlowName }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const createFlow = (body) => fetch(`${baseApi}/api/approval/flows`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      }).then((res) => res.json());
+      const historyNode = {
+        name: '条件审批',
+        mode: 'any',
+        approvers: [1],
+        cc: [],
+        condition: { field: 'days', operator: 'gt', value: 1 },
+      };
+      const fixedGraph = {
+        nodes: [
+          { id: 'start_1', type: 'start', name: '开始', x: 200, y: 40, props: {} },
+          {
+            id: 'approval_1',
+            type: 'approval',
+            name: '固定变量审批',
+            x: 200,
+            y: 150,
+            props: { approveMode: 'single', assigneeType: 'member', assigneeIds: [1], rejectRule: 'terminate', notifyChannels: ['site'] },
+          },
+          { id: 'end_1', type: 'end', name: '结束', x: 200, y: 280, props: {} },
+        ],
+        edges: [
+          { id: 'edge_1', source: 'start_1', target: 'approval_1', name: '', condition: null },
+          { id: 'edge_2', source: 'approval_1', target: 'end_1', name: '', condition: null },
+        ],
+      };
+      const fixedDefs = [
+        { key: 'days', label: '请假天数', type: 'number', required: true, defaultValue: 3, options: [] },
+        { key: 'leaveType', label: '请假类型', type: 'string', required: true, defaultValue: '年假', options: ['年假', '病假'] },
+        { key: 'urgent', label: '是否加急', type: 'boolean', required: false, options: [] },
+        { key: 'handovers', label: '交接事项', type: 'list', required: false, options: ['A', 'B'] },
+      ];
+      const plainNode = { name: '普通审批', mode: 'any', approvers: [1], cc: [] };
+      const createdHistory = await createFlow({
+        name: flowName,
+        code: `e2e_cond_${Date.now()}`,
+        description: 'e2e approval historical condition compatibility',
+        nodesJson: JSON.stringify([historyNode]),
+        status: 1,
+      });
+      const createdFixed = await createFlow({
+        name: fixedFlowName,
+        code: `e2e_fixed_${Date.now()}`,
+        description: 'e2e approval fixed variable definitions',
+        nodesJson: '[]',
+        graphJson: JSON.stringify(fixedGraph),
+        variableDefsJson: JSON.stringify(fixedDefs),
+        status: 1,
+      });
+      const createdPlain = await createFlow({
+        name: plainFlowName,
+        code: `e2e_plain_${Date.now()}`,
+        description: 'e2e approval without variables',
+        nodesJson: JSON.stringify([plainNode]),
+        status: 1,
+      });
+      return { ok: !!(createdHistory?.data && createdFixed?.data && createdPlain?.data), createdHistory, createdFixed, createdPlain };
+    }, { baseApi: apiUrl, flowName: e2eApprovalFlowName, fixedFlowName: e2eFixedFlowName, plainFlowName: e2ePlainFlowName });
+    check(flowSetup.ok, 'e2e approval flows prepared via API', JSON.stringify(flowSetup));
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+
+    // 场景一：历史条件流程（无变量定义）按节点条件推导固定字段，申请人不能新增或修改变量名
     await page.locator('[data-testid="approval-start"]').click();
     const startModal = page.locator('.ant-modal:visible', { hasText: '发起审批申请' }).last();
     await startModal.waitFor({ state: 'visible', timeout: 5000 });
@@ -2312,20 +2441,19 @@ async function clickRowAction(page, anchorRow, action) {
       .click();
     await page.locator('[data-testid="approval-variable-hint"]').waitFor({ state: 'visible', timeout: 5000 });
     const approvalHintText = await page.locator('[data-testid="approval-variable-hint"]').innerText();
+    check(approvalHintText.includes('条件分支'), 'approval hint shown for historical conditional flow', approvalHintText.slice(0, 80));
+    await page.locator('[data-testid="approval-variable-item-days"]').waitFor({ state: 'visible', timeout: 5000 });
     check(
-      approvalHintText.includes('days') && approvalHintText.includes('数字'),
-      'approval variable hint shows condition field and inferred type',
-      approvalHintText.slice(0, 80),
-    );
-    await page.locator('[data-testid="approval-variables-key-0"]').waitFor({ state: 'visible', timeout: 5000 });
-    check(
-      (await page.locator('[data-testid="approval-variables-key-0"]').inputValue()) === 'days',
-      'approval variables auto prefilled from condition fields',
+      (await page.locator('[data-testid="approval-variables-key-0"]').count()) === 0,
+      'approval variables rendered as fixed controls without free key inputs',
     );
     await page.locator('[data-testid="approval-title"]').fill(e2eApprovalTitle);
-    await page.locator('[data-testid="approval-variables-value-0"]').fill('2');
+    await page
+      .locator('[data-testid="approval-variable-days"] input, input[data-testid="approval-variable-days"]')
+      .first()
+      .fill('2');
     await startModal.locator('.ant-modal-footer .ant-btn-primary').click();
-    check(await waitToast('发起成功'), 'approval started with structured variables via UI');
+    check(await waitToast('发起成功'), 'approval started with derived fixed variable for historical flow');
     const approvalRow = page.locator('tbody tr', { hasText: e2eApprovalTitle }).first();
     await approvalRow.waitFor({ state: 'visible', timeout: 8000 });
     await clickRowAction(page, approvalRow, '详情');
@@ -2338,8 +2466,152 @@ async function clickRowAction(page, anchorRow, action) {
     );
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
+
+    // 场景二：图形固定变量流程按中文名称渲染数字/下拉/是否/多选控件，并执行默认值回填与必填校验
+    await page.locator('[data-testid="approval-start"]').click();
+    const fixedModal = page.locator('.ant-modal:visible', { hasText: '发起审批申请' }).last();
+    await fixedModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="approval-flow-select"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: e2eFixedFlowName })
+      .first()
+      .click();
+    await page.locator('[data-testid="approval-variable-item-days"]').waitFor({ state: 'visible', timeout: 5000 });
+    const fixedVariableText = await page.locator('[data-testid="approval-variables"]').innerText();
+    check(
+      fixedVariableText.includes('请假天数') && fixedVariableText.includes('请假类型') &&
+        fixedVariableText.includes('是否加急') && fixedVariableText.includes('交接事项'),
+      'fixed variable labels rendered in Chinese',
+      fixedVariableText.slice(0, 120),
+    );
+    const daysInput = page
+      .locator('[data-testid="approval-variable-days"] input, input[data-testid="approval-variable-days"]')
+      .first();
+    check((await daysInput.inputValue()) === '3', 'fixed variable default value prefilled');
+    await page.locator('[data-testid="approval-title"]').fill(`E2E 固定变量审批 ${Date.now()}`);
+    await daysInput.fill('');
+    await fixedModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('请填写「请假天数」'), 'fixed variable required validation blocks submission');
+    await daysInput.fill('4');
+    await page.locator('[data-testid="approval-variable-leaveType"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: '病假' })
+      .first()
+      .click();
+    await page.locator('[data-testid="approval-variable-urgent"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: '是' })
+      .first()
+      .click();
+    await page.locator('[data-testid="approval-variable-handovers"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: 'A' })
+      .first()
+      .click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: 'B' })
+      .first()
+      .click();
+    await fixedModal.locator('.ant-modal-title').click();
+    await fixedModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('发起成功'), 'approval started with fixed variable controls');
+
+    // 场景三：无变量无条件的流程隐藏整个申请变量区
+    await page.locator('[data-testid="approval-start"]').click();
+    const plainModal = page.locator('.ant-modal:visible', { hasText: '发起审批申请' }).last();
+    await plainModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="approval-flow-select"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: e2ePlainFlowName })
+      .first()
+      .click();
+    await page.waitForTimeout(400);
+    check(
+      (await plainModal.locator('[data-testid="approval-variables"]').count()) === 0 &&
+        (await plainModal.locator('[data-testid="approval-variable-hint"]').count()) === 0,
+      'variable section hidden for flow without variables or conditions',
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
   } catch (error) {
     fail('approval instance UI scenario', error.message);
+  }
+
+  // 租户单据流程配置页：新增配置并验证条件字段来自菜单绑定表/视图字段
+  const e2eDocFlowFormName = `E2E 单据流程表单 ${Date.now()}`;
+  const e2eDocFlowName = `E2E 单据流程配置 ${Date.now()}`;
+  try {
+    await page.goto(`${frontendUrl}/approval/instance`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(400);
+    const docFlowSetup = await page.evaluate(async ({ baseApi, formName, docFlowName }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const schema = [
+        { key: 'amount', label: '报销金额', type: 'number', required: false, options: [] },
+        { key: 'reason', label: '报销事由', type: 'text', required: false, options: [] },
+      ];
+      const form = await fetch(`${baseApi}/api/system/forms`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: formName, code: `e2e_df_form_${Date.now()}`, schemaJson: JSON.stringify(schema), status: 1 }),
+      }).then((res) => res.json());
+      const nodes = [{ name: '单据审批', mode: 'any', approvers: [1], cc: [] }];
+      const flow = await fetch(`${baseApi}/api/approval/flows`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: docFlowName, code: `e2e_df_flow_${Date.now()}`, nodesJson: JSON.stringify(nodes), status: 1 }),
+      }).then((res) => res.json());
+      return { ok: !!form?.data && !!flow?.data, formId: form?.data, flowId: flow?.data, docFlowName };
+    }, { baseApi: apiUrl, formName: e2eDocFlowFormName, docFlowName: e2eDocFlowName });
+    check(docFlowSetup.ok, 'doc flow test form and flow prepared via API', JSON.stringify(docFlowSetup));
+    await page.goto(`${frontendUrl}/approval/doc-flow`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="docflow-create"]').click();
+    const docModal = page.locator('.ant-modal:visible', { hasText: '新增单据流程配置' }).last();
+    await docModal.waitFor({ state: 'visible', timeout: 5000 });
+    await docModal.locator('[data-testid="docflow-form"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: e2eDocFlowFormName })
+      .first()
+      .click();
+    await docModal.locator('[data-testid="docflow-docname"]').fill(e2eDocFlowName);
+    await docModal.locator('[data-testid="docflow-flow"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: docFlowSetup.docFlowName })
+      .first()
+      .click();
+    await page.waitForTimeout(500);
+    await docModal.locator('[data-testid="docflow-menu"]').click();
+    await page.waitForTimeout(300);
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: '用户管理' })
+      .first()
+      .click();
+    await page.waitForTimeout(600);
+    await docModal.locator('[data-testid="docflow-add-condition"]').click();
+    await page.waitForTimeout(500);
+    const fieldSelect = docModal.locator('[data-testid="docflow-condition-field-0"]');
+    await fieldSelect.click();
+    await page.waitForTimeout(300);
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click();
+    await page.waitForTimeout(200);
+    await docModal.locator('[data-testid="docflow-condition-value-0"]').fill('1');
+    await docModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('新增成功'), 'doc approval flow config created via UI');
+    const docRow = page.locator('tbody tr', { hasText: e2eDocFlowName }).first();
+    await docRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await docRow.innerText()).includes('启用走流程'), 'doc approval flow row shows enabled state');
+  } catch (error) {
+    fail('doc approval flow UI scenario', error.message);
   }
 
   // 支付管理

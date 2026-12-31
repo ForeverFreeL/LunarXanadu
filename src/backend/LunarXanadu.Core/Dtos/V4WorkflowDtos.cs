@@ -50,6 +50,14 @@ public class ApprovalFlowDto
     /// </summary>
     public string NodesJson { get; set; } = "[]";
     /// <summary>
+    /// 图形化流程拓扑 JSON（nodes 含 start/approval/condition/parallel/end 节点与画布坐标，edges 含连线条件）；为空表示历史线性流程。
+    /// </summary>
+    public string GraphJson { get; set; } = "{}";
+    /// <summary>
+    /// 生效的申请变量定义 JSON 数组：优先返回流程保存的定义；历史无定义流程根据节点条件字段自动推导只读兼容定义。
+    /// </summary>
+    public string VariableDefsJson { get; set; } = "[]";
+    /// <summary>
     /// 流程定义状态：0 停用（不可发起新申请）、1 启用。
     /// </summary>
     public int Status { get; set; }
@@ -98,6 +106,16 @@ public class SaveApprovalFlowRequest
     /// </summary>
     [Required(ErrorMessage = "流程节点不能为空")]
     public string NodesJson { get; set; } = "[]";
+
+    /// <summary>
+    /// 图形化流程拓扑 JSON 字符串（可选）：传入后保存并启用图流程（支持条件网关、并行网关、审批模式/审批人类型/驳回规则/提醒/抄送/回调）；为空时保持历史线性节点流程或保留既有图配置。
+    /// </summary>
+    public string? GraphJson { get; set; }
+
+    /// <summary>
+    /// 申请变量定义 JSON 数组字符串（可选）：定义手动发起审批时固定展示的变量清单（key、label、type、required、defaultValue、options）；图流程条件字段只能引用已定义变量，为空时保留既有定义。
+    /// </summary>
+    public string? VariableDefsJson { get; set; }
 
     /// <summary>
     /// 流程状态：0 停用、1 启用，取值范围 0-1，默认 1；停用流程不可发起申请。

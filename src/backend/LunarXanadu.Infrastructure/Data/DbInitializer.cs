@@ -527,7 +527,7 @@ public static class DbInitializer
                     }),
                     ("业务模块", "/system/business", "AppstoreOutlined", 4, new[]
                     {
-                        "/approval/flow", "/approval/instance", "/system/form", "/system/pay", "/system/print"
+                        "/approval/flow", "/approval/instance", "/approval/doc-flow", "/system/form", "/system/pay", "/system/print"
                     }),
                     ("开发与扩展", "/system/develop", "CodeOutlined", 5, new[]
                     {
@@ -987,6 +987,15 @@ public static class DbInitializer
                 var instanceMenu = await AddMenuAsync("审批中心", "/approval/instance", "approval/instance/index", PermissionCodes.Approval.InstanceList, "AuditOutlined", 19);
                 await AddButtonAsync(instanceMenu, "发起申请", PermissionCodes.Approval.InstanceCreate, 1);
                 await AddButtonAsync(instanceMenu, "审批处理", PermissionCodes.Approval.Approve, 2);
+            }
+
+            // 租户单据流程配置菜单：按当前租户配置“单据 → 审批流程”映射与发起条件，超管可为任意租户配置。
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.DocFlowList && !x.IsDeleted))
+            {
+                var docFlowMenu = await AddMenuAsync("单据流程", "/approval/doc-flow", "approval/doc-flow/index", PermissionCodes.Approval.DocFlowList, "LinkOutlined", 21);
+                await AddButtonAsync(docFlowMenu, "新增配置", PermissionCodes.Approval.DocFlowCreate, 1);
+                await AddButtonAsync(docFlowMenu, "编辑配置", PermissionCodes.Approval.DocFlowUpdate, 2);
+                await AddButtonAsync(docFlowMenu, "删除配置", PermissionCodes.Approval.DocFlowDelete, 3);
             }
 
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Form.List && !x.IsDeleted))
