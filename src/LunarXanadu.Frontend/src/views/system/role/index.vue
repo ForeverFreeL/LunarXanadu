@@ -53,7 +53,11 @@
           </a-button>
         </template>
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'dataScope'">
+          <template v-if="column.key === 'name'">
+            {{ record.name }}
+            <a-tag v-if="isCrossTenantGlobalRole(record)" color="blue">全局</a-tag>
+          </template>
+          <template v-else-if="column.key === 'dataScope'">
             {{ dataScopeLabels[record.dataScope] || '-' }}
           </template>
           <template v-else-if="column.key === 'status'">
@@ -64,19 +68,23 @@
           </template>
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
-              <a-button v-if="can('system:role:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
-              <a-button v-if="can('system:role:assign-menu')" type="link" size="small" @click="openAssign(record)">分配菜单</a-button>
-              <a-button v-if="can('system:role:update')" type="link" size="small" data-testid="role-api-scope" @click="openApiScopes(record)">接口权限</a-button>
-              <a-button
-                v-if="can('system:role:delete')"
-                type="link"
-                size="small"
-                danger
-                :disabled="record.code === 'super_admin'"
-                @click="handleDelete(record)"
-              >
-                删除
-              </a-button>
+              <!-- 跨租户的全局超级管理员角色仅允许查看，不提供编辑、分配菜单、接口权限与删除操作 -->
+              <a-tag v-if="isCrossTenantGlobalRole(record)" color="blue">全局超级管理员角色</a-tag>
+              <template v-else>
+                <a-button v-if="can('system:role:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
+                <a-button v-if="can('system:role:assign-menu')" type="link" size="small" @click="openAssign(record)">分配菜单</a-button>
+                <a-button v-if="can('system:role:update')" type="link" size="small" data-testid="role-api-scope" @click="openApiScopes(record)">接口权限</a-button>
+                <a-button
+                  v-if="can('system:role:delete')"
+                  type="link"
+                  size="small"
+                  danger
+                  :disabled="record.code === 'super_admin'"
+                  @click="handleDelete(record)"
+                >
+                  删除
+                </a-button>
+              </template>
             </div>
           </template>
         </template>
@@ -264,12 +272,19 @@ import {
   updateRole,
 } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
+import { TENANT_ID_KEY } from '../../../api/http';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
+// 当前生效租户编号：超级管理员切换租户后写入 localStorage，缺省为平台默认租户 1；用于识别跨租户的全局超级管理员角色
+const effectiveTenantId = Number(localStorage.getItem(TENANT_ID_KEY)) || 1;
+// 判断角色是否为跨租户的全局超级管理员角色：超级管理员角色在每个租户可见，但跨租户时仅允许查看不允许编辑或删除
+function isCrossTenantGlobalRole(record) {
+  return record?.code === 'super_admin' && Number(record.tenantId) !== effectiveTenantId;
+}
 
 // 角色列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);

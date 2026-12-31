@@ -3640,6 +3640,26 @@ $docFlowDelete = Invoke-Api -Method DELETE -Path "/api/approval/doc-flows/$docFl
 $docMenuDelete = Invoke-Api -Method DELETE -Path "/api/system/menus/$docMenuId" -Token $adminToken
 Assert-True ($docFlowDelete.Status -eq 200 -and $docMenuDelete.Status -eq 200) "cleanup doc flow config and condition source menu" ("flow=$($docFlowDelete.Status) menu=$($docMenuDelete.Status)")
 
+# V40: 超级管理员账号与超级管理员角色在每个租户均可见
+$visibleTenantCreate = Invoke-Api -Method POST -Path "/api/system/extensions/tenants" -Token $adminToken -Body @{
+    name = "Smoke 可见租户 $suffix"; code = "smoke_visible_$suffix"; status = 1; remark = "visibility test"
+}
+Assert-True ($visibleTenantCreate.Status -eq 200 -and $visibleTenantCreate.Json.data -gt 0) "create tenant for super admin visibility" ("status=$($visibleTenantCreate.Status) content=$($visibleTenantCreate.Content)")
+$visibleTenantId = $visibleTenantCreate.Json.data
+$visibleTenantHeaders = @{ "X-Tenant-Id" = [string]$visibleTenantId }
+$visibleTenantUsers = Invoke-Api -Method GET -Path "/api/system/users?pageIndex=1&pageSize=50" -Token $adminToken -ExtraHeaders $visibleTenantHeaders
+$visibleAdminRow = @($visibleTenantUsers.Json.data.items | Where-Object { $_.account -eq "admin" -and $_.isSuperAdmin -eq $true }) | Select-Object -First 1
+$visibleAdminRoleCodes = if ($visibleAdminRow) { @($visibleAdminRow.roles | ForEach-Object { $_.code }) } else { @() }
+Assert-True ($visibleTenantUsers.Status -eq 200 -and $null -ne $visibleAdminRow -and [long]$visibleAdminRow.tenantId -ne [long]$visibleTenantId -and ($visibleAdminRoleCodes -contains "super_admin")) "tenant user list shows platform super admin account with role" ("status=$($visibleTenantUsers.Status) content=$($visibleTenantUsers.Content)")
+$visibleTenantRoles = Invoke-Api -Method GET -Path "/api/system/roles?pageIndex=1&pageSize=50" -Token $adminToken -ExtraHeaders $visibleTenantHeaders
+$visibleRoleRow = @($visibleTenantRoles.Json.data.items | Where-Object { $_.code -eq "super_admin" }) | Select-Object -First 1
+Assert-True ($visibleTenantRoles.Status -eq 200 -and $null -ne $visibleRoleRow -and [long]$visibleRoleRow.tenantId -eq 1) "tenant role list shows global super admin role" ("status=$($visibleTenantRoles.Status) content=$($visibleTenantRoles.Content)")
+$visibleTenantRoleAll = Invoke-Api -Method GET -Path "/api/system/roles/all" -Token $adminToken -ExtraHeaders $visibleTenantHeaders
+$visibleRoleCodes = if ($visibleTenantRoleAll.Json.data) { @($visibleTenantRoleAll.Json.data | ForEach-Object { $_.code }) } else { @() }
+Assert-True ($visibleTenantRoleAll.Status -eq 200 -and ($visibleRoleCodes -contains "super_admin")) "tenant role options include global super admin role" ("status=$($visibleTenantRoleAll.Status) content=$($visibleTenantRoleAll.Content)")
+$visibleTenantDelete = Invoke-Api -Method DELETE -Path "/api/system/extensions/tenants/$visibleTenantId" -Token $adminToken
+Assert-True ($visibleTenantDelete.Status -eq 200) "cleanup super admin visibility tenant" ("status=$($visibleTenantDelete.Status)")
+
 if ($smokeFilePath) {
     Remove-Item $smokeFilePath -Force -ErrorAction SilentlyContinue
 }

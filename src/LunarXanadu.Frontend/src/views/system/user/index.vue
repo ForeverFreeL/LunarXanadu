@@ -98,19 +98,23 @@
           </template>
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
-              <a-button v-if="can('system:user:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
-              <a-button v-if="can('system:user:assign-role')" type="link" size="small" @click="openAssign(record)">分配角色</a-button>
-              <a-button v-if="can('system:user:reset-password')" type="link" size="small" @click="openReset(record)">重置密码</a-button>
-              <a-button
-                v-if="can('system:user:delete')"
-                type="link"
-                size="small"
-                danger
-                :disabled="record.account === 'admin' || record.isSuperAdmin"
-                @click="handleDelete(record)"
-              >
-                删除
-              </a-button>
+              <!-- 跨租户全局超级管理员账号仅允许查看，不提供编辑、分配角色、重置密码与删除操作 -->
+              <a-tag v-if="isCrossTenantGlobalUser(record)" color="blue">全局超级管理员</a-tag>
+              <template v-else>
+                <a-button v-if="can('system:user:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
+                <a-button v-if="can('system:user:assign-role')" type="link" size="small" @click="openAssign(record)">分配角色</a-button>
+                <a-button v-if="can('system:user:reset-password')" type="link" size="small" @click="openReset(record)">重置密码</a-button>
+                <a-button
+                  v-if="can('system:user:delete')"
+                  type="link"
+                  size="small"
+                  danger
+                  :disabled="record.account === 'admin' || record.isSuperAdmin"
+                  @click="handleDelete(record)"
+                >
+                  删除
+                </a-button>
+              </template>
             </div>
           </template>
         </template>
@@ -289,6 +293,7 @@ import {
 } from '../../../api/system';
 import { getTenants } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
+import { TENANT_ID_KEY } from '../../../api/http';
 import { useLocaleStore } from '../../../stores/locale';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
@@ -299,6 +304,12 @@ const localeStore = useLocaleStore();
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
 const can = (code) => userStore.hasPermission(code);
+// 当前生效租户编号：超级管理员切换租户后写入 localStorage，缺省为平台默认租户 1；用于识别跨租户全局超级管理员账号
+const effectiveTenantId = Number(localStorage.getItem(TENANT_ID_KEY)) || 1;
+// 判断用户记录是否为跨租户的全局超级管理员：平台超级管理员账号在每个租户列表可见，但仅允许查看不允许编辑/删除
+function isCrossTenantGlobalUser(record) {
+  return !!record?.isSuperAdmin && Number(record.tenantId) !== effectiveTenantId;
+}
 
 // 用户列表加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
@@ -350,8 +361,13 @@ const genderOptions = useDictOptions('gender', [
   { value: 1, label: '男' },
   { value: 2, label: '女' },
 ], { valueType: 'number' });
-// 分配角色弹窗的角色下拉选项：由当前租户角色列表计算为 { value: 角色 ID, label: 角色名称(编码) }
-const roleOptions = computed(() => roles.value.map((role) => ({ value: role.id, label: `${role.name} (${role.code})` })));
+// 分配角色弹窗的角色下拉选项：由当前租户角色列表计算为 { value: 角色 ID, label: 角色名称(编码) }；
+// 跨租户的全局超级管理员角色仅展示不可选择，避免将其分配给其它租户用户导致角色归属校验失败。
+const roleOptions = computed(() => roles.value.map((role) => ({
+  value: role.id,
+  label: `${role.name} (${role.code})`,
+  disabled: role.code === 'super_admin' && Number(role.tenantId) !== effectiveTenantId,
+})));
 // 超级管理员新增用户时可选择的租户选项：仅展示启用租户，标签附带租户编码便于区分同名租户
 const tenantOptions = computed(() =>
   tenants.value
@@ -361,10 +377,18 @@ const tenantOptions = computed(() =>
       label: item.code ? `${item.name}（${item.code}）` : item.name || `租户 ${item.id}`,
     })),
 );
-// 用户表单角色选项：由弹窗当前租户角色列表计算为 { value: 角色 ID, label: 角色名称(编码) }
-const formRoleOptions = computed(() =>
-  modalRoles.value.map((role) => ({ value: role.id, label: `${role.name} (${role.code})` })),
-);
+// 用户表单角色选项：由弹窗当前租户角色列表计算为 { value: 角色 ID, label: 角色名称(编码) }；
+// 跨目标租户的全局超级管理员角色禁止选择，避免提交后被后端按当前租户角色归属拒绝。
+const formRoleOptions = computed(() => {
+  const targetTenantId = userStore.isSuperAdmin && modal.mode === 'create' && form.tenantId
+    ? Number(form.tenantId)
+    : effectiveTenantId;
+  return modalRoles.value.map((role) => ({
+    value: role.id,
+    label: `${role.name} (${role.code})`,
+    disabled: role.code === 'super_admin' && Number(role.tenantId) !== targetTenantId,
+  }));
+});
 // 用户表单职位选项：由弹窗当前租户职位列表计算为 { value: 职位 ID, label: 职位名称(编码) }
 const formPositionOptions = computed(() =>
   modalPositions.value.map((position) => ({ value: position.id, label: `${position.name} (${position.code})` })),

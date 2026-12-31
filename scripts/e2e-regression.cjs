@@ -704,13 +704,14 @@ async function clickRowAction(page, anchorRow, action) {
     .first()
     .evaluate((el) => getComputedStyle(el).gap);
   check(userToolbarGap === '12px', 'table toolbar left action buttons have 12px spacing');
-  // 表格操作列按钮不应在列宽充足时换行：取第一条可见操作列的按钮，验证顶部坐标一致（同一行）
+  // 表格操作列按钮不应在列宽充足时换行：跳过仅展示“全局超级管理员”标签的只读行，取第一条含操作按钮的可见操作列验证按钮顶部坐标一致
   const userActionButtonTops = await page
     .locator('.app-data-table tbody .table-actions')
     .filter({ visible: true })
-    .first()
-    .locator('.ant-btn')
-    .evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().top)));
+    .evaluateAll((rows) => {
+      const row = rows.find((item) => item.querySelectorAll('.ant-btn').length > 0);
+      return row ? Array.from(row.querySelectorAll('.ant-btn')).map((button) => Math.round(button.getBoundingClientRect().top)) : [];
+    });
   check(
     userActionButtonTops.length > 0 && new Set(userActionButtonTops).size === 1,
     'user table action buttons stay on one line',
@@ -2979,9 +2980,46 @@ async function clickRowAction(page, anchorRow, action) {
     check(extText.includes('租户管理') && extText.includes('插件管理') && extText.includes('集成配置'), 'extension page tabs rendered');
     await page.locator('[data-testid="tenant-create"]').click();
     await page.locator('[data-testid="tenant-name"]').fill('E2E 租户');
-    await page.locator('[data-testid="tenant-code"]').fill(`e2e_tenant_${Date.now()}`);
+    const e2eTenantCode = `e2e_tenant_${Date.now()}`;
+    await page.locator('[data-testid="tenant-code"]').fill(e2eTenantCode);
     await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
     check(await waitToast('保存成功'), 'tenant created via UI');
+    // 切换到新租户，验证超级管理员账号与超级管理员角色在每个租户均可见（仅查看）
+    const tenantQueryRes = await page.request.get(
+      `${apiUrl}/api/system/extensions/tenants?pageIndex=1&pageSize=20&keyword=${encodeURIComponent(e2eTenantCode)}`,
+      { headers: apiHeaders() },
+    );
+    const tenantQueryBody = await tenantQueryRes.json();
+    const e2eTenantId = (tenantQueryBody?.data?.items || []).find((item) => item.code === e2eTenantCode)?.id;
+    check(!!e2eTenantId, 'created tenant id resolved for visibility check', JSON.stringify(tenantQueryBody).slice(0, 120));
+    if (e2eTenantId) {
+      await page.evaluate((id) => localStorage.setItem('lunarxanadu_tenant_id', String(id)), e2eTenantId);
+      await page.goto(`${frontendUrl}/system/user`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(800);
+      const globalUserRow = page.locator('tbody tr', { hasText: 'admin' }).first();
+      await globalUserRow.waitFor({ state: 'visible', timeout: 8000 });
+      const globalUserText = await globalUserRow.innerText();
+      const globalUserBodyText = await page.locator('body').innerText();
+      check(
+        globalUserText.includes('超级管理员') && globalUserBodyText.includes('全局超级管理员'),
+        'tenant user list shows global super admin account',
+        globalUserText.slice(0, 120),
+      );
+      await page.goto(`${frontendUrl}/system/role`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(800);
+      const globalRoleRow = page.locator('tbody tr', { hasText: 'super_admin' }).first();
+      await globalRoleRow.waitFor({ state: 'visible', timeout: 8000 });
+      const globalRoleText = await globalRoleRow.innerText();
+      const globalRoleBodyText = await page.locator('body').innerText();
+      check(
+        globalRoleText.includes('超级管理员') && globalRoleBodyText.includes('全局超级管理员角色'),
+        'tenant role list shows global super admin role',
+        globalRoleText.slice(0, 120),
+      );
+      await page.evaluate(() => localStorage.removeItem('lunarxanadu_tenant_id'));
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForTimeout(400);
+    }
   } catch (error) {
     fail('extension UI scenario', error.message);
   }

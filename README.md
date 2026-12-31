@@ -140,6 +140,7 @@ npm run dev
 - 安全加固：CSV 导出公式注入防护、Swagger 生产环境默认关闭、安全响应头增强（X-Permitted-Cross-Domain-Policies / HTTPS HSTS）、`scripts/security-scan.ps1` 安全基线扫描已纳入全量回归
 - 性能与移动端：`scripts/load-test.cjs` 并发压测脚本与 `docs/11-性能压测与容量规划.md`；窄屏断点自动折叠侧栏的移动端响应式适配与移动端 E2E 验证
 - 独立库多租户：`sys_tenant.db_path` 记录独立 SQLite 数据库路径，`/api/system/extensions/tenants/{id}/database/init` 在线初始化（完整迁移 + 完整种子，管理员初始密码按 `Admin@{租户Id}123456` 唯一生成并在响应返回），独立租户按账号+密码自动解析登录（刷新令牌由前端携带 `tenantId` 作为 `X-Tenant-Id`），JWT `tid` 决定请求数据库路由，已通过独立租户登录、数据写入与共享租户不可见隔离验证
+- 多租户可见性：平台超级管理员账号（`admin`）与超级管理员角色（`super_admin`）在每个租户的用户管理与角色管理中只读可见（跨租户全局行不提供编辑、分配、重置密码、删除操作），其他租户数据与数据范围隔离规则保持不变
 - 水平分表：领域事件按月分表 `sys_domain_event_yyyyMM`（`Sharding:Enabled` 默认开启），首次写入自动建表，查询自动合并基础表与所有月分表，`/api/monitor/events/sharding` 查看分表状态
 - 移动端 uni-app：仓库 `mobile/` 为 uni-app Vue3 工程（登录/工作台/公告/个人中心，支持 JWT、独立库租户头、401 跳转），`scripts/check-mobile-project.cjs` 结构校验已接入全量回归
 - 安全合规：安全基线扫描扩展至 19 项，新增 `docs/12-安全渗透测试与合规加固报告.md`（OWASP Top 10 对照、发现与整改跟踪、合规加固清单）
@@ -182,12 +183,12 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：679 项全部通过
+- 接口冒烟：684 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：314 项全部通过，无控制台报错
+- 浏览器 E2E：317 项全部通过，无控制台报错
 - 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过（39 个迁移脚本）
-- 合计 1036 项断言全部通过
+- 合计 1044 项断言全部通过
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -197,12 +198,12 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：679 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：684 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：314 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：317 项浏览器回归全部通过
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
-- 全量回归合计 1036 项断言全部通过
+- 全量回归合计 1044 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

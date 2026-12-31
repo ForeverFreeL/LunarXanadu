@@ -337,6 +337,11 @@ public class RoleDto
     /// </summary>
     public long Id { get; set; }
     /// <summary>
+    /// 角色所属租户主键（SysRole.TenantId）：超级管理员角色属于平台默认租户但在每个租户列表均可见，
+    /// 前端结合当前租户判断其是否为跨租户全局角色并限制编辑等写操作。
+    /// </summary>
+    public long TenantId { get; set; }
+    /// <summary>
     /// 角色业务编码，2-64 位字母、数字、下划线、冒号或短横线，全局唯一（含已软删除记录）且用于权限判断与超级管理员角色识别（super_admin）。
     /// </summary>
     public string Code { get; set; } = string.Empty;

@@ -64,10 +64,15 @@ public class RoleService
     public async Task<PageResult<RoleDto>> GetPageAsync(RoleQuery query)
     {
         var keyword = query.Keyword?.Trim();
+        var currentTenantId = TenantContext.CurrentTenantId;
         RefAsync<int> total = 0;
 
+        // ClearFilter 取消全局租户过滤后手动限定当前租户，并合并超级管理员角色（super_admin），
+        // 保证每个租户的角色管理列表都能看到超级管理员角色，其余租户角色仍严格隔离。
         var roles = await _db.Queryable<SysRole>()
+            .ClearFilter()
             .Where(x => !x.IsDeleted)
+            .Where(x => x.TenantId == currentTenantId || x.Code == RoleCodes.SuperAdmin)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x => x.Code.Contains(keyword!) || x.Name.Contains(keyword!))
             .WhereIF(query.Status.HasValue, x => x.Status == query.Status!.Value)
             .OrderBy(x => x.Sort, OrderByType.Asc)
@@ -91,8 +96,12 @@ public class RoleService
     /// </summary>
     public async Task<List<RoleDto>> GetAllAsync()
     {
+        var currentTenantId = TenantContext.CurrentTenantId;
+        // 与角色分页一致：当前租户角色 + 全局超级管理员角色（super_admin），供用户表单角色下拉与分配角色选择展示。
         var roles = await _db.Queryable<SysRole>()
+            .ClearFilter()
             .Where(x => !x.IsDeleted && x.Status == 1)
+            .Where(x => x.TenantId == currentTenantId || x.Code == RoleCodes.SuperAdmin)
             .OrderBy(x => x.Sort, OrderByType.Asc)
             .OrderBy(x => x.Id, OrderByType.Asc)
             .ToListAsync();
@@ -578,7 +587,9 @@ public class RoleService
             return [];
         }
 
+        // 取消租户过滤按主键批量读取机构名称：超级管理员角色属于平台默认租户，其它租户展示该角色时仍需回填所属机构名称。
         var orgs = await _db.Queryable<SysOrg>()
+            .ClearFilter()
             .Where(x => ids.Contains(x.Id) && !x.IsDeleted)
             .Select(x => new { x.Id, x.Name })
             .ToListAsync();
@@ -586,11 +597,12 @@ public class RoleService
     }
 
     /// <summary>
-    /// 将角色实体映射为 RoleDto 基础字段（含所属机构主键与名称，不含 MenuIds 与 DataScopeOrgIds 关联集合）。
+    /// 将角色实体映射为 RoleDto 基础字段（含所属租户、所属机构主键与名称，不含 MenuIds 与 DataScopeOrgIds 关联集合）。
     /// </summary>
     private static RoleDto ToDto(SysRole role, string? orgName = null) => new()
     {
         Id = role.Id,
+        TenantId = role.TenantId,
         Code = role.Code,
         Name = role.Name,
         OrgId = role.OrgId,

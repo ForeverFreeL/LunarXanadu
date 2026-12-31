@@ -110,6 +110,7 @@ public class UserService
         var keyword = query.Keyword?.Trim();
         RefAsync<int> total = 0;
 
+        var currentTenantId = TenantContext.CurrentTenantId;
         var scope = await _dataScopeService.GetUserScopeAsync(_currentUser.RequireUserId(), DataScopeApiCatalog.UserList);
         var orgIds = scope.OrgIds.ToList();
         // 无任何可见范围（如无角色且非超管）时直接短路返回空页，避免拼出无过滤条件的数据查询
@@ -124,9 +125,13 @@ public class UserService
             };
         }
 
-        // 软删除用户一律排除；手机/邮箱为可空列，匹配前需判空
+        // 软删除用户一律排除；手机/邮箱为可空列，匹配前需判空。
+        // ClearFilter 取消全局租户过滤后手动限定当前租户，并合并所有租户的超级管理员账号，
+        // 使每个租户在具备全量数据范围时都能看到平台超级管理员账号，同时其他租户数据保持严格隔离。
         var queryable = _db.Queryable<SysUser>()
+            .ClearFilter()
             .Where(x => !x.IsDeleted)
+            .Where(x => x.TenantId == currentTenantId || x.IsSuperAdmin)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.Account.Contains(keyword!) ||
                 x.Name.Contains(keyword!) ||
@@ -926,12 +931,16 @@ public class UserService
     private async Task<ISugarQueryable<SysUser>> BuildExportQueryableAsync(UserQuery query)
     {
         var keyword = query.Keyword?.Trim();
+        var currentTenantId = TenantContext.CurrentTenantId;
         var scope = await _dataScopeService.GetUserScopeAsync(_currentUser.RequireUserId(), DataScopeApiCatalog.UserList);
         var orgIds = scope.OrgIds.ToList();
         var currentUserId = _currentUser.RequireUserId();
 
+        // 与列表查询保持一致：取消全局租户过滤后显式包含当前租户与所有租户的超级管理员账号，保证导出结果与页面展示口径一致。
         var queryable = _db.Queryable<SysUser>()
+            .ClearFilter()
             .Where(x => !x.IsDeleted && x.Id > 0)
+            .Where(x => x.TenantId == currentTenantId || x.IsSuperAdmin)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.Account.Contains(keyword!) ||
                 x.Name.Contains(keyword!) ||
@@ -1290,7 +1299,9 @@ public class UserService
         }
 
         var roleIds = links.Select(x => x.RoleId).Distinct().ToList();
+        // 角色信息取消租户过滤按关联 ID 读取：超级管理员账号在其它租户展示时仍需回显其 super_admin 角色名称。
         var roles = await _db.Queryable<SysRole>()
+            .ClearFilter()
             .Where(x => roleIds.Contains(x.Id))
             .ToListAsync();
         var roleMap = roles.ToDictionary(x => x.Id);
