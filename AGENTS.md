@@ -53,7 +53,14 @@
 - 手机端当前复用 Framework 共享接口/服务，仅移动端专属功能才放入 `Mobile/` 并按业务再细分。
 - 详细目录职责见 `Controllers/README.md`、`Services/README.md` 与 `docs/05-后端开发规范.md`。
 
-### 1.6 依赖注入强制约定
+### 1.6 全功能使用与调用链路文档同步约定（强制）
+
+- 仓库根目录 `docs/13-全功能使用与调用链路手册.md` 是面向普通用户与开发运维的全功能使用及前后端调用链路总文档。
+- 任何新增、修改、删除功能、接口、页面、菜单、按钮权限、数据表、配置项、事件或外部集成的提交，必须同步更新该手册：对应功能操作步骤与字段说明、关联功能、前端页面/组件/API 函数到后端控制器/服务/数据表/副作用的完整链路、权限码、总览速查表、变更记录与回归基线。
+- 新增独立功能必须在该手册新增完整章节并在目录/总览表登记；只改代码不更新该手册视为未完成，不得提交。
+- 多环节重构若影响已有功能的调用链路或操作说明，需逐项核对并同步修订相关章节。
+
+### 1.7 依赖注入强制约定
 
 - 应用层服务采用 Scrutor 程序集扫描自动注册，`Program.cs` 不再逐行编写应用服务的 `AddScoped`/`AddSingleton`/`AddTransient`。
 - 新增应用层服务必须放入 `Application/Services/{Framework|Mobile|Modules}/<业务>/` 对应目录并保持命名空间一致，类名以 `Service`、`Handler`、`Resolver`、`Registry`、`Publisher`、`Catalog` 结尾；扫描后默认按 `Scoped` 同时注册为自身类型和所实现的全部接口。
@@ -92,6 +99,7 @@ node scripts/check-code-comments.cjs
 - [ ] 涉及新依赖已登记 `docs/09-安全与许可证合规.md`（禁止 Furlex/ImageSharp 等限制性许可依赖）
 - [ ] 新增应用层服务遵守 Scrutor 命名约定与 `[AutoService]` 生命周期标注，未在 `Program.cs` 逐行手工注册（动态工厂与基础设施除外）
 - [ ] 新增接口/表/功能已同步 `docs/03`、`docs/07`、`docs/08`、`docs/10` 等文档
+- [ ] 新增/修改/删除任何功能均已同步更新 `docs/13-全功能使用与调用链路手册.md`（对应功能操作步骤、关联功能、完整前后端调用链路、权限码、数据表、总览速查表、变更记录与回归基线；新增独立功能须新增章节）
 - [ ] 已执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/full-regression.ps1` 且全部通过
 - [ ] 未提交未授权 `launchSettings.json` 变更
 - [ ] Git 提交信息使用中文描述本次改动内容，禁止使用英文提交信息或英文类型前缀
