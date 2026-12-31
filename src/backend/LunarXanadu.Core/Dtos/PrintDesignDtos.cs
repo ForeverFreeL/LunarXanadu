@@ -47,13 +47,39 @@ public class PrintMenuDataSourceDto
     public string MenuName { get; set; } = string.Empty;
     /// <summary>菜单路径。</summary>
     public string? MenuPath { get; set; }
+    /// <summary>主表数据源类型：table 或 view（兼容旧单表结构，等同 Bindings 中 IsMaster 项的字段）。</summary>
+    public string DataSourceType { get; set; } = string.Empty;
+    /// <summary>主表数据源名称（兼容旧单表结构）。</summary>
+    public string DataSourceName { get; set; } = string.Empty;
+    /// <summary>主表字段元数据列表（兼容旧单表结构）。</summary>
+    public List<PrintDataSourceFieldDto> Fields { get; set; } = [];
+    /// <summary>主表示例数据（最多 3 行，兼容旧单表结构）。</summary>
+    public List<Dictionary<string, object?>> SampleRows { get; set; } = [];
+    /// <summary>菜单全部数据绑定列表：第一项为主表，其余为表体（明细表），各自带字段元数据与示例数据。</summary>
+    public List<PrintMenuBindingSourceDto> Bindings { get; set; } = [];
+}
+
+/// <summary>
+/// 菜单单个数据绑定数据源信息：包含绑定名称、主表/表体标识、数据源类型与对象名、
+/// 表体与主表关联字段，以及该数据源的字段元数据与最多 3 条示例数据，供打印设计器分组展示字段。
+/// </summary>
+public class PrintMenuBindingSourceDto
+{
+    /// <summary>绑定显示名称，菜单内唯一；表体字段在打印模板中使用“绑定名称.字段名”组合键。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>是否为主表。</summary>
+    public bool IsMaster { get; set; }
     /// <summary>数据源类型：table 或 view。</summary>
     public string DataSourceType { get; set; } = string.Empty;
-    /// <summary>数据源名称。</summary>
+    /// <summary>数据源名称（表名或视图名）。</summary>
     public string DataSourceName { get; set; } = string.Empty;
-    /// <summary>数据源字段元数据列表。</summary>
+    /// <summary>表体关联的主表字段名；主表为空。</summary>
+    public string? MasterField { get; set; }
+    /// <summary>表体自身关联字段名；主表为空。</summary>
+    public string? DetailField { get; set; }
+    /// <summary>该绑定数据源的字段元数据列表。</summary>
     public List<PrintDataSourceFieldDto> Fields { get; set; } = [];
-    /// <summary>数据源示例数据（最多 3 行），用于设计器预览字段取值。</summary>
+    /// <summary>该绑定数据源的示例数据（最多 3 行），用于设计器展示与字段预览。</summary>
     public List<Dictionary<string, object?>> SampleRows { get; set; } = [];
 }
 
@@ -68,8 +94,10 @@ public class PrintableMenuDto
     public string? Path { get; set; }
     /// <summary>绑定的数据源类型：table 或 view。</summary>
     public string DataSourceType { get; set; } = string.Empty;
-    /// <summary>绑定的数据源名称。</summary>
+    /// <summary>绑定的数据源名称（主表数据源）。</summary>
     public string DataSourceName { get; set; } = string.Empty;
+    /// <summary>该菜单绑定的数据源总数（含主表与表体），便于打印设计器展示。</summary>
+    public int BindingCount { get; set; }
 }
 
 /// <summary>结构化打印模板布局配置：纸张、方向、页边距、标题、信息区字段、明细表格列与页脚选项。</summary>
@@ -85,9 +113,15 @@ public class PrintLayoutConfig
     /// <summary>打印标题，支持 {{字段名}} 占位符。</summary>
     [StringLength(200, ErrorMessage = "标题长度不能超过 200")]
     public string? Title { get; set; }
-    /// <summary>信息区字段列表（单据抬头字段，按两列网格输出，取首条记录值）。</summary>
+    /// <summary>信息区字段列表（单据抬头字段，按两列网格输出，取首条记录值）；主表字段用字段名，表体字段用“绑定名称.字段名”。</summary>
     public List<PrintLayoutFieldDto> InfoFields { get; set; } = [];
-    /// <summary>明细表格列列表（多行记录逐行输出）。</summary>
+    /// <summary>
+    /// 明细表格使用的数据绑定名称：为空时使用主表（兼容旧模板）；填写表体绑定名称时，
+    /// 按表体关联字段自动查询当前主表记录对应的表体明细行，TableColumns 中的字段取自该绑定数据源。
+    /// </summary>
+    [StringLength(64, ErrorMessage = "明细表格绑定名称长度不能超过 64")]
+    public string? TableBinding { get; set; }
+    /// <summary>明细表格列列表（来自 TableBinding 指定数据源的多行记录逐行输出）。</summary>
     public List<PrintLayoutTableColumnDto> TableColumns { get; set; } = [];
     /// <summary>页脚文本，支持 {{字段名}} 占位符。</summary>
     [StringLength(500, ErrorMessage = "页脚长度不能超过 500")]

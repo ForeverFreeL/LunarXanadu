@@ -133,11 +133,16 @@
                 placeholder="选择已绑定数据表/视图的页面菜单"
                 style="width: 360px"
                 data-testid="print-menu-select"
+                @change="onMenuSelectChange"
               />
             </div>
             <div v-if="designer.source" class="designer-source">
-              数据源：{{ designer.source.dataSourceType === 'view' ? '视图' : '数据表' }} / {{ designer.source.dataSourceName }}
-              （{{ designer.source.fields.length }} 个字段）
+              数据源：{{ designer.source.bindings?.length || 0 }} 个绑定
+              <template v-for="binding in designer.source.bindings || []" :key="binding.name">
+                <span class="designer-source-binding">
+                  {{ binding.name }}={{ binding.dataSourceName }}（{{ binding.fields?.length || 0 }} 字段）
+                </span>
+              </template>
             </div>
             <div class="designer-head-actions">
               <a-button size="small" :loading="designer.previewLoading" data-testid="print-refresh-preview" @click="renderDesignPreview">刷新预览</a-button>
@@ -149,26 +154,35 @@
             <div class="designer-panel field-panel">
               <div class="designer-panel-title">字段面板</div>
               <div v-if="!form.menuId" class="designer-empty">请先选择绑定菜单，菜单需在“菜单管理 - 数据绑定”配置数据表或视图</div>
-              <div v-else-if="!designer.source?.fields?.length" class="designer-empty">当前菜单暂无字段元数据</div>
+              <div v-else-if="!designer.source?.bindings?.length" class="designer-empty">当前菜单暂无字段元数据</div>
               <div v-else class="field-list" data-testid="print-field-list">
-                <div
-                  v-for="field in designer.source.fields"
-                  :key="field.name"
-                  class="field-item"
-                  draggable="true"
-                  @dragstart="onFieldDragStart($event, field)"
-                >
-                  <div class="field-item-main">
-                    <span class="field-name">{{ field.name }}</span>
-                    <span class="field-comment">{{ field.comment || field.dataType }}</span>
+                <!-- 按主表/表体绑定分组展示字段；表体字段使用“绑定名称.字段名”组合键加入信息区 -->
+                <div v-for="binding in designer.source.bindings" :key="binding.name" class="field-group">
+                  <div class="field-group-head">
+                    <span class="field-group-name">{{ binding.name }}</span>
+                    <a-tag :color="binding.isMaster ? 'blue' : 'purple'" style="margin: 0">{{ binding.isMaster ? '主表' : '表体' }}</a-tag>
+                    <span class="field-group-source">{{ binding.dataSourceName }}</span>
                   </div>
-                  <div class="field-item-actions">
-                    <a-tooltip title="加入信息区">
-                      <a-button size="small" type="link" data-testid="print-add-info" @click="addInfoField(field)">+信息</a-button>
-                    </a-tooltip>
-                    <a-tooltip title="加入明细表格">
-                      <a-button size="small" type="link" data-testid="print-add-column" @click="addTableColumn(field)">+表格</a-button>
-                    </a-tooltip>
+                  <div v-if="!binding.fields?.length" class="designer-empty small">暂无字段</div>
+                  <div
+                    v-for="field in binding.fields"
+                    :key="`${binding.name}.${field.name}`"
+                    class="field-item"
+                    draggable="true"
+                    @dragstart="onFieldDragStart($event, binding, field)"
+                  >
+                    <div class="field-item-main">
+                      <span class="field-name">{{ field.name }}</span>
+                      <span class="field-comment">{{ field.comment || field.dataType }}</span>
+                    </div>
+                    <div class="field-item-actions">
+                      <a-tooltip :title="binding.isMaster ? '加入信息区' : `加入信息区（字段键：${binding.name}.${field.name}）`">
+                        <a-button size="small" type="link" data-testid="print-add-info" @click="addInfoField(binding, field)">+信息</a-button>
+                      </a-tooltip>
+                      <a-tooltip :title="`加入明细表格（数据源：${binding.name}）`">
+                        <a-button size="small" type="link" data-testid="print-add-column" @click="addTableColumn(binding, field)">+表格</a-button>
+                      </a-tooltip>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -222,10 +236,23 @@
                 </div>
               </div>
 
-              <!-- 明细表格列配置：支持列标题、相对列宽、对齐、排序与删除 -->
+              <!-- 明细表格列配置：支持选择数据源绑定（主表/表体）、列标题、相对列宽、对齐、排序与删除 -->
               <div class="designer-section-head">
                 <span class="designer-panel-title">明细表格列（{{ form.layout.tableColumns.length }}）</span>
                 <span class="designer-tip">多行记录逐行输出，超出页面自动分页</span>
+              </div>
+              <div class="designer-table-source">
+                <span class="designer-label">明细表格数据源</span>
+                <a-select
+                  v-model:value="form.layout.tableBinding"
+                  size="small"
+                  :options="tableBindingOptions"
+                  placeholder="选择明细表格数据源"
+                  style="width: 230px"
+                  data-testid="print-table-binding"
+                  @change="onTableBindingChange"
+                />
+                <span class="designer-tip">选择表体后自动按关联字段读取当前主表记录对应的明细行</span>
               </div>
               <div class="drop-zone table-zone" data-testid="print-table-columns" @dragover.prevent @drop="onDropTable">
                 <div v-if="!form.layout.tableColumns.length" class="designer-empty small">暂未配置明细表格列</div>
@@ -405,6 +432,7 @@ const defaultLayout = () => ({
   marginMm: 12,
   title: '',
   infoFields: [],
+  tableBinding: undefined,
   tableColumns: [],
   footerText: '',
   showPrintTime: true,
@@ -430,11 +458,18 @@ const designer = reactive({
   previewLoading: false,
   previewError: '',
 });
-// 可绑定菜单下拉选项：展示菜单名称与数据源类型/名称
+// 可绑定菜单下拉选项：展示菜单名称与主表数据源类型/名称
 const menuOptions = computed(() =>
   designer.menus.map((item) => ({
     value: item.id,
-    label: `${item.name}（${item.dataSourceType === 'view' ? '视图' : '表'}：${item.dataSourceName}）`,
+    label: `${item.name}（${item.dataSourceType === 'view' ? '视图' : '表'}：${item.dataSourceName}${item.bindingCount > 1 ? ` 等 ${item.bindingCount} 个绑定` : ''}）`,
+  })),
+);
+// 明细表格数据源选项：来自当前绑定菜单的主表与表体绑定名称
+const tableBindingOptions = computed(() =>
+  (designer.source?.bindings || []).map((binding) => ({
+    value: binding.name,
+    label: `${binding.name}（${binding.isMaster ? '主表' : '表体'}：${binding.dataSourceName}）`,
   })),
 );
 // 设计器预览防抖定时器：连续修改布局配置时合并预览请求
@@ -559,7 +594,22 @@ async function loadMenuSource(menuId) {
   if (sourceLoadingMenuId === menuId || designer.source?.menuId === menuId) return;
   sourceLoadingMenuId = menuId;
   try {
-    designer.source = await getPrintMenuSource(menuId);
+    const raw = await getPrintMenuSource(menuId);
+    // 兼容旧接口未返回 bindings 的场景：按单主表结构补齐分组字段。
+    if (!Array.isArray(raw?.bindings) || raw.bindings.length === 0) {
+      raw.bindings = [
+        {
+          name: '主表',
+          isMaster: true,
+          dataSourceType: raw.dataSourceType || '',
+          dataSourceName: raw.dataSourceName || '',
+          fields: raw.fields || [],
+          sampleRows: raw.sampleRows || [],
+        },
+      ];
+    }
+    designer.source = raw;
+    normalizeTableBindingSelection();
     renderDesignPreview();
   } catch {
     designer.source = null;
@@ -567,36 +617,63 @@ async function loadMenuSource(menuId) {
     if (sourceLoadingMenuId === menuId) sourceLoadingMenuId = null;
   }
 }
-// 将字段加入信息区
-function addInfoField(field) {
-  if (form.layout.infoFields.some((x) => x.field === field.name)) {
+// 用户切换绑定菜单时清空原菜单的字段布局配置，防止旧字段引用影响新菜单绑定校验
+function onMenuSelectChange() {
+  form.layout.infoFields = [];
+  form.layout.tableColumns = [];
+  form.layout.tableBinding = undefined;
+}
+// 规范化明细表格数据源选择：当前选择不存在时默认切回主表绑定，避免配置丢失后预览报错
+function normalizeTableBindingSelection() {
+  const bindings = designer.source?.bindings || [];
+  if (!bindings.length) return;
+  if (!bindings.some((binding) => binding.name === form.layout.tableBinding)) {
+    form.layout.tableBinding = (bindings.find((binding) => binding.isMaster) || bindings[0]).name;
+  }
+}
+// 切换明细表格数据源：原有列属于旧数据源，清空列配置并提示重新选择
+function onTableBindingChange() {
+  if (form.layout.tableColumns.length > 0) {
+    form.layout.tableColumns = [];
+    message.info('已切换明细表格数据源，请重新选择表格列');
+  }
+}
+// 将绑定字段加入信息区：主表使用字段原名，表体使用“绑定名称.字段名”避免多表同名字段冲突
+function addInfoField(binding, field) {
+  const fieldKey = binding.isMaster ? field.name : `${binding.name}.${field.name}`;
+  if (form.layout.infoFields.some((x) => x.field === fieldKey)) {
     message.info('信息区已包含该字段');
     return;
   }
-  form.layout.infoFields.push({ field: field.name, label: field.comment || field.name });
+  const label = binding.isMaster ? field.comment || field.name : `${binding.name}-${field.comment || field.name}`;
+  form.layout.infoFields.push({ field: fieldKey, label });
 }
-// 将字段加入明细表格列
-function addTableColumn(field) {
+// 将绑定字段加入明细表格列：若当前表格数据源不同则切换数据源并清空旧列，保证列字段来自同一绑定
+function addTableColumn(binding, field) {
+  if (form.layout.tableBinding !== binding.name) {
+    form.layout.tableBinding = binding.name;
+    form.layout.tableColumns = [];
+  }
   if (form.layout.tableColumns.some((x) => x.field === field.name)) {
     message.info('明细表格已包含该字段');
     return;
   }
   form.layout.tableColumns.push({ field: field.name, label: field.comment || field.name, width: 20, align: 'left' });
 }
-// 拖拽字段：记录当前拖拽字段对象供放置区域读取
+// 拖拽字段：记录当前拖拽的绑定与字段对象供放置区域读取
 let draggingField = null;
-function onFieldDragStart(event, field) {
-  draggingField = field;
-  event.dataTransfer?.setData('text/plain', field.name);
+function onFieldDragStart(event, binding, field) {
+  draggingField = { binding, field };
+  event.dataTransfer?.setData('text/plain', `${binding.name}.${field.name}`);
 }
 // 放置到信息区
 function onDropInfo() {
-  if (draggingField) addInfoField(draggingField);
+  if (draggingField) addInfoField(draggingField.binding, draggingField.field);
   draggingField = null;
 }
 // 放置到明细表格
 function onDropTable() {
-  if (draggingField) addTableColumn(draggingField);
+  if (draggingField) addTableColumn(draggingField.binding, draggingField.field);
   draggingField = null;
 }
 // 上移/下移配置项
@@ -614,6 +691,7 @@ function buildLayoutPayload() {
     marginMm: Number(form.layout.marginMm) || 12,
     title: form.layout.title?.trim() || null,
     infoFields: form.layout.infoFields.map((x) => ({ field: x.field, label: x.label?.trim() || null })),
+    tableBinding: form.layout.tableBinding || null,
     tableColumns: form.layout.tableColumns.map((x) => ({
       field: x.field,
       label: x.label?.trim() || null,
@@ -919,12 +997,49 @@ onMounted(() => {
 .designer-empty.small {
   padding: 8px;
 }
+.designer-source-binding {
+  margin-left: 6px;
+}
 .field-list {
   max-height: 520px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+/* 字段面板按主表/表体绑定分组，表体字段使用“绑定名称.字段名”组合键 */
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.field-group-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--lx-border, #f0f0f0);
+  font-size: 12px;
+}
+.field-group-name {
+  font-weight: 600;
+}
+.field-group-source {
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.designer-table-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.designer-table-source .designer-label {
+  margin-bottom: 0;
 }
 .field-item {
   display: flex;

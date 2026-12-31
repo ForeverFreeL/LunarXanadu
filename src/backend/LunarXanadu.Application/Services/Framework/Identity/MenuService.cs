@@ -74,7 +74,12 @@ public class MenuService
     public async Task<MenuDto> GetAsync(long id)
     {
         var menu = await GetEntityAsync(id);
-        return TreeBuilder.ToMenuDto(menu);
+        var dto = TreeBuilder.ToMenuDto(menu);
+        // 读取菜单的主表/表体多数据源绑定，旧单表数据无绑定记录时由数据源服务回退为单条主表绑定。
+        dto.DataBindings = (await _printDataSourceService.GetMenuBindingsAsync(id))
+            .Select(ToBindingDto)
+            .ToList();
+        return dto;
     }
 
     /// <summary>
@@ -111,6 +116,8 @@ public class MenuService
     public async Task<long> CreateAsync(CreateMenuRequest request, string currentAccount)
     {
         await ValidateAsync(request, null);
+        var (bindings, syncBindings) = await ResolveBindingsAsync(request, null, null);
+        var master = bindings.FirstOrDefault(x => x.IsMaster);
 
         var now = DateTime.Now;
         var menu = new SysMenu
@@ -128,8 +135,8 @@ public class MenuService
             IsExternal = request.IsExternal,
             Status = request.Status,
             Remark = TrimToNull(request.Remark),
-            DataSourceType = request.Type == 2 ? TrimToNull(request.DataSourceType)?.ToLowerInvariant() : null,
-            DataSourceName = request.Type == 2 ? TrimToNull(request.DataSourceName) : null,
+            DataSourceType = request.Type == 2 ? master?.DataSourceType : null,
+            DataSourceName = request.Type == 2 ? master?.DataSourceName : null,
             CodeTable = TrimToNull(request.CodeTable),
             CodeField = TrimToNull(request.CodeField),
             CodeFieldsJson = SerializeCodeFields(request.CodeFields),
@@ -147,6 +154,11 @@ public class MenuService
             {
                 await SyncButtonsAsync(id, request.Buttons, currentAccount);
             }
+
+            if (request.Type == 2 && syncBindings)
+            {
+                await SyncMenuBindingsAsync(id, bindings, currentAccount);
+            }
         });
         await _permissionService.InvalidateAllAsync();
         return id;
@@ -162,6 +174,11 @@ public class MenuService
     {
         var menu = await GetEntityAsync(id);
         await ValidateAsync(request, id);
+        var existingBindings = request.Type == 2
+            ? await _printDataSourceService.GetMenuBindingsAsync(id)
+            : [];
+        var (bindings, syncBindings) = await ResolveBindingsAsync(request, existingBindings, menu);
+        var master = bindings.FirstOrDefault(x => x.IsMaster);
 
         // 按钮为叶子权限点，若当前节点已有子菜单则改类型会造成非法层级
         var children = await _db.Queryable<SysMenu>()
@@ -190,8 +207,19 @@ public class MenuService
         menu.IsExternal = request.IsExternal;
         menu.Status = request.Status;
         menu.Remark = TrimToNull(request.Remark);
-        menu.DataSourceType = request.Type == 2 ? TrimToNull(request.DataSourceType)?.ToLowerInvariant() : null;
-        menu.DataSourceName = request.Type == 2 ? TrimToNull(request.DataSourceName) : null;
+        if (request.Type != 2)
+        {
+            // 非页面菜单不保留打印数据源绑定，旧单表列与绑定表记录在事务内同步清空。
+            menu.DataSourceType = null;
+            menu.DataSourceName = null;
+        }
+        else if (syncBindings)
+        {
+            // 页面菜单显式提交绑定列表或旧单表字段发生变化时，以主表同步旧单表冗余字段。
+            menu.DataSourceType = master?.DataSourceType;
+            menu.DataSourceName = master?.DataSourceName;
+        }
+
         menu.CodeTable = TrimToNull(request.CodeTable);
         menu.CodeField = TrimToNull(request.CodeField);
         menu.CodeFieldsJson = SerializeCodeFields(request.CodeFields);
@@ -206,6 +234,11 @@ public class MenuService
             if (request.Type == 2 && request.Buttons is not null)
             {
                 await SyncButtonsAsync(id, request.Buttons, currentAccount);
+            }
+
+            if (request.Type != 2 || syncBindings)
+            {
+                await SyncMenuBindingsAsync(id, request.Type == 2 ? bindings : [], currentAccount);
             }
         });
 
@@ -237,6 +270,8 @@ public class MenuService
         await _db.ExecuteInTransactionAsync(async () =>
         {
             await _db.Updateable(menu).ExecuteCommandAsync();
+            // 删除菜单时同时清理其主表/表体数据绑定，避免残留无效绑定记录。
+            await _db.Deleteable<SysMenuDataBinding>().Where(x => x.MenuId == id).ExecuteCommandAsync();
             await _db.Deleteable<SysRoleMenu>().Where(x => x.MenuId == id).ExecuteCommandAsync();
             foreach (var button in buttons)
             {
@@ -405,10 +440,110 @@ public class MenuService
         if (request.Type == 2)
         {
             await _codeRuleService.ValidateMenuConfigAsync(request.CodeTable, request.CodeField, request.CodeFields, request.CodeRule);
-            // 页面菜单开支持绑定数据表或数据库视图作为打印数据源，保存前校验对象存在且类型匹配。
-            await _printDataSourceService.ValidateMenuBindingAsync(request.DataSourceType, request.DataSourceName);
+            // 未提交多数据源绑定列表时按旧单表字段校验兼容请求；提交绑定列表时由 ResolveBindingsAsync 逐个校验主表/表体。
+            if (request.DataBindings is null)
+            {
+                await _printDataSourceService.ValidateMenuBindingAsync(request.DataSourceType, request.DataSourceName);
+            }
         }
     }
+
+    /// <summary>
+    /// 解析并校验菜单保存请求中的数据绑定：显式传入 DataBindings 时以新绑定列表为准（空集合表示清空全部绑定）；
+    /// 未传入 DataBindings 时兼容旧单表字段：新增按旧字段生成名为“主表”的绑定，更新时若旧字段与当前值一致则保留已有
+    /// 主表/表体绑定不变（避免行内排序等局部更新丢失表体），发生变化则按旧字段重建单主表绑定；
+    /// 非页面菜单一律返回空绑定并要求同步清空。返回的第二个值表示本次是否需要写库同步绑定记录。
+    /// </summary>
+    private async Task<(List<SaveMenuDataBindingRequest> Bindings, bool Sync)> ResolveBindingsAsync(
+        CreateMenuRequest request,
+        List<SysMenuDataBinding>? existingBindings,
+        SysMenu? currentMenu)
+    {
+        if (request.Type != 2)
+        {
+            return ([], currentMenu is not null && existingBindings is { Count: > 0 });
+        }
+
+        if (request.DataBindings is not null)
+        {
+            return (await _printDataSourceService.NormalizeMenuBindingsAsync(request.DataBindings), true);
+        }
+
+        // 兼容旧单表请求：比较请求中的旧字段与当前菜单冗余主表字段。
+        var requestedType = TrimToNull(request.DataSourceType)?.ToLowerInvariant();
+        var requestedName = TrimToNull(request.DataSourceName);
+        if (currentMenu is not null)
+        {
+            var currentType = TrimToNull(currentMenu.DataSourceType)?.ToLowerInvariant();
+            var currentName = TrimToNull(currentMenu.DataSourceName);
+            if (string.Equals(requestedType, currentType, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(requestedName, currentName, StringComparison.OrdinalIgnoreCase))
+            {
+                return ([], false);
+            }
+        }
+
+        if (requestedType is null && requestedName is null)
+        {
+            return ([], true);
+        }
+
+        var legacyBindings = await _printDataSourceService.NormalizeMenuBindingsAsync(
+        [
+            new SaveMenuDataBindingRequest
+            {
+                Name = "主表",
+                IsMaster = true,
+                DataSourceType = requestedType ?? string.Empty,
+                DataSourceName = requestedName ?? string.Empty,
+                Sort = 0
+            }
+        ]);
+        return (legacyBindings, true);
+    }
+
+    /// <summary>
+    /// 同步菜单数据绑定：物理清理该菜单下旧绑定记录后按规范化列表重新插入，
+    /// 由 CreateAsync/UpdateAsync 在菜单保存事务中调用，任一失败由外层事务回滚。
+    /// </summary>
+    private async Task SyncMenuBindingsAsync(long menuId, List<SaveMenuDataBindingRequest> bindings, string currentAccount)
+    {
+        await _db.Deleteable<SysMenuDataBinding>().Where(x => x.MenuId == menuId).ExecuteCommandAsync();
+        if (bindings.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        var entities = bindings.Select(item => new SysMenuDataBinding
+        {
+            MenuId = menuId,
+            Name = item.Name,
+            IsMaster = item.IsMaster,
+            DataSourceType = item.DataSourceType,
+            DataSourceName = item.DataSourceName,
+            MasterField = item.IsMaster ? null : item.MasterField,
+            DetailField = item.IsMaster ? null : item.DetailField,
+            Sort = item.Sort,
+            CreateBy = currentAccount,
+            CreateTime = now,
+            IsDeleted = false
+        }).ToList();
+        await _db.Insertable(entities).ExecuteCommandAsync();
+    }
+
+    /// <summary>将菜单数据绑定实体映射为接口响应 DTO。</summary>
+    private static MenuDataBindingDto ToBindingDto(SysMenuDataBinding entity) => new()
+    {
+        Id = entity.Id,
+        Name = entity.Name,
+        IsMaster = entity.IsMaster,
+        DataSourceType = entity.DataSourceType,
+        DataSourceName = entity.DataSourceName,
+        MasterField = entity.MasterField,
+        DetailField = entity.DetailField,
+        Sort = entity.Sort
+    };
 
     /// <summary>
     /// 将编码规则选中的字段名列表序列化为 JSON 文本存入 sys_menu.code_fields；去除首尾空白与重复项，

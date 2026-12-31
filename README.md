@@ -35,7 +35,7 @@ dotnet run
 ```
 
 - 默认监听：`http://localhost:5080`
-- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V029`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`；生产环境 Swagger 默认关闭，可通过 `Swagger:Enabled=true` 显式开启
+- 首次启动会执行内嵌 SQL 迁移脚本（`V001`-`V030`）创建 SQLite 数据库结构并写入种子数据，迁移历史记录在 `sys_migration_history`；生产环境 Swagger 默认关闭，可通过 `Swagger:Enabled=true` 显式开启
 - 多租户登录与账号规则：机构是租户与用户的绑定载体——根机构创建时必须选择所属租户（超级管理员可选择目标租户并支持独立库路由，普通管理员只能选当前租户），子机构默认继承上级机构租户且不可修改，机构所属租户创建后不可变更；用户必须选择所属机构，用户租户由所选机构 `tenant_id` 自动确定；登录无需选择租户，后端按账号+密码跨共享库/独立库解析唯一所属租户并写入 JWT `tid` 与登录结果 `tenantId`；账号同租户内唯一、跨租户可重名，但“账号+密码”组合全租户唯一（新增/重置/修改密码均校验）；独立库租户初始化会生成专属初始管理员密码并在初始化接口返回，刷新令牌由前端携带登录返回的 `tenantId` 作为 `X-Tenant-Id` 请求头；租户独立库：`TenantDatabase:RootPath` 可配置独立库文件根目录（默认内容根目录 `Data/tenants/`）
 - 默认数据库文件：`src\backend\LunarXanadu.Api\Data\lunarxanadu.db`
 - 生产环境保持 `Database:UseMigrations=true`；仅开发调试可设为 `false` 回退 CodeFirst
@@ -102,7 +102,7 @@ npm run dev
 - 首页统计（Apache ECharts 数据概览图表、vxe-table 最近登录表格）
 - 前端主题设置（14 种主题色预设、菜单栏背景色与字体颜色预设/自定义、暗色模式、紧凑模式，本地持久化；左侧菜单固定不随内容滚动）
 - 中英文多语言基础框架（导航、登录、用户、代码生成、主题设置等）
-- 平台能力：数据库迁移脚本体系（`V001`-`V029`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
+- 平台能力：数据库迁移脚本体系（`V001`-`V030`）、通用缓存抽象（内存/Redis）、HttpClient 远程请求封装（Host 白名单）、雪花 ID、对象映射封装
 - 公告管理：草稿/编辑/发布/关闭/删除、置顶、类型与状态筛选，发布时向启用用户写入站内消息并实时推送
 - 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
 - SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
@@ -130,7 +130,7 @@ npm run dev
 - 在线表单构建器：字段定义（单行/多行/数字/下拉/日期/开关与必填）、动态填写提交、表单数据分页查看/编辑/删除/CSV 导出
 - 微信生态与支付宝：小程序登录（Mock/Real `jscode2session`、自动注册绑定）、公众号服务器 sha1 签名校验、微信支付 V3 Native 下单/退款/回调验签解密、支付宝 RSA2 `precreate`/退款/回调验签；Mock 模式可在本地完成下单-支付-退款全流程
 - MQTT：自研 MQTT 3.1.1 客户端（CONNECT/PUBLISH/SUBSCRIBE/PUBACK），Log 模拟与 Real Broker 后台消费写入领域事件
-- 打印模板 / PDF：兼容 HTML 模板（`{{变量}}` 渲染与 HTML 转义）与可视化结构化设计器（菜单数据绑定表/视图、字段面板、纸张/信息区/明细表格/页脚配置、实时预览、浏览器打印与服务端 PDF 分页导出）
+- 打印模板 / PDF：兼容 HTML 模板（`{{变量}}` 渲染与 HTML 转义）与可视化结构化设计器（菜单支持绑定一张主表与多张表体明细表并配置关联字段、字段面板按绑定分组、明细表格可选择主表/表体数据源、纸张/信息区/页脚配置、实时预览、浏览器打印与服务端 PDF 分页导出）
 - 生态集成：金蝶 K3Cloud WebAPI 登录验证与业务服务调用适配、ReZero 报表列表/渲染代理（Mock 内置用户统计、登录趋势、审批概览报表）
 - 数据大屏：用户/角色/在线/登录/公告/任务统计、ECharts 最近 7 天登录趋势、GoView 大屏 URL 嵌入（系统配置 `screen.goview.url`）
 - 系统配置新增：`Payment`（微信支付/支付宝）、`WeChat`、`Mqtt`、`K3Cloud`、`ReZero` 配置节，默认 Mock/Log 模式，切换 `Mode=Real` 并配置凭证后启用真实对接
@@ -179,10 +179,10 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：515 项全部通过
+- 接口冒烟：522 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：250 项全部通过，无控制台报错
+- 浏览器 E2E：251 项全部通过，无控制台报错
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -192,10 +192,10 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：515 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：522 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：250 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：251 项浏览器回归全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

@@ -144,9 +144,9 @@
 | --- | --- | --- | --- |
 | GET | `/tree?includeButtons=true` | `system:menu:list` | 菜单树；默认包含按钮节点供角色/套餐授权；菜单管理主列表传 `includeButtons=false` 仅返回目录与页面菜单，减少菜单数据量 |
 | GET | `/{id}/buttons` | `system:menu:list` | 查询指定页面菜单下内嵌的按钮权限列表（按 Sort、Id 排序），供菜单编辑弹窗回显 |
-| GET | `/{id}` | `system:menu:list` | 详情 |
-| POST | `` | `system:menu:create` | 新增目录/页面菜单；页面类型可携带 `buttons` 数组在同一事务内创建页面及内嵌按钮权限，并可携带 `codeTable/codeField/codeFields/codeRule` 配置编码规则 |
-| PUT | `/{id}` | `system:menu:update` | 修改菜单；页面类型可携带 `buttons` 数组按按钮 Id 同步新增/修改/删除，并保存编码规则配置；编码规则修改不会改变业务数据已有编码 |
+| GET | `/{id}` | `system:menu:list` | 详情（含 `dataBindings` 主表/表体数据绑定列表） |
+| POST | `` | `system:menu:create` | 新增目录/页面菜单；页面类型可携带 `buttons` 数组在同一事务内创建页面及内嵌按钮权限，携带 `dataBindings` 绑定一张主表与多张表体（含关联字段），并可携带 `codeTable/codeField/codeFields/codeRule` 配置编码规则；旧 `dataSourceType/dataSourceName` 仍兼容为单主表 |
+| PUT | `/{id}` | `system:menu:update` | 修改菜单；页面类型可携带 `buttons` 数组按按钮 Id 同步新增/修改/删除，携带 `dataBindings` 全量同步主表/表体绑定（null 时兼容旧字段并保留未变更绑定），并保存编码规则配置；编码规则修改不会改变业务数据已有编码 |
 | DELETE | `/{id}` | `system:menu:delete` | 删除菜单（存在下级目录/页面禁止）；页面内嵌按钮随页面级联软删除并清理角色菜单授权 |
 | GET | `/code-rule/tables` | `system:menu:list` | 查询编码规则可选数据表清单（表名、字段数、实体名建议），供菜单编辑弹窗选择绑定数据表 |
 | GET | `/code-rule/columns/{tableName}` | `system:menu:list` | 查询指定数据表字段元数据，供选择目标编码字段与规则参与字段 |
@@ -538,9 +538,9 @@
 | POST | `` | `system:print:create` | 新增模板：兼容旧版 HTML 或结构化布局（`menuId` + `layoutConfig`，校验绑定菜单数据源与字段存在） |
 | PUT | `/{id}` | `system:print:update` | 编辑模板（旧版 HTML 或结构化布局） |
 | DELETE | `/{id}` | `system:print:delete` | 删除模板 |
-| POST | `/render` | `system:print:render` | 旧版模板按 `variables` 替换占位符并 HTML 转义；结构化模板按 `recordId` 或前 50 条查询菜单数据源生成打印 HTML；前端在 iframe 中预览并调用浏览器打印/另存为 PDF |
-| GET | `/printable-menus` | `system:print:list` | 查询已绑定数据表/视图的页面菜单清单，供打印模板设计器选择绑定菜单 |
-| GET | `/menu-source/{menuId}` | `system:print:list` | 查询指定菜单绑定数据源的字段元数据与最多 3 条示例数据，供设计器字段面板与预览 |
+| POST | `/render` | `system:print:render` | 旧版模板按 `variables` 替换占位符并 HTML 转义；结构化模板按 `recordId` 或前 50 条查询主表数据，并按 `layoutConfig.tableBinding` 选择主表或表体作为明细表格数据源（表体按关联字段查询）生成打印 HTML；前端在 iframe 中预览并调用浏览器打印/另存为 PDF |
+| GET | `/printable-menus` | `system:print:list` | 查询已绑定数据表/视图的页面菜单清单（含绑定数量），供打印模板设计器选择绑定菜单 |
+| GET | `/menu-source/{menuId}` | `system:print:list` | 查询指定菜单主表与全部表体绑定的字段元数据与最多 3 条示例数据（`bindings` 分组，顶层字段保留主表兼容），供设计器字段面板与预览 |
 | POST | `/design-preview` | `system:print:render` | 设计器即时预览：不保存模板，按绑定菜单与布局配置渲染结构化打印 HTML |
 | GET | `/by-menu/{menuId}` | 登录 | 查询指定菜单已绑定的启用打印模板摘要列表（`id/name/code/menuId`），供业务列表 vxe 表格打印弹窗的“使用打印模板”下拉选择 |
 | POST | `/render-by-menu/{menuId}` | 登录 | 按当前菜单渲染绑定打印模板并返回打印 HTML；服务端校验模板未删除、已启用且 `menuId` 与请求菜单一致，防止跨菜单或停用模板渲染 |

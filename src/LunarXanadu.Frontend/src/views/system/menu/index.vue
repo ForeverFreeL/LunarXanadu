@@ -402,58 +402,149 @@
             </div>
           </a-tab-pane>
 
-          <!-- 标签页四：数据绑定，为页面菜单绑定数据表或数据库视图，供打印模板读取字段与记录数据 -->
+          <!-- 标签页四：数据绑定，为页面菜单绑定一张主表与多张表体（明细表），供打印模板读取主表与表体数据 -->
           <a-tab-pane v-if="form.type === 2" key="dataBinding">
             <template #tab><span data-testid="menu-tab-data-binding">数据绑定</span></template>
             <div class="data-binding-panel" data-testid="menu-data-binding-panel">
               <a-alert
                 type="info"
                 show-icon
-                message="绑定数据表或数据库视图后，打印模板可绑定当前菜单并读取该数据源的字段生成信息区与明细表格。"
+                message="可绑定一张主表和多张表体（明细表）：主表提供单据头字段，表体需配置与主表的关联字段，打印模板可按主表字段与表体明细生成信息区和明细表格。"
                 style="margin-bottom: 12px"
               />
-              <a-row :gutter="16">
-                <a-col :span="8">
-                  <div class="data-binding-label">数据源类型</div>
-                  <a-select
-                    v-model:value="form.dataSourceType"
-                    allow-clear
-                    placeholder="请选择数据源类型"
-                    :options="dataSourceTypeOptions"
-                    style="width: 100%"
-                    data-testid="menu-data-source-type"
-                    @change="onDataSourceTypeChange"
-                  />
-                </a-col>
-                <a-col :span="16">
-                  <div class="data-binding-label">数据表 / 视图</div>
-                  <a-select
-                    v-model:value="form.dataSourceName"
-                    show-search
-                    allow-clear
-                    :disabled="!form.dataSourceType"
-                    :loading="dataSourceState.objectsLoading"
-                    :options="dataSourceObjectOptions"
-                    option-filter-prop="value"
-                    placeholder="请选择要绑定的数据表或数据库视图"
-                    style="width: 100%"
-                    data-testid="menu-data-source-name"
-                    @change="onDataSourceNameChange"
-                  />
-                </a-col>
-              </a-row>
+              <!-- 多数据源绑定卡片列表：第一张为主表，其余为表体；点击卡片切换下方字段预览 -->
+              <div class="data-binding-list">
+                <div v-if="!form.dataBindings.length" class="data-binding-empty" data-testid="menu-data-binding-empty">
+                  暂未绑定数据表或数据库视图，点击下方“添加主表”开始配置
+                </div>
+                <div
+                  v-for="(binding, bIndex) in form.dataBindings"
+                  :key="binding._key"
+                  class="data-binding-card"
+                  :class="{ active: dataSourceState.activeIndex === bIndex }"
+                  :data-testid="`menu-data-binding-row-${bIndex}`"
+                  @click="selectDataSourceBinding(bIndex)"
+                >
+                  <div class="data-binding-card-head">
+                    <div class="data-binding-card-title">
+                      <a-tag :color="binding.isMaster ? 'blue' : 'purple'">{{ binding.isMaster ? '主表' : '表体' }}</a-tag>
+                      <span>{{ binding.name || (binding.isMaster ? '主表' : `表体${bIndex}`) }}</span>
+                      <span v-if="binding.dataSourceName" class="data-binding-card-source">{{ binding.dataSourceName }}</span>
+                    </div>
+                    <div class="data-binding-card-actions">
+                      <a-button size="small" type="link" @click.stop="selectDataSourceBinding(bIndex)">查看字段</a-button>
+                      <a-button
+                        size="small"
+                        type="link"
+                        danger
+                        :data-testid="`menu-data-binding-remove-${bIndex}`"
+                        @click.stop="removeDataSourceBinding(bIndex)"
+                      >
+                        移除
+                      </a-button>
+                    </div>
+                  </div>
+                  <a-row :gutter="10">
+                    <a-col :span="6">
+                      <div class="data-binding-label">{{ binding.isMaster ? '主表名称' : '表体名称' }}</div>
+                      <a-input
+                        v-model:value="binding.name"
+                        size="small"
+                        :maxlength="64"
+                        :placeholder="binding.isMaster ? '主表' : '表体'"
+                        :data-testid="bIndex === 0 ? 'menu-data-binding-name' : `menu-data-binding-name-${bIndex}`"
+                        @click.stop
+                      />
+                    </a-col>
+                    <a-col :span="6">
+                      <div class="data-binding-label">数据源类型</div>
+                      <a-select
+                        v-model:value="binding.dataSourceType"
+                        size="small"
+                        allow-clear
+                        placeholder="数据源类型"
+                        :options="dataSourceTypeOptions"
+                        style="width: 100%"
+                        :data-testid="bIndex === 0 ? 'menu-data-source-type' : `menu-data-source-type-${bIndex}`"
+                        @click.stop
+                        @change="(value) => onBindingTypeChange(binding, value)"
+                      />
+                    </a-col>
+                    <a-col :span="12">
+                      <div class="data-binding-label">数据表 / 视图</div>
+                      <a-select
+                        v-model:value="binding.dataSourceName"
+                        size="small"
+                        show-search
+                        allow-clear
+                        :disabled="!binding.dataSourceType"
+                        :loading="!!dataSourceState.loadingTypes[binding.dataSourceType]"
+                        :options="dataSourceObjectOptionsFor(binding.dataSourceType)"
+                        option-filter-prop="value"
+                        placeholder="请选择数据表或数据库视图"
+                        style="width: 100%"
+                        :data-testid="bIndex === 0 ? 'menu-data-source-name' : `menu-data-source-name-${bIndex}`"
+                        @click.stop
+                        @change="(value) => onBindingNameChange(binding, value)"
+                      />
+                    </a-col>
+                  </a-row>
+                  <!-- 表体绑定需要配置关联字段：主表字段取自当前主表数据源，表体字段取自当前表体数据源 -->
+                  <a-row v-if="!binding.isMaster" :gutter="10" class="data-binding-card-row">
+                    <a-col :span="12">
+                      <div class="data-binding-label">关联主表字段</div>
+                      <a-select
+                        v-model:value="binding.masterField"
+                        size="small"
+                        :options="masterFieldOptions"
+                        :loading="dataSourceState.fieldsLoading"
+                        :disabled="!masterFieldOptions.length"
+                        show-search
+                        option-filter-prop="value"
+                        placeholder="选择主表关联字段"
+                        style="width: 100%"
+                        :data-testid="`menu-data-binding-master-field-${bIndex}`"
+                        @click.stop
+                      />
+                    </a-col>
+                    <a-col :span="12">
+                      <div class="data-binding-label">关联表体字段</div>
+                      <a-select
+                        v-model:value="binding.detailField"
+                        size="small"
+                        :options="bindingFieldOptions(binding)"
+                        :loading="dataSourceState.fieldsLoading"
+                        :disabled="!binding._fields?.length"
+                        show-search
+                        option-filter-prop="value"
+                        placeholder="选择表体关联字段"
+                        style="width: 100%"
+                        :data-testid="`menu-data-binding-detail-field-${bIndex}`"
+                        @click.stop
+                      />
+                    </a-col>
+                  </a-row>
+                </div>
+              </div>
+              <div class="data-binding-toolbar">
+                <a-button type="dashed" size="small" data-testid="menu-data-binding-add" @click="addDataSourceBinding">
+                  <template #icon><PlusOutlined /></template>
+                  {{ masterBindingExists ? '添加表体' : '添加主表' }}
+                </a-button>
+                <span class="data-binding-tip">第一张绑定为主表，其余为表体（明细表）；表体按关联字段读取对应主表记录的明细行。</span>
+              </div>
               <div class="data-binding-fields">
                 <div class="data-binding-label">
-                  字段预览（共 {{ dataSourceState.fields.length }} 个字段）
+                  字段预览{{ activeDataSourceBinding ? `（${activeDataSourceBinding.name || (activeDataSourceBinding.isMaster ? '主表' : '表体')}，共 ${activeDataSourceFields.length} 个字段）` : '' }}
                 </div>
                 <app-data-table
                   :show-toolbar="false"
                   row-key="name"
                   size="small"
                   :columns="dataSourceFieldColumns"
-                  :data-source="dataSourceState.fields"
+                  :data-source="activeDataSourceFields"
                   :loading="dataSourceState.fieldsLoading"
-                  :pagination="{ pageSize: 6, size: 'small' }"
+                  :pagination="{ pageSize: 5, size: 'small' }"
                   data-testid="menu-data-source-fields"
                 >
                   <template #bodyCell="{ column, record }">
@@ -487,6 +578,7 @@ import {
   getMenuButtons,
   getMenuCodeRuleColumns,
   getMenuCodeRuleTables,
+  getMenu,
   getMenuDataSourceFields,
   getMenuDataSources,
   getMenuTree,
@@ -569,26 +661,50 @@ const codeRuleColumnColumns = [
 // 编码规则快捷插入占位符：日期格式与不同位数流水号
 const codeRuleTokens = ['{yyyyMMdd}', '{yyyyMMddHHmmss}', '{seq:4}', '{seq:6}'];
 
-// 数据绑定标签页状态：可选数据表/视图对象清单、当前对象字段元数据与加载标记
+// 数据绑定标签页状态：按数据源类型缓存可选对象清单、加载标记与当前字段预览选中的绑定索引
 const dataSourceState = reactive({
-  objects: [],
-  objectsLoading: false,
-  fields: [],
+  objectCache: {},
+  loadingTypes: {},
   fieldsLoading: false,
+  activeIndex: 0,
 });
+// 数据绑定局部 key 生成器：v-for 渲染多张绑定卡片时保持输入控件状态稳定
+let dataBindingKeySeed = 0;
+const nextDataBindingKey = () => `dbind-${++dataBindingKeySeed}`;
 // 数据绑定类型选项：table 数据表、view 数据库视图
 // 选项由公共字典 data_source_type 动态加载，数组内容为接口失败时的兜底选项
 const dataSourceTypeOptions = useDictOptions('data_source_type', [
   { value: 'table', label: '数据表' },
   { value: 'view', label: '数据库视图' },
 ], { valueType: 'string' });
-// 数据绑定对象下拉选项：展示对象名与字段数量
-const dataSourceObjectOptions = computed(() =>
-  dataSourceState.objects.map((item) => ({
+// 主表绑定：用于控制“添加表体/添加主表”按钮文案与表体关联字段下拉选项
+const masterBinding = computed(() => form.dataBindings.find((item) => item.isMaster));
+// 是否存在主表绑定
+const masterBindingExists = computed(() => !!masterBinding.value);
+// 当前字段预览选中的绑定：编辑与点击卡片时切换
+const activeDataSourceBinding = computed(() => form.dataBindings[dataSourceState.activeIndex] || null);
+// 当前选中绑定的字段列表，驱动字段预览表格
+const activeDataSourceFields = computed(() => activeDataSourceBinding.value?._fields || []);
+// 表体关联主表字段下拉选项：来自主表绑定的字段元数据
+const masterFieldOptions = computed(() => buildFieldSelectOptions(masterBinding.value?._fields || []));
+// 数据源对象下拉选项：按数据源类型从缓存生成，展示对象名与字段数量
+function dataSourceObjectOptionsFor(type) {
+  return (dataSourceState.objectCache[type] || []).map((item) => ({
     value: item.name,
     label: `${item.name}（${item.columnCount} 个字段）`,
-  })),
-);
+  }));
+}
+// 字段下拉选项：展示字段名与中文注释，便于选择表体关联字段
+function buildFieldSelectOptions(fields) {
+  return (fields || []).map((item) => ({
+    value: item.name,
+    label: item.comment ? `${item.name}（${item.comment}）` : item.name,
+  }));
+}
+// 指定表体绑定的可关联字段下拉选项
+function bindingFieldOptions(binding) {
+  return buildFieldSelectOptions(binding?._fields || []);
+}
 // 数据绑定字段预览列：字段名、中文注释、类型、主键与可空说明
 const dataSourceFieldColumns = [
   { title: '字段名', dataIndex: 'name', key: 'name', width: 160, ellipsis: true },
@@ -672,8 +788,7 @@ const emptyForm = () => ({
   status: 1,
   remark: '',
   buttons: [],
-  dataSourceType: undefined,
-  dataSourceName: undefined,
+  dataBindings: [],
   codeTable: '',
   codeField: '',
   codeFields: [],
@@ -823,10 +938,10 @@ function openCreate(parent) {
   modal.editingId = null;
   modal.tab = 'basic';
   Object.assign(form, emptyForm());
-  // 新增菜单时清空编码规则字段表格与预览结果，避免残留上一次编辑的数据
+  // 新增菜单时清空编码规则字段表格与数据绑定缓存，避免残留上一次编辑的数据
   codeRuleState.columns = [];
   codeRuleState.preview = '';
-  dataSourceState.fields = [];
+  resetDataSourceState();
   if (parent) {
     form.parentId = parent.id;
     // 目录下新增子项默认为页面菜单（按钮权限在页面编辑弹窗内维护）
@@ -838,55 +953,50 @@ function openCreate(parent) {
   modal.open = true;
 }
 
-// 将菜单行数据回填到表单并切换编辑模式；页面类型菜单异步加载其内嵌按钮权限列表回显到按钮编辑区
+// 将菜单行数据回填到表单并切换编辑模式；页面类型菜单并行加载菜单详情（含主表/表体数据绑定）与内嵌按钮列表
 async function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
   modal.tab = 'basic';
+  // 详情接口返回完整 dataBindings，树列表行只保留兼容单表字段，因此编辑时以详情为准。
+  const [detail, buttons] = await Promise.all([
+    getMenu(record.id).catch(() => null),
+    record.type === 2 ? getMenuButtons(record.id).catch(() => []) : Promise.resolve([]),
+  ]);
+  const menuData = detail || record;
   Object.assign(form, {
-    parentId: record.parentId ?? 0,
-    name: record.name || '',
-    type: record.type,
-    path: record.path || '',
-    component: record.component || '',
-    permissionCode: record.permissionCode || '',
-    icon: record.icon || '',
-    sort: record.sort ?? 0,
-    visible: !!record.visible,
-    keepAlive: !!record.keepAlive,
-    isExternal: !!record.isExternal,
-    status: record.status ?? 1,
-    remark: record.remark || '',
-    buttons: [],
-    dataSourceType: record.dataSourceType || undefined,
-    dataSourceName: record.dataSourceName || undefined,
-    codeTable: record.codeTable || '',
-    codeField: record.codeField || '',
-    codeFields: Array.isArray(record.codeFields) ? [...record.codeFields] : [],
-    codeRule: record.codeRule || '',
+    parentId: menuData.parentId ?? 0,
+    name: menuData.name || '',
+    type: menuData.type,
+    path: menuData.path || '',
+    component: menuData.component || '',
+    permissionCode: menuData.permissionCode || '',
+    icon: menuData.icon || '',
+    sort: menuData.sort ?? 0,
+    visible: !!menuData.visible,
+    keepAlive: !!menuData.keepAlive,
+    isExternal: !!menuData.isExternal,
+    status: menuData.status ?? 1,
+    remark: menuData.remark || '',
+    buttons: (buttons || []).map((item) => ({
+      id: item.id,
+      name: item.name || '',
+      permissionCode: item.permissionCode || '',
+      sort: item.sort ?? 0,
+      status: item.status ?? 1,
+      remark: item.remark || '',
+      _key: nextButtonKey(),
+    })),
+    dataBindings: mapBindingsFromMenu(menuData),
+    codeTable: menuData.codeTable || '',
+    codeField: menuData.codeField || '',
+    codeFields: Array.isArray(menuData.codeFields) ? [...menuData.codeFields] : [],
+    codeRule: menuData.codeRule || '',
   });
-  // 编辑菜单时清空表字段缓存与预览，切换到编码规则标签页时按已选数据表重新加载字段并回显勾选
+  // 编辑菜单时清空表字段缓存与数据源缓存，切换到对应标签页时按已选配置重新加载字段并回显。
   codeRuleState.columns = [];
   codeRuleState.preview = '';
-  dataSourceState.objects = [];
-  dataSourceState.fields = [];
-  if (record.type === 2) {
-    try {
-      const buttons = await getMenuButtons(record.id);
-      form.buttons = (buttons || []).map((item) => ({
-        id: item.id,
-        name: item.name || '',
-        permissionCode: item.permissionCode || '',
-        sort: item.sort ?? 0,
-        status: item.status ?? 1,
-        remark: item.remark || '',
-        _key: nextButtonKey(),
-      }));
-    } catch {
-      // 按钮加载失败时按空列表展示，错误提示由拦截器统一处理。
-      form.buttons = [];
-    }
-  }
+  resetDataSourceState();
   modal.open = true;
 }
 
@@ -917,10 +1027,8 @@ function onMenuTypeChange(value) {
   // 切换为目录类型时按钮权限与编码规则标签页会被隐藏，主动切回基本信息避免停留在不可见标签页
   if (form.type !== 2) {
     modal.tab = 'basic';
-    form.dataSourceType = undefined;
-    form.dataSourceName = undefined;
-    dataSourceState.objects = [];
-    dataSourceState.fields = [];
+    form.dataBindings = [];
+    resetDataSourceState();
     form.codeTable = '';
     form.codeField = '';
     form.codeFields = [];
@@ -953,9 +1061,41 @@ async function handleSave() {
       }
       codes.add(code.toLowerCase());
     }
+    // 数据绑定保存前校验：名称唯一且非空、数据源完整、表体必须选择主表关联字段与表体关联字段。
+    const bindingNames = new Set();
+    for (const binding of form.dataBindings) {
+      const name = String(binding.name || '').trim();
+      if (!name) {
+        message.warning('请填写数据绑定名称');
+        return;
+      }
+      if (name.includes('.')) {
+        message.warning('数据绑定名称不能包含英文句点');
+        return;
+      }
+      if (bindingNames.has(name.toLowerCase())) {
+        message.warning(`数据绑定名称重复：${name}`);
+        return;
+      }
+      bindingNames.add(name.toLowerCase());
+      if (!binding.dataSourceType || !binding.dataSourceName) {
+        message.warning(`请选择数据绑定「${name}」的数据源类型和数据表/视图`);
+        return;
+      }
+      if (!binding.isMaster && (!binding.masterField || !binding.detailField)) {
+        message.warning(`请为表体「${name}」选择关联主表字段和关联表体字段`);
+        return;
+      }
+    }
+    if (form.dataBindings.length && !form.dataBindings.some((item) => item.isMaster)) {
+      message.warning('数据绑定必须包含一张主表');
+      return;
+    }
   }
 
   modal.saving = true;
+  // 主表绑定用于同步兼容旧单表字段，多表绑定列表由 dataBindings 提交给后端校验与持久化。
+  const masterDataBinding = form.dataBindings.find((item) => item.isMaster);
   const payload = {
     parentId: form.parentId ?? 0,
     name: form.name.trim(),
@@ -981,9 +1121,21 @@ async function handleSave() {
             remark: btn.remark?.trim() || null,
           }))
         : undefined,
-    // 数据绑定：页面菜单可绑定数据表或数据库视图供打印模板读取数据
-    dataSourceType: form.type === 2 ? form.dataSourceType || null : null,
-    dataSourceName: form.type === 2 ? form.dataSourceName || null : null,
+    // 数据绑定：页面菜单可绑定一张主表与多张表体（明细表），同时提交主表到旧单表字段兼容老接口。
+    dataBindings:
+      form.type === 2
+        ? form.dataBindings.map((binding, index) => ({
+            name: String(binding.name || '').trim(),
+            isMaster: !!binding.isMaster,
+            dataSourceType: binding.dataSourceType,
+            dataSourceName: binding.dataSourceName,
+            masterField: binding.isMaster ? null : binding.masterField || null,
+            detailField: binding.isMaster ? null : binding.detailField || null,
+            sort: index,
+          }))
+        : null,
+    dataSourceType: form.type === 2 ? masterDataBinding?.dataSourceType || null : null,
+    dataSourceName: form.type === 2 ? masterDataBinding?.dataSourceName || null : null,
     // 编码规则随菜单详情一并保存；后端校验表/字段/模板合法性，未配置时各字段为空
     codeTable: form.type === 2 ? form.codeTable?.trim() || null : null,
     codeField: form.type === 2 ? form.codeField?.trim() || null : null,
@@ -1142,56 +1294,218 @@ async function ensureCodeRuleLoaded() {
   }
 }
 
-// 加载数据绑定可选对象清单（数据表或数据库视图）
-async function loadDataSourceObjects(type) {
-  dataSourceState.objects = [];
-  if (!type) return;
-  dataSourceState.objectsLoading = true;
-  try {
-    dataSourceState.objects = (await getMenuDataSources(type)) || [];
-  } catch {
-    // 错误提示由请求拦截器处理，保留空列表等待用户重试
-  } finally {
-    dataSourceState.objectsLoading = false;
+// 重置数据绑定缓存与激活绑定索引：切换菜单/类型或关闭后重新编辑时调用
+function resetDataSourceState() {
+  dataSourceState.objectCache = {};
+  dataSourceState.loadingTypes = {};
+  dataSourceState.fieldsLoading = false;
+  dataSourceState.activeIndex = 0;
+}
+
+// 创建一条本地数据绑定配置：主表不保存关联字段，表体通过 masterField/detailField 关联主表
+function createDataSourceBinding(isMaster, name) {
+  return {
+    _key: nextDataBindingKey(),
+    name,
+    isMaster,
+    dataSourceType: undefined,
+    dataSourceName: undefined,
+    masterField: undefined,
+    detailField: undefined,
+    _fields: [],
+    _fieldsLoaded: false,
+  };
+}
+
+// 将后端返回的数据绑定 DTO 转换为弹窗编辑结构，补充本地 key 与字段缓存标记
+function mapBindingFromDto(item, index) {
+  return {
+    _key: nextDataBindingKey(),
+    name: item.name || (item.isMaster ? '主表' : `表体${index}`),
+    isMaster: !!item.isMaster,
+    dataSourceType: item.dataSourceType || undefined,
+    dataSourceName: item.dataSourceName || undefined,
+    masterField: item.masterField || undefined,
+    detailField: item.detailField || undefined,
+    _fields: [],
+    _fieldsLoaded: false,
+  };
+}
+
+// 将菜单详情转换为弹窗数据绑定列表；旧单表菜单无绑定列表时按旧字段补一条主表绑定
+function mapBindingsFromMenu(menuData) {
+  const list = Array.isArray(menuData?.dataBindings) ? menuData.dataBindings : [];
+  if (list.length) {
+    return list.map(mapBindingFromDto);
+  }
+  if (menuData?.dataSourceType && menuData?.dataSourceName) {
+    return [
+      mapBindingFromDto(
+        {
+          name: '主表',
+          isMaster: true,
+          dataSourceType: menuData.dataSourceType,
+          dataSourceName: menuData.dataSourceName,
+        },
+        0,
+      ),
+    ];
+  }
+  return [];
+}
+
+// 添加数据绑定：没有主表时添加主表，否则追加表体并自动编号名称
+function addDataSourceBinding() {
+  const hasMaster = form.dataBindings.some((item) => item.isMaster);
+  if (!hasMaster && form.dataBindings.length > 0) {
+    // 兜底修复历史异常状态：若列表中只有表体，先将第一条提升为主表再添加新表体。
+    const first = form.dataBindings[0];
+    first.isMaster = true;
+    first.masterField = undefined;
+    first.detailField = undefined;
+    form.dataBindings.push(createDataSourceBinding(false, `表体${form.dataBindings.length}`));
+  } else if (hasMaster) {
+    const detailCount = form.dataBindings.filter((item) => !item.isMaster).length;
+    form.dataBindings.push(createDataSourceBinding(false, `表体${detailCount + 1}`));
+  } else {
+    form.dataBindings.push(createDataSourceBinding(true, '主表'));
+  }
+  dataSourceState.activeIndex = form.dataBindings.length - 1;
+  const added = form.dataBindings[dataSourceState.activeIndex];
+  if (added?.dataSourceType) {
+    loadDataSourceObjectsFor(added.dataSourceType);
   }
 }
 
-// 加载指定数据源的字段元数据，用于字段预览表格
-async function loadDataSourceFields(type, name) {
-  dataSourceState.fields = [];
-  if (!type || !name) return;
+// 移除指定数据绑定：删除主表时把剩余第一条提升为主表并清空所有表体关联字段，保持“最多一张主表”
+function removeDataSourceBinding(index) {
+  const removed = form.dataBindings.splice(index, 1)[0];
+  if (removed?.isMaster && form.dataBindings.length > 0) {
+    const promoted = form.dataBindings[0];
+    promoted.isMaster = true;
+    promoted.masterField = undefined;
+    promoted.detailField = undefined;
+    for (const item of form.dataBindings) {
+      if (!item.isMaster) {
+        item.masterField = undefined;
+        item.detailField = undefined;
+      }
+    }
+  }
+  dataSourceState.activeIndex = Math.max(0, Math.min(dataSourceState.activeIndex, form.dataBindings.length - 1));
+}
+
+// 选中绑定卡片并切换到对应字段预览；若字段尚未加载则补加载
+function selectDataSourceBinding(index) {
+  dataSourceState.activeIndex = index;
+  const binding = form.dataBindings[index];
+  if (binding?.dataSourceType) {
+    loadDataSourceObjectsFor(binding.dataSourceType);
+  }
+  if (binding?.dataSourceType && binding?.dataSourceName && !binding._fieldsLoaded) {
+    loadBindingFields(binding);
+  }
+}
+
+// 加载指定类型的数据源对象清单并缓存，避免同类型绑定重复请求
+async function loadDataSourceObjectsFor(type) {
+  if (!type) return;
+  const cached = dataSourceState.objectCache[type];
+  if ((cached && cached.length > 0) || dataSourceState.loadingTypes[type]) return;
+  dataSourceState.loadingTypes[type] = true;
+  try {
+    dataSourceState.objectCache[type] = (await getMenuDataSources(type)) || [];
+  } catch {
+    // 错误提示由请求拦截器处理，保留空列表等待用户重试
+    dataSourceState.objectCache[type] = [];
+  } finally {
+    dataSourceState.loadingTypes[type] = false;
+  }
+}
+
+// 加载指定绑定的字段元数据并缓存到绑定的 _fields，供字段预览与表体关联字段下拉使用
+async function loadBindingFields(binding) {
+  if (!binding?.dataSourceType || !binding?.dataSourceName) {
+    if (binding) {
+      binding._fields = [];
+      binding._fieldsLoaded = false;
+    }
+    return;
+  }
   dataSourceState.fieldsLoading = true;
   try {
-    dataSourceState.fields = (await getMenuDataSourceFields(type, name)) || [];
+    binding._fields = (await getMenuDataSourceFields(binding.dataSourceType, binding.dataSourceName)) || [];
+    binding._fieldsLoaded = true;
+    if (!binding.isMaster) {
+      // 数据源变化后若原表体关联字段已不存在则清空，提示用户重新选择。
+      const fieldNames = new Set(binding._fields.map((item) => item.name.toLowerCase()));
+      if (binding.detailField && !fieldNames.has(String(binding.detailField).toLowerCase())) {
+        binding.detailField = undefined;
+      }
+    }
   } catch {
-    dataSourceState.fields = [];
+    binding._fields = [];
+    binding._fieldsLoaded = false;
   } finally {
     dataSourceState.fieldsLoading = false;
   }
 }
 
-// 数据源类型切换：清空已选对象与字段预览并按新类型加载可选对象
-function onDataSourceTypeChange(value) {
-  form.dataSourceType = value || undefined;
-  form.dataSourceName = undefined;
-  dataSourceState.fields = [];
-  loadDataSourceObjects(value);
+// 绑定数据源类型切换：清空对象与字段缓存，主表类型变化时清空所有表体关联字段
+function onBindingTypeChange(binding, value) {
+  binding.dataSourceType = value || undefined;
+  binding.dataSourceName = undefined;
+  binding.masterField = binding.isMaster ? undefined : binding.masterField;
+  binding.detailField = undefined;
+  binding._fields = [];
+  binding._fieldsLoaded = false;
+  if (binding.isMaster) {
+    for (const item of form.dataBindings) {
+      if (!item.isMaster) {
+        item.masterField = undefined;
+        item.detailField = undefined;
+      }
+    }
+  }
+  loadDataSourceObjectsFor(value);
 }
 
-// 数据源对象切换：按当前类型加载字段元数据预览
-function onDataSourceNameChange(value) {
-  form.dataSourceName = value || undefined;
-  loadDataSourceFields(form.dataSourceType, value);
+// 绑定数据源对象切换：重新加载字段；主表来源变化时清空表体关联字段避免脏引用
+function onBindingNameChange(binding, value) {
+  binding.dataSourceName = value || undefined;
+  if (binding.isMaster) {
+    for (const item of form.dataBindings) {
+      if (!item.isMaster) {
+        item.masterField = undefined;
+        item.detailField = undefined;
+      }
+    }
+  } else {
+    binding.detailField = undefined;
+  }
+  binding._fields = [];
+  binding._fieldsLoaded = false;
+  if (value) {
+    loadBindingFields(binding);
+  }
 }
 
-// 打开数据绑定标签页时按需加载可选对象并恢复已绑定对象的字段预览
+// 打开数据绑定标签页时按需加载各绑定的可选对象清单与字段元数据，并保持字段预览索引有效
 async function ensureDataSourceLoaded() {
-  if (form.dataSourceType && dataSourceState.objects.length === 0) {
-    await loadDataSourceObjects(form.dataSourceType);
+  if (!form.dataBindings.length) {
+    dataSourceState.activeIndex = 0;
+    return;
   }
-  if (form.dataSourceType && form.dataSourceName && dataSourceState.fields.length === 0) {
-    await loadDataSourceFields(form.dataSourceType, form.dataSourceName);
-  }
+  dataSourceState.activeIndex = Math.max(0, Math.min(dataSourceState.activeIndex, form.dataBindings.length - 1));
+  await Promise.all(
+    form.dataBindings.map(async (binding) => {
+      if (!binding.dataSourceType) return;
+      await loadDataSourceObjectsFor(binding.dataSourceType);
+      if (binding.dataSourceName && !binding._fieldsLoaded) {
+        await loadBindingFields(binding);
+      }
+    }),
+  );
 }
 
 // 监听弹窗与标签页切换：进入编码规则页或数据绑定页时按需加载对应元数据
@@ -1241,6 +1555,73 @@ onMounted(loadData);
 }
 .data-binding-fields {
   margin-top: 4px;
+}
+/* 多数据源绑定卡片列表：限高滚动，点击卡片切换下方字段预览，当前卡片高亮边框 */
+.data-binding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.data-binding-empty {
+  padding: 20px 16px;
+  border: 1px dashed var(--lx-border, #d9d9d9);
+  border-radius: 8px;
+  background: var(--lx-canvas-bg, #fafafa);
+  text-align: center;
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+}
+.data-binding-card {
+  padding: 8px 10px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+  background: var(--lx-bg-container, #fff);
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.data-binding-card.active {
+  border-color: #1677ff;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.08);
+}
+.data-binding-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.data-binding-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.data-binding-card-source {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
+}
+.data-binding-card-actions {
+  display: flex;
+  flex-shrink: 0;
+}
+.data-binding-card-row {
+  margin-top: 8px;
+}
+.data-binding-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.data-binding-tip {
+  font-size: 12px;
+  color: var(--lx-text-secondary, rgba(0, 0, 0, 0.45));
 }
 
 /* 菜单路由路径链接：蓝色可点击样式，悬停显示下划线提示可直接打开对应功能页面 */

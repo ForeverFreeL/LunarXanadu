@@ -369,6 +369,28 @@ $printMenuBadBind = Invoke-Api -Method PUT -Path "/api/system/menus/$printMenuId
     dataSourceType = "table"; dataSourceName = "no_such_table_for_print"
 }
 Assert-True ($printMenuBadBind.Status -eq 400) "menu rejects nonexistent data source" ("status=$($printMenuBadBind.Status) content=$($printMenuBadBind.Content)")
+# V30: 菜单多数据源绑定（主表 + 表体）与关联字段校验
+$multiBindingUpdate = Invoke-Api -Method PUT -Path "/api/system/menus/$printMenuId" -Token $adminToken -Body @{
+    name = "Smoke 打印数据菜单"; type = 2; path = "/smoke-print-$suffix"; component = "smoke/print/index"; sort = 998; visible = $false; status = 1
+    dataSourceType = "table"; dataSourceName = "sys_user"
+    dataBindings = @(
+        @{ name = "主表"; isMaster = $true; dataSourceType = "table"; dataSourceName = "sys_user"; sort = 0 },
+        @{ name = "表体"; isMaster = $false; dataSourceType = "table"; dataSourceName = "sys_user_role"; masterField = "id"; detailField = "user_id"; sort = 1 }
+    )
+}
+Assert-True ($multiBindingUpdate.Status -eq 200) "update menu with master and detail data bindings" ("status=$($multiBindingUpdate.Status) content=$($multiBindingUpdate.Content)")
+$multiMenuDetail = Invoke-Api -Method GET -Path "/api/system/menus/$printMenuId" -Token $adminToken
+$multiBindingList = @($multiMenuDetail.Json.data.dataBindings)
+$detailBindingItem = $multiBindingList | Where-Object { $_.name -eq "表体" } | Select-Object -First 1
+Assert-True ($multiMenuDetail.Status -eq 200 -and $multiBindingList.Count -eq 2 -and $null -ne $detailBindingItem -and $detailBindingItem.masterField -eq "id" -and $detailBindingItem.detailField -eq "user_id") "menu detail returns master and detail bindings" ("status=$($multiMenuDetail.Status) content=$($multiMenuDetail.Content)")
+$invalidDetailUpdate = Invoke-Api -Method PUT -Path "/api/system/menus/$printMenuId" -Token $adminToken -Body @{
+    name = "Smoke 打印数据菜单"; type = 2; path = "/smoke-print-$suffix"; component = "smoke/print/index"; sort = 998; visible = $false; status = 1
+    dataBindings = @(
+        @{ name = "主表"; isMaster = $true; dataSourceType = "table"; dataSourceName = "sys_user"; sort = 0 },
+        @{ name = "表体"; isMaster = $false; dataSourceType = "table"; dataSourceName = "sys_user_role"; sort = 1 }
+    )
+}
+Assert-True ($invalidDetailUpdate.Status -eq 400) "menu rejects detail binding without relation fields" ("status=$($invalidDetailUpdate.Status) content=$($invalidDetailUpdate.Content)")
 
 $v2Permissions = @(
     "system:user:export",
@@ -2175,6 +2197,9 @@ Assert-True ($printableMenus.Status -eq 200 -and ($printableMenuIds -contains $p
 $printMenuSource = Invoke-Api -Method GET -Path "/api/system/print-templates/menu-source/$printMenuId" -Token $adminToken
 $printSourceFieldNames = @($printMenuSource.Json.data.fields | ForEach-Object { $_.name })
 Assert-True ($printMenuSource.Status -eq 200 -and ($printSourceFieldNames -contains "account") -and @($printMenuSource.Json.data.sampleRows).Count -ge 1) "menu source returns fields and sample rows" ("status=$($printMenuSource.Status) content=$($printMenuSource.Content)")
+$printSourceBindings = @($printMenuSource.Json.data.bindings)
+$printDetailSource = $printSourceBindings | Where-Object { $_.name -eq "表体" } | Select-Object -First 1
+Assert-True ($printSourceBindings.Count -eq 2 -and $printSourceBindings[0].isMaster -eq $true -and $null -ne $printDetailSource -and @($printDetailSource.fields | ForEach-Object { $_.name }) -contains "role_id") "menu source returns master and detail bindings" ("bindings=$($printSourceBindings.Count) content=$($printMenuSource.Content)")
 $printSampleAccount = [string]$printMenuSource.Json.data.sampleRows[0].account
 $printSampleId = [long]$printMenuSource.Json.data.sampleRows[0].id
 $structuredLayout = @{
@@ -2198,6 +2223,24 @@ Assert-True ($structuredRender.Status -eq 200 -and $structuredRender.Json.data.h
 $badLayout = @{ paperSize = "A4"; orientation = "portrait"; marginMm = 12; tableColumns = @(@{ field = "not_exists_field"; label = "坏字段"; width = 20; align = "left" }) }
 $badStructured = Invoke-Api -Method POST -Path "/api/system/print-templates" -Token $adminToken -Body @{ name = "Smoke 非法字段"; code = "smoke_bad_layout_$suffix"; menuId = $printMenuId; layoutConfig = $badLayout; status = 1 }
 Assert-True ($badStructured.Status -eq 400) "structured template rejects unknown field" ("status=$($badStructured.Status) content=$($badStructured.Content)")
+# V30: 打印模板绑定表体数据源，按主表记录关联查询表体明细行并渲染
+$detailLayout = @{
+    paperSize = "A4"; orientation = "portrait"; marginMm = 12; title = "Smoke 表体打印"
+    infoFields = @(@{ field = "account"; label = "账号" })
+    tableBinding = "表体"
+    tableColumns = @(@{ field = "role_id"; label = "角色ID"; width = 40; align = "left" })
+    footerText = ""; showPrintTime = $true; showPageNumber = $true
+}
+$detailDesignPreview = Invoke-Api -Method POST -Path "/api/system/print-templates/design-preview" -Token $adminToken -Body @{ menuId = $printMenuId; layoutConfig = $detailLayout; recordId = $printSampleId }
+Assert-True ($detailDesignPreview.Status -eq 200 -and $detailDesignPreview.Json.data.html -match "角色ID" -and $detailDesignPreview.Json.data.html -match "printer-table" -and $detailDesignPreview.Json.data.html -notmatch "暂无数据") "print design preview renders detail binding rows" ("status=$($detailDesignPreview.Status) content=$($detailDesignPreview.Content)")
+$detailTemplate = Invoke-Api -Method POST -Path "/api/system/print-templates" -Token $adminToken -Body @{
+    name = "Smoke 表体打印模板"; code = "smoke_detail_$suffix"; content = ""; menuId = $printMenuId; layoutConfig = $detailLayout; status = 1
+}
+Assert-True ($detailTemplate.Status -eq 200 -and $detailTemplate.Json.data -gt 0) "create detail table print template" ("status=$($detailTemplate.Status) content=$($detailTemplate.Content)")
+$detailTemplateId = $detailTemplate.Json.data
+$detailRender = Invoke-Api -Method POST -Path "/api/system/print-templates/render" -Token $adminToken -Body @{ templateId = $detailTemplateId; recordId = $printSampleId }
+Assert-True ($detailRender.Status -eq 200 -and $detailRender.Json.data.html -match "角色ID" -and $detailRender.Json.data.html -notmatch "暂无数据") "render template with detail table binding" ("status=$($detailRender.Status) content=$($detailRender.Content)")
+Invoke-Api -Method DELETE -Path "/api/system/print-templates/$detailTemplateId" -Token $adminToken | Out-Null
 $structuredPdfPath = Join-Path $env:TEMP ("smoke-structured-pdf-" + $suffix + ".pdf")
 $structuredPdfBody = @{ templateId = $structuredTemplateId; recordId = $printSampleId } | ConvertTo-Json -Compress
 $structuredPdfBase = $BaseUrl.TrimEnd("/")

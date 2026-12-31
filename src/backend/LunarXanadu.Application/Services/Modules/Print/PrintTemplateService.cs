@@ -20,8 +20,8 @@ namespace LunarXanadu.Application.Services.Modules.Print;
 /// </summary>
 public class PrintTemplateService
 {
-    /// <summary>占位符匹配正则：变量名由字母、数字、下划线、点和短横线组成，允许花括号内存在空白。</summary>
-    private static readonly Regex PlaceholderRegex = new(@"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}", RegexOptions.Compiled);
+    /// <summary>占位符匹配正则：变量名由 Unicode 字母/数字、下划线、点和短横线组成（支持表体绑定中文名前缀），允许花括号内存在空白。</summary>
+    private static readonly Regex PlaceholderRegex = new(@"\{\{\s*([\p{L}\p{N}_.-]+)\s*\}\}", RegexOptions.Compiled);
     /// <summary>布局配置 JSON 序列化选项：使用小驼峰命名，反序列化忽略大小写兼容历史数据。</summary>
     private static readonly JsonSerializerOptions LayoutJsonOptions = new()
     {
@@ -252,34 +252,68 @@ public class PrintTemplateService
         }
 
         var layout = NormalizeLayout(request.LayoutConfig);
-        await ValidateLayoutFieldsAsync(request.MenuId.Value, layout);
+        layout.TableBinding = await ValidateLayoutFieldsAsync(request.MenuId.Value, layout);
         var json = JsonSerializer.Serialize(layout, LayoutJsonOptions);
         return (request.Content?.Trim() ?? string.Empty, request.MenuId, json);
     }
 
-    /// <summary>校验布局中引用的信息区字段与表格列字段均存在于绑定菜单的数据源中，避免保存后无法渲染。</summary>
-    private async Task ValidateLayoutFieldsAsync(long menuId, PrintLayoutConfig layout)
+    /// <summary>
+    /// 校验布局中引用的字段与数据源绑定：信息区字段可来自主表（字段名）或表体（绑定名称.字段名）；
+    /// 明细表格列必须属于 TableBinding 指定的数据源（为空默认主表），校验通过后返回实际绑定名称。
+    /// </summary>
+    private async Task<string> ValidateLayoutFieldsAsync(long menuId, PrintLayoutConfig layout)
     {
         var source = await _dataSources.GetMenuDataSourceAsync(menuId);
-        var fieldNames = source.Fields.Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var master = source.Bindings.FirstOrDefault(x => x.IsMaster) ?? source.Bindings[0];
+        var infoFieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in master.Fields)
+        {
+            infoFieldNames.Add(field.Name);
+        }
+
+        foreach (var detail in source.Bindings.Where(x => !x.IsMaster))
+        {
+            foreach (var field in detail.Fields)
+            {
+                // 表体信息区字段键采用“绑定名称.字段名”，避免多张表体同名字段冲突。
+                infoFieldNames.Add($"{detail.Name}.{field.Name}");
+            }
+        }
+
         foreach (var field in layout.InfoFields)
         {
-            if (!fieldNames.Contains(field.Field))
+            if (!infoFieldNames.Contains(field.Field))
             {
                 throw new BusinessException($"信息区字段不存在：{field.Field}");
             }
         }
 
+        var tableBindingName = string.IsNullOrWhiteSpace(layout.TableBinding) ? master.Name : layout.TableBinding.Trim();
+        var tableBinding = source.Bindings.FirstOrDefault(x =>
+            string.Equals(x.Name, tableBindingName, StringComparison.OrdinalIgnoreCase));
+        if (tableBinding is null)
+        {
+            throw new BusinessException($"明细表格绑定的数据源不存在：{tableBindingName}");
+        }
+
+        var tableFieldNames = tableBinding.Fields.Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var column in layout.TableColumns)
         {
-            if (!fieldNames.Contains(column.Field))
+            if (!tableFieldNames.Contains(column.Field))
             {
-                throw new BusinessException($"明细表格字段不存在：{column.Field}");
+                throw new BusinessException($"明细表格字段不存在：{tableBinding.Name}.{column.Field}");
             }
         }
+
+        // 统一保存实际绑定名称大小写，渲染与设计器回显时可直接匹配。
+        return tableBinding.Name;
     }
 
-    /// <summary>按绑定菜单加载数据源并组装结构化打印文档：查询记录（记录 ID 单条或前 50 条），合并额外变量覆盖。</summary>
+    /// <summary>
+    /// 按绑定菜单加载主表与表体数据并组装结构化打印文档：查询主表记录（记录 ID 单条或前 50 条），
+    /// 主表字段放入变量字典（主表字段用原名，表体字段用“绑定名称.字段名”）；明细表格行取 TableBinding
+    /// 指定数据源，表体按其关联字段查询首条主表记录对应的明细行；最后合并额外变量覆盖。
+    /// </summary>
     private async Task<PrintStructuredDocument> BuildStructuredDocumentAsync(
         long menuId,
         PrintLayoutConfig layout,
@@ -287,13 +321,30 @@ public class PrintTemplateService
         Dictionary<string, string>? extraVariables)
     {
         var source = await _dataSources.GetMenuDataSourceAsync(menuId);
-        var rows = await _dataSources.QueryRowsAsync(source.DataSourceType, source.DataSourceName, recordId, 50);
+        var master = source.Bindings.FirstOrDefault(x => x.IsMaster) ?? source.Bindings[0];
+        var masterRows = await _dataSources.QueryRowsAsync(master.DataSourceType, master.DataSourceName, recordId, 50);
+        var firstMasterRow = masterRows.Count > 0 ? masterRows[0] : new Dictionary<string, object?>();
+
         var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (rows.Count > 0)
+        foreach (var item in firstMasterRow)
         {
-            foreach (var item in rows[0])
+            variables[item.Key] = PrintDataSourceService.FormatValue(item.Value);
+        }
+
+        // 逐张表体加载首条主表记录对应的明细行，表体首行字段以“绑定名称.字段名”写入变量供信息区取值。
+        var detailRowsByBinding = new Dictionary<string, List<Dictionary<string, object?>>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var detail in source.Bindings.Where(x => !x.IsMaster))
+        {
+            var detailRows = firstMasterRow.Count > 0
+                ? await _dataSources.QueryRelatedRowsAsync(detail, firstMasterRow, 50)
+                : [];
+            detailRowsByBinding[detail.Name] = detailRows;
+            if (detailRows.Count > 0)
             {
-                variables[item.Key] = PrintDataSourceService.FormatValue(item.Value);
+                foreach (var item in detailRows[0])
+                {
+                    variables[$"{detail.Name}.{item.Key}"] = PrintDataSourceService.FormatValue(item.Value);
+                }
             }
         }
 
@@ -302,11 +353,19 @@ public class PrintTemplateService
             foreach (var item in extraVariables) variables[item.Key] = item.Value ?? string.Empty;
         }
 
+        var tableBindingName = string.IsNullOrWhiteSpace(layout.TableBinding) ? master.Name : layout.TableBinding.Trim();
+        var tableBinding = source.Bindings.FirstOrDefault(x =>
+            string.Equals(x.Name, tableBindingName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new BusinessException($"明细表格绑定的数据源不存在：{tableBindingName}");
+        var tableRows = tableBinding.IsMaster
+            ? masterRows
+            : (detailRowsByBinding.TryGetValue(tableBinding.Name, out var bindingRows) ? bindingRows : []);
+
         return new PrintStructuredDocument
         {
             Layout = layout,
             MenuName = source.MenuName,
-            Rows = rows,
+            Rows = tableRows,
             Variables = variables,
             PrintTime = DateTime.Now
         };
@@ -342,6 +401,7 @@ public class PrintTemplateService
                     Width = Math.Clamp(x.Width, 1, 100),
                     Align = StructuredPrintRenderer.NormalizeAlign(x.Align)
                 }).ToList(),
+            TableBinding = string.IsNullOrWhiteSpace(input.TableBinding) ? null : input.TableBinding.Trim(),
             FooterText = string.IsNullOrWhiteSpace(input.FooterText) ? null : input.FooterText.Trim(),
             ShowPrintTime = input.ShowPrintTime,
             ShowPageNumber = input.ShowPageNumber

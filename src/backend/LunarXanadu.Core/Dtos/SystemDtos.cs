@@ -561,8 +561,13 @@ public class MenuDto
     public string? Remark { get; set; }
     /// <summary>菜单绑定的打印数据源类型：table 数据表、view 数据库视图，为空表示未绑定。</summary>
     public string? DataSourceType { get; set; }
-    /// <summary>菜单绑定的数据表名或数据库视图名，未绑定时为空。</summary>
+    /// <summary>菜单绑定的数据表名或数据库视图名，未绑定时为空；多表绑定时与主表数据源保持一致。</summary>
     public string? DataSourceName { get; set; }
+    /// <summary>
+    /// 菜单多数据源绑定列表：包含一张主表与零到多张表体（明细表），按 Sort、Id 排序；
+    /// 旧版本仅绑定单表的数据会以一条主表记录返回。
+    /// </summary>
+    public List<MenuDataBindingDto> DataBindings { get; set; } = [];
     /// <summary>
     /// 编码规则绑定的业务数据表名，页面菜单可选配置；为空表示未启用编码规则。
     /// </summary>
@@ -587,6 +592,60 @@ public class MenuDto
     /// 子菜单/按钮节点列表，由后端按 ParentId 组装并按 Sort、Id 排序；叶子节点为空集合。
     /// </summary>
     public List<MenuDto> Children { get; set; } = [];
+}
+
+/// <summary>
+/// 菜单数据绑定响应模型：描述页面菜单绑定的一张主表或表体（明细表）数据源，
+/// 表体需携带主表关联字段与表体关联字段。
+/// </summary>
+public class MenuDataBindingDto
+{
+    /// <summary>绑定记录主键编号。</summary>
+    public long Id { get; set; }
+    /// <summary>绑定显示名称，菜单内唯一，例如“主表”“表体”。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>是否为主表：同一菜单最多且必须有一个主表。</summary>
+    public bool IsMaster { get; set; }
+    /// <summary>数据源类型：table 数据表、view 数据库视图。</summary>
+    public string DataSourceType { get; set; } = string.Empty;
+    /// <summary>数据源名称（表名或视图名）。</summary>
+    public string DataSourceName { get; set; } = string.Empty;
+    /// <summary>表体关联的主表字段名；主表为空。</summary>
+    public string? MasterField { get; set; }
+    /// <summary>表体自身关联字段名；主表为空。</summary>
+    public string? DetailField { get; set; }
+    /// <summary>绑定排序值。</summary>
+    public int Sort { get; set; }
+}
+
+/// <summary>
+/// 菜单数据绑定保存请求：用于页面菜单保存时提交主表与表体绑定列表，
+/// 表体通过主表关联字段与表体关联字段建立打印查询关联。
+/// </summary>
+public class SaveMenuDataBindingRequest
+{
+    /// <summary>绑定显示名称，必填，同一菜单内唯一且不能包含英文句点。</summary>
+    [Required(ErrorMessage = "绑定名称不能为空")]
+    [StringLength(64, ErrorMessage = "绑定名称长度不能超过 64")]
+    public string Name { get; set; } = string.Empty;
+    /// <summary>是否为主表：有绑定时必须且只能有一个 true。</summary>
+    public bool IsMaster { get; set; }
+    /// <summary>数据源类型：table 数据表或 view 数据库视图。</summary>
+    [Required(ErrorMessage = "数据源类型不能为空")]
+    [StringLength(16, ErrorMessage = "数据源类型长度不能超过 16")]
+    public string DataSourceType { get; set; } = string.Empty;
+    /// <summary>数据源名称（数据表名或视图名）。</summary>
+    [Required(ErrorMessage = "数据源名称不能为空")]
+    [StringLength(128, ErrorMessage = "数据源名称长度不能超过 128")]
+    public string DataSourceName { get; set; } = string.Empty;
+    /// <summary>表体关联的主表字段名，仅表体必填。</summary>
+    [StringLength(128, ErrorMessage = "主表关联字段长度不能超过 128")]
+    public string? MasterField { get; set; }
+    /// <summary>表体自身关联字段名，仅表体必填。</summary>
+    [StringLength(128, ErrorMessage = "表体关联字段长度不能超过 128")]
+    public string? DetailField { get; set; }
+    /// <summary>绑定排序值，默认 0。</summary>
+    public int Sort { get; set; }
 }
 
 /// <summary>
@@ -724,6 +783,12 @@ public class CreateMenuRequest
     /// <summary>菜单绑定的数据表名或数据库视图名，最长 128 个字符；与 DataSourceType 同时为空表示未绑定。</summary>
     [StringLength(128, ErrorMessage = "数据源名称长度不能超过 128")]
     public string? DataSourceName { get; set; }
+
+    /// <summary>
+    /// 页面菜单多数据源绑定列表：支持一张主表与多张表体（明细表）；显式传入时以此为准并同步旧单表字段，
+    /// 传 null 表示兼容旧客户端：按旧 DataSourceType/DataSourceName 处理或保留已有绑定。
+    /// </summary>
+    public List<SaveMenuDataBindingRequest>? DataBindings { get; set; }
 
     /// <summary>
     /// 编码规则绑定的业务数据表名，最长 128 个字符；配置编码规则时必填，且必须为当前数据库真实存在的表。

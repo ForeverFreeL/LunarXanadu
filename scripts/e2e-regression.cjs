@@ -571,12 +571,16 @@ async function clickRowAction(page, anchorRow, action) {
   await page.waitForTimeout(800);
   const restoredCodeRule = await page.locator('[data-testid="menu-code-rule-input"]').inputValue();
   check(restoredCodeRule === generatedCodeRule && restoredCodeRule.length > 0, 'menu code rule saved and restored');
-  // 菜单数据绑定：选择数据表并加载字段预览，保存后重新打开确认绑定已持久化
+  // 菜单数据绑定：添加主表与表体绑定，选择数据表/关联字段并加载字段预览，保存后重新打开确认绑定已持久化
   await page.locator('[data-testid="menu-tab-data-binding"]').click();
   await page.locator('[data-testid="menu-data-binding-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  if ((await page.locator('[data-testid="menu-data-binding-row-0"]').count()) === 0) {
+    await page.locator('[data-testid="menu-data-binding-add"]').click();
+    await page.locator('[data-testid="menu-data-binding-row-0"]').waitFor({ state: 'visible', timeout: 5000 });
+  }
   await page.locator('[data-testid="menu-data-source-type"]').click();
   await page
-    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+    .locator('.ant-select-dropdown:visible .ant-select-item-option')
     .filter({ hasText: '数据表' })
     .first()
     .click();
@@ -585,7 +589,7 @@ async function clickRowAction(page, anchorRow, action) {
   await page.locator('[data-testid="menu-data-source-name"] input').fill('sys_user');
   await page.waitForTimeout(400);
   await page
-    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+    .locator('.ant-select-dropdown:visible .ant-select-item-option')
     .filter({ hasText: 'sys_user' })
     .first()
     .click();
@@ -595,6 +599,42 @@ async function clickRowAction(page, anchorRow, action) {
       (await page.locator('[data-testid="menu-data-source-fields"]').innerText()).includes('字段名'),
     'menu data binding previews fields',
   );
+  // 添加表体绑定：主表 sys_user 与表体 sys_user_role 通过 id = user_id 关联
+  await page.locator('[data-testid="menu-data-binding-add"]').click();
+  const detailBindingRow = page.locator('[data-testid="menu-data-binding-row-1"]');
+  await detailBindingRow.waitFor({ state: 'visible', timeout: 5000 });
+  await detailBindingRow.locator('[data-testid="menu-data-source-type-1"]').click();
+  await page
+    .locator('.ant-select-dropdown:visible .ant-select-item-option')
+    .filter({ hasText: '数据表' })
+    .first()
+    .click();
+  await page.waitForTimeout(400);
+  await detailBindingRow.locator('[data-testid="menu-data-source-name-1"]').click();
+  await detailBindingRow.locator('[data-testid="menu-data-source-name-1"] input').fill('sys_user_role');
+  await page.waitForTimeout(400);
+  await page
+    .locator('.ant-select-dropdown:visible .ant-select-item-option')
+    .filter({ hasText: 'sys_user_role' })
+    .first()
+    .click();
+  await page.waitForTimeout(700);
+  await detailBindingRow.locator('[data-testid="menu-data-binding-master-field-1"]').click();
+  await page.waitForTimeout(300);
+  await page
+    .locator('.ant-select-dropdown:visible .ant-select-item-option')
+    .filter({ hasText: /^id/ })
+    .first()
+    .click();
+  await page.waitForTimeout(300);
+  await detailBindingRow.locator('[data-testid="menu-data-binding-detail-field-1"]').click();
+  await page.waitForTimeout(300);
+  await page
+    .locator('.ant-select-dropdown:visible .ant-select-item-option')
+    .filter({ hasText: /^user_id/ })
+    .first()
+    .click();
+  await page.waitForTimeout(300);
   await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
   await page.waitForTimeout(900);
   const boundMenuRow = page.locator('tbody tr', { hasText: '用户管理' }).first();
@@ -602,9 +642,15 @@ async function clickRowAction(page, anchorRow, action) {
   await page.locator('[data-testid="menu-tab-data-binding"]').click();
   await page.locator('[data-testid="menu-data-binding-panel"]').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForTimeout(700);
+  const restoredBindingText = await page.locator('[data-testid="menu-data-binding-panel"]').innerText();
   check(
-    (await page.locator('[data-testid="menu-data-binding-panel"]').innerText()).includes('sys_user'),
+    restoredBindingText.includes('sys_user') && restoredBindingText.includes('sys_user_role'),
     'menu data binding saved and restored',
+  );
+  check(
+    restoredBindingText.includes('user_id'),
+    'menu detail binding relation saved and restored',
+    restoredBindingText.slice(0, 200).replace(/\s+/g, ' '),
   );
   // 调用编码生成接口验证：新增场景生成编码并递增流水号，编辑场景原样返回现有编码不重新生成
   const codeRuleGenerateResult = await page.evaluate(
@@ -1803,7 +1849,7 @@ async function clickRowAction(page, anchorRow, action) {
     await page.locator('[data-testid="print-menu-select"]').click();
     await page.waitForTimeout(400);
     await page
-      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
       .filter({ hasText: '用户管理' })
       .first()
       .click();

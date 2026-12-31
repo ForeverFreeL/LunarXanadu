@@ -69,6 +69,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysUser>();
             db.CodeFirst.InitTables<SysRole>();
             db.CodeFirst.InitTables<SysMenu>();
+            db.CodeFirst.InitTables<SysMenuDataBinding>();
             db.CodeFirst.InitTables<SysOrg>();
             db.CodeFirst.InitTables<SysPosition>();
             db.CodeFirst.InitTables<SysUserPosition>();
