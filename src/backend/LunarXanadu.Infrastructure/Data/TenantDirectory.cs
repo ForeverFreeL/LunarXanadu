@@ -153,9 +153,9 @@ public class TenantDirectory : ITenantDirectory
     private SqlSugarClient CreateClient(long tenantId)
         => SqlSugarSetup.CreateClientForTenant(_configuration, _environment, _loggerFactory, tenantId);
 
-    /// <summary>将主库 SysTenant 实体映射为租户描述，独立库标记按 DbPath 非空判断。</summary>
+    /// <summary>将主库 SysTenant 实体映射为租户描述，独立库标记按 DbPath 或加密连接串非空判断。</summary>
     private static TenantDescriptor ToDescriptor(SysTenant tenant)
-        => new(tenant.Id, tenant.Name, tenant.Code, !string.IsNullOrWhiteSpace(tenant.DbPath), tenant.Status, tenant.ExpireTime);
+        => new(tenant.Id, tenant.Name, tenant.Code, !string.IsNullOrWhiteSpace(tenant.DbPath) || !string.IsNullOrWhiteSpace(tenant.DbConnection), tenant.Status, tenant.ExpireTime);
 
     /// <summary>构造平台默认租户描述（id=1），用于主库缺少默认租户记录时的兜底展示与解析。</summary>
     private static TenantDescriptor DefaultTenantDescriptor()

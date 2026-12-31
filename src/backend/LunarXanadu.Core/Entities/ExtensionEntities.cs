@@ -128,6 +128,18 @@ public class SysTenant : GlobalEntityBase
     /// </summary>
     [SugarColumn(ColumnName = "db_path", Length = 512, IsNullable = true)]
     public string? DbPath { get; set; }
+
+    /// <summary>
+    /// 租户独立数据库类型：Sqlite/MySql/PostgreSQL/SqlServer；为空时按主库配置类型兼容旧数据。
+    /// </summary>
+    [SugarColumn(ColumnName = "db_type", Length = 32, IsNullable = true)]
+    public string? DbType { get; set; }
+
+    /// <summary>
+    /// 非 SQLite 租户独立数据库的加密连接串（由各平台密钥派生 AES-GCM 加密），禁止保存或返回明文密码。
+    /// </summary>
+    [SugarColumn(ColumnName = "db_connection", IsNullable = true)]
+    public string? DbConnection { get; set; }
 }
 
 /// <summary>

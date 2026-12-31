@@ -43,12 +43,15 @@ public class TenantDto
     /// <summary>租户备注说明，最长 256 字符，可为空。</summary>
     public string? Remark { get; set; }
     /// <summary>
-    /// 是否已启用独立数据库：由 SysTenant.DbPath 是否非空推导；为 true 时该租户登录后读写自己的
-    /// SQLite 数据库文件，为 false 时使用共享主库。
+    /// 是否已启用独立数据库：SQLite 以 DbPath 非空、其他数据库以加密连接串非空判定；为 true 时该租户登录后读写自己的独立数据库。
     /// </summary>
     public bool IndependentDatabase { get; set; }
     /// <summary>
-    /// 独立数据库文件的相对路径（如 <c>Data/tenants/tenant_1_xxx.db</c>），指向主库共享配置时为 null；
+    /// 独立数据库类型：Sqlite/MySql/PostgreSQL/SqlServer；未配置独立库时默认返回平台主库类型或空。
+    /// </summary>
+    public string? DatabaseType { get; set; }
+    /// <summary>
+    /// SQLite 独立数据库文件的相对路径（如 <c>Data/tenants/tenant_1_xxx.db</c>），非 SQLite 或共享库时为 null；
     /// 关闭独立数据库后此字段清空，但磁盘上的数据库文件仍会保留。
     /// </summary>
     public string? DatabasePath { get; set; }
@@ -61,6 +64,53 @@ public class TenantDto
 /// 新建或编辑租户请求体，对应 <c>POST api/system/extensions/tenants</c> 与
 /// <c>PUT api/system/extensions/tenants/{id}</c>；服务端会 Trim 文本并校验未删除租户编码唯一。
 /// </summary>
+public class SaveTenantDatabaseRequest
+{
+    /// <summary>数据库类型：Sqlite、MySql、PostgreSQL、SqlServer（不区分大小写）。</summary>
+    [Required(ErrorMessage = "数据库类型不能为空")]
+    [StringLength(32)]
+    public string DatabaseType { get; set; } = "Sqlite";
+
+    /// <summary>数据库服务器地址；SQLite 忽略本字段。</summary>
+    [StringLength(256)]
+    public string? Host { get; set; }
+
+    /// <summary>数据库端口；为空时使用各数据库默认端口（MySQL 3306、PostgreSQL 5432、SQL Server 1433）。</summary>
+    public int? Port { get; set; }
+
+    /// <summary>数据库名称；SQLite 忽略本字段。</summary>
+    [StringLength(128)]
+    public string? DatabaseName { get; set; }
+
+    /// <summary>Schema 名称（PostgreSQL/SQL Server 可选，默认 public/dbo）。</summary>
+    [StringLength(128)]
+    public string? Schema { get; set; }
+
+    /// <summary>数据库登录账号；SQLite 忽略本字段。</summary>
+    [StringLength(128)]
+    public string? Username { get; set; }
+
+    /// <summary>数据库登录密码；仅写入时提交，服务端加密保存，任何接口均不返回明文。</summary>
+    [StringLength(512)]
+    public string? Password { get; set; }
+}
+
+/// <summary>
+/// 租户独立数据库连接测试结果：用于前端配置表单点击“测试连接”后展示连通性与耗时，
+/// 连接失败时返回成功标记为 false 并给出可读错误原因，不落库、不修改任何租户配置。
+/// </summary>
+public class TenantDatabaseTestResultDto
+{
+    /// <summary>连接是否成功。</summary>
+    public bool Success { get; set; }
+    /// <summary>数据库类型标识。</summary>
+    public string DatabaseType { get; set; } = string.Empty;
+    /// <summary>中文结果说明或连接失败原因。</summary>
+    public string Message { get; set; } = string.Empty;
+    /// <summary>测试耗时（毫秒）。</summary>
+    public long ElapsedMs { get; set; }
+}
+
 public class SaveTenantRequest
 {
     /// <summary>租户名称，必填，最长 64 字符。</summary>

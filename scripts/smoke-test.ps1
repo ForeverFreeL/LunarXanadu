@@ -2654,7 +2654,12 @@ Assert-True ($marketAfterUninstall.Status -eq 200 -and $approvalMarket.installed
 $indepTenant = Invoke-Api -Method POST -Path "/api/system/extensions/tenants" -Token $adminToken -Body @{ name = "Smoke 独立库租户"; code = "smoke_indep_$suffix"; status = 1 }
 Assert-True ($indepTenant.Status -eq 200 -and $indepTenant.Json.data -gt 0) "create independent-db tenant" ("status=$($indepTenant.Status) content=$($indepTenant.Content)")
 $indepTenantId = [long]$indepTenant.Json.data
-$initDb = Invoke-Api -Method POST -Path "/api/system/extensions/tenants/$indepTenantId/database/init" -Token $adminToken
+# 常见数据库配置校验：不支持的小众数据库（Oracle）拒绝；SQLite 连接测试成功
+$tenantDbBad = Invoke-Api -Method POST -Path "/api/system/extensions/tenants/$indepTenantId/database/test" -Token $adminToken -Body @{ databaseType = "Oracle" }
+Assert-True ($tenantDbBad.Status -eq 400) "tenant database rejects unsupported database type" ("actual=$($tenantDbBad.Status)")
+$tenantDbTest = Invoke-Api -Method POST -Path "/api/system/extensions/tenants/$indepTenantId/database/test" -Token $adminToken -Body @{ databaseType = "Sqlite" }
+Assert-True ($tenantDbTest.Status -eq 200 -and $tenantDbTest.Json.data.success -eq $true) "tenant database test connection succeeds for sqlite" ("status=$($tenantDbTest.Status) content=$($tenantDbTest.Content)")
+$initDb = Invoke-Api -Method POST -Path "/api/system/extensions/tenants/$indepTenantId/database/init" -Token $adminToken -Body @{ databaseType = "Sqlite" }
 Assert-True ($initDb.Status -eq 200 -and $initDb.Json.data.initialized -eq $true -and $initDb.Json.data.databasePath -like "Data/tenants/*") "initialize independent tenant database" ("status=$($initDb.Status) content=$($initDb.Content)")
 # 独立库租户管理员初始密码按租户编号唯一生成，登录请求不带 X-Tenant-Id，由后端按账号+密码自动解析所属租户
 $indepAdminPassword = $initDb.Json.data.initialAdminPassword

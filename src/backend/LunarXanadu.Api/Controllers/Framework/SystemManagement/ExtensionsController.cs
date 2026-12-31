@@ -1,9 +1,11 @@
 // 扩展能力管理控制器：统一管理多租户（含租户独立 SQLite 数据库初始化与切换）、租户套餐、插件启停以及存储/MQ/Elasticsearch 等集成配置。
 // 独立库初始化会基于主库默认连接串派生租户专属 .db 文件，执行完整迁移与各版本幂等种子后再把相对路径写回租户记录。
 using System.Data.Common;
+using System.Diagnostics;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
@@ -122,49 +124,119 @@ public class ExtensionsController : ControllerBase
     /// 派生独立连接串后执行完整数据库迁移、基础种子及各版本幂等菜单权限种子。建库成功后把相对路径写入租户 DbPath，
     /// 返回租户编号、路径、初始化标记与提示，此后该租户登录将读写独立库。该操作需要租户管理权限并记录操作日志。
     /// </summary>
+    /// <summary>
+    /// 测试租户数据库连接：按前端提交的数据库类型与连接参数构造连接并执行 SELECT 1；
+    /// 支持 SQLite/MySql/PostgreSQL/SqlServer，连接失败以 success=false 返回详细原因，不落库也不修改租户配置。
+    /// </summary>
+    [HttpPost("tenants/{id:long}/database/test")]
+    [Permission(PermissionCodes.Extension.TenantManage)]
+    public async Task<ApiResult<TenantDatabaseTestResultDto>> TestTenantDatabase(long id, [FromBody] SaveTenantDatabaseRequest request)
+    {
+        _ = await _tenantService.GetAsync(id);
+        var typeName = TenantDatabaseConfigHelper.Canonicalize(request.DatabaseType);
+        var stopwatch = Stopwatch.StartNew();
+        if (typeName == "Sqlite")
+        {
+            return ApiResult<TenantDatabaseTestResultDto>.Ok(new TenantDatabaseTestResultDto
+            {
+                Success = true,
+                DatabaseType = typeName,
+                Message = "SQLite 为本地文件数据库，无需远程连接，可直接保存并初始化基础表",
+                ElapsedMs = stopwatch.ElapsedMilliseconds
+            });
+        }
+
+        try
+        {
+            var connectionString = TenantDatabaseConfigHelper.BuildConnectionString(request, typeName);
+            var dbType = TenantDatabaseConfigHelper.ParseDbType(typeName);
+            using var client = SqlSugarSetup.CreateClient(connectionString, dbType, false, _loggerFactory.CreateLogger("TenantDatabaseTest"));
+            await client.Ado.GetScalarAsync("SELECT 1");
+            return ApiResult<TenantDatabaseTestResultDto>.Ok(new TenantDatabaseTestResultDto
+            {
+                Success = true,
+                DatabaseType = typeName,
+                Message = "连接成功",
+                ElapsedMs = stopwatch.ElapsedMilliseconds
+            });
+        }
+        catch (BusinessException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return ApiResult<TenantDatabaseTestResultDto>.Ok(new TenantDatabaseTestResultDto
+            {
+                Success = false,
+                DatabaseType = typeName,
+                Message = $"连接失败：{ex.Message}",
+                ElapsedMs = stopwatch.ElapsedMilliseconds
+            });
+        }
+    }
+
     [HttpPost("tenants/{id:long}/database/init")]
     [Permission(PermissionCodes.Extension.TenantManage)]
     [OperationLog("多租户", "初始化租户独立数据库")]
-    public async Task<ApiResult<TenantDatabaseInitDto>> InitTenantDatabase(long id)
+    public async Task<ApiResult<TenantDatabaseInitDto>> InitTenantDatabase(
+        long id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SaveTenantDatabaseRequest? request = null)
     {
         var tenant = await _tenantService.GetAsync(id);
-        var dbTypeText = _configuration["Database:DbType"] ?? "Sqlite";
-        if (!Enum.TryParse<DbType>(dbTypeText, ignoreCase: true, out var dbType))
+        // 兼容旧客户端不传请求体：默认走 SQLite 自动路径；新前端可显式提交数据库类型与连接参数。
+        var typeName = request is null || string.IsNullOrWhiteSpace(request.DatabaseType)
+            ? "Sqlite"
+            : TenantDatabaseConfigHelper.Canonicalize(request.DatabaseType);
+        var dbType = TenantDatabaseConfigHelper.ParseDbType(typeName);
+        string? relativePath = null;
+        string? encryptedConnection = null;
+        string connectionString;
+
+        if (typeName == "Sqlite")
         {
-            throw new BusinessException($"不支持的数据库类型：{dbTypeText}");
+            var location = TenantDatabaseConfigHelper.BuildSqliteLocation(
+                id,
+                tenant.Code,
+                _environment.ContentRootPath,
+                _configuration["TenantDatabase:RootPath"]);
+            relativePath = location.RelativePath;
+            var directory = Path.GetDirectoryName(location.FullPath);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            connectionString = location.ConnectionString;
+        }
+        else
+        {
+            connectionString = TenantDatabaseConfigHelper.BuildConnectionString(request!, typeName);
+            encryptedConnection = TenantSecretProtector.Protect(_configuration, connectionString);
         }
 
-        if (dbType != DbType.Sqlite)
-        {
-            throw new BusinessException("当前在线初始化仅支持 SQLite 独立库文件；其他数据库类型请扩展租户连接串配置");
-        }
-
-        var baseConnection = _configuration.GetConnectionString("Default");
-        if (string.IsNullOrWhiteSpace(baseConnection)) throw new BusinessException("缺少默认数据库连接串");
-        var safeCode = string.Concat(tenant.Code.Where(ch => char.IsLetterOrDigit(ch) || ch is '_' or '-'));
-        if (safeCode.Length == 0) safeCode = "tenant";
-        var relativePath = $"Data/tenants/tenant_{id}_{safeCode}.db";
-        var configuredRoot = _configuration["TenantDatabase:RootPath"];
-        var root = string.IsNullOrWhiteSpace(configuredRoot)
-            ? Path.GetFullPath(_environment.ContentRootPath)
-            : Path.GetFullPath(configuredRoot);
-        var fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
-        if (!fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new BusinessException("租户独立数据库路径不合法");
-        var directory = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        var builder = new DbConnectionStringBuilder { ConnectionString = baseConnection };
-        builder["Data Source"] = fullPath;
         var logger = _loggerFactory.CreateLogger("TenantDatabase");
-        await DbInitializer.InitializeIndependentTenantDatabaseAsync(
-            id, builder.ConnectionString, dbType, _environment, _passwordHasher, logger);
-        await _tenantService.SetIndependentDatabaseAsync(id, relativePath, _currentUser.Account);
+        try
+        {
+            await DbInitializer.InitializeIndependentTenantDatabaseAsync(
+                id, connectionString, dbType, _environment, _passwordHasher, logger);
+        }
+        catch (BusinessException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new BusinessException($"初始化租户数据库失败：{ex.Message}");
+        }
+
+        await _tenantService.SetIndependentDatabaseConfigAsync(id, relativePath, _currentUser.Account, typeName, encryptedConnection);
         var initialAdminPassword = DbInitializer.BuildInitialTenantAdminPassword(id);
         return ApiResult<TenantDatabaseInitDto>.Ok(new TenantDatabaseInitDto
         {
             TenantId = id,
-            DatabasePath = relativePath,
+            DatabasePath = relativePath ?? string.Empty,
+            DatabaseType = typeName,
             Initialized = true,
-            Message = "独立数据库已初始化，该租户登录后将读写独立数据库文件",
+            Message = typeName == "Sqlite"
+                ? "独立 SQLite 数据库已初始化，该租户登录后将读写独立数据库文件"
+                : $"独立 {typeName} 数据库已初始化并生成基础表，该租户登录后将连接该数据库",
             InitialAdminAccount = DbInitializer.DefaultAdminAccount,
             InitialAdminPassword = initialAdminPassword
         }, "初始化成功");
@@ -180,7 +252,7 @@ public class ExtensionsController : ControllerBase
     public async Task<ApiResult<object?>> DisableTenantDatabase(long id)
     {
         await _tenantService.SetIndependentDatabaseAsync(id, null, _currentUser.Account);
-        return ApiResult.Ok(null, "已关闭独立数据库配置（数据文件保留）");
+        return ApiResult.Ok(null, "已关闭独立数据库配置（原有数据保持不变）");
     }
 
     /// <summary>

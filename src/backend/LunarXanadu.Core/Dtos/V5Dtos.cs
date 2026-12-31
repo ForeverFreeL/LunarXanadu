@@ -172,6 +172,10 @@ public class TenantDatabaseInitDto
     /// </summary>
     public string DatabasePath { get; set; } = string.Empty;
     /// <summary>
+    /// 本次初始化使用的数据库类型：Sqlite/MySql/PostgreSQL/SqlServer。
+    /// </summary>
+    public string DatabaseType { get; set; } = "Sqlite";
+    /// <summary>
     /// 初始化是否完成标记，成功执行迁移与种子后返回 true。
     /// </summary>
     public bool Initialized { get; set; }

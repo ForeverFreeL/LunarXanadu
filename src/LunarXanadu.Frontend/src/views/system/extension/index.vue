@@ -29,22 +29,21 @@
               <template v-else-if="column.key === 'independentDatabase'">
                 <a-tag v-if="record.independentDatabase" color="green">独立库</a-tag>
                 <a-tag v-else color="default">共享库</a-tag>
-                <div v-if="record.databasePath" class="tip">{{ record.databasePath }}</div>
+                <div v-if="record.independentDatabase" class="tip">{{ record.databaseType || 'Sqlite' }}<span v-if="record.databasePath"> · {{ record.databasePath }}</span></div>
               </template>
               <template v-else-if="column.key === 'expireTime'">{{ formatTime(record.expireTime) }}</template>
               <template v-else-if="column.key === 'actions'">
                 <a-button type="link" size="small" @click="openTenant(record)">编辑</a-button>
                 <a-button
-                  v-if="!record.independentDatabase"
                   type="link"
                   size="small"
-                  data-testid="tenant-db-init"
-                  @click="handleInitTenantDatabase(record)"
+                  data-testid="tenant-db-config"
+                  @click="openDatabaseConfig(record)"
                 >
-                  初始化独立库
+                  数据库配置
                 </a-button>
                 <a-button
-                  v-else
+                  v-if="record.independentDatabase"
                   type="link"
                   size="small"
                   danger
@@ -116,6 +115,81 @@
         </a-tab-pane>
       </a-tabs>
     </a-card>
+
+    <!-- 租户数据库配置弹窗：选择 SQLite/MySQL/PostgreSQL/SQLServer，填写连接参数后可测试连接并一键初始化基础表 -->
+    <a-modal
+      v-model:open="dbModal.open"
+      :title="`数据库配置：${dbModal.tenant?.name || ''}`"
+      :width="760"
+      :confirm-loading="dbModal.saving"
+      ok-text="保存并初始化基础表"
+      cancel-text="取消"
+      data-testid="tenant-db-modal"
+      @ok="handleSaveTenantDatabase"
+    >
+      <a-alert
+        v-if="dbModal.result"
+        :type="dbModal.resultSuccess ? 'success' : 'error'"
+        show-icon
+        :message="dbModal.result"
+        style="margin-bottom: 12px"
+        data-testid="tenant-db-test-result"
+      />
+      <a-alert
+        v-if="dbModal.tenant?.independentDatabase"
+        type="info"
+        show-icon
+        message="该租户已配置独立数据库；重新保存并初始化会执行增量迁移并补齐基础表，不会清空已有业务数据。"
+        style="margin-bottom: 12px"
+      />
+      <a-form layout="vertical">
+        <a-row :gutter="[16, 0]">
+          <a-col :xs="24" :sm="12">
+            <a-form-item label="数据库类型" required>
+              <a-select v-model:value="dbModal.form.databaseType" :options="databaseTypeOptions" data-testid="tenant-db-type" />
+            </a-form-item>
+          </a-col>
+          <a-col v-if="dbModal.form.databaseType === 'Sqlite'" :span="24">
+            <a-form-item label="SQLite 文件路径">
+              <div class="tip">SQLite 将自动在租户库根目录下创建 Data/tenants/tenant_{租户ID}_{编码}.db，无需手工填写路径。</div>
+            </a-form-item>
+          </a-col>
+          <template v-else>
+            <a-col :xs="24" :sm="12">
+              <a-form-item label="主机地址" required>
+                <a-input v-model:value="dbModal.form.host" placeholder="例如 127.0.0.1 或 db.example.com" data-testid="tenant-db-host" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12">
+              <a-form-item label="端口">
+                <a-input-number v-model:value="dbModal.form.port" :min="1" :max="65535" style="width: 100%" :placeholder="dbDefaultPort" data-testid="tenant-db-port" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12">
+              <a-form-item label="数据库名称" required>
+                <a-input v-model:value="dbModal.form.databaseName" placeholder="目标数据库名称" data-testid="tenant-db-name" />
+              </a-form-item>
+            </a-col>
+            <a-col v-if="dbModal.form.databaseType !== 'MySql'" :xs="24" :sm="12">
+              <a-form-item label="Schema（可选）">
+                <a-input v-model:value="dbModal.form.schema" :placeholder="dbModal.form.databaseType === 'PostgreSQL' ? '默认 public' : '默认 dbo'" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12">
+              <a-form-item label="用户名" required>
+                <a-input v-model:value="dbModal.form.username" placeholder="数据库账号" data-testid="tenant-db-user" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12">
+              <a-form-item label="密码" required>
+                <a-input-password v-model:value="dbModal.form.password" placeholder="数据库密码（加密保存，不返回前端）" data-testid="tenant-db-password" />
+              </a-form-item>
+            </a-col>
+          </template>
+        </a-row>
+        <a-button :loading="dbModal.testing" data-testid="tenant-db-test" @click="handleTestTenantDatabase">测试连接</a-button>
+      </a-form>
+    </a-modal>
 
     <!-- 租户新增/编辑弹窗：宽度加宽至 1160px 并使用响应式栅格，套餐下拉复用已加载的 packages 列表，可清空表示不绑定套餐 -->
     <a-modal v-model:open="tenantModal.open" :title="tenantModal.id ? '编辑租户' : '新增租户'" :width="1160" :confirm-loading="tenantModal.saving" destroy-on-close @ok="saveTenant"
@@ -282,13 +356,13 @@
 
 <script setup>
 // ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
   createIntegration, createTenant, createTenantPackage, deleteIntegration, deleteTenant,
   deleteTenantPackage, disableTenantDatabase, getIntegrations, getPlugins, getTenantPackages, getTenants,
-  initTenantDatabase, togglePlugin, updateIntegration, updateTenant, updateTenantPackage,
+  initTenantDatabase, testTenantDatabase, togglePlugin, updateIntegration, updateTenant, updateTenantPackage,
 } from '../../../api/operations';
 import { getMenuTree } from '../../../api/system';
 import { formatTime } from '../../../utils/format';
@@ -443,27 +517,93 @@ async function saveTenant() {
 function removeTenant(record) {
   Modal.confirm({ title: `确认删除租户「${record.name}」？`, okType: 'danger', onOk: async () => { await deleteTenant(record.id); message.success('删除成功'); loadTenants(); } });
 }
-// 初始化租户独立 SQLite 数据库：二次确认后调用后端创建独立库并迁移种子，成功后弹窗展示初始管理员账号和新密码
-function handleInitTenantDatabase(record) {
-  Modal.confirm({
-    title: `确认为租户「${record.name}」初始化独立数据库？`,
-    content: '初始化将创建独立 SQLite 数据库文件并执行全部迁移与种子数据，该租户后续登录将读写独立库。',
-    okText: '初始化',
-    cancelText: '取消',
-    async onOk() {
-      try {
-        const data = await initTenantDatabase(record.id);
-        Modal.info({
-          title: '独立数据库初始化成功',
-          content: `数据库路径：${data.databasePath || ''}；初始管理员账号：${data.initialAdminAccount || ''}；初始密码：${data.initialAdminPassword || ''}。请妥善保存初始密码。`,
-        });
-        message.success('初始化成功');
-        loadTenants();
-      } catch {
-        // 错误提示由响应拦截器统一处理
-      }
-    },
+// 数据库类型选项：覆盖常用数据库 SQLite/MySQL/PostgreSQL/SQLServer
+const databaseTypeOptions = [
+  { value: 'Sqlite', label: 'SQLite（本地文件）' },
+  { value: 'MySql', label: 'MySQL' },
+  { value: 'PostgreSQL', label: 'PostgreSQL' },
+  { value: 'SqlServer', label: 'SQL Server' },
+];
+// 数据库配置弹窗状态：保存/测试 loading、当前租户、连接测试结果与表单数据（密码不读回）
+const dbModal = reactive({
+  open: false, saving: false, testing: false, tenant: null, result: '', resultSuccess: false,
+  form: { databaseType: 'Sqlite', host: '', port: null, databaseName: '', schema: '', username: '', password: '' },
+});
+// 按数据库类型展示默认端口提示
+const dbDefaultPort = computed(() => {
+  if (dbModal.form.databaseType === 'MySql') return 3306;
+  if (dbModal.form.databaseType === 'PostgreSQL') return 5432;
+  if (dbModal.form.databaseType === 'SqlServer') return 1433;
+  return undefined;
+});
+
+// 打开数据库配置弹窗：回填数据库类型，其余敏感连接参数需重新输入
+function openDatabaseConfig(record) {
+  dbModal.tenant = record;
+  dbModal.result = '';
+  dbModal.resultSuccess = false;
+  Object.assign(dbModal.form, {
+    databaseType: record.databaseType || 'Sqlite',
+    host: '', port: null, databaseName: '', schema: '', username: '', password: '',
   });
+  dbModal.open = true;
+}
+
+// 校验数据库配置表单：SQLite 无需连接参数，其他数据库校验必填项
+function buildDatabasePayload() {
+  const f = dbModal.form;
+  if (f.databaseType !== 'Sqlite' && (!f.host?.trim() || !f.databaseName?.trim() || !f.username?.trim() || !f.password)) {
+    message.warning('请填写主机、数据库名称、用户名和密码');
+    return null;
+  }
+  return {
+    databaseType: f.databaseType,
+    host: f.host?.trim() || undefined,
+    port: f.port || undefined,
+    databaseName: f.databaseName?.trim() || undefined,
+    schema: f.schema?.trim() || undefined,
+    username: f.username?.trim() || undefined,
+    password: f.password || undefined,
+  };
+}
+
+// 测试租户数据库连接：调用后端测试接口并展示成功/失败结果
+async function handleTestTenantDatabase() {
+  const payload = buildDatabasePayload();
+  if (!payload) return;
+  dbModal.testing = true;
+  dbModal.result = '';
+  try {
+    const data = await testTenantDatabase(dbModal.tenant.id, payload);
+    dbModal.resultSuccess = !!data?.success;
+    dbModal.result = data?.message || (data?.success ? '连接成功' : '连接失败');
+    message[data?.success ? 'success' : 'error'](dbModal.result);
+  } catch {
+    // 错误提示由响应拦截器统一处理
+  } finally {
+    dbModal.testing = false;
+  }
+}
+
+// 保存配置并一键初始化/同步所有基础表：成功后展示初始管理员账号密码（仅此一次）
+async function handleSaveTenantDatabase() {
+  const payload = buildDatabasePayload();
+  if (!payload) return;
+  dbModal.saving = true;
+  try {
+    const data = await initTenantDatabase(dbModal.tenant.id, payload);
+    dbModal.open = false;
+    Modal.info({
+      title: `${data.databaseType || payload.databaseType} 独立数据库已初始化`,
+      content: `数据库：${data.databasePath || data.databaseType || ''}；初始管理员账号：${data.initialAdminAccount || ''}；初始密码：${data.initialAdminPassword || ''}。请妥善保存初始密码。`,
+    });
+    message.success('基础表初始化完成');
+    loadTenants();
+  } catch {
+    // 错误提示由响应拦截器统一处理
+  } finally {
+    dbModal.saving = false;
+  }
 }
 // 关闭租户独立数据库：二次确认后清空租户数据库路径并回退共享库，磁盘独立库文件保留
 function handleDisableTenantDatabase(record) {

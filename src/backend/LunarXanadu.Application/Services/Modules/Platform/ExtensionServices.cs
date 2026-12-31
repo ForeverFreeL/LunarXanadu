@@ -56,8 +56,10 @@ public class TenantService
                 Id = x.Id, Name = x.Name, Code = x.Code, PackageId = x.PackageId,
                 PackageName = pkgs.FirstOrDefault(p => p.Id == x.PackageId)?.Name,
                 Status = x.Status, ExpireTime = x.ExpireTime, Remark = x.Remark,
-                // 租户存在 DbPath 即视为已启用独立 SQLite 库，供前端展示与判断是否可再次初始化。
-                IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath), DatabasePath = x.DbPath,
+                // SQLite 以 DbPath 判定，MySQL/PostgreSQL/SQLServer 以加密连接串判定；类型供前端展示。
+                IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath) || !string.IsNullOrWhiteSpace(x.DbConnection),
+                DatabaseType = string.IsNullOrWhiteSpace(x.DbType) ? (string.IsNullOrWhiteSpace(x.DbPath) ? null : "Sqlite") : x.DbType,
+                DatabasePath = x.DbPath,
                 CreateBy = x.CreateBy, CreateTime = x.CreateTime
             }).ToList(),
             Total = total, PageIndex = q.NormalizedPageIndex, PageSize = q.NormalizedPageSize
@@ -124,7 +126,9 @@ public class TenantService
         {
             Id = x.Id, Name = x.Name, Code = x.Code, PackageId = x.PackageId, PackageName = packageName,
             Status = x.Status, ExpireTime = x.ExpireTime, Remark = x.Remark,
-            IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath), DatabasePath = x.DbPath,
+            IndependentDatabase = !string.IsNullOrWhiteSpace(x.DbPath) || !string.IsNullOrWhiteSpace(x.DbConnection),
+            DatabaseType = string.IsNullOrWhiteSpace(x.DbType) ? (string.IsNullOrWhiteSpace(x.DbPath) ? null : "Sqlite") : x.DbType,
+            DatabasePath = x.DbPath,
             CreateBy = x.CreateBy, CreateTime = x.CreateTime
         };
     }
@@ -138,6 +142,34 @@ public class TenantService
     {
         var entity = await _db.Queryable<SysTenant>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync() ?? throw new BusinessException("租户不存在", 404);
         entity.DbPath = databasePath;
+        entity.DbType = string.IsNullOrWhiteSpace(databasePath) ? null : "Sqlite";
+        entity.DbConnection = null;
+        entity.UpdateBy = account;
+        entity.UpdateTime = DateTime.Now;
+        await _db.Updateable(entity).ExecuteCommandAsync();
+    }
+
+    /// <summary>
+    /// 保存租户独立数据库完整配置：databasePath 用于 SQLite 相对路径，databaseType 记录数据库类型，
+    /// encryptedConnection 保存非 SQLite 的加密连接串；三项同时为空表示关闭独立库并回退共享主库。
+    /// </summary>
+    /// <param name="id">租户主键。</param>
+    /// <param name="databasePath">SQLite 数据库相对路径，非 SQLite 时为 null。</param>
+    /// <param name="account">操作人账号。</param>
+    /// <param name="databaseType">数据库类型（Sqlite/MySql/PostgreSQL/SqlServer）。</param>
+    /// <param name="encryptedConnection">加密后的数据库连接串，SQLite 时为 null。</param>
+    public async Task SetIndependentDatabaseConfigAsync(
+        long id,
+        string? databasePath,
+        string account,
+        string? databaseType,
+        string? encryptedConnection)
+    {
+        var entity = await _db.Queryable<SysTenant>().Where(x => x.Id == id && !x.IsDeleted).FirstAsync()
+            ?? throw new BusinessException("租户不存在", 404);
+        entity.DbPath = databasePath;
+        entity.DbType = databaseType;
+        entity.DbConnection = encryptedConnection;
         entity.UpdateBy = account;
         entity.UpdateTime = DateTime.Now;
         await _db.Updateable(entity).ExecuteCommandAsync();

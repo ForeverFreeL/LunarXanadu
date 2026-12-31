@@ -53,10 +53,17 @@ public static class SqlSugarSetup
             baseConnectionString = ResolveSqlitePath(baseConnectionString, environment.ContentRootPath);
         }
 
-        var connectionString = ResolveTenantConnectionString(baseConnectionString, dbType, environment, configuration["TenantDatabase:RootPath"], TenantContext.CurrentTenantId);
+        // 解析当前租户的独立数据库配置：支持 SQLite 文件、MySQL/PostgreSQL/SQLServer 独立连接（按租户类型动态切换）。
+        var resolved = TenantDatabaseConfigHelper.ResolveTenantConnection(
+            configuration,
+            baseConnectionString,
+            dbType,
+            environment.ContentRootPath,
+            configuration["TenantDatabase:RootPath"],
+            TenantContext.CurrentTenantId);
         // 传入当前登录用户上下文，供 AOP 在写入业务实体时自动填充创建人账号、创建人用户 ID 与机构快照。
         var currentUser = serviceProvider.GetService<ICurrentUser>();
-        return CreateClient(connectionString, dbType, environment.IsDevelopment(), logger, currentUser);
+        return CreateClient(resolved.ConnectionString, resolved.DbType, environment.IsDevelopment(), logger, currentUser);
     }
 
     /// <summary>
@@ -111,14 +118,15 @@ public static class SqlSugarSetup
     {
         var dbType = ResolveDbType(configuration);
         var baseConnectionString = ResolveMainConnectionString(configuration, dbType, environment);
-        var connectionString = ResolveTenantConnectionString(
+        var resolved = TenantDatabaseConfigHelper.ResolveTenantConnection(
+            configuration,
             baseConnectionString,
             dbType,
-            environment,
+            environment.ContentRootPath,
             configuration["TenantDatabase:RootPath"],
             tenantId);
         var logger = loggerFactory.CreateLogger("SqlSugar");
-        return CreateClient(connectionString, dbType, environment.IsDevelopment(), logger);
+        return CreateClient(resolved.ConnectionString, resolved.DbType, environment.IsDevelopment(), logger);
     }
 
     /// <summary>
