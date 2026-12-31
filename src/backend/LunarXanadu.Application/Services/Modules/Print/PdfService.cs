@@ -17,7 +17,7 @@ namespace LunarXanadu.Application.Services.Modules.Print;
 /// 自定义 PdfSharp 字体解析器：将任意字体族、粗体、斜体请求统一映射到单一内部字体名 LunarChinese，
 /// 并直接从配置或探测到的本地中文字体文件读取字体字节，使默认字体库缺失中文环境的服务器也能输出中文 PDF。
 /// </summary>
-public sealed class LunarPdfFontResolver : IFontResolver
+internal sealed class LunarPdfFontResolver : IFontResolver
 {
     /// <summary>
     /// 中文字体文件的绝对或相对路径，由 PdfService.ResolveFontPath 探测后传入；

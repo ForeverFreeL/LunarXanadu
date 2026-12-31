@@ -37,6 +37,15 @@ using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// 强制开启依赖注入容器构建期校验：在生产环境同样验证所有已注册服务可构造且不存在作用域捕获，
+// 避免约定扫描误注册或遗留错误注册只在开发环境启动时暴露，生产环境直到运行期才报错。
+// ValidateOnBuild 会在 builder.Build() 时校验全部服务描述符构造链，ValidateScopes 禁止单例误注入 Scoped 服务。
+builder.Host.UseDefaultServiceProvider(options =>
+{
+    options.ValidateOnBuild = true;
+    options.ValidateScopes = true;
+});
+
 // 如配置了 Urls 则显式指定监听地址，覆盖默认的 localhost:5000/5001 绑定。
 var configuredUrls = builder.Configuration["Urls"];
 if (!string.IsNullOrWhiteSpace(configuredUrls))
