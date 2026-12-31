@@ -265,7 +265,7 @@
 
 <script setup>
 // ===== 脚本逻辑区：列表查询、FormCreate 设计器存取、填写提交、数据管理与导出 =====
-import { nextTick, onMounted, reactive, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
@@ -450,7 +450,23 @@ function resetBasicForm(record = {}) {
     approvalFlowId: record.approvalFlowId ?? null,
   });
 }
-// 等待设计器渲染完成后加载规则与表单配置
+// 设计器底部推广链接监听器：第三方设计器以行内 !important 样式强制显示推广链接，普通 CSS 无法覆盖，
+// 通过 DOM 监听在链接渲染或重建时将其隐藏，保持系统界面纯净。
+let designerBrandObserver = null;
+function hideDesignerBrandLink() {
+  const wrapper = document.querySelector('.fc-designer-wrap');
+  if (!wrapper) return;
+  const hide = () => {
+    wrapper.querySelectorAll('a[href*="form-create.com"]').forEach((el) => {
+      el.style.setProperty('display', 'none', 'important');
+    });
+  };
+  hide();
+  if (designerBrandObserver) designerBrandObserver.disconnect();
+  designerBrandObserver = new MutationObserver(hide);
+  designerBrandObserver.observe(wrapper, { childList: true, subtree: true });
+}
+// 等待设计器渲染完成后加载规则与表单配置，并隐藏底部推广链接
 async function applyDesignerConfig(record) {
   const config = resolveDesignerConfig(record);
   await nextTick();
@@ -460,6 +476,8 @@ async function applyDesignerConfig(record) {
   if (typeof designer.setOptions === 'function') {
     designer.setOptions(config.option || {});
   }
+  await nextTick();
+  hideDesignerBrandLink();
 }
 // 打开新增表单弹窗：清空基础信息并初始化空白设计器
 async function openCreate() {
@@ -778,6 +796,13 @@ function openAssociation(record) {
 onMounted(() => {
   loadApprovalFlows();
   loadData();
+});
+// 卸载页面时断开设计器推广链接的 DOM 监听，避免泄漏观察器
+onBeforeUnmount(() => {
+  if (designerBrandObserver) {
+    designerBrandObserver.disconnect();
+    designerBrandObserver = null;
+  }
 });
 </script>
 
