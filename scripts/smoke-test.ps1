@@ -2381,7 +2381,9 @@ $pkgOrgId = [long]$pkgOrg.Json.data
 $pkgRole = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{ code = "pkg_role_$suffix"; name = "Package Role"; orgId = [long]$pkgOrgId; sort = 1; status = 1; dataScope = 1; dataScopeOrgIds = @(); remark = "smoke" } -ExtraHeaders $tenantHeaders
 Assert-True ($pkgRole.Status -eq 200 -and $pkgRole.Json.data -gt 0) "create role in package tenant" ("status=$($pkgRole.Status) content=$($pkgRole.Content)")
 $pkgRoleId = [long]$pkgRole.Json.data
-$roleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$pkgRoleId/menus" -Token $adminToken -Body @{ menuIds = @([long]$dashMenu.id, [long]$noticeMenu.id, [long]$userMenu.id) } -ExtraHeaders $tenantHeaders
+$roleMenusRejected = Invoke-Api -Method PUT -Path "/api/system/roles/$pkgRoleId/menus" -Token $adminToken -Body @{ menuIds = @([long]$dashMenu.id, [long]$noticeMenu.id, [long]$userMenu.id) } -ExtraHeaders $tenantHeaders
+Assert-True ($roleMenusRejected.Status -eq 400) "tenant package rejects out-of-scope role menu" ("status=$($roleMenusRejected.Status) content=$($roleMenusRejected.Content)")
+$roleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$pkgRoleId/menus" -Token $adminToken -Body @{ menuIds = @([long]$dashMenu.id, [long]$noticeMenu.id) } -ExtraHeaders $tenantHeaders
 Assert-True ($roleMenus.Status -eq 200) "assign menus to package tenant role" ("status=$($roleMenus.Status) content=$($roleMenus.Content)")
 $pkgAccount = "pkguser_$suffix"
 $pkgUser = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{ account = $pkgAccount; password = "Pkg@123456"; name = "Package User"; gender = 0; status = 1; orgId = $pkgOrgId; roleIds = @($pkgRoleId); positionIds = @() } -ExtraHeaders $tenantHeaders
