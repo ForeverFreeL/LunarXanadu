@@ -4,6 +4,7 @@
 //           发布与关闭；发布时在事务内为全部启用用户批量生成站内消息，并在提交后推送实时通知与领域事件。
 // ------------------------------------------------------------
 using SqlSugar;
+using LunarXanadu.Application.Services.Framework.Auth;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -29,21 +30,29 @@ public class NoticeService
     private readonly SensitiveWordService _sensitiveWordService;
     /// <summary>领域事件总线，发布成功后广播 NoticePublishedEvent 供审计、统计等订阅方消费。</summary>
     private readonly IEventBus _eventBus;
+    /// <summary>数据权限服务：公告按角色数据范围进行创建人/创建机构维度的行级过滤与单条访问校验。</summary>
+    private readonly DataScopeService _dataScopeService;
+    /// <summary>当前登录用户上下文：提供用户主键用于数据权限范围计算。</summary>
+    private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 注入数据库客户端、实时通知器、敏感词服务与事件总线；
-    /// 其中敏感词校验在写库前同步拦截，实时通知与事件发布在发布事务提交后执行。
+    /// 注入数据库客户端、实时通知器、敏感词服务、事件总线、数据权限服务与当前登录用户上下文；
+    /// 其中敏感词校验在写库前同步拦截，实时通知与事件发布在发布事务提交后执行，公告列表与单条操作受数据权限约束。
     /// </summary>
     public NoticeService(
         ISqlSugarClient db,
         IRealtimeNotifier notifier,
         SensitiveWordService sensitiveWordService,
-        IEventBus eventBus)
+        IEventBus eventBus,
+        DataScopeService dataScopeService,
+        ICurrentUser currentUser)
     {
         _db = db;
         _notifier = notifier;
         _sensitiveWordService = sensitiveWordService;
         _eventBus = eventBus;
+        _dataScopeService = dataScopeService;
+        _currentUser = currentUser;
     }
 
     /// <summary>
@@ -53,12 +62,17 @@ public class NoticeService
     public async Task<PageResult<NoticeDto>> GetPageAsync(NoticeQuery query)
     {
         var keyword = query.Keyword?.Trim();
+        var userId = _currentUser.RequireUserId();
+        // 读取当前角色在公告接口上的生效数据范围（支持角色接口级覆盖），按创建人/创建机构快照过滤公告列表。
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.NoticeList);
         RefAsync<int> total = 0;
         var list = await _db.Queryable<SysNotice>()
             .Where(x => !x.IsDeleted)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x => x.Title.Contains(keyword!) || x.Content.Contains(keyword!))
             .WhereIF(query.Status.HasValue, x => x.Status == query.Status!.Value)
             .WhereIF(query.Type.HasValue, x => x.Type == query.Type!.Value)
+            // 通用行级数据权限：按创建人主键与创建时机构快照过滤公告，避免跨机构/越权管理他人公告。
+            .ApplyDataScope(scope, userId)
             .OrderBy(x => x.IsPinned, OrderByType.Desc)
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
@@ -259,6 +273,14 @@ public class NoticeService
         if (entity is null)
         {
             throw new BusinessException("公告不存在或已删除", 404);
+        }
+
+        // 详情、编辑、删除、发布与关闭统一复用数据权限校验，越权返回 403。
+        var userId = _currentUser.RequireUserId();
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.NoticeList);
+        if (!scope.CanAccess(entity, userId))
+        {
+            throw new BusinessException("无权操作该公告", 403);
         }
 
         return entity;

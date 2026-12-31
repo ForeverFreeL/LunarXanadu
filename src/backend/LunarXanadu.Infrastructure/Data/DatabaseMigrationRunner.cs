@@ -1,4 +1,4 @@
-// ------------------------------------------------------------
+﻿// ------------------------------------------------------------
 // 文件说明：src/backend/LunarXanadu.Infrastructure/Data/DatabaseMigrationRunner.cs
 // 主要职责：实现显式版本化数据库迁移：从程序集中加载内嵌的 V<版本>_<描述>.sql 脚本，按版本号数值升序依次执行，
 //           为每个脚本计算 SHA-256 校验和并在 sys_migration_history 中记录执行历史；
@@ -37,17 +37,9 @@ public static class DatabaseMigrationRunner
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(logger);
 
-        // 迁移历史表记录每个版本的应用时间、耗时与脚本校验和，是幂等判断与篡改检测的依据。
-        await db.Ado.ExecuteCommandAsync(
-            """
-            CREATE TABLE IF NOT EXISTS sys_migration_history (
-                version VARCHAR(32) PRIMARY KEY,
-                name VARCHAR(256) NOT NULL,
-                checksum VARCHAR(64) NOT NULL,
-                applied_at DATETIME NOT NULL,
-                duration_ms INTEGER NOT NULL
-            )
-            """);
+        // 迁移历史表记录每个版本的应用时间、耗时与脚本校验和，是幂等判断与篡改检测的依据；
+        // 建表语句按当前数据库方言生成，避免非 SQLite 部署在初始化阶段失败。
+        await db.Ado.ExecuteCommandAsync(MigrationSqlDialect.CreateHistoryTableSql(db.CurrentConnectionConfig.DbType));
 
         var applied = await db.Ado.SqlQueryAsync<MigrationHistoryRow>(
             "SELECT version AS Version, checksum AS Checksum FROM sys_migration_history");
@@ -55,6 +47,8 @@ public static class DatabaseMigrationRunner
         var appliedMap = applied.ToDictionary(x => x.Version, x => x.Checksum, StringComparer.OrdinalIgnoreCase);
 
         var scripts = LoadScripts();
+        // 预先扫描全部脚本建立索引名到表名的映射，供 MySQL/SQL Server 重写 DROP INDEX IF EXISTS 使用。
+        var indexTableMap = MigrationSqlDialect.BuildIndexTableMap(scripts.Select(x => x.Sql));
         var executed = 0;
         foreach (var script in scripts)
         {
@@ -87,7 +81,20 @@ public static class DatabaseMigrationRunner
             {
                 foreach (var statement in SplitStatements(script.Sql))
                 {
-                    await db.Ado.ExecuteCommandAsync(statement);
+                    // 非 SQLite 数据库先经方言适配层转换，再交给 Ado 执行；
+                    // 索引条件 DDL 在 MySQL/SQL Server 上经改写后重复执行可能抛出索引冲突，按幂等语义忽略。
+                    var translated = MigrationSqlDialect.TranslateStatement(
+                        statement,
+                        db.CurrentConnectionConfig.DbType,
+                        indexTableMap);
+                    try
+                    {
+                        await db.Ado.ExecuteCommandAsync(translated.Sql);
+                    }
+                    catch (Exception ex) when (translated.IgnoreIndexConflict && MigrationSqlDialect.IsIgnorableIndexError(ex))
+                    {
+                        logger.LogDebug(ex, "迁移脚本 {Version} 的索引操作已存在或无需删除，按幂等跳过", script.Version);
+                    }
                 }
 
                 // 历史记录与迁移语句在同一事务内提交，保证幂等依据与库结构始终一致。
@@ -115,6 +122,93 @@ public static class DatabaseMigrationRunner
         }
 
         return executed;
+    }
+
+    /// <summary>
+    /// 静态检查全部内嵌迁移脚本对 SQLite、PostgreSQL、MySQL、SQL Server 四种数据库方言的适配结果：
+    /// 逐脚本逐语句调用 MigrationSqlDialect 转换，并校验转换后不再残留目标方言不支持的 SQLite 专属语法。
+    /// 供命令行参数 --check-migration-dialects 与全量回归脚本调用，不连接实际数据库；返回 0 表示全部通过，1 表示存在不兼容语句。
+    /// </summary>
+    /// <param name="output">报告输出目标，未传时写入 Console.Out，便于测试捕获。</param>
+    /// <returns>进程退出码：0 全部通过，1 存在无法适配的语句。</returns>
+    public static int CheckDialectCompatibility(TextWriter? output = null)
+    {
+        var writer = output ?? Console.Out;
+        var scripts = LoadScripts();
+        var indexTableMap = MigrationSqlDialect.BuildIndexTableMap(scripts.Select(x => x.Sql));
+        var dialects = new[] { DbType.Sqlite, DbType.PostgreSQL, DbType.MySql, DbType.SqlServer };
+        var totalIssues = 0;
+        foreach (var dialect in dialects)
+        {
+            var forbiddenPatterns = GetForbiddenPatterns(dialect);
+            var dialectIssues = 0;
+            foreach (var script in scripts)
+            {
+                foreach (var statement in SplitStatements(script.Sql))
+                {
+                    var translated = MigrationSqlDialect.TranslateStatement(statement, dialect, indexTableMap);
+                    foreach (var pattern in forbiddenPatterns)
+                    {
+                        if (pattern.IsMatch(translated.Sql))
+                        {
+                            dialectIssues++;
+                            totalIssues++;
+                            var preview = translated.Sql.Length > 160 ? translated.Sql[..160] : translated.Sql;
+                            writer.WriteLine($"[migration-dialect] {dialect} {script.Version} 残留不兼容语法 {pattern}: {preview.Replace('\n', ' ')}");
+                        }
+                    }
+                }
+            }
+
+            writer.WriteLine($"[migration-dialect] {dialect}: 已检查 {scripts.Count} 个脚本，问题 {dialectIssues} 个");
+        }
+
+        if (totalIssues == 0)
+        {
+            writer.WriteLine("[migration-dialect] OK: 迁移脚本已兼容 Sqlite/Postgresql/MySql/SqlServer 静态方言检查");
+            return 0;
+        }
+
+        writer.WriteLine($"[migration-dialect] FAILED: 共发现 {totalIssues} 处不兼容语句");
+        return 1;
+    }
+
+    /// <summary>
+    /// 返回目标数据库方言在转换后不允许残留的语法模式集合：
+    /// 所有非 SQLite 方言禁止 AUTOINCREMENT；SQL Server 额外禁止 LIMIT 1、ADD COLUMN、IF [NOT] EXISTS 条件 DDL 与旧类型名；
+    /// MySQL 禁止索引级 IF NOT EXISTS；PostgreSQL 禁止 DATETIME。SQLite 为源方言，仅做自增语法自检。
+    /// </summary>
+    private static List<Regex> GetForbiddenPatterns(DbType dialect)
+    {
+        var patterns = new List<Regex>();
+        if (dialect == DbType.Sqlite)
+        {
+            return patterns;
+        }
+
+        patterns.Add(new Regex(@"\bAUTOINCREMENT\b", RegexOptions.IgnoreCase));
+        if (dialect == DbType.PostgreSQL)
+        {
+            patterns.Add(new Regex(@"\bDATETIME\b", RegexOptions.IgnoreCase));
+        }
+        else if (dialect == DbType.MySql)
+        {
+            patterns.Add(new Regex(@"CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS", RegexOptions.IgnoreCase));
+            patterns.Add(new Regex(@"DROP\s+INDEX\s+IF\s+EXISTS", RegexOptions.IgnoreCase));
+        }
+        else if (dialect == DbType.SqlServer)
+        {
+            patterns.Add(new Regex(@"\bLIMIT\s+1\b", RegexOptions.IgnoreCase));
+            patterns.Add(new Regex(@"\bADD\s+COLUMN\b", RegexOptions.IgnoreCase));
+            patterns.Add(new Regex(@"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS", RegexOptions.IgnoreCase));
+            patterns.Add(new Regex(@"CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS", RegexOptions.IgnoreCase));
+            patterns.Add(new Regex(@"DROP\s+INDEX\s+IF\s+EXISTS", RegexOptions.IgnoreCase));
+            patterns.Add(new Regex(@"\bDATETIME\b", RegexOptions.IgnoreCase));
+            patterns.Add(new Regex(@"\bTEXT\b", RegexOptions.IgnoreCase));
+            patterns.Add(new Regex(@"\bVARCHAR\s*\(", RegexOptions.IgnoreCase));
+        }
+
+        return patterns;
     }
 
     /// <summary>

@@ -73,6 +73,15 @@
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
               <a-button type="link" size="small" @click="showParams(record)">支付参数</a-button>
+              <!-- 查看支付订单的业务关联详情（关联审批、附件、消息与打印记录） -->
+              <a-button
+                type="link"
+                size="small"
+                data-testid="pay-association"
+                @click="openAssociation(record)"
+              >
+                关联
+              </a-button>
               <template v-if="can('pay:order:manage')">
                 <a-button
                   v-if="record.status === 0 && channelMode(record.channel) === 'Mock'"
@@ -140,6 +149,13 @@
     <a-modal v-model:open="paramsModal.open" title="支付参数" :footer="null" width="760px">
       <pre class="params-pre">{{ paramsModal.content }}</pre>
     </a-modal>
+
+    <!-- 业务关联详情弹窗：按支付订单 ID 聚合展示关联审批、附件、消息与打印记录 -->
+    <biz-association-modal
+      v-model:open="assoc.open"
+      :biz-type="assoc.bizType"
+      :biz-id="assoc.bizId"
+    />
   </div>
 </template>
 
@@ -155,6 +171,7 @@ import {
   mockPayOrder,
   refundPayOrder,
 } from '../../../api/ecosystem';
+import BizAssociationModal from '../../../components/BizAssociationModal.vue';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
@@ -344,6 +361,15 @@ function showParams(record) {
   }
   paramsModal.content = content || '无支付参数';
   paramsModal.open = true;
+}
+
+// 业务关联详情弹窗状态：open 控制显隐，bizType 固定为 pay_order，bizId 为当前支付订单主键
+const assoc = reactive({ open: false, bizType: 'pay_order', bizId: null });
+// 打开支付订单的业务关联详情弹窗，展示关联审批、附件、消息与打印记录
+function openAssociation(record) {
+  assoc.bizType = 'pay_order';
+  assoc.bizId = record.id;
+  assoc.open = true;
 }
 
 // 页面挂载后先加载渠道配置，再加载订单列表

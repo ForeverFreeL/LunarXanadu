@@ -84,6 +84,15 @@
           </template>
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
+              <!-- 查看公告的业务关联详情（发布消息、附件与打印记录） -->
+              <a-button
+                type="link"
+                size="small"
+                data-testid="notice-association"
+                @click="openAssociation(record)"
+              >
+                关联
+              </a-button>
               <a-button
                 v-if="can('system:notice:update') && record.status !== 1"
                 type="link"
@@ -165,6 +174,13 @@
         </a-row>
       </a-form>
     </a-modal>
+
+    <!-- 业务关联详情弹窗：按公告 ID 聚合展示发布消息、关联附件与打印记录 -->
+    <biz-association-modal
+      v-model:open="assoc.open"
+      :biz-type="assoc.bizType"
+      :biz-id="assoc.bizId"
+    />
   </div>
 </template>
 
@@ -181,6 +197,7 @@ import {
   publishNotice,
   updateNotice,
 } from '../../../api/realtime';
+import BizAssociationModal from '../../../components/BizAssociationModal.vue';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
@@ -393,6 +410,15 @@ function handleDelete(record) {
       }
     },
   });
+}
+
+// 业务关联详情弹窗状态：open 控制显隐，bizType 固定为 notice，bizId 为当前公告主键
+const assoc = reactive({ open: false, bizType: 'notice', bizId: null });
+// 打开公告的业务关联详情弹窗，展示发布消息、关联附件与打印记录
+function openAssociation(record) {
+  assoc.bizType = 'notice';
+  assoc.bizId = record.id;
+  assoc.open = true;
 }
 
 // 页面挂载后加载第一页公告列表

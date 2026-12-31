@@ -1764,6 +1764,23 @@ async function clickRowAction(page, anchorRow, action) {
     await dataModal.waitFor({ state: 'visible', timeout: 5000 });
     await page.waitForTimeout(700);
     check((await dataModal.innerText()).includes('E2E 表单用户'), 'online form data visible via UI');
+    // 业务关联详情弹窗：从表单数据行打开通用关联弹窗，校验摘要信息与关联标签页渲染
+    await dataModal.locator('[data-testid="form-data-association"]').first().click();
+    const assocModal = page.locator('.ant-modal:visible').last();
+    await assocModal.locator('[data-testid="biz-association-modal"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(500);
+    const assocText = await assocModal.innerText();
+    check(
+      assocText.includes('在线表单数据') && assocText.includes('E2E 在线表单'),
+      'form data association modal shows summary',
+      assocText.slice(0, 120),
+    );
+    check(
+      assocText.includes('审批记录') && assocText.includes('打印记录'),
+      'form data association tabs rendered',
+    );
+    await assocModal.locator('.ant-modal-close').click();
+    await page.waitForTimeout(500);
     await dataModal.locator('[data-testid="form-data-edit"]').first().click();
     const editModal = page.locator('.ant-modal:visible').last();
     await editModal.waitFor({ state: 'visible', timeout: 5000 });
@@ -1813,6 +1830,61 @@ async function clickRowAction(page, anchorRow, action) {
     await clickRowAction(page, payRow, '[data-testid="pay-refund"]');
     await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').click();
     check(await waitToast('退款成功'), 'pay refund via UI');
+    await page.waitForTimeout(600);
+    // 业务关联详情与打印记录展示：通过接口为当前支付订单创建打印模板并渲染一条带业务关联的打印记录
+    const payPrintSetup = await page.evaluate(async ({ baseApi }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const listRes = await fetch(
+        `${baseApi}/api/pay/orders?pageIndex=1&pageSize=20&keyword=${encodeURIComponent('E2E 支付商品')}`,
+        { headers },
+      ).then((res) => res.json());
+      const order = (listRes?.data?.items || []).find((item) => item.subject === 'E2E 支付商品');
+      if (!order) return { ok: false, step: 'order' };
+      const code = `e2e_biz_print_${Date.now()}`;
+      const created = await fetch(`${baseApi}/api/system/print-templates`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'E2E 关联打印模板',
+          code,
+          content: '<div>{{title}}</div>',
+          remark: 'e2e biz print',
+          status: 1,
+        }),
+      }).then((res) => res.json());
+      const templateId = created?.data;
+      if (!templateId) return { ok: false, step: 'template', created };
+      const rendered = await fetch(`${baseApi}/api/system/print-templates/render`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          templateId,
+          variables: { title: 'E2E 关联打印' },
+          bizType: 'pay_order',
+          bizId: order.id,
+        }),
+      }).then((res) => res.json());
+      return { ok: !!rendered?.data?.html, orderId: order.id, templateId };
+    }, { baseApi: apiUrl });
+    check(payPrintSetup.ok, 'pay order print record prepared via API', JSON.stringify(payPrintSetup));
+    await clickRowAction(page, payRow, '[data-testid="pay-association"]');
+    const payAssocModal = page.locator('.ant-modal:visible').last();
+    await payAssocModal.locator('[data-testid="biz-association-modal"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(500);
+    check((await payAssocModal.innerText()).includes('支付订单'), 'pay association modal shows summary');
+    await payAssocModal.locator('.ant-tabs-tab', { hasText: '打印记录' }).click();
+    await page.waitForTimeout(400);
+    const printTableText = await payAssocModal
+      .locator('[data-testid="biz-association-prints-table"]')
+      .innerText();
+    check(
+      printTableText.includes('E2E 关联打印模板') && printTableText.includes('HTML'),
+      'biz association modal shows print records',
+      printTableText.slice(0, 120),
+    );
+    await payAssocModal.locator('.ant-modal-close').click();
+    await page.waitForTimeout(300);
   } catch (error) {
     fail('payment UI scenario', error.message);
   }

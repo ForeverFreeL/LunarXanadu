@@ -35,6 +35,13 @@ using SqlSugar;
 using StackExchange.Redis;
 using CacheService = LunarXanadu.Core.Abstractions.ICacheService;
 
+// 迁移脚本方言兼容性检查模式：供构建/全量回归脚本静态校验 SQLite、PostgreSQL、MySQL、SQL Server 四种方言转换结果，
+// 该入口在构建 Web 宿主前直接返回退出码，不连接数据库也不启动服务。
+if (args.Contains("--check-migration-dialects", StringComparer.OrdinalIgnoreCase))
+{
+    return DatabaseMigrationRunner.CheckDialectCompatibility();
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // 强制开启依赖注入容器构建期校验：在生产环境同样验证所有已注册服务可构造且不存在作用域捕获，
@@ -404,3 +411,6 @@ app.MapGet("/health", () => Results.Ok(new
 
 // 启动 Kestrel 并阻塞直到进程收到停止信号，随后由宿主优雅停止各 BackgroundService。
 app.Run();
+
+// 正常启动并优雅停止后返回 0，与迁移方言检查模式共用整型退出码。
+return 0;

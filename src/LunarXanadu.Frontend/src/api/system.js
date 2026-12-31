@@ -405,6 +405,14 @@ export const getCodeGenHistory = () => http.get('/codegen/history');
  */
 export const generateCode = (data) => http.post('/codegen/generate', data);
 
+/**
+ * 查询指定业务对象的关联聚合详情（审批、附件、支付订单、消息、打印记录）。
+ * @param {string} bizType 业务对象类型，例如 form_data、pay_order、approval_instance、notice
+ * @param {string|number} bizId 业务对象主键
+ */
+export const getBizAssociation = (bizType, bizId) =>
+  http.get(`/system/biz-associations/${encodeURIComponent(bizType)}/${encodeURIComponent(bizId)}`);
+
 // 平台工具：批量生成平台内部使用的分布式 ID。
 export const generatePlatformIds = (count = 1) => http.get('/system/platform/id', { params: { count } });
 /**

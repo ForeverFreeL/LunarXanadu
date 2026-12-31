@@ -272,13 +272,13 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `` | `system:notice:list` | 公告分页，支持 `keyword`、`type`、`status` 筛选，置顶优先 |
-| GET | `/{id}` | `system:notice:list` | 公告详情 |
-| POST | `` | `system:notice:create` | 新增公告（草稿） |
-| PUT | `/{id}` | `system:notice:update` | 编辑公告；已发布公告需先关闭 |
-| DELETE | `/{id}` | `system:notice:delete` | 软删除公告 |
-| POST | `/{id}/publish` | `system:notice:publish` | 发布公告：状态改为已发布，写入发布人/时间，向所有启用用户写入未读站内消息（`biz_type=notice`、`biz_id=公告主键`）并推送 `NoticePublished` 事件 |
-| POST | `/{id}/close` | `system:notice:publish` | 关闭已发布公告（状态改为已关闭） |
+| GET | `` | `system:notice:list` | 公告分页，支持 `keyword`、`type`、`status` 筛选，置顶优先；应用 `system:notice:list` 行级数据权限（按创建人/创建机构快照过滤） |
+| GET | `/{id}` | `system:notice:list` | 公告详情（越权返回 403） |
+| POST | `` | `system:notice:create` | 新增公告（草稿；写入创建人快照） |
+| PUT | `/{id}` | `system:notice:update` | 编辑公告；已发布公告需先关闭（校验数据权限） |
+| DELETE | `/{id}` | `system:notice:delete` | 软删除公告（校验数据权限） |
+| POST | `/{id}/publish` | `system:notice:publish` | 发布公告：状态改为已发布，写入发布人/时间，向所有启用用户写入未读站内消息（`biz_type=notice`、`biz_id=公告主键`）并推送 `NoticePublished` 事件（校验数据权限） |
+| POST | `/{id}/close` | `system:notice:publish` | 关闭已发布公告（状态改为已关闭；校验数据权限） |
 
 ## 15. 站内消息 `/api/system/messages`
 
@@ -320,17 +320,19 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `` | `system:job:list` | 任务分页，支持 `keyword`、`status` 筛选 |
+| GET | `` | `system:job:list` | 任务分页，支持 `keyword`、`status` 筛选；应用 `system:job:list` 行级数据权限（按创建人/创建机构快照过滤） |
 | GET | `/handlers` | `system:job:list` | 查询可用任务处理器元数据（内置+插件+页面自定义），含分类、风险等级、参数示例、动态表单字段定义与 `isCustom` 标记 |
 | POST | `/cron/preview` | `system:job:list` | 校验 Cron 表达式并返回未来 5 次执行时间 |
-| GET | `/logs` | `system:job:list` | 执行日志分页，支持 `jobId`、`status`、`keyword` |
-| GET | `/{id}` | `system:job:list` | 任务详情 |
+| GET | `/logs` | `system:job:list` | 执行日志分页，支持 `jobId`、`status`、`keyword`；非全部数据范围时仅返回可见任务（创建人/创建机构快照范围内）的日志 |
+| GET | `/{id}` | `system:job:list` | 任务详情（越权返回 403） |
 | POST | `` | `system:job:create` | 新增任务；校验 Cron 与处理器，启用时计算下次执行时间 |
 | PUT | `/{id}` | `system:job:update` | 编辑任务并重算下次执行时间 |
 | DELETE | `/{id}` | `system:job:delete` | 软删除任务并停止调度 |
 | POST | `/{id}/run` | `system:job:run` | 立即执行任务并写入执行日志，返回日志 DTO |
 | POST | `/{id}/pause` | `system:job:update` | 暂停任务，清空下次执行时间 |
 | POST | `/{id}/resume` | `system:job:update` | 恢复任务并重新计算下次执行时间 |
+
+V034 起定时任务的详情、编辑、删除、启停与手动执行统一校验任务数据权限，越权返回 403；后台调度服务扫描到期任务不依赖登录用户上下文，不受数据权限过滤影响。
 
 任务调度支持两种方式：`scheduleType=cron`（默认，5 段 Cron）与 `scheduleType=interval`（固定间隔 `intervalSeconds` 1-86400 秒）。固定间隔任务按“当前时间 + 间隔秒数”推进下次执行时间，上一轮未结束时不会并发执行也不会补跑错过的周期；调度后台服务默认每 1 秒扫描一次，可通过配置 `JobScheduler:ScanIntervalMs`（500-60000）调整。到期任务在执行前以原 `NextRunTime` 为条件原子更新下一次计划，多实例部署时只有抢占成功的实例执行本次任务。
 

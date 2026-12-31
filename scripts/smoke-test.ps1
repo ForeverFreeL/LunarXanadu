@@ -3055,6 +3055,68 @@ Assert-True ($bizPrintRenderB.Status -eq 403) "print render denies inaccessible 
 $bizPrintAssoc = Invoke-Api -Method GET -Path "/api/system/biz-associations/form_data/$bizFormDataId" -Token $adminToken
 Assert-True ($bizPrintAssoc.Status -eq 200 -and @($bizPrintAssoc.Json.data.prints).Count -eq 1 -and @($bizPrintAssoc.Json.data.prints)[0].templateCode -eq "smoke_biz_print_$suffix" -and @($bizPrintAssoc.Json.data.prints)[0].format -eq "html") "association aggregates print records" ("status=$($bizPrintAssoc.Status) content=$($bizPrintAssoc.Json.data.prints | ConvertTo-Json -Compress)")
 
+# V034: 系统公告与定时任务行级数据权限（按创建人/创建机构快照过滤）
+$v034MenuCodes = @(
+    "system:notice:list", "system:notice:create", "system:notice:update", "system:notice:delete", "system:notice:publish",
+    "system:job:list", "system:job:create", "system:job:update", "system:job:delete", "system:job:run"
+)
+$v034MenuIds = @()
+foreach ($v034Code in $v034MenuCodes) {
+    $v034Menu = $allMenus | Where-Object { $_.permissionCode -eq $v034Code } | Select-Object -First 1
+    if ($null -ne $v034Menu) { $v034MenuIds += [long]$v034Menu.id }
+}
+$v034RoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$scopeRoleId/menus" -Token $adminToken -Body @{ menuIds = $v034MenuIds }
+$v034Login = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $scopeAccountA; password = $scopePassword }
+$v034Token = $v034Login.Json.data.accessToken
+Assert-True ($v034RoleMenus.Status -eq 200 -and $v034MenuIds.Count -eq 10 -and $v034Login.Status -eq 200) "prepare self-scope role with notice and job permissions" ("menus=$($v034MenuIds.Count) status=$($v034RoleMenus.Status) login=$($v034Login.Status)")
+
+$v034AdminNotice = Invoke-Api -Method POST -Path "/api/system/notices" -Token $adminToken -Body @{
+    title = "V034 Notice Admin $suffix"; type = 1; content = "admin notice content"; isPinned = $false
+}
+$v034SelfNotice = Invoke-Api -Method POST -Path "/api/system/notices" -Token $v034Token -Body @{
+    title = "V034 Notice Self $suffix"; type = 1; content = "self notice content"; isPinned = $false
+}
+$v034AdminNoticeId = $v034AdminNotice.Json.data
+Assert-True ($v034AdminNotice.Status -eq 200 -and $v034AdminNoticeId -gt 0 -and $v034SelfNotice.Status -eq 200 -and $v034SelfNotice.Json.data -gt 0) "create admin and self-scope notices" ("admin=$($v034AdminNotice.Status) self=$($v034SelfNotice.Status) content=$($v034SelfNotice.Content)")
+$v034NoticeList = Invoke-Api -Method GET -Path "/api/system/notices?pageIndex=1&pageSize=20&keyword=V034%20Notice" -Token $v034Token
+$v034NoticeItems = @($v034NoticeList.Json.data.items)
+Assert-True ($v034NoticeList.Status -eq 200 -and $v034NoticeList.Json.data.total -eq 1 -and $v034NoticeItems[0].title -eq "V034 Notice Self $suffix") "notice list restricted to own created records" ("status=$($v034NoticeList.Status) total=$($v034NoticeList.Json.data.total) content=$($v034NoticeList.Content)")
+$v034NoticeDetailDenied = Invoke-Api -Method GET -Path "/api/system/notices/$v034AdminNoticeId" -Token $v034Token
+Assert-True ($v034NoticeDetailDenied.Status -eq 403) "notice detail denied outside data scope" ("actual=$($v034NoticeDetailDenied.Status)")
+$v034NoticeUpdateDenied = Invoke-Api -Method PUT -Path "/api/system/notices/$v034AdminNoticeId" -Token $v034Token -Body @{
+    title = "Hacked Notice"; type = 1; content = "hacked"; isPinned = $false
+}
+Assert-True ($v034NoticeUpdateDenied.Status -eq 403) "notice update denied outside data scope" ("actual=$($v034NoticeUpdateDenied.Status)")
+$v034AdminNoticeList = Invoke-Api -Method GET -Path "/api/system/notices?pageIndex=1&pageSize=20&keyword=V034%20Notice" -Token $adminToken
+Assert-True ($v034AdminNoticeList.Status -eq 200 -and $v034AdminNoticeList.Json.data.total -eq 2) "super admin sees all notices" ("total=$($v034AdminNoticeList.Json.data.total)")
+
+$v034AdminJob = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $adminToken -Body @{
+    name = "V034 Admin Job $suffix"; cron = "0 0 1 * *"; handler = "noop"; payload = "noop-admin"; status = 0; remark = "v034 admin"
+}
+$v034SelfJob = Invoke-Api -Method POST -Path "/api/system/jobs" -Token $v034Token -Body @{
+    name = "V034 Self Job $suffix"; cron = "0 0 1 * *"; handler = "noop"; payload = "noop-self"; status = 0; remark = "v034 self"
+}
+$v034AdminJobId = $v034AdminJob.Json.data
+$v034SelfJobId = $v034SelfJob.Json.data
+Assert-True ($v034AdminJob.Status -eq 200 -and $v034AdminJobId -gt 0 -and $v034SelfJob.Status -eq 200 -and $v034SelfJobId -gt 0) "create admin and self-scope jobs" ("admin=$($v034AdminJob.Status) self=$($v034SelfJob.Status) content=$($v034SelfJob.Content)")
+$v034JobList = Invoke-Api -Method GET -Path "/api/system/jobs?pageIndex=1&pageSize=20&keyword=V034" -Token $v034Token
+$v034JobItems = @($v034JobList.Json.data.items)
+Assert-True ($v034JobList.Status -eq 200 -and $v034JobList.Json.data.total -eq 1 -and $v034JobItems[0].name -eq "V034 Self Job $suffix") "job list restricted to own created records" ("status=$($v034JobList.Status) total=$($v034JobList.Json.data.total) content=$($v034JobList.Content)")
+$v034JobDetailDenied = Invoke-Api -Method GET -Path "/api/system/jobs/$v034AdminJobId" -Token $v034Token
+Assert-True ($v034JobDetailDenied.Status -eq 403) "job detail denied outside data scope" ("actual=$($v034JobDetailDenied.Status)")
+$v034JobRunDenied = Invoke-Api -Method POST -Path "/api/system/jobs/$v034AdminJobId/run" -Token $v034Token
+Assert-True ($v034JobRunDenied.Status -eq 403) "job run denied outside data scope" ("actual=$($v034JobRunDenied.Status)")
+$v034JobDeleteDenied = Invoke-Api -Method DELETE -Path "/api/system/jobs/$v034AdminJobId" -Token $v034Token
+Assert-True ($v034JobDeleteDenied.Status -eq 403) "job delete denied outside data scope" ("actual=$($v034JobDeleteDenied.Status)")
+$v034AdminJobRun = Invoke-Api -Method POST -Path "/api/system/jobs/$v034AdminJobId/run" -Token $adminToken
+Assert-True ($v034AdminJobRun.Status -eq 200 -and $v034AdminJobRun.Json.data.status -eq 1) "admin runs admin job" ("status=$($v034AdminJobRun.Status) content=$($v034AdminJobRun.Content)")
+$v034SelfJobRun = Invoke-Api -Method POST -Path "/api/system/jobs/$v034SelfJobId/run" -Token $v034Token
+Assert-True ($v034SelfJobRun.Status -eq 200 -and $v034SelfJobRun.Json.data.status -eq 1) "self-scope user runs own job" ("status=$($v034SelfJobRun.Status) content=$($v034SelfJobRun.Content)")
+$v034SelfLogs = Invoke-Api -Method GET -Path "/api/system/jobs/logs?pageIndex=1&pageSize=50&keyword=V034" -Token $v034Token
+Assert-True ($v034SelfLogs.Status -eq 200 -and $v034SelfLogs.Json.data.total -eq 1 -and $v034SelfLogs.Json.data.items[0].jobName -eq "V034 Self Job $suffix") "job logs restricted to own jobs" ("status=$($v034SelfLogs.Status) total=$($v034SelfLogs.Json.data.total) content=$($v034SelfLogs.Content)")
+$v034AdminLogs = Invoke-Api -Method GET -Path "/api/system/jobs/logs?pageIndex=1&pageSize=50&keyword=V034" -Token $adminToken
+Assert-True ($v034AdminLogs.Status -eq 200 -and $v034AdminLogs.Json.data.total -ge 2) "super admin sees all job logs" ("total=$($v034AdminLogs.Json.data.total)")
+
 # 清理本轮新增的关联文件、测试用户与角色，避免影响后续清理统计
 if ($bizPrintTemplateId) {
     Invoke-Api -Method DELETE -Path "/api/system/print-templates/$bizPrintTemplateId" -Token $adminToken | Out-Null

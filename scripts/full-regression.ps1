@@ -103,6 +103,17 @@ if ($LASTEXITCODE -ne 0) {
     throw "Backend Release build failed."
 }
 
+Write-Step "Checking migration script dialect compatibility"
+Push-Location $apiWorkDir
+try {
+    & dotnet $apiDll --check-migration-dialects
+    if ($LASTEXITCODE -ne 0) {
+        throw "Migration script dialect compatibility check failed."
+    }
+} finally {
+    Pop-Location
+}
+
 Write-Step "Checking mobile uni-app project"
 & $nodeExe (Join-Path $Root "scripts\check-mobile-project.cjs")
 if ($LASTEXITCODE -ne 0) {

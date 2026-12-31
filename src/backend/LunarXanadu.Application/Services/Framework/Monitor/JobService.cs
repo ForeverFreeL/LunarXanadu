@@ -7,6 +7,7 @@
 using Microsoft.Extensions.Logging;
 using SqlSugar;
 using LunarXanadu.Application.Common;
+using LunarXanadu.Application.Services.Framework.Auth;
 using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
@@ -39,10 +40,15 @@ public class JobService
 
     /// <summary>自定义任务处理器服务：合并页面配置的处理器到列表，并在执行时按参数模板渲染后委托基础执行器。</summary>
     private readonly CustomJobHandlerService _customHandlers;
+    /// <summary>数据权限服务：定时任务按角色数据范围进行创建人/创建机构维度的行级过滤与单条访问校验。</summary>
+    private readonly DataScopeService _dataScopeService;
+    /// <summary>当前登录用户上下文：提供用户主键用于数据权限范围计算。</summary>
+    private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 注入数据库客户端、事件总线、日志器、任务处理器注册表、使用守卫与自定义任务处理器服务；
-    /// 处理器实例、插件目录与页面自定义处理器由注册表及自定义服务统一解析，校验失败时抛出业务异常。
+    /// 注入数据库客户端、事件总线、日志器、任务处理器注册表、使用守卫、自定义任务处理器服务、
+    /// 数据权限服务与当前登录用户上下文；处理器实例、插件目录与页面自定义处理器由注册表及自定义服务统一解析，
+    /// 校验失败时抛出业务异常；后台调度扫描方法不调用需登录的数据权限查询。
     /// </summary>
     public JobService(
         ISqlSugarClient db,
@@ -50,7 +56,9 @@ public class JobService
         ILogger<JobService> logger,
         TaskHandlerRegistry registry,
         TaskHandlerGuardService guard,
-        CustomJobHandlerService customHandlers)
+        CustomJobHandlerService customHandlers,
+        DataScopeService dataScopeService,
+        ICurrentUser currentUser)
     {
         _db = db;
         _eventBus = eventBus;
@@ -58,6 +66,8 @@ public class JobService
         _registry = registry;
         _guard = guard;
         _customHandlers = customHandlers;
+        _dataScopeService = dataScopeService;
+        _currentUser = currentUser;
     }
 
     /// <summary>
@@ -113,6 +123,9 @@ public class JobService
     public async Task<PageResult<JobDto>> GetPageAsync(JobQuery query)
     {
         var keyword = query.Keyword?.Trim();
+        var userId = _currentUser.RequireUserId();
+        // 读取当前角色在定时任务接口上的生效数据范围（支持角色接口级覆盖），按创建人/创建机构快照过滤任务列表。
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.JobList);
         RefAsync<int> total = 0;
         var list = await _db.Queryable<SysJob>()
             .Where(x => !x.IsDeleted)
@@ -122,6 +135,8 @@ public class JobService
                 x.Cron.Contains(keyword!) ||
                 x.Handler.Contains(keyword!) ||
                 (x.Remark != null && x.Remark.Contains(keyword!)))
+            // 通用行级数据权限：按创建人主键与创建时机构快照过滤定时任务，避免越权管理他人任务。
+            .ApplyDataScope(scope, userId)
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
 
@@ -282,10 +297,33 @@ public class JobService
     public async Task<PageResult<JobLogDto>> GetLogsAsync(JobLogQuery query)
     {
         var keyword = query.Keyword?.Trim();
+        var userId = _currentUser.RequireUserId();
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.JobList);
+        List<long>? scopedJobIds = null;
+        if (!scope.AllData)
+        {
+            // 非全部数据范围时先计算可见任务主键集合，再据此过滤执行日志，防止通过日志接口查看他人任务内容。
+            scopedJobIds = await _db.Queryable<SysJob>()
+                .ApplyDataScope(scope, userId)
+                .Select(x => x.Id)
+                .ToListAsync();
+            if (scopedJobIds.Count == 0)
+            {
+                return new PageResult<JobLogDto>
+                {
+                    Items = [],
+                    Total = 0,
+                    PageIndex = query.NormalizedPageIndex,
+                    PageSize = query.NormalizedPageSize
+                };
+            }
+        }
+
         RefAsync<int> total = 0;
         var list = await _db.Queryable<SysJobLog>()
             .Where(x => !x.IsDeleted)
             .WhereIF(query.JobId.HasValue, x => x.JobId == query.JobId!.Value)
+            .WhereIF(scopedJobIds is not null, x => scopedJobIds!.Contains(x.JobId))
             .WhereIF(query.Status.HasValue, x => x.Status == query.Status!.Value)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.JobName.Contains(keyword!) ||
@@ -515,6 +553,14 @@ public class JobService
         if (entity is null)
         {
             throw new BusinessException("定时任务不存在或已删除", 404);
+        }
+
+        // 详情、编辑、删除、启停与手动执行统一复用数据权限校验，越权返回 403。
+        var userId = _currentUser.RequireUserId();
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.JobList);
+        if (!scope.CanAccess(entity, userId))
+        {
+            throw new BusinessException("无权操作该定时任务", 403);
         }
 
         return entity;

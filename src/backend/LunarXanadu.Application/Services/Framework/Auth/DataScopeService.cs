@@ -25,6 +25,10 @@ public static class DataScopeApiCatalog
     public const string FormDataList = "system:form:data";
     /// <summary>支付订单列表、详情与操作接口编码，作为 PaymentService 行级数据权限计算标识。</summary>
     public const string PayOrderList = "pay:order:list";
+    /// <summary>系统公告列表、详情与维护接口编码，作为 NoticeService 行级数据权限计算标识。</summary>
+    public const string NoticeList = "system:notice:list";
+    /// <summary>定时任务列表、详情、操作与执行日志接口编码，作为 JobService 行级数据权限计算标识。</summary>
+    public const string JobList = "system:job:list";
 
     /// <summary>所有受支持的接口数据范围配置项（编码与中文名称），供角色配置界面展示与后端校验。</summary>
     public static readonly IReadOnlyList<(string Code, string Name)> All = new[]
@@ -32,7 +36,9 @@ public static class DataScopeApiCatalog
         (UserList, "用户列表与导出"),
         (OrgTree, "组织机构树"),
         (FormDataList, "在线表单数据"),
-        (PayOrderList, "支付订单")
+        (PayOrderList, "支付订单"),
+        (NoticeList, "系统公告"),
+        (JobList, "定时任务")
     };
 
     /// <summary>按接口编码查找中文名称，不存在时返回 null，用于校验请求中的 ApiCode 是否受支持。</summary>

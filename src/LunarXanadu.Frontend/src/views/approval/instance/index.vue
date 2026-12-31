@@ -63,6 +63,16 @@
               <template v-else-if="column.key === 'actions'">
                 <div class="table-actions">
                   <a-button type="link" size="small" @click="openDetail(record.id)">详情</a-button>
+                  <!-- 已关联来源业务单据的申请可打开业务关联详情（审批参与人可见来源单据摘要） -->
+                  <a-button
+                    v-if="record.bizType && record.bizId"
+                    type="link"
+                    size="small"
+                    data-testid="approval-association-mine"
+                    @click="openAssociation(record)"
+                  >
+                    关联
+                  </a-button>
                   <a-button
                     v-if="record.status === 0 && can('approval:instance:create')"
                     type="link"
@@ -120,6 +130,16 @@
               <template v-else-if="column.key === 'actions'">
                 <div class="table-actions">
                   <a-button type="link" size="small" @click="openDetail(record.instanceId)">详情</a-button>
+                  <!-- 待办任务所属实例关联了来源业务单据时可查看业务关联详情，便于审批人核对来源单据 -->
+                  <a-button
+                    v-if="record.bizType && record.bizId"
+                    type="link"
+                    size="small"
+                    data-testid="approval-association-task"
+                    @click="openAssociation(record)"
+                  >
+                    关联
+                  </a-button>
                   <template v-if="can('approval:approve')">
                     <a-button type="link" size="small" data-testid="approval-approve" @click="openHandle(record, true)">
                       通过
@@ -294,6 +314,13 @@
         </template>
       </a-spin>
     </a-drawer>
+
+    <!-- 业务关联详情弹窗：按申请或任务记录携带的 bizType/bizId 展示来源业务单据及其关联审批、附件、支付、消息、打印记录 -->
+    <biz-association-modal
+      v-model:open="assoc.open"
+      :biz-type="assoc.bizType"
+      :biz-id="assoc.bizId"
+    />
   </div>
 </template>
 
@@ -313,6 +340,7 @@ import {
   withdrawApproval,
 } from '../../../api/approval';
 import { getUsers } from '../../../api/system';
+import BizAssociationModal from '../../../components/BizAssociationModal.vue';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
@@ -656,6 +684,16 @@ function handleWithdraw(record) {
       }
     },
   });
+}
+
+// 业务关联详情弹窗状态：open 控制显隐，bizType/bizId 来自当前申请或任务所属实例关联的业务对象
+const assoc = reactive({ open: false, bizType: '', bizId: null });
+// 打开审批记录关联的来源业务对象详情：要求记录已携带 bizType/bizId，未关联时忽略
+function openAssociation(record) {
+  if (!record?.bizType || !record?.bizId) return;
+  assoc.bizType = record.bizType;
+  assoc.bizId = record.bizId;
+  assoc.open = true;
 }
 
 onMounted(() => {

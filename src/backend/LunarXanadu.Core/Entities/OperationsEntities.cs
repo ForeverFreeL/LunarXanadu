@@ -11,7 +11,7 @@ namespace LunarXanadu.Core.Entities;
 /// </summary>
 [SugarTable("sys_job")]
 [SugarIndex("ix_sys_job_status", nameof(Status), OrderByType.Asc)]
-public class SysJob : EntityBase
+public class SysJob : BusinessEntityBase
 {
     /// <summary>
     /// 任务名称，用于管理端列表展示及执行日志中的任务名称快照。

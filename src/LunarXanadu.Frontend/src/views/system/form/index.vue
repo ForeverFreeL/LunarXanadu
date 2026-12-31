@@ -5,7 +5,8 @@
   ② 表单设计弹窗：通过拖拽或点击组件库添加字段，在画布中拖拽调整字段顺序，右侧属性面板配置字段标识/名称/类型/必填/下拉选项，
   保存时将字段数组序列化为 schemaJson，并可绑定审批流程（提交后自动发起审批并回写 approvalInstanceId）；
   ③ 填写弹窗：按字段类型动态渲染输入控件并提交/编辑表单数据（含必填校验）；
-  ④ 数据弹窗：按表单字段动态生成数据列，查看审批实例关联、编辑、删除提交记录并导出 CSV。
+  ④ 数据弹窗：按表单字段动态生成数据列，查看审批状态与审批实例关联、打开业务关联详情弹窗、
+  编辑、删除提交记录并导出 CSV。
 -->
 <template>
   <div>
@@ -345,11 +346,27 @@
             >
               删除
             </a-button>
+            <!-- 查看当前表单数据的业务关联详情（审批、附件、支付、消息、打印记录） -->
+            <a-button
+              type="link"
+              size="small"
+              data-testid="form-data-association"
+              @click="openAssociation(record)"
+            >
+              关联
+            </a-button>
           </template>
         </template>
       </app-data-table>
       <a-empty v-if="!dataModal.loading && !dataModal.rows.length" description="暂无提交数据" />
     </a-modal>
+
+    <!-- 业务关联详情弹窗：按当前表单数据 ID 聚合展示审批、附件、支付、消息与打印记录 -->
+    <biz-association-modal
+      v-model:open="assoc.open"
+      :biz-type="assoc.bizType"
+      :biz-id="assoc.bizId"
+    />
   </div>
 </template>
 
@@ -370,6 +387,7 @@ import {
   updateFormData,
 } from '../../../api/forms';
 import { getEnabledApprovalFlows } from '../../../api/approval';
+import BizAssociationModal from '../../../components/BizAssociationModal.vue';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
@@ -858,6 +876,15 @@ async function handleExportData() {
   } catch {
     // 错误提示由拦截器处理。
   }
+}
+
+// 业务关联详情弹窗状态：open 控制显隐，bizType 固定为 form_data，bizId 为当前表单数据主键
+const assoc = reactive({ open: false, bizType: 'form_data', bizId: null });
+// 打开发起表单数据的业务关联详情弹窗，复用通用组件展示审批、附件、支付、消息与打印记录
+function openAssociation(record) {
+  assoc.bizType = 'form_data';
+  assoc.bizId = record.id;
+  assoc.open = true;
 }
 
 // 页面首次挂载时加载审批流程选项与第一页表单列表
