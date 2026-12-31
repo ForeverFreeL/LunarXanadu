@@ -35,6 +35,59 @@ public class ApiJsonService
     };
 
     /// <summary>
+    /// 白名单表的中文显示名称：供前端可视化查询构造器展示，避免普通用户直接面对数据库表名。
+    /// </summary>
+    private static readonly Dictionary<string, string> TableLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["sys_notice"] = "系统公告",
+        ["sys_user"] = "用户",
+        ["sys_role"] = "角色",
+        ["sys_org"] = "机构",
+        ["sys_dict_type"] = "字典类型",
+        ["sys_dict_data"] = "字典数据"
+    };
+
+    /// <summary>
+    /// 白名单表列的中文显示名称：键为表名、值为「列名 → 中文名称」映射，未登记的中文名回退为列名本身，
+    /// 供前端可视化查询构造器渲染列选择、排序字段与条件字段下拉。
+    /// </summary>
+    private static readonly Dictionary<string, Dictionary<string, string>> ColumnLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["sys_notice"] = new()
+        {
+            ["id"] = "公告编号", ["title"] = "公告标题", ["type"] = "公告类型", ["content"] = "公告内容",
+            ["status"] = "状态", ["is_pinned"] = "是否置顶", ["publish_time"] = "发布时间",
+            ["publish_by"] = "发布人", ["create_time"] = "创建时间"
+        },
+        ["sys_user"] = new()
+        {
+            ["id"] = "用户编号", ["account"] = "账号", ["name"] = "姓名", ["email"] = "邮箱",
+            ["phone"] = "手机号", ["gender"] = "性别", ["status"] = "状态", ["org_id"] = "所属机构编号",
+            ["last_login_time"] = "最后登录时间", ["last_login_ip"] = "最后登录IP", ["create_time"] = "创建时间"
+        },
+        ["sys_role"] = new()
+        {
+            ["id"] = "角色编号", ["code"] = "角色编码", ["name"] = "角色名称", ["sort"] = "排序",
+            ["status"] = "状态", ["data_scope"] = "数据范围", ["remark"] = "备注", ["create_time"] = "创建时间"
+        },
+        ["sys_org"] = new()
+        {
+            ["id"] = "机构编号", ["parent_id"] = "上级机构编号", ["name"] = "机构名称", ["code"] = "机构编码",
+            ["sort"] = "排序", ["leader"] = "负责人", ["status"] = "状态", ["remark"] = "备注", ["create_time"] = "创建时间"
+        },
+        ["sys_dict_type"] = new()
+        {
+            ["id"] = "类型编号", ["name"] = "类型名称", ["code"] = "类型编码", ["status"] = "状态",
+            ["remark"] = "备注", ["create_time"] = "创建时间"
+        },
+        ["sys_dict_data"] = new()
+        {
+            ["id"] = "数据编号", ["type_code"] = "字典类型编码", ["label"] = "显示标签", ["value"] = "数据值",
+            ["sort"] = "排序", ["status"] = "状态", ["is_default"] = "是否默认", ["remark"] = "备注", ["create_time"] = "创建时间"
+        }
+    };
+
+    /// <summary>
     /// 条件键解析正则：将请求属性名拆为「合法标识符列名 + 可选操作符后缀」，
     /// 操作符仅支持 &gt;=、&lt;=、&gt;、&lt;、!（不等于）和 $（LIKE 包含）；不匹配的键直接拒绝，
     /// 防止把任意 SQL 片段作为条件键传入。
@@ -102,6 +155,32 @@ public class ApiJsonService
         var (singleWhere, singleParams, singleOrder, singleColumns) = BuildQuery(singleTable, singleProperty.Value, 1, 0);
         var singleRows = QueryRows($"SELECT {singleColumns} FROM {singleTable} WHERE {singleWhere} ORDER BY {singleOrder} LIMIT 1", singleParams, 1, 0);
         return new Dictionary<string, object?> { [singleTable] = singleRows.FirstOrDefault() };
+    }
+
+    /// <summary>
+    /// 返回当前 APIJSON 查询允许使用的白名单元数据：按 <see cref="Tables"/> 注册顺序输出每张表及其允许列，
+    /// 每项包含表名（name）、中文名称（label）和列清单（columns，含列名 name 与中文名称 label）。
+    /// 该信息仅包含白名单内表与列，供前端可视化查询构造器生成下拉选项，不涉及任何业务数据。
+    /// </summary>
+    public object GetSchema()
+    {
+        var tables = new List<Dictionary<string, object?>>();
+        foreach (var (table, columns) in Tables)
+        {
+            var labels = ColumnLabels.TryGetValue(table, out var map) ? map : new Dictionary<string, string>();
+            tables.Add(new Dictionary<string, object?>
+            {
+                ["name"] = table,
+                ["label"] = TableLabels.TryGetValue(table, out var tableLabel) ? tableLabel : table,
+                ["columns"] = columns.Select(column => new Dictionary<string, object?>
+                {
+                    ["name"] = column,
+                    ["label"] = labels.TryGetValue(column, out var columnLabel) ? columnLabel : column
+                }).ToList()
+            });
+        }
+
+        return new Dictionary<string, object?> { ["tables"] = tables };
     }
 
     /// <summary>

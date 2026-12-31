@@ -202,6 +202,7 @@
                 ref="payloadFieldsRef"
                 v-model="form.payload"
                 :handler="currentHandler"
+                :handlers="handlers"
                 testid-prefix="job"
               />
             </template>
@@ -344,26 +345,45 @@
             </a-form-item>
           </a-col>
           <a-col :span="24">
-            <a-form-item label="参数模板（JSON）" name="payloadTemplate">
-              <a-textarea
-                v-model:value="customForm.payloadTemplate"
-                :rows="5"
-                class="handler-template-json"
-                placeholder='例如 {"sql":"DELETE FROM sys_log WHERE create_time < {{before}}","parameters":{},"allowWrite":true}'
-                data-testid="custom-handler-template"
-              />
+            <a-form-item label="参数模板" name="payloadTemplate">
               <div class="handler-template-help">
-                基础执行器最终收到的参数模板，支持 <code>{&#123;字段键&#125;}</code> 占位符：整值占位保留数字、布尔与对象/数组类型，
-                字符串内嵌占位替换为字段文本；留空时直接把任务参数原样传给基础执行器。
+                基础执行器最终收到的参数，直接填写下方各字段即可；需要引用任务参数字段时，可输入
+                <code>{&#123;字段键&#125;}</code> 占位符（整值占位保留数字、布尔与对象/数组类型，字符串内嵌占位替换为字段文本）。
+                全部留空时直接把任务参数原样传给基础执行器。
                 <span v-if="customBaseMeta" class="handler-base-meta">
                   基础执行器风险：
                   <a-tag :color="riskColor(customBaseMeta.riskLevel)">{{ riskLabel(customBaseMeta.riskLevel) }}</a-tag>
                 </span>
               </div>
+              <!-- 参数模板按基础执行器的字段元数据渲染为结构化表单，替代原始 JSON 文本域；支持占位符写法 -->
+              <task-payload-fields
+                v-if="customBaseMeta && (customBaseMeta.fields || []).length"
+                ref="customTemplateRef"
+                v-model="customForm.payloadTemplate"
+                :handler="customBaseMeta"
+                :handlers="handlers"
+                testid-prefix="custom-template"
+                template-mode
+              />
+              <a-alert
+                v-else
+                type="info"
+                show-icon
+                message="当前基础执行器没有可配置的参数字段，留空即可；任务参数会原样传给基础执行器"
+              />
               <div class="handler-template-tools">
-                <a-button size="small" type="link" data-testid="custom-handler-fill-example" @click="fillCustomTemplateExample">
+                <a-button
+                  v-if="customBaseMeta && (customBaseMeta.fields || []).length"
+                  size="small"
+                  type="link"
+                  data-testid="custom-handler-fill-example"
+                  @click="fillCustomTemplateExample"
+                >
                   填入基础执行器参数示例
                 </a-button>
+                <span v-if="customForm.payloadTemplate" class="handler-template-preview" data-testid="custom-handler-template-preview">
+                  当前模板：{{ customForm.payloadTemplate }}
+                </span>
               </div>
             </a-form-item>
           </a-col>
@@ -840,13 +860,14 @@ const baseHandlerOptions = computed(() =>
 const riskLabel = (risk) => ({ low: '低风险', medium: '中风险', high: '高风险' }[risk] || '低风险');
 const riskColor = (risk) => ({ low: 'default', medium: 'orange', high: 'red' }[risk] || 'default');
 // 自定义字段可选类型：决定新建任务时的输入控件形态
+// json 类型在任务表单中渲染为键值对表单（无需用户手写 JSON），下拉显示名使用业务语言“键值对象”
 const fieldTypeOptions = [
   { value: 'string', label: '单行文本' },
   { value: 'textarea', label: '多行文本' },
   { value: 'number', label: '数字' },
   { value: 'boolean', label: '布尔开关' },
   { value: 'select', label: '下拉选择' },
-  { value: 'json', label: 'JSON 对象' },
+  { value: 'json', label: '键值对象（键值对）' },
 ];
 // 自定义处理器启用状态选项
 // 选项由公共字典 enable_status 动态加载，数组内容为接口失败时的兜底选项
@@ -857,6 +878,8 @@ const customStatusOptions = useDictOptions('enable_status', [
 // 自定义处理器编辑弹窗状态、表单实例与表单数据
 const customModal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
 const customFormRef = ref();
+// 参数模板动态表单引用：提交前调用 validate() 校验模板字段的必填与行级错误
+const customTemplateRef = ref();
 // 空表单工厂：默认绑定第一个可用基础执行器，状态启用，提供空的模板与字段列表
 const emptyCustomForm = () => ({
   code: '',
@@ -968,22 +991,33 @@ function removeCustomField(index) {
   customForm.fields.splice(index, 1);
 }
 
-// 保存自定义处理器：校验模板 JSON 与字段定义后调用新增/编辑接口，成功后刷新处理器列表与任务下拉选项
+// 保存自定义处理器：先校验基础表单与参数模板结构化表单，再校验字段定义并调用新增/编辑接口，
+// 成功后刷新处理器列表与任务下拉选项（参数模板由结构化表单序列化为对象 JSON 字符串）。
 async function handleCustomHandlerSave() {
   try {
     await customFormRef.value.validate();
   } catch {
     return;
   }
+  // 参数模板有字段时校验结构化模板表单中的必填项与键值行错误
+  if (customBaseMeta.value && (customBaseMeta.value.fields || []).length) {
+    const templateError = customTemplateRef.value?.validate?.();
+    if (templateError) {
+      message.warning(`参数模板：${templateError}`);
+      return;
+    }
+  }
   const templateText = (customForm.payloadTemplate || '').trim();
-  if (templateText) {
+  // 组件序列化的空对象视为未填写模板，保持“留空时原样传递任务参数”的语义
+  const normalizedTemplate = templateText && templateText !== '{}' ? templateText : undefined;
+  if (normalizedTemplate) {
     try {
-      const parsed = JSON.parse(templateText);
+      const parsed = JSON.parse(normalizedTemplate);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('not object');
       }
     } catch {
-      message.warning('参数模板必须是合法 JSON 对象');
+      message.warning('参数模板格式不正确，请检查各字段填写内容');
       return;
     }
   }
@@ -1034,7 +1068,7 @@ async function handleCustomHandlerSave() {
     description: (customForm.description || '').trim() || undefined,
     category: (customForm.category || '').trim() || '自定义',
     baseHandler: customForm.baseHandler,
-    payloadTemplate: templateText || undefined,
+    payloadTemplate: normalizedTemplate,
     fields,
     status: customForm.status === 1 ? 1 : 0,
     sort: customForm.sort || 0,
@@ -1212,12 +1246,8 @@ onMounted(async () => {
   font-size: 12px;
   color: var(--lx-text-secondary);
 }
-.handler-template-json {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
-}
 .handler-template-help {
-  margin-top: 4px;
+  margin-bottom: 8px;
   font-size: 12px;
   line-height: 1.6;
   color: var(--lx-text-secondary);
@@ -1229,7 +1259,19 @@ onMounted(async () => {
   margin-left: 6px;
 }
 .handler-template-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
   margin-top: 2px;
+}
+/* 当前模板只读预览：等宽小字展示由表单自动组装出的参数模板，便于管理员确认 */
+.handler-template-preview {
+  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--lx-text-secondary);
+  word-break: break-all;
 }
 .handler-field-list {
   display: flex;

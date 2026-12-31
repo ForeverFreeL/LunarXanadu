@@ -85,6 +85,7 @@ node scripts/check-code-comments.cjs
 - [ ] 类/接口/枚举/方法/属性/字段/接口成员均有 XML 注释（后端）
 - [ ] 前端响应式状态、方法、接口函数与拦截器均有注释
 - [ ] 每次前端页面/样式改动前已读取本文件第 5 节与 `docs/06` 第 8.1 节页面美观规范，并在浏览器完成间距、对齐、留白、按钮主次、暗色模式、窄屏换行与空态/加载态视觉自检
+- [ ] 面向用户的页面禁止暴露原始 JSON 文本输入框，对象/数组配置统一使用键值对编辑器、步骤编排器、参数表单或业务可视化构造器，仅在只读预览或排查场景展示生成的 JSON
 - [ ] Swagger 注释合法且接口文档可正常打开
 - [ ] `dotnet build src/backend/LunarXanadu.sln -c Release` 通过且 0 warning
 - [ ] 前端 `npm run build` 通过
@@ -98,7 +99,7 @@ node scripts/check-code-comments.cjs
 ## 4. 技术与回归基线
 
 - 后端：.NET 10 + SqlSugar + SQLite；前端：Vue 3 + Ant Design Vue + Vite + JavaScript；移动端：uni-app。
-- 全量回归命令：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/full-regression.ps1`（当前基线：接口冒烟 630 项、安全基线 19 项、移动端结构校验 24 项、浏览器 E2E 290 项，合计 963 项，外加迁移脚本四数据库方言静态检查，以后续实际回归文档为准）。
+- 全量回归命令：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/full-regression.ps1`（当前基线：接口冒烟 632 项、安全基线 19 项、移动端结构校验 24 项、浏览器 E2E 300 项，合计 975 项，外加迁移脚本四数据库方言静态检查，以后续实际回归文档为准）。
 - 外部集成（LDAP、钉钉/企业微信、支付、短信、MQTT、K3Cloud、ReZero 等）真实协议代码已实现，回归采用配置校验/本地 mock；生产部署需配置真实凭证与字体/证书路径。
 
 ## 5. 页面美观强制规范（每次前端页面/样式改动前必读）
@@ -125,6 +126,7 @@ node scripts/check-code-comments.cjs
 - 加载中（loading/骨架屏/spin）、空数据（明确空态文案）、禁用（disabled 原因可感知）必须完整；长文本使用省略号或 Tooltip，关键列宽合理，操作列固定在右侧。
 - 暗色模式必须使用主题变量与语义色，禁止写死浅色背景/黑色文字导致对比度不足；亮色与暗色下都要检查按钮、标签、边框与文字可读性。
 - 弹窗宽度合理、表单标签与字段对齐，主操作带 `loading` 防重复提交；删除等不可逆操作必须二次确认。
+- 结构化参数表单优先使用统一组件：键值对象用 `KeyValueEditor`、执行步骤用 `StepsEditor`、任务动态参数用 `TaskPayloadFields`、APIJSON 查询用 `ApiJsonQueryBuilder`，业务页面不得再让普通用户手写或编辑 JSON；只读预览必须明确标注为自动生成且不提供编辑入口。
 
 ### 5.4 每次改动后的美观自检清单
 

@@ -673,14 +673,23 @@ public static class TaskSqlAnalyzer
 /// </summary>
 public class WorkflowTaskHandler : ITaskHandler, ITaskHandlerSchemaProvider
 {
-    /// <summary>workflow 处理器的字段定义：steps 为 JSON 数组字符串，stopOnError 控制全局失败策略。</summary>
+    /// <summary>
+    /// workflow 处理器的字段定义：steps 为步骤数组，stopOnError 控制全局失败策略。
+    /// steps 字段的 Options 列出允许作为步骤执行的内置处理器名称（不含 workflow 自身，后端禁止嵌套），
+    /// 供管理端步骤编排编辑器渲染处理器下拉选项。
+    /// </summary>
     private static readonly IReadOnlyList<TaskHandlerFieldDto> SchemaFields = new List<TaskHandlerFieldDto>
     {
         new()
         {
             Key = "steps", Label = "执行步骤", Type = "json", Required = true,
-            Placeholder = "[{\"name\":\"第一步\",\"handler\":\"noop\",\"payload\":\"hello\"}]",
-            Help = "步骤数组，每项包含 name、handler、payload、可选 when(contains/notContains/equals) 与 continueOnError"
+            Placeholder = "点击下方按钮逐步添加执行步骤",
+            Options = new List<string>
+            {
+                "noop", "cleanup-online-sessions", "cleanup-finished-tasks", "send-email", "send-email-template",
+                "simulate-error", "http-request", "sql", "plugin", "shell-command"
+            },
+            Help = "按顺序添加执行步骤，每步选择处理器并填写参数，可配置执行条件与失败继续策略（最多 20 步）"
         },
         new() { Key = "stopOnError", Label = "遇错停止", Type = "boolean", Help = "默认开启：任一步失败则终止并在日志记录已完成步骤汇总" }
     };

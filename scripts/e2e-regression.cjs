@@ -1700,7 +1700,21 @@ async function clickRowAction(page, anchorRow, action) {
     await page.locator('[data-testid="tool-qr-output"] svg').waitFor({ state: 'visible', timeout: 5000 });
     check((await page.locator('[data-testid="tool-qr-output"] svg').count()) === 1, 'tools qrcode generated via UI');
     await switchToolTab('apijson');
-    await page.locator('[data-testid="tool-apijson-input"]').fill('{"[]":{"count":3,"sys_notice":{"@column":"id,title","@order":"id-"}}}');
+    await page.locator('[data-testid="apijson-builder"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="apijson-preview"]').waitFor({ state: 'visible', timeout: 8000 });
+    const apiJsonPreview = await page.locator('[data-testid="apijson-preview"]').innerText();
+    check(
+      apiJsonPreview.includes('sys_notice') &&
+        (await page.locator('[data-testid="tool-apijson-input"]').count()) === 0,
+      'tools apijson builder replaces raw json input',
+      apiJsonPreview.slice(0, 80),
+    );
+    // 将每页条数改为 3，验证结构化表单可直接生成查询条件并查询
+    const apiJsonCountInput = page
+      .locator('[data-testid="apijson-count"] input, input[data-testid="apijson-count"]')
+      .first();
+    await apiJsonCountInput.fill('3');
+    await apiJsonCountInput.blur();
     await page.locator('[data-testid="tool-apijson-btn"]').click();
     await page.waitForTimeout(700);
     const apiJsonOutput = await page.locator('[data-testid="tool-apijson-output"]').innerText();
@@ -1850,9 +1864,14 @@ async function clickRowAction(page, anchorRow, action) {
       .filter({ hasText: 'sql -' })
       .first()
       .click();
-    await page
-      .locator('[data-testid="custom-handler-template"]')
-      .fill('{"sql":"SELECT {{value}} AS custom_value","parameters":{},"timeoutSeconds":10,"allowWrite":false,"allowDdl":false}');
+    // 参数模板改为按基础执行器字段生成的结构化表单，不再手写 JSON 文本
+    await page.locator('[data-testid="custom-template-field-sql"]').waitFor({ state: 'visible', timeout: 5000 });
+    check(
+      (await page.locator('[data-testid="custom-handler-template"]').count()) === 0 &&
+        (await page.locator('[data-testid="custom-template-field-sql"]').count()) === 1,
+      'custom handler template uses structured form',
+    );
+    await page.locator('[data-testid="custom-template-field-sql"]').fill('SELECT {{value}} AS custom_value');
     await page.locator('[data-testid="custom-handler-add-field"]').click();
     await page.locator('[data-testid="custom-handler-field-key-0"]').fill('value');
     await page.locator('[data-testid="custom-handler-field-label-0"]').fill('查询值');
@@ -2097,7 +2116,14 @@ async function clickRowAction(page, anchorRow, action) {
     const sendModal = page.locator('.ant-modal:visible', { hasText: '发送测试邮件' }).last();
     await sendModal.waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('[data-testid="template-send-to"]').fill('e2e@example.com');
-    await page.locator('[data-testid="template-variables"]').fill('{"name":"E2E"}');
+    // 发送测试变量由模板占位符自动生成变量行，直接修改示例值即可，无需手写 JSON
+    await page.locator('[data-testid="template-variables"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="template-variables-key-0"]').waitFor({ state: 'visible', timeout: 5000 });
+    check(
+      (await page.locator('[data-testid="template-variables-key-0"]').inputValue()) === 'name',
+      'email template variables auto generated from placeholders',
+    );
+    await page.locator('[data-testid="template-variables-value-0"]').fill('E2E');
     await sendModal.locator('.ant-modal-footer .ant-btn-primary').click();
     check(await waitToast('发送成功'), 'email template test send via UI');
   } catch (error) {
@@ -2240,6 +2266,82 @@ async function clickRowAction(page, anchorRow, action) {
     fail('approval flow designer UI scenario', error.message);
   }
 
+  // 审批中心：发起申请时按流程条件字段自动生成结构化变量行，无需手写 JSON；详情按行展示变量
+  const e2eApprovalTitle = `E2E 条件审批 ${Date.now()}`;
+  const e2eApprovalFlowName = `E2E 条件审批流程 ${Date.now()}`;
+  try {
+    // 准备专用条件流程：审批人为内置管理员（编号 1），避免复用冒烟测试流程中已删除的测试审批人
+    await page.goto(`${frontendUrl}/approval/instance`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    const flowSetup = await page.evaluate(async ({ baseApi, flowName }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const nodes = [
+        {
+          name: '条件审批',
+          mode: 'any',
+          approvers: [1],
+          cc: [],
+          condition: { field: 'days', operator: 'gt', value: 1 },
+        },
+      ];
+      const created = await fetch(`${baseApi}/api/approval/flows`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: flowName,
+          code: `e2e_cond_${Date.now()}`,
+          description: 'e2e approval structured variables',
+          nodesJson: JSON.stringify(nodes),
+          status: 1,
+        }),
+      }).then((res) => res.json());
+      return { ok: !!created?.data, created };
+    }, { baseApi: apiUrl, flowName: e2eApprovalFlowName });
+    check(flowSetup.ok, 'e2e approval flow prepared via API', JSON.stringify(flowSetup));
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="approval-start"]').click();
+    const startModal = page.locator('.ant-modal:visible', { hasText: '发起审批申请' }).last();
+    await startModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="approval-flow-select"]').click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: e2eApprovalFlowName })
+      .first()
+      .click();
+    await page.locator('[data-testid="approval-variable-hint"]').waitFor({ state: 'visible', timeout: 5000 });
+    const approvalHintText = await page.locator('[data-testid="approval-variable-hint"]').innerText();
+    check(
+      approvalHintText.includes('days') && approvalHintText.includes('数字'),
+      'approval variable hint shows condition field and inferred type',
+      approvalHintText.slice(0, 80),
+    );
+    await page.locator('[data-testid="approval-variables-key-0"]').waitFor({ state: 'visible', timeout: 5000 });
+    check(
+      (await page.locator('[data-testid="approval-variables-key-0"]').inputValue()) === 'days',
+      'approval variables auto prefilled from condition fields',
+    );
+    await page.locator('[data-testid="approval-title"]').fill(e2eApprovalTitle);
+    await page.locator('[data-testid="approval-variables-value-0"]').fill('2');
+    await startModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('发起成功'), 'approval started with structured variables via UI');
+    const approvalRow = page.locator('tbody tr', { hasText: e2eApprovalTitle }).first();
+    await approvalRow.waitFor({ state: 'visible', timeout: 8000 });
+    await clickRowAction(page, approvalRow, '详情');
+    await page.locator('[data-testid="approval-variable-list"]').waitFor({ state: 'visible', timeout: 5000 });
+    const approvalVariableText = await page.locator('[data-testid="approval-variable-list"]').innerText();
+    check(
+      approvalVariableText.includes('days') && approvalVariableText.includes('2'),
+      'approval detail shows readable variable rows',
+      approvalVariableText.slice(0, 80),
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  } catch (error) {
+    fail('approval instance UI scenario', error.message);
+  }
+
   // 支付管理
   try {
     await page.goto(`${frontendUrl}/system/pay`, { waitUntil: 'networkidle' });
@@ -2328,9 +2430,17 @@ async function clickRowAction(page, anchorRow, action) {
     await printRow.waitFor({ state: 'visible', timeout: 8000 });
     await clickRowAction(page, printRow, '[data-testid="print-preview"]');
     await page.locator('[data-testid="print-frame"]').waitFor({ state: 'attached', timeout: 5000 });
+    // 旧版模板变量由 HTML 占位符自动生成变量行，直接修改变量值后重新渲染，验证表单数据生效
+    await page.locator('[data-testid="print-variables-key-1"]').waitFor({ state: 'visible', timeout: 5000 });
+    check(
+      (await page.locator('[data-testid="print-variables-key-1"]').inputValue()) === 'name',
+      'print variables auto generated from placeholders',
+    );
+    await page.locator('[data-testid="print-variables-value-1"]').fill('李四');
+    await page.locator('[data-testid="print-render"]').click();
     await page.waitForTimeout(800);
     const frameText = await page.frameLocator('[data-testid="print-frame"]').locator('body').innerText();
-    check(frameText.includes('张三'), 'print template preview rendered via UI', frameText.slice(0, 80));
+    check(frameText.includes('李四'), 'print template preview rendered edited variables via UI', frameText.slice(0, 80));
     check((await page.locator('[data-testid="print-do"]').count()) === 1, 'print pdf button visible');
     await page.locator('[data-testid="print-pdf"]').click();
     check(await waitToast('PDF 已生成'), 'print template server pdf exported via UI');
@@ -2382,12 +2492,27 @@ async function clickRowAction(page, anchorRow, action) {
     await page.goto(`${frontendUrl}/system/ecosystem`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(700);
     check((await page.locator('[data-testid="ecosystem-page"]').innerText()).includes('MQTT'), 'ecosystem page rendered');
+    check(
+      (await page.locator('[data-testid="mqtt-payload"]').count()) === 0 &&
+        (await page.locator('[data-testid="mqtt-message"]').count()) === 1 &&
+        (await page.locator('[data-testid="k3-params"]').count()) === 1,
+      'ecosystem mqtt and k3 use structured forms',
+    );
+    await page.locator('[data-testid="mqtt-message"]').fill('E2E MQTT 结构化消息');
+    await page.locator('[data-testid="mqtt-extra-toggle"]').click();
+    await page.locator('[data-testid="mqtt-extra-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="mqtt-extra-add"]').click();
+    await page.locator('[data-testid="mqtt-extra-key-0"]').fill('source');
+    await page.locator('[data-testid="mqtt-extra-value-0"]').fill('e2e');
     await page.locator('[data-testid="mqtt-publish"]').click();
     await page.locator('[data-testid="mqtt-result"]').waitFor({ state: 'visible', timeout: 5000 });
     check((await page.locator('[data-testid="mqtt-result"]').innerText()).includes('Log'), 'mqtt publish via UI');
     await page.locator('[data-testid="k3-test"]').click();
     await page.locator('[data-testid="k3-result"]').waitFor({ state: 'visible', timeout: 5000 });
     check((await page.locator('[data-testid="k3-result"]').innerText()).includes('Mock'), 'k3cloud test via UI');
+    await page.locator('[data-testid="k3-params-add"]').click();
+    await page.locator('[data-testid="k3-params-key-1"]').fill('Number');
+    await page.locator('[data-testid="k3-params-value-1"]').fill('E2E-001');
     await page.locator('[data-testid="k3-execute"]').click();
     await page.waitForTimeout(600);
     check((await page.locator('[data-testid="k3-result"]').innerText()).includes('模拟执行成功'), 'k3cloud execute via UI');

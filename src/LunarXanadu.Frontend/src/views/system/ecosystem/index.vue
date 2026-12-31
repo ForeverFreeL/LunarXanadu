@@ -1,8 +1,9 @@
 <!--
   页面说明：生态集成调试页（system/ecosystem）。
   对应后端：EcosystemController（含 MQTT、金蝶 K3Cloud、ReZero 报表等相关端点，封装在 src/api/ecosystem）。
-  核心流程：① MQTT 区展示连接状态并可向指定主题发布测试消息；② 金蝶 K3Cloud 区展示启用模式与配置状态，
-  支持连接测试和按业务服务名/参数 JSON 执行接口调用；③ ReZero 报表区加载可用报表列表、选择报表并渲染结果表格与原始报文。
+  核心流程：① MQTT 区展示连接状态并可向指定主题发布测试消息（事件名称 + 消息内容 + 可折叠附加数据键值对，
+  发送时自动组装后端所需 payload 字符串）；② 金蝶 K3Cloud 区展示启用模式与配置状态，支持连接测试和按业务服务名
+  与参数键值对执行接口调用；③ ReZero 报表区加载可用报表列表、选择报表并渲染结果表格与原始报文。
   各区域顶部提示当前处于 Real 真实模式还是 Mock/Log 模拟模式。
 -->
 <template>
@@ -19,11 +20,50 @@
           />
           <a-form layout="vertical" style="margin-top: 16px">
             <a-form-item label="发布主题（留空使用默认主题）">
-              <a-input v-model:value="mqttForm.topic" placeholder="lunarxanadu/events" />
+              <a-input v-model:value="mqttForm.topic" placeholder="lunarxanadu/events" data-testid="mqtt-topic" />
+            </a-form-item>
+            <a-form-item label="事件名称">
+              <a-input
+                v-model:value="mqttForm.eventName"
+                :maxlength="64"
+                placeholder="留空使用默认事件名 MqttPublished"
+                data-testid="mqtt-event-name"
+              />
             </a-form-item>
             <a-form-item label="消息内容" required>
-              <a-textarea v-model:value="mqttForm.payload" :rows="3" data-testid="mqtt-payload" />
+              <a-textarea
+                v-model:value="mqttForm.message"
+                :rows="3"
+                :maxlength="4000"
+                placeholder="请输入要发布的消息内容"
+                data-testid="mqtt-message"
+              />
             </a-form-item>
+            <!-- 附加数据折叠区：按需展开填写额外键值对，默认收起保持表单简洁 -->
+            <div class="mqtt-extra-block">
+              <a-button
+                type="link"
+                size="small"
+                class="mqtt-extra-toggle"
+                data-testid="mqtt-extra-toggle"
+                @click="mqttExtraOpen = !mqttExtraOpen"
+              >
+                {{ mqttExtraOpen ? '收起附加数据' : '展开附加数据（可选）' }}
+              </a-button>
+              <div v-if="mqttExtraOpen" class="mqtt-extra-panel" data-testid="mqtt-extra-panel">
+                <key-value-editor
+                  ref="mqttExtraRef"
+                  v-model="mqttForm.extraData"
+                  typed
+                  testid="mqtt-extra"
+                  key-placeholder="附加字段名，如 source"
+                  value-placeholder-typed="附加字段值（多值用逗号分隔）"
+                  add-label="添加附加数据"
+                  empty-text="暂无附加数据，消息体默认包含事件名称与消息内容"
+                  hint="附加数据会作为消息体的额外字段一并发布，请勿重复填写事件名称或消息内容"
+                />
+              </div>
+            </div>
             <a-button type="primary" :loading="mqttLoading" data-testid="mqtt-publish" @click="handleMqttPublish">
               发布消息
             </a-button>
@@ -60,8 +100,20 @@
                 data-testid="k3-service"
               />
             </a-form-item>
-            <a-form-item label="参数 JSON">
-              <a-textarea v-model:value="k3Form.parametersJson" :rows="3" data-testid="k3-params" />
+            <a-form-item label="调用参数">
+              <!-- K3 参数编辑器：逐行填写参数名、参数类型与参数值，提交时自动组装为后端需要的参数 JSON -->
+              <div class="k3-param-tip">按参数名和参数值填写需要传给金蝶服务的业务参数，无需编写 JSON</div>
+              <key-value-editor
+                ref="k3ParametersRef"
+                v-model="k3Form.parameters"
+                typed
+                testid="k3-params"
+                key-placeholder="参数名，如 FormId"
+                value-placeholder-typed="参数值（多值用逗号分隔）"
+                add-label="添加调用参数"
+                empty-text="暂无调用参数，直接调用时不传参数"
+                hint="参数类型支持文本、数字、布尔与多值，提交时会自动转换为后端需要的参数 JSON"
+              />
             </a-form-item>
             <a-button :loading="k3Loading" data-testid="k3-execute" @click="handleK3Execute">执行调用</a-button>
           </a-form>
@@ -123,11 +175,18 @@ import {
   renderReport,
   testK3Connection,
 } from '../../../api/ecosystem';
+// 键值对编辑器：用于 MQTT 附加数据与 K3 调用参数的可视化填写，替代原始 JSON 文本域。
+import KeyValueEditor from '../../../components/KeyValueEditor.vue';
 
 // MQTT 服务运行状态：enabled 是否启用、mode 运行模式（Real/Log）、host/port 为 Broker 地址及收发主题
 const mqttStatus = reactive({ enabled: false, mode: 'Log', host: '', port: 0, publishTopic: '', subscribeTopic: '' });
-// MQTT 发布测试表单：topic 可留空使用默认主题，payload 为消息体（默认带 eventName/MqttTest 的 JSON）
-const mqttForm = reactive({ topic: '', payload: '{"eventName":"MqttTest","message":"hello mqtt"}' });
+// MQTT 发布测试表单：topic 可留空使用默认主题，eventName 为事件名称，message 为消息内容，
+// extraData 为附加数据键值对象（提交时与事件名称、消息内容一起组装为后端所需的 payload JSON 字符串）
+const mqttForm = reactive({ topic: '', eventName: 'MqttTest', message: 'hello mqtt', extraData: {} });
+// 附加数据折叠区展开状态：默认收起，点击“展开附加数据”后显示键值对编辑器
+const mqttExtraOpen = ref(false);
+// MQTT 附加数据键值编辑器引用：提交前校验行级错误并取得附加数据对象
+const mqttExtraRef = ref(null);
 // MQTT 发布请求处理中标志
 const mqttLoading = ref(false);
 // 最近一次 MQTT 发布结果：含 mode、topic、eventName、message
@@ -135,11 +194,13 @@ const mqttResult = ref(null);
 
 // 金蝶 K3Cloud 集成状态：enabled 是否启用、mode 为 Real/Mock、configured 是否已配置连接参数、baseUrl 服务地址
 const k3Status = reactive({ enabled: false, mode: 'Mock', configured: false, baseUrl: '' });
-// K3 调用表单：serviceName 为业务服务全名，parametersJson 为传给该服务的参数 JSON 字符串
+// K3 调用表单：serviceName 为业务服务全名，parameters 为结构化的调用参数对象（提交时序列化为 parametersJson 字符串）
 const k3Form = reactive({
   serviceName: 'Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery',
-  parametersJson: '{}',
+  parameters: { FormId: 'BD_MATERIAL' },
 });
+// K3 调用参数键值编辑器引用：提交前校验行级错误并取得参数对象
+const k3ParametersRef = ref(null);
 // K3 连接测试与执行调用共用的处理中标志
 const k3Loading = ref(false);
 // K3 调用/测试结果文本，展示模式、提示信息及原始响应
@@ -166,15 +227,36 @@ const reportRows = computed(() => (reportResult.value?.rows || []).map((row, ind
 async function loadMqttStatus() {
   try { Object.assign(mqttStatus, (await getMqttStatus()) || {}); } catch {}
 }
-// 发布 MQTT 测试消息：校验消息体非空，主题留空时传 undefined 由后端使用默认发布主题
+// 发布 MQTT 测试消息：先校验消息内容非空与附加数据键值行合法性，再按“事件名称 + 消息内容 + 附加数据”
+// 组装为 JSON 消息体 payload 字符串（保持后端 payload 字段格式不变），主题留空时由后端使用默认发布主题。
 async function handleMqttPublish() {
-  if (!mqttForm.payload.trim()) {
+  const eventName = mqttForm.eventName.trim();
+  const content = mqttForm.message.trim();
+  if (!content) {
     message.warning('请输入消息内容');
     return;
   }
+  const extraError = mqttExtraRef.value?.validate?.();
+  if (extraError) {
+    message.warning(`附加数据：${extraError}`);
+    return;
+  }
+  const extraData = mqttExtraRef.value?.getValue?.() || {};
+  if (Object.prototype.hasOwnProperty.call(extraData, 'message') || Object.prototype.hasOwnProperty.call(extraData, 'eventName')) {
+    message.warning('附加数据中请勿重复填写事件名称或消息内容');
+    return;
+  }
+  const body = {};
+  if (eventName) body.eventName = eventName;
+  body.message = content;
+  Object.assign(body, extraData);
   mqttLoading.value = true;
   try {
-    mqttResult.value = await publishMqtt({ topic: mqttForm.topic.trim() || undefined, payload: mqttForm.payload.trim() });
+    mqttResult.value = await publishMqtt({
+      topic: mqttForm.topic.trim() || undefined,
+      eventName: eventName || undefined,
+      payload: JSON.stringify(body),
+    });
     message.success('发布成功');
   } catch {} finally {
     mqttLoading.value = false;
@@ -196,17 +278,24 @@ async function handleK3Test() {
     k3Loading.value = false;
   }
 }
-// K3 业务服务调用：校验服务名后提交参数 JSON，结果区同时展示提示信息与后端原始报文
+// K3 业务服务调用：校验服务名与参数键值行合法性后，把参数对象序列化为 parametersJson 字符串提交，
+// 结果区同时展示提示信息与后端原始报文（后端接口字段格式保持不变）。
 async function handleK3Execute() {
   if (!k3Form.serviceName.trim()) {
     message.warning('请输入业务服务名');
     return;
   }
+  const parameterError = k3ParametersRef.value?.validate?.();
+  if (parameterError) {
+    message.warning(`调用参数：${parameterError}`);
+    return;
+  }
+  const parameters = k3ParametersRef.value?.getValue?.() || {};
   k3Loading.value = true;
   try {
     const data = await executeK3({
       serviceName: k3Form.serviceName.trim(),
-      parametersJson: k3Form.parametersJson.trim() || undefined,
+      parametersJson: JSON.stringify(parameters),
     });
     k3Result.value = `${data.mode}：${data.message}\n${data.raw || ''}`;
     message.success('调用完成');
@@ -256,6 +345,27 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* MQTT 附加数据折叠区：按钮左对齐，展开后的面板保留内边距与浅色边框 */
+.mqtt-extra-block {
+  margin-bottom: 12px;
+}
+.mqtt-extra-toggle {
+  padding-left: 0;
+}
+.mqtt-extra-panel {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+  background: var(--lx-canvas-bg, #fafafa);
+}
+/* K3 调用参数说明文字：浅色小字提示填写方式 */
+.k3-param-tip {
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--lx-text-secondary, #8c8c8c);
+}
 .result-pre {
   margin-top: 12px;
   padding: 10px;

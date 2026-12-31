@@ -36,4 +36,14 @@ public class ApiJsonController : ControllerBase
     [HttpPost]
     public async Task<ApiResult<object?>> Query([FromBody] JsonElement request)
         => ApiResult<object?>.Ok(await _service.ExecuteAsync(request));
+
+    /// <summary>
+    /// 获取 APIJSON 查询白名单元数据：返回允许查询的表名、中文名称以及每张表允许的列名与中文名称，
+    /// 供管理端可视化查询构造器渲染表、列、排序字段与条件字段下拉，普通用户无需手写请求 JSON。
+    /// 接口只读且要求登录，不返回任何业务数据。
+    /// </summary>
+    /// <returns>统一响应结果，data.tables 为白名单表元数据列表。</returns>
+    [HttpGet("schema")]
+    public ApiResult<object?> GetSchema()
+        => ApiResult<object?>.Ok(_service.GetSchema());
 }

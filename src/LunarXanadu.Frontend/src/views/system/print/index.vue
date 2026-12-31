@@ -5,7 +5,8 @@
   核心流程：支持“可视化设计”与“HTML模板（兼容旧版）”两种模式；
             可视化设计通过绑定已配置数据表/数据库视图的页面菜单，读取字段后配置纸张、标题、
             信息区字段、明细表格列与页脚，实时预览并保存 layoutConfig，打印时由后端按数据源渲染；
-            旧版 HTML 模板保留 {{变量}} 占位符渲染，预览弹窗支持变量 JSON 编辑、浏览器打印与服务端导出 PDF。
+            旧版 HTML 模板保留 {{变量}} 占位符渲染，预览弹窗按模板内容自动识别占位符并生成变量键值行，
+            支持浏览器打印与服务端导出 PDF（变量区仅在旧版 HTML 模板模式显示）。
 -->
 <template>
   <div>
@@ -307,7 +308,7 @@
       </a-form>
     </a-modal>
 
-    <!-- 打印预览弹窗：旧版可编辑变量 JSON，可视化模板可输入记录 ID；均支持重新渲染、浏览器打印与导出 PDF -->
+    <!-- 打印预览弹窗：旧版 HTML 模板显示变量键值编辑区，可视化模板可输入记录 ID；均支持渲染、浏览器打印与导出 PDF -->
     <a-modal
       v-model:open="preview.open"
       :title="`打印预览：${preview.template?.name || ''}`"
@@ -315,25 +316,33 @@
       destroy-on-close
       wrap-class-name="lx-form-modal"
     >
+      <!-- 旧版 HTML 模板变量区：仅在没有可视化布局配置时显示，扫描模板占位符自动生成变量行 -->
+      <div v-if="!preview.template?.layoutConfig" class="preview-variables" data-testid="print-variables-panel">
+        <div class="preview-variables-tip">
+          已根据模板 HTML 内容中的占位符自动生成打印变量，可修改示例值、补充或删除变量后再渲染
+        </div>
+        <key-value-editor
+          ref="printVariablesRef"
+          v-model="preview.variables"
+          testid="print-variables"
+          key-placeholder="变量名，如 name"
+          value-placeholder="变量值"
+          add-label="添加变量"
+          empty-text="模板中没有需要替换的变量，可直接渲染"
+          hint="变量名对应模板中的占位符名称，渲染时会用变量值替换模板中的对应占位符"
+        />
+      </div>
       <div class="toolbar">
         <div class="toolbar-left" style="flex: 1">
-          <a-textarea
-            v-if="!preview.template?.layoutConfig"
-            v-model:value="preview.variablesText"
-            :rows="2"
-            placeholder='变量 JSON，例如 {"name":"张三","date":"2026-12-30"}'
-            style="flex: 1; min-width: 420px"
-            data-testid="print-variables"
+          <!-- 可视化模板记录选择：按记录 ID 渲染单条记录，留空预览数据源前 50 条 -->
+          <a-input
+            v-if="preview.template?.layoutConfig"
+            v-model:value="preview.recordId"
+            placeholder="记录 ID（留空按数据源前 50 条预览）"
+            allow-clear
+            style="width: 280px"
+            data-testid="print-record-id"
           />
-          <template v-else>
-            <a-input
-              v-model:value="preview.recordId"
-              placeholder="记录 ID（留空按数据源前 50 条预览）"
-              allow-clear
-              style="width: 280px"
-              data-testid="print-record-id"
-            />
-          </template>
         </div>
         <div>
           <a-button type="primary" data-testid="print-render" @click="renderPreview">渲染</a-button>
@@ -366,6 +375,9 @@ import {
 import { useUserStore } from '../../../stores/user';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 import { formatTime } from '../../../utils/format';
+// 打印变量键值对编辑器与占位符识别工具：替代旧版 JSON 变量文本域。
+import KeyValueEditor from '../../../components/KeyValueEditor.vue';
+import { buildVariablesFromPlaceholders } from '../../../utils/structuredJson';
 
 const userStore = useUserStore();
 // 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
@@ -810,43 +822,60 @@ function handleDelete(record) {
   });
 }
 
-// 打印预览状态：open 控制显隐、template 当前模板、variablesText 旧版变量 JSON、recordId 结构化记录 ID、html 渲染结果、exporting 导出 PDF 中标记
+// 打印预览状态：open 控制显隐、template 当前模板、variables 旧版模板变量对象（变量名 -> 文本值）、
+// recordId 结构化记录 ID、html 渲染结果、exporting 导出 PDF 中标记。
 const preview = reactive({
   open: false,
   template: null,
-  variablesText: '{"title":"打印通知","name":"张三","date":"2026-12-30","amount":"100.00"}',
+  variables: {},
   recordId: '',
   html: '',
   exporting: false,
 });
 // 预览 iframe DOM 引用，浏览器打印时通过其 contentWindow 触发打印对话框
 const previewFrame = ref();
-// 打开打印预览弹窗：记录当前模板并清空旧渲染结果，随后立即渲染预览
+// 打印变量编辑器引用：渲染与导出 PDF 前调用 validate() 校验行级错误并通过 getValue() 取变量对象
+const printVariablesRef = ref(null);
+// 旧版模板常用占位符默认示例值：命中这些占位符时预填，便于直接预览效果
+const printVariableDefaults = {
+  title: '打印通知',
+  name: '张三',
+  date: '2026-12-30',
+  amount: '100.00',
+};
+// 打开打印预览弹窗：记录当前模板并清空旧渲染结果；旧版 HTML 模板扫描模板内容中的占位符自动生成变量行，
+// 随后立即渲染预览。
 function openPreview(record) {
   preview.template = record;
   preview.html = '';
   preview.recordId = '';
+  preview.variables = record.layoutConfig
+    ? {}
+    : buildVariablesFromPlaceholders(record.content || '', printVariableDefaults);
   preview.open = true;
   loadPrintableMenus();
   renderPreview();
 }
-// 渲染打印预览：旧版解析变量 JSON 并调用渲染接口；结构化模板按记录 ID/前 50 条渲染
+// 解析旧版预览变量：校验变量编辑器行级错误并返回变量对象；校验失败时提示并返回 null。
+// 弹窗刚打开时变量编辑器可能尚未挂载（ref 为空），此时回退到按占位符生成的初始变量，保证首次渲染即可预览。
+function resolveLegacyVariables() {
+  const editor = printVariablesRef.value;
+  const variableError = editor?.validate?.();
+  if (variableError) {
+    message.warning(`打印变量：${variableError}`);
+    return null;
+  }
+  return editor?.getValue?.() || preview.variables || {};
+}
+// 渲染打印预览：旧版使用变量键值编辑器结果调用渲染接口；结构化模板按记录 ID/前 50 条渲染
 async function renderPreview() {
   if (!preview.template) return;
   let variables = {};
   let recordId = null;
   if (!preview.template.layoutConfig) {
-    // 解析变量 JSON：空文本按空对象处理，解析失败或结果不是普通对象时提示并中止渲染
-    try {
-      variables = preview.variablesText.trim() ? JSON.parse(preview.variablesText) : {};
-      if (!variables || typeof variables !== 'object' || Array.isArray(variables)) {
-        message.warning('变量必须是 JSON 对象');
-        return;
-      }
-    } catch {
-      message.warning('变量 JSON 格式不正确');
-      return;
-    }
+    const resolved = resolveLegacyVariables();
+    if (!resolved) return;
+    variables = resolved;
   } else if (preview.recordId?.toString().trim()) {
     recordId = Number(preview.recordId);
     if (!Number.isInteger(recordId) || recordId <= 0) {
@@ -872,18 +901,15 @@ function printFrame() {
     frame.contentWindow.print();
   }
 }
-// 导出 PDF：旧版解析变量 JSON，结构化模板校验记录 ID 后调用后端 PDF 渲染接口，下载返回的文件流
+// 导出 PDF：旧版使用变量键值编辑器结果，结构化模板校验记录 ID 后调用后端 PDF 渲染接口，下载返回的文件流
 async function exportPdf() {
   if (!preview.template) return;
   let variables = {};
   let recordId = null;
   if (!preview.template.layoutConfig) {
-    try {
-      variables = preview.variablesText.trim() ? JSON.parse(preview.variablesText) : {};
-    } catch {
-      message.warning('变量 JSON 格式不正确');
-      return;
-    }
+    const resolved = resolveLegacyVariables();
+    if (!resolved) return;
+    variables = resolved;
   } else if (preview.recordId?.toString().trim()) {
     recordId = Number(preview.recordId);
     if (!Number.isInteger(recordId) || recordId <= 0) {
@@ -891,7 +917,7 @@ async function exportPdf() {
       return;
     }
   }
-  // 解析并校验变量 JSON 通过后进入导出中状态，防止重复生成 PDF
+  // 变量校验通过后进入导出中状态，防止重复生成 PDF
   preview.exporting = true;
   try {
     // 请求后端按模板与变量/记录 ID 渲染 PDF，返回二进制 Blob
@@ -921,6 +947,21 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* 旧版 HTML 模板变量区：位于预览工具栏上方，与打印结果保持适当间距 */
+.preview-variables {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+  background: var(--lx-canvas-bg, #fafafa);
+}
+/* 变量区说明文字：浅色小字说明变量来源 */
+.preview-variables-tip {
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--lx-text-secondary, #8c8c8c);
+}
 .print-frame {
   width: 100%;
   height: 460px;

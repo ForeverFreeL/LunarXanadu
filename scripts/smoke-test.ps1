@@ -1557,6 +1557,9 @@ $workflowHandlerMeta = $jobHandlersConfig.Json.data | Where-Object { $_.name -eq
 $pluginHandlerMeta = $jobHandlersConfig.Json.data | Where-Object { $_.name -eq "plugin" } | Select-Object -First 1
 $shellHandlerMeta = $jobHandlersConfig.Json.data | Where-Object { $_.name -eq "shell-command" } | Select-Object -First 1
 Assert-True ($jobHandlersConfig.Status -eq 200 -and $null -ne $httpHandlerMeta -and $httpHandlerMeta.riskLevel -eq "high" -and @($httpHandlerMeta.fields).Count -ge 6 -and $httpHandlerMeta.payloadExample -like "*}*" -and $null -ne $sqlHandlerMeta -and @($sqlHandlerMeta.fields).Count -ge 4 -and $null -ne $workflowHandlerMeta -and $null -ne $pluginHandlerMeta -and $null -ne $shellHandlerMeta -and $shellHandlerMeta.riskLevel -eq "high" -and @($shellHandlerMeta.fields).Count -ge 4) "job handlers expose configurable schema metadata" ("status=$($jobHandlersConfig.Status)")
+$workflowStepsField = @($workflowHandlerMeta.fields) | Where-Object { $_.key -eq "steps" } | Select-Object -First 1
+$workflowStepOptions = @($workflowStepsField.options)
+Assert-True ($null -ne $workflowStepsField -and $workflowStepsField.type -eq "json" -and ($workflowStepOptions -contains "sql") -and ($workflowStepOptions -contains "http-request") -and ($workflowStepOptions -notcontains "workflow")) "workflow steps field exposes handler options for structured editor" ("options=$($workflowStepOptions -join ',')")
 
 $sqlReadPayload = @{
     sql = "SELECT @token AS value"
@@ -2730,6 +2733,11 @@ $dbViewDelete = Invoke-Api -Method DELETE -Path "/api/system/db-views/$dbViewId"
 $dbViewAfterDelete = Invoke-Api -Method GET -Path "/api/system/db-views/$dbViewId" -Token $adminToken
 Assert-True ($dbViewDelete.Status -eq 200 -and $dbViewAfterDelete.Status -eq 404) "delete database view"
 
+$apiJsonSchema = Invoke-Api -Method GET -Path "/api/apijson/schema" -Token $adminToken
+$apiJsonNoticeTable = @($apiJsonSchema.Json.data.tables) | Where-Object { $_.name -eq "sys_notice" } | Select-Object -First 1
+$apiJsonNoticeColumns = @($apiJsonNoticeTable.columns | ForEach-Object { $_.name })
+$apiJsonTitleColumn = @($apiJsonNoticeTable.columns) | Where-Object { $_.name -eq "title" } | Select-Object -First 1
+Assert-True ($apiJsonSchema.Status -eq 200 -and $null -ne $apiJsonNoticeTable -and $apiJsonNoticeTable.label -eq "系统公告" -and ($apiJsonNoticeColumns -contains "id") -and ($apiJsonNoticeColumns -contains "title") -and $null -ne $apiJsonTitleColumn -and $apiJsonTitleColumn.label -eq "公告标题") "apijson schema exposes whitelist tables and columns" ("status=$($apiJsonSchema.Status) content=$($apiJsonSchema.Content)")
 $apiJsonList = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminToken -Body @{ "[]" = @{ count = 5; page = 0; sys_notice = @{ "@column" = "id,title,status"; "@order" = "id-" } } }
 Assert-True ($apiJsonList.Status -eq 200 -and $null -ne $apiJsonList.Json.data.'[]') "apijson list query" ("status=$($apiJsonList.Status) content=$($apiJsonList.Content)")
 $apiJsonSingle = Invoke-Api -Method POST -Path "/api/apijson" -Token $adminToken -Body @{ sys_user = @{ account = "admin"; "@column" = "id,account,name" } }

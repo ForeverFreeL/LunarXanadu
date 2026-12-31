@@ -4,7 +4,8 @@
   国密 SM3 摘要、SM4 CBC/ECB 加解密、SM2 密钥对/签名验签/加解密、UUID 与雪花 ID 生成、
   二维码 SVG 生成以及 APIJSON 白名单查询。
   交互流程：每个工具拥有独立输入/输出响应式状态，点击操作按钮调用对应后端接口并将结果写入只读输出框；
-  前端负责空输入拦截、APIJSON 请求 JSON 解析校验、二维码内容非空提示与错误时清空输出，错误提示统一由拦截器展示。
+  APIJSON 查询通过可视化构造器选择数据表、返回字段、排序与过滤条件自动组装请求，无需用户手写 JSON；
+  前端负责空输入拦截、构造器参数校验、二维码内容非空提示与错误时清空输出，错误提示统一由拦截器展示。
 -->
 <template>
   <div data-testid="tools-page" class="tools-page">
@@ -277,24 +278,18 @@
           </template>
           <div class="tool-panel tool-panel-wide">
             <div class="tool-panel-head">
-              <div class="tool-panel-title">APIJSON 查询</div>
-              <div class="tool-panel-desc">按 APIJSON 语法查询白名单表，支持 @column、@order、分页与条件过滤</div>
+              <div class="tool-panel-title">数据表查询</div>
+              <div class="tool-panel-desc">选择数据表、返回字段、排序方式与过滤条件即可查询白名单数据，无需编写任何 JSON 或查询语句</div>
             </div>
-            <!-- APIJSON 查询区分栏：左侧编辑请求 JSON，右侧查看格式化查询结果 -->
+            <!-- 查询区分栏：左侧通过可视化查询构造器配置条件，右侧查看格式化查询结果 -->
             <a-row :gutter="[16, 16]">
-              <a-col :xs="24" :lg="10">
-                <div class="field-label">请求 JSON</div>
-                <a-textarea
-                  v-model:value="apiJsonTool.input"
-                  :rows="12"
-                  placeholder='{"[]":{"count":5,"sys_notice":{"@column":"id,title,status","@order":"id-"}}}'
-                  data-testid="tool-apijson-input"
-                />
+              <a-col :xs="24" :lg="12">
+                <api-json-query-builder ref="apiJsonBuilderRef" />
                 <div class="tool-actions">
                   <a-button type="primary" data-testid="tool-apijson-btn" @click="doApiJson">查询</a-button>
                 </div>
               </a-col>
-              <a-col :xs="24" :lg="14">
+              <a-col :xs="24" :lg="12">
                 <div class="field-label">查询结果</div>
                 <pre class="json-preview" data-testid="tool-apijson-output">{{ apiJsonTool.output }}</pre>
               </a-col>
@@ -328,6 +323,8 @@ import {
   sm4Decrypt,
   sm4Encrypt,
 } from '../../api/operations';
+// APIJSON 可视化查询构造器：以数据表、返回字段、排序与过滤条件表单替代原始 JSON 文本域。
+import ApiJsonQueryBuilder from '../../components/ApiJsonQueryBuilder.vue';
 
 // 当前激活的工具标签页 key：默认打开 Base64 编解码，切换时仅渲染对应当前工具面板。
 const activeToolTab = ref('base64');
@@ -353,11 +350,10 @@ const sm4Tool = reactive({
 });
 // 二维码工具状态：input 为二维码文本/链接，svg 为后端生成的 SVG 字符串用于预览渲染。
 const qrTool = reactive({ input: 'https://example.com', svg: '' });
-// APIJSON 查询工具状态：input 为请求 JSON 文本，output 为查询结果格式化 JSON 文本。
-const apiJsonTool = reactive({
-  input: '{"[]":{"count":5,"sys_notice":{"@column":"id,title,status","@order":"id-"}}}',
-  output: '',
-});
+// APIJSON 查询工具状态：output 为查询结果格式化 JSON 文本，请求结构由可视化构造器组件内部生成。
+const apiJsonTool = reactive({ output: '' });
+// APIJSON 查询构造器组件引用：查询前调用 validate() 与 getValue() 获取自动组装好的请求对象。
+const apiJsonBuilderRef = ref(null);
 // SM2 工具状态：包含待处理文本、十六进制私钥/公钥、签名结果、C1C3C2 密文及验签/解密输出。
 const sm2Tool = reactive({
   text: 'LunarXanadu SM2',
@@ -523,14 +519,19 @@ async function doQrCode() {
   }
 }
 
-// 执行 APIJSON 查询：先在前端将请求文本解析为 JSON（非法 JSON 直接提示并终止），
-// 解析成功后调用 apiJsonQuery，把返回对象以两空格缩进格式化展示；失败清空结果。
+// 执行数据表查询：先用可视化构造器校验表单并生成请求对象（表单未完善时提示并终止），
+// 调用 apiJsonQuery 后将返回对象以两空格缩进格式化展示；失败清空结果。
 async function doApiJson() {
-  let payload;
-  try {
-    payload = JSON.parse(apiJsonTool.input);
-  } catch {
-    message.warning('APIJSON 请求必须是合法 JSON');
+  const builder = apiJsonBuilderRef.value;
+  if (!builder) return;
+  const error = builder.validate();
+  if (error) {
+    message.warning(error);
+    return;
+  }
+  const payload = builder.getValue();
+  if (!payload) {
+    message.warning('请先完善查询条件');
     return;
   }
   try {

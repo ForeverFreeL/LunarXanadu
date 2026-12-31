@@ -131,6 +131,7 @@
             ref="payloadFieldsRef"
             v-model="form.payload"
             :handler="currentHandler"
+            :handlers="handlers"
             testid-prefix="task"
           />
         </template>

@@ -440,6 +440,11 @@ export const generateQrCode = (text, size = 240) => http.get('/tools/qrcode', { 
  * @param {object} data APIJSON 请求结构
  */
 export const apiJsonQuery = (data) => http.post('/apijson', data);
+/**
+ * 获取 APIJSON 查询白名单元数据（可查询的表、中文名称及允许的列），
+ * 供小工具页可视化查询构造器渲染数据表、列、排序字段与条件字段下拉。
+ */
+export const getApiJsonSchema = () => http.get('/apijson/schema');
 
 // 数据库视图：分页查询数据库视图配置。
 export const getDbViews = (params) => http.get('/system/db-views', { params });

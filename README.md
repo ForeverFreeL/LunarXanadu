@@ -107,7 +107,7 @@ npm run dev
 - 站内消息：个人消息分页、未读数、标记已读、全部已读、删除、定向发送（最多 200 人）
 - SignalR 实时通知：`/hubs/notifications`，顶栏未读徽标、消息抽屉、公告与定向消息实时弹窗
 - 在线用户与强制下线：在线会话列表、强制下线实时通知，会话级撤销使 Access/Refresh Token 立即失效；支持按 IP 拉黑与取消拉黑（拉黑立即撤销该 IP 全部在线会话，并在登录/刷新入口拦截该 IP）
-- 定时任务：5 段 Cron 校验与预览、固定间隔秒级调度（1-86400 秒）、任务 CRUD、暂停/恢复、立即执行、执行日志与升级调度器（默认 1 秒扫描、到期计划原子抢占防多实例重复执行）；内置配置化处理器（`http-request`、`sql`、`workflow`、`plugin`、`shell-command`）与动态参数表单，支持页面“处理器管理”零代码新增自定义任务类型（基础执行器 + 字段表单 + `{{字段}}` 参数模板）、高风险权限、安全开关、参数摘要脱敏与插件任务处理器自动注册
+- 定时任务：5 段 Cron 校验与预览、固定间隔秒级调度（1-86400 秒）、任务 CRUD、暂停/恢复、立即执行、执行日志与升级调度器（默认 1 秒扫描、到期计划原子抢占防多实例重复执行）；内置配置化处理器（`http-request`、`sql`、`workflow`、`plugin`、`shell-command`）与动态参数表单，支持页面“处理器管理”零代码新增自定义任务类型（基础执行器 + 字段表单 + `{{字段}}` 参数模板，模板通过结构化表单填写并只读预览生成结果）、高风险权限、安全开关、参数摘要脱敏与插件任务处理器自动注册；任务参数中的对象/步骤分别使用键值对编辑器与步骤编排器，普通用户无需手写 JSON
 - 后台任务队列：持久化状态、并发消费（`BackgroundTask:Concurrency` 默认 2）、排队与执行中任务均可取消并中断运行、失败重试、启动恢复与内置处理器，共用配置化任务处理器与字段元数据
 - 接口级数据权限：角色除基础数据范围外，还可在“接口权限”中按接口（用户列表与导出、组织机构树）单独覆盖数据范围；动态 API 方法支持权限码校验与目录按权限过滤
 - 依赖注入约定：采用开源库 Scrutor（MIT）按程序集扫描 `LunarXanadu.Application.Services` 下的服务类，按命名后缀自动注册为自身与接口（默认 Scoped），单例通过 `[AutoService]` 标注声明；配置对象批量单例注册，新增服务无需逐行修改 Program.cs
@@ -144,7 +144,8 @@ npm run dev
 - 移动端 uni-app：仓库 `mobile/` 为 uni-app Vue3 工程（登录/工作台/公告/个人中心，支持 JWT、独立库租户头、401 跳转），`scripts/check-mobile-project.cjs` 结构校验已接入全量回归
 - 安全合规：安全基线扫描扩展至 19 项，新增 `docs/12-安全渗透测试与合规加固报告.md`（OWASP Top 10 对照、发现与整改跟踪、合规加固清单）
 - V5 收尾增强：租户套餐菜单授权生效（菜单树/权限码按套餐过滤及缓存失效）、接口脱敏（用户列表/导出/短信日志）、密码过期策略（`Security:Password:ExpireDays`）、扫码登录（登录页二维码 + 移端确认页 + 一次性票据）、阿里云/腾讯云短信真实签名协议（`Sms:Mode=Aliyun/Tencent`）
-- V5.5 扩展：LDAP/AD 登录（`/api/auth/ldap/login`，真实 LDAPv3 Bind/Search）、钉钉/企业微信通讯录拉取与本地同步（`/system/contacts`）、二维码小工具（QRCoder SVG）、数据库视图管理（`/system/db-view`，安全 SQL 校验/预览）、APIJSON 查询（`/api/apijson`，白名单表与字段 + 参数化）、拖拽式在线表单设计器、服务端 PDF 导出（PDFsharp + 中文字体）、外部插件包真实加载（ZIP + `AssemblyLoadContext`，示例插件 `src/backend/LunarXanadu.SamplePlugin`）
+- V5.5 扩展：LDAP/AD 登录（`/api/auth/ldap/login`，真实 LDAPv3 Bind/Search）、钉钉/企业微信通讯录拉取与本地同步（`/system/contacts`）、二维码小工具（QRCoder SVG）、数据库视图管理（`/system/db-view`，安全 SQL 校验/预览）、APIJSON 查询（`/api/apijson`，白名单表与字段 + 参数化，小工具页改为可视化查询构造器并从 `/api/apijson/schema` 读取表列中文标签）、拖拽式在线表单设计器、服务端 PDF 导出（PDFsharp + 中文字体）、外部插件包真实加载（ZIP + `AssemblyLoadContext`，示例插件 `src/backend/LunarXanadu.SamplePlugin`）
+- 结构化参数表单：面向用户的页面全部移除原始 JSON 文本输入，统一使用 `KeyValueEditor`（键值对/变量/参数）、`StepsEditor`（工作流步骤编排）、`TaskPayloadFields`（任务动态参数）与 `ApiJsonQueryBuilder`（APIJSON 查询构造器）；覆盖审批申请变量（按流程条件字段自动预填并提示类型）、邮件模板测试变量、打印模板变量、MQTT/K3 生态参数、自定义处理器参数模板与后台任务参数，底部仅保留自动生成结果的只读预览，提交时仍按既有接口契约组装 JSON
 - 审计与文件增强：登录日志展示 IP 归属地；开启页面水印后文本/CSV 文件下载附加水印
 - 登录体验：登录页支持“记住密码”，勾选后登录成功使用 Web Crypto AES-GCM 加密（不可导出设备密钥存于 IndexedDB）保存账号密码，下次打开自动回填；不提供明文降级，修改密码后自动清除本地凭据；图形验证码服务改为单例跨请求共享存储，正确验证码可正常登录并一次性核销
 - 租户品牌配置：每个租户唯一一条 `sys_tenant_brand` 记录（系统配置页“租户品牌配置”卡片），统一配置品牌名称、登录页副标题、Logo 图片（Base64/外链/站内路径）或 Logo 文字标记、页面/文件水印开关与水印文本，合并替代原 `system.name`、`system.watermark.enabled`、`system.watermark.text` 三条分散配置；登录页与后台左上角动态渲染租户品牌，提供匿名公开品牌接口与租户隔离保存接口
@@ -181,12 +182,12 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：630 项全部通过
+- 接口冒烟：632 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：290 项全部通过，无控制台报错
+- 浏览器 E2E：300 项全部通过，无控制台报错
 - 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过
-- 合计 963 项断言全部通过
+- 合计 975 项断言全部通过
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -196,12 +197,12 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：630 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：632 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：290 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：300 项浏览器回归全部通过
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
-- 全量回归合计 963 项断言全部通过
+- 全量回归合计 975 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

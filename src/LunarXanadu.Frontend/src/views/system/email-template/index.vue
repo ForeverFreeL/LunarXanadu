@@ -2,7 +2,8 @@
   页面说明：邮件模板管理页（system/email-template）。
   对应后端：EmailTemplatesController（接口封装在 src/api/operations 的 getEmailTemplates/createEmailTemplate/updateEmailTemplate 等）。
   核心流程：按模板编码/名称/主题关键字与启用状态分页查询模板；支持新增、编辑（编码、名称、主题、正文、
-  是否 HTML、状态、备注）、删除；支持对指定模板传入收件人与 JSON 变量进行测试发送，由后端用变量替换 {{占位符}} 后发出邮件。
+  是否 HTML、状态、备注）、删除；支持对指定模板测试发送邮件，测试变量通过键值行表单填写，
+  系统自动扫描模板主题与正文中的 {{占位符}} 预生成变量行，提交时自动组装为后端需要的变量对象。
 -->
 <template>
   <div>
@@ -122,7 +123,7 @@
       </a-form>
     </a-modal>
 
-    <!-- 发送测试弹窗：宽度加宽至 1160px 并使用响应式栅格，模板编码只读，填写收件邮箱与 JSON 变量对象进行渲染后测试发送 -->
+    <!-- 发送测试弹窗：宽度加宽至 1160px 并使用响应式栅格，模板编码只读，填写收件邮箱与结构化模板变量后测试发送 -->
     <a-modal
       v-model:open="sendModal.open"
       title="发送测试邮件"
@@ -145,12 +146,21 @@
             </a-form-item>
           </a-col>
           <a-col :span="24">
-            <a-form-item label="变量（JSON）">
-              <a-textarea
-                v-model:value="sendModal.variablesText"
-                :rows="4"
-                placeholder='{"name":"测试用户"}'
-                data-testid="template-variables"
+            <a-form-item label="模板变量">
+              <!-- 占位符识别说明：告诉用户变量行由模板内容自动识别生成，可按需调整 -->
+              <div class="variable-send-tip" data-testid="template-variables-tip">
+                已根据模板主题和正文中的占位符自动生成需要填写的变量，可修改示例值、补充或删除变量
+              </div>
+              <!-- 变量编辑器：逐行填写变量名与变量值，提交时自动组装为后端需要的变量对象 -->
+              <key-value-editor
+                ref="sendVariablesRef"
+                v-model="sendModal.variables"
+                testid="template-variables"
+                key-placeholder="变量名，如 name"
+                value-placeholder="变量值"
+                add-label="添加变量"
+                empty-text="模板中没有需要替换的变量，可直接发送"
+                hint="提交时会按变量名替换邮件主题与正文中对应的占位符内容"
               />
             </a-form-item>
           </a-col>
@@ -173,7 +183,10 @@ import {
   updateEmailTemplate,
 } from '../../../api/operations';
 import { useUserStore } from '../../../stores/user';
+// 模板变量键值对编辑器：用逐行表单替代原始 JSON 变量文本域。
+import KeyValueEditor from '../../../components/KeyValueEditor.vue';
 import { formatTime } from '../../../utils/format';
+import { buildVariablesFromPlaceholders } from '../../../utils/structuredJson';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 const userStore = useUserStore();
@@ -349,29 +362,33 @@ function handleDelete(record) {
   });
 }
 
-// 测试发送弹窗状态：code 为当前模板编码，to 为测试收件人，variablesText 为变量 JSON 文本
-const sendModal = reactive({ open: false, saving: false, code: '', to: '', variablesText: '{"name":"测试用户"}' });
-// 打开测试发送弹窗：带入模板编码并重置收件人与示例变量
+// 测试发送弹窗状态：code 为当前模板编码，to 为测试收件人，variables 为结构化模板变量对象（变量名 -> 文本值）
+const sendModal = reactive({ open: false, saving: false, code: '', to: '', variables: {} });
+// 模板变量编辑器引用：提交前调用 validate() 校验行级错误，并通过 getValue() 取得最终变量对象。
+const sendVariablesRef = ref(null);
+// 打开测试发送弹窗：带入模板编码并重置收件人，扫描模板主题与正文中的占位符自动生成变量行，
+// 常用占位符 name 预填示例值“测试用户”，其余占位符预填空值等待用户填写。
 function openSend(record) {
   sendModal.code = record.code;
   sendModal.to = '';
-  sendModal.variablesText = '{"name":"测试用户"}';
+  const templateText = `${record.subject || ''}\n${record.body || ''}`;
+  sendModal.variables = buildVariablesFromPlaceholders(templateText, { name: '测试用户' });
   sendModal.open = true;
 }
 
-// 发送测试邮件：校验收件人非空并把变量文本解析为 JSON 对象（格式非法时提示错误），再调用模板发送接口
+// 发送测试邮件：校验收件人非空与变量行合法性后，把变量对象直接传给模板发送接口，
+// 由后端按变量名替换模板占位符并记录发送日志。
 async function handleSendTest() {
   if (!sendModal.to.trim()) {
     message.warning('请输入收件人邮箱');
     return;
   }
-  let variables;
-  try {
-    variables = sendModal.variablesText.trim() ? JSON.parse(sendModal.variablesText) : {};
-  } catch {
-    message.error('变量不是合法的 JSON');
+  const variableError = sendVariablesRef.value?.validate?.();
+  if (variableError) {
+    message.warning(`模板变量：${variableError}`);
     return;
   }
+  const variables = sendVariablesRef.value?.getValue?.() || {};
   sendModal.saving = true;
   try {
     await sendTemplateEmail({
@@ -391,3 +408,13 @@ async function handleSendTest() {
 // 页面首次挂载时加载第一页模板列表
 onMounted(loadData);
 </script>
+
+<style scoped>
+/* 发送测试弹窗变量说明：浅色小字说明变量行自动生成来源 */
+.variable-send-tip {
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--lx-text-secondary, #8c8c8c);
+}
+</style>
