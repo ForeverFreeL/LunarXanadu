@@ -47,6 +47,8 @@ internal sealed class GraphNodePropsModel
     public string? BizType { get; set; }
     /// <summary>开始节点绑定的具体在线表单定义主键（仅 BizType 为 form_data 时使用），可选。</summary>
     public long? FormId { get; set; }
+    /// <summary>开始节点绑定的具体系统菜单主键（仅 BizType 为 sys_menu 时使用），可选。</summary>
+    public long? MenuId { get; set; }
     /// <summary>审批模式：single 单人审批、any 或签、all 会签、ratio 比例通过；默认 single。</summary>
     public string ApproveMode { get; set; } = "single";
     /// <summary>比例通过阈值（0 到 1，仅 ratio 模式有效），未配置默认 0.6。</summary>

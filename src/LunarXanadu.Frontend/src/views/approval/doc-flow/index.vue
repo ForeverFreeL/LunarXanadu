@@ -135,6 +135,19 @@
               />
             </a-form-item>
           </a-col>
+          <a-col v-else-if="form.docType === 'sys_menu'" :span="12">
+            <a-form-item label="具体系统菜单" required>
+              <a-select
+                v-model:value="form.docMenuId"
+                show-search
+                option-filter-prop="label"
+                placeholder="请选择菜单管理中的菜单"
+                :options="docMenuSelectOptions"
+                data-testid="docflow-menu-doc"
+                @change="handleDocMenuChange"
+              />
+            </a-form-item>
+          </a-col>
           <a-col v-else :span="12">
             <a-form-item label="单据标识">
               <a-input
@@ -295,6 +308,7 @@ const canSelectTenant = computed(() => !!options.canSelectTenant);
 const tenantFilterOptions = computed(() => (options.tenants || []).map((item) => ({ value: item.id, label: `${item.name}（${item.code || item.id}）` })));
 const docTypeOptions = computed(() => (options.docTypes || []).map((item) => ({ value: item.bizType, label: item.label })));
 const formSelectOptions = computed(() => (options.forms || []).map((item) => ({ value: item.id, label: `${item.name}（${item.code}）${item.status === 1 ? '' : ' [停用]'}` })));
+const docMenuSelectOptions = computed(() => (options.docMenus || []).map((item) => ({ value: item.id, label: `${item.name}${item.path ? `（${item.path}）` : ''}` })));
 const flowSelectOptions = computed(() => (options.flows || []).map((item) => ({ value: item.id, label: `${item.name}（${item.code}）${item.status === 1 ? '' : ' [停用]'}` })));
 const menuOptions = computed(() => (options.menus || []).map((item) => ({
   value: item.id,
@@ -334,6 +348,7 @@ const form = reactive({
   tenantId: undefined,
   docType: undefined,
   formId: undefined,
+  docMenuId: undefined,
   docKey: '*',
   docName: '',
   flowId: undefined,
@@ -420,6 +435,7 @@ async function openCreate() {
     tenantId: defaultTenantId,
     docType: docTypes.some((item) => item.bizType === 'form_data') ? 'form_data' : (docTypes[0]?.bizType || 'form_data'),
     formId: undefined,
+    docMenuId: undefined,
     docKey: '*',
     docName: '',
     flowId: undefined,
@@ -440,6 +456,7 @@ async function openEdit(record) {
     tenantId: record.tenantId,
     docType: record.docType,
     formId: record.docType === 'form_data' && /^\d+$/.test(String(record.docKey || '')) ? Number(record.docKey) : undefined,
+    docMenuId: record.docType === 'sys_menu' && /^\d+$/.test(String(record.docKey || '')) ? Number(record.docKey) : undefined,
     docKey: record.docKey || '*',
     docName: record.docName || '',
     flowId: record.flowId,
@@ -475,11 +492,19 @@ async function handleTenantChange(tenantId) {
   form.flowId = undefined;
   await loadOptions(tenantId);
 }
-// 切换单据类型：清空表单/单据标识与名称。
+// 切换单据类型：清空表单/菜单/单据标识与名称。
 function handleDocTypeChange() {
   form.formId = undefined;
+  form.docMenuId = undefined;
   form.docKey = '*';
   form.docName = '';
+}
+// 选择系统菜单单据后：如尚未指定字段来源菜单且该菜单绑定了表/视图字段，自动填充字段来源菜单并加载字段。
+async function handleDocMenuChange(menuId) {
+  form.docName = '';
+  if (form.menuId) return;
+  await loadMenuFields(menuId);
+  if (fieldBindings.value.length > 0) form.menuId = menuId;
 }
 // 切换字段来源菜单后重新加载字段目录，并清理不再有效的条件字段。
 async function handleMenuChange() {
@@ -515,10 +540,21 @@ async function handleSave() {
     message.warning('请选择单据类型');
     return;
   }
-  const docKey = form.docType === 'form_data' ? String(form.formId || '') : (String(form.docKey || '*').trim() || '*');
-  if (form.docType === 'form_data' && !form.formId) {
-    message.warning('请选择具体在线表单');
-    return;
+  let docKey;
+  if (form.docType === 'form_data') {
+    if (!form.formId) {
+      message.warning('请选择具体在线表单');
+      return;
+    }
+    docKey = String(form.formId);
+  } else if (form.docType === 'sys_menu') {
+    if (!form.docMenuId) {
+      message.warning('请选择具体系统菜单');
+      return;
+    }
+    docKey = String(form.docMenuId);
+  } else {
+    docKey = String(form.docKey || '*').trim() || '*';
   }
   if (!form.flowId) {
     message.warning('请选择审批流程');

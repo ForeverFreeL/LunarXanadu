@@ -2575,6 +2575,28 @@ async function clickRowAction(page, anchorRow, action) {
     await page.locator('[data-testid="docflow-create"]').click();
     const docModal = page.locator('.ant-modal:visible', { hasText: '新增单据流程配置' }).last();
     await docModal.waitFor({ state: 'visible', timeout: 5000 });
+    // 单据类型下拉需包含“系统菜单”，选择后展示菜单管理页面选择器
+    await docModal.locator('[data-testid="docflow-doctype"]').click();
+    await page.waitForTimeout(300);
+    const docTypeOptionTexts = await page.locator('.ant-select-dropdown:visible .ant-select-item-option').allInnerTexts();
+    check(docTypeOptionTexts.some((text) => text.includes('系统菜单')), 'doc flow doc type dropdown includes system menu');
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: '系统菜单' })
+      .first()
+      .click();
+    await page.waitForTimeout(400);
+    await docModal.locator('[data-testid="docflow-menu-doc"]').waitFor({ state: 'visible', timeout: 5000 });
+    check((await docModal.locator('[data-testid="docflow-menu-doc"]').count()) === 1, 'system menu doc type shows menu selector');
+    // 切回在线表单继续验证条件字段来自菜单绑定表
+    await docModal.locator('[data-testid="docflow-doctype"]').click();
+    await page.waitForTimeout(300);
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option')
+      .filter({ hasText: '在线表单' })
+      .first()
+      .click();
+    await page.waitForTimeout(400);
     await docModal.locator('[data-testid="docflow-form"]').click();
     await page
       .locator('.ant-select-dropdown:visible .ant-select-item-option')

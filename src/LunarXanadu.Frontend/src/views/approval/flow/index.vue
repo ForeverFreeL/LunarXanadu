@@ -328,6 +328,19 @@
                         placeholder="请选择表单"
                         :options="formOptions"
                         data-testid="flow-start-form"
+                        @change="syncNodeLabel(selectedNode)"
+                      />
+                    </a-form-item>
+                    <a-form-item v-if="selectedNode.data.bizType === 'sys_menu'" label="具体系统菜单">
+                      <a-select
+                        v-model:value="selectedNode.data.menuId"
+                        allow-clear
+                        show-search
+                        option-filter-prop="label"
+                        placeholder="请选择菜单管理中的菜单"
+                        :options="docMenuOptions"
+                        data-testid="flow-start-menu-doc"
+                        @change="syncNodeLabel(selectedNode)"
                       />
                     </a-form-item>
                     <div class="props-hint">开始节点选择单据后，该流程可在“单据流程”页面按租户绑定到具体单据；也可在审批中心手动发起。</div>
@@ -727,6 +740,8 @@ function optionList(list) {
 const docTypeOptions = computed(() => (designerOptions.docTypes || []).map((item) => ({ value: item.bizType, label: item.label })));
 // 在线表单下拉选项。
 const formOptions = computed(() => (designerOptions.forms || []).map((item) => ({ value: item.id, label: `${item.name}（${item.code}）` })));
+// 系统菜单下拉选项：来自菜单管理中的全部未删除页面菜单。
+const docMenuOptions = computed(() => (designerOptions.docMenus || []).map((item) => ({ value: item.id, label: `${item.name}${item.path ? `（${item.path}）` : ''}` })));
 
 // 加载流程列表数据：结合分页、关键字与状态筛选。
 async function loadData() {
@@ -812,6 +827,7 @@ function createNodeData(nodeType, name) {
     name,
     bizType: undefined,
     formId: undefined,
+    menuId: undefined,
     approveMode: 'single',
     approveRatio: 0.6,
     assigneeType: 'member',
@@ -851,7 +867,8 @@ function formatNodeLabel(node) {
   } else if (data.nodeType === 'start' && data.bizType) {
     const docLabel = designerOptions.docTypes?.find((item) => item.bizType === data.bizType)?.label || data.bizType;
     const formLabel = data.bizType === 'form_data' ? (designerOptions.forms?.find((item) => item.id === data.formId)?.name || '未选表单') : '';
-    suffix = `\n单据：${docLabel}${formLabel ? ' / ' + formLabel : ''}`;
+    const menuLabel = data.bizType === 'sys_menu' ? (designerOptions.docMenus?.find((item) => item.id === data.menuId)?.name || '未选菜单') : '';
+    suffix = `\n单据：${docLabel}${formLabel ? ' / ' + formLabel : ''}${menuLabel ? ' / ' + menuLabel : ''}`;
   }
   return `${icon} ${data.name || nodeTypeLabel(data.nodeType)}${suffix}`;
 }
@@ -1099,10 +1116,11 @@ function addConditionRule() {
 function removeConditionRule(index) {
   selectedEdge.value?.data.condition.conditions.splice(index, 1);
 }
-// 开始节点单据类型切换：切换为非在线表单时清空表单选择。
+// 开始节点单据类型切换：切换后清空不匹配的具体单据选择（表单或菜单）。
 function handleStartBizTypeChange() {
   if (!selectedNode.value) return;
   if (selectedNode.value.data.bizType !== 'form_data') selectedNode.value.data.formId = undefined;
+  if (selectedNode.value.data.bizType !== 'sys_menu') selectedNode.value.data.menuId = undefined;
   syncNodeLabel(selectedNode.value);
 }
 
@@ -1120,6 +1138,7 @@ function loadGraphToCanvas(flow) {
         ...createNodeData(raw.type, raw.name || ''),
         bizType: props.bizType || undefined,
         formId: props.formId || undefined,
+        menuId: props.menuId || undefined,
         approveMode: props.approveMode || 'single',
         approveRatio: props.approveRatio ?? 0.6,
         assigneeType: props.assigneeType || 'member',
@@ -1302,6 +1321,7 @@ function buildSavePayload(defs) {
     if (data.nodeType === 'start') {
       props.bizType = data.bizType || '';
       props.formId = data.bizType === 'form_data' && data.formId ? data.formId : null;
+      props.menuId = data.bizType === 'sys_menu' && data.menuId ? data.menuId : null;
     } else if (data.nodeType === 'approval') {
       props.approveMode = data.approveMode;
       props.approveRatio = data.approveMode === 'ratio' ? data.approveRatio : null;

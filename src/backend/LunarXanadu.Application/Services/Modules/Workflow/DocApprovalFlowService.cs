@@ -29,6 +29,9 @@ public class DocApprovalFlowService
         PropertyNameCaseInsensitive = true
     };
 
+    /// <summary>系统菜单单据类型标识：单据标识对应菜单管理里的页面菜单主键，用于将菜单页面绑定到审批流程。</summary>
+    public const string SystemMenuBizType = "sys_menu";
+
     /// <summary>数据库表名/列名安全格式：字母或下划线开头，仅字母、数字、下划线。</summary>
     private static readonly Regex IdentifierPattern = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
@@ -71,6 +74,8 @@ public class DocApprovalFlowService
             var bizType = resolver.BizType?.Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(bizType)) _supportedBizTypes[bizType] = BizTypeLabel(bizType);
         }
+        // 系统菜单作为内置单据类型加入：不需要业务对象解析器，单据标识对应菜单管理中的具体页面菜单。
+        _supportedBizTypes.TryAdd(SystemMenuBizType, BizTypeLabel(SystemMenuBizType));
     }
 
     /// <summary>
@@ -84,6 +89,7 @@ public class DocApprovalFlowService
         "pay_order" => "支付订单",
         "approval_instance" => "审批实例",
         "notice" => "系统公告",
+        "sys_menu" => "系统菜单",
         _ => bizType
     };
 
@@ -178,6 +184,22 @@ public class DocApprovalFlowService
             .ToListAsync();
         result.Menus = menus
             .Where(x => !string.IsNullOrWhiteSpace(x.DataSourceName) || bindingMenuIds.Contains(x.Id))
+            .Select(x => new DocApprovalMenuOptionDto
+            {
+                Id = x.Id,
+                Name = x.Name,
+                Path = x.Path ?? string.Empty,
+                DataSourceType = x.DataSourceType,
+                DataSourceName = x.DataSourceName
+            })
+            .ToList();
+        // 系统菜单单据类型可选菜单：列出菜单管理里的全部未删除页面菜单（含隐藏菜单与停用菜单），不受字段来源过滤限制。
+        var allPageMenus = await _db.Queryable<SysMenu>()
+            .Where(x => !x.IsDeleted && x.Type == 2)
+            .OrderBy(x => x.Sort)
+            .OrderBy(x => x.Id)
+            .ToListAsync();
+        result.DocMenus = allPageMenus
             .Select(x => new DocApprovalMenuOptionDto
             {
                 Id = x.Id,
@@ -368,8 +390,11 @@ public class DocApprovalFlowService
         if (config is null)
             return (null, "当前租户未配置启用的单据审批流程", null, null);
 
-        // 校验当前用户对来源单据具有访问权限，避免通过通用触发接口越权发起任意业务单据审批。
-        await _bizAssociationService.EnsureAccessAsync(normalizedDocType, bizId);
+        // 系统菜单不是多态业务对象，跳过业务对象访问校验；其他单据类型继续校验来源单据访问权限。
+        if (!string.Equals(normalizedDocType, SystemMenuBizType, StringComparison.OrdinalIgnoreCase))
+        {
+            await _bizAssociationService.EnsureAccessAsync(normalizedDocType, bizId);
+        }
 
         var flow = await FindFlowAnyTenantAsync(config.FlowId);
         if (flow is null || flow.IsDeleted || flow.TenantId != tenantId)
@@ -409,14 +434,16 @@ public class DocApprovalFlowService
             effectiveVariables = JsonSerializer.Serialize(masterVariables, JsonOptions);
         }
 
+        // 系统菜单单据不挂接多态业务关联（菜单本身无业务解析器），其余单据类型保留来源业务对象关联。
+        var isSystemMenuDoc = string.Equals(normalizedDocType, SystemMenuBizType, StringComparison.OrdinalIgnoreCase);
         var instance = await _approvalService.StartAsync(new StartApprovalRequest
         {
             FlowId = config.FlowId,
             Title = title,
             Content = content,
             VariablesJson = effectiveVariables,
-            BizType = normalizedDocType,
-            BizId = bizId
+            BizType = isSystemMenuDoc ? null : normalizedDocType,
+            BizId = isSystemMenuDoc ? null : bizId
         }, userId, account, userName);
         return (instance, null, config.Id, config.FlowId);
     }
@@ -463,6 +490,18 @@ public class DocApprovalFlowService
                 throw new BusinessException("所选表单不存在或不属于目标租户");
             docKey = formId.ToString();
             docName ??= form.Name;
+        }
+        else if (docType == SystemMenuBizType)
+        {
+            if (!long.TryParse(docKey, out var menuDocId) || menuDocId <= 0)
+                throw new BusinessException("系统菜单单据需要选择具体菜单");
+            var menuDoc = await _db.Queryable<SysMenu>()
+                .Where(x => x.Id == menuDocId && !x.IsDeleted && x.Type == 2)
+                .FirstAsync();
+            if (menuDoc is null)
+                throw new BusinessException("所选系统菜单不存在");
+            docKey = menuDocId.ToString();
+            docName ??= menuDoc.Name;
         }
         else
         {

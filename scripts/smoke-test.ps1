@@ -3493,6 +3493,8 @@ Assert-True ($docMenuFields.Status -eq 200 -and ($docMenuColumns -contains "form
 $docOptions = Invoke-Api -Method GET -Path "/api/approval/doc-flows/options" -Token $adminToken
 $docOptionTypes = @($docOptions.Json.data.docTypes | ForEach-Object { $_.bizType })
 Assert-True ($docOptions.Status -eq 200 -and ($docOptionTypes -contains "form_data") -and ($docOptionTypes -contains "pay_order") -and $docOptions.Json.data.canSelectTenant -eq $true) "doc flow options expose registered business types and tenant selection" ("status=$($docOptions.Status)")
+$docOptionMenuIds = @($docOptions.Json.data.docMenus | ForEach-Object { [long]$_.id })
+Assert-True (($docOptionTypes -contains "sys_menu") -and ($docOptionMenuIds -contains [long]$docMenuId)) "doc flow options include system menu type and all menu management pages" ("status=$($docOptions.Status) content=$($docOptions.Content)")
 
 $docBadCondition = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
     docType = "form_data"; docKey = "$docFormId"; flowId = $graphFlowId; enabled = 1; menuId = $docMenuId
@@ -3548,6 +3550,25 @@ Assert-True ($docFlowRestore.Status -eq 200 -and $docTrigger.Status -eq 200 -and
 
 $docFlowList = Invoke-Api -Method GET -Path "/api/approval/doc-flows?pageIndex=1&pageSize=50&keyword=Smoke%20%E5%8D%95%E6%8D%AE%E6%B5%81%E7%A8%8B&tenantId=1" -Token $adminToken
 Assert-True ($docFlowList.Status -eq 200 -and $docFlowList.Json.data.total -ge 1 -and $docFlowList.Json.data.items[0].conditionText -match "form_id") "doc flow page returns condition summary" ("status=$($docFlowList.Status) content=$($docFlowList.Content)")
+
+$systemMenuFlowCreate = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
+    docType = "sys_menu"; docKey = "$docMenuId"; flowId = $parallelFlow.Json.data; enabled = 1; remark = "smoke system menu doc flow"
+}
+Assert-True ($systemMenuFlowCreate.Status -eq 200 -and $systemMenuFlowCreate.Json.data -gt 0) "create system menu doc flow bound to menu management page" ("status=$($systemMenuFlowCreate.Status) content=$($systemMenuFlowCreate.Content)")
+$systemMenuFlowId = $systemMenuFlowCreate.Json.data
+$systemMenuFlowInvalid = Invoke-Api -Method POST -Path "/api/approval/doc-flows" -Token $adminToken -Body @{
+    docType = "sys_menu"; docKey = "999999"; flowId = $parallelFlow.Json.data; enabled = 0
+}
+Assert-True ($systemMenuFlowInvalid.Status -eq 400) "system menu doc flow rejects nonexistent menu" ("status=$($systemMenuFlowInvalid.Status) content=$($systemMenuFlowInvalid.Content)")
+$systemMenuFlowList = Invoke-Api -Method GET -Path "/api/approval/doc-flows?pageIndex=1&pageSize=20&docType=sys_menu" -Token $adminToken
+$systemMenuFlowRow = @($systemMenuFlowList.Json.data.items | Where-Object { $_.id -eq $systemMenuFlowId }) | Select-Object -First 1
+Assert-True ($systemMenuFlowList.Status -eq 200 -and $null -ne $systemMenuFlowRow -and $systemMenuFlowRow.docTypeLabel -eq "系统菜单" -and $systemMenuFlowRow.docName -eq "Smoke 单据字段菜单 $suffix") "system menu doc flow returns menu name and label" ("status=$($systemMenuFlowList.Status) content=$($systemMenuFlowList.Content)")
+$systemMenuTrigger = Invoke-Api -Method POST -Path "/api/approval/doc-flows/trigger" -Token $adminToken -Body @{
+    docType = "sys_menu"; docKey = "$docMenuId"; bizId = 1; title = "Smoke 系统菜单触发审批 $suffix"
+}
+Assert-True ($systemMenuTrigger.Status -eq 200 -and $systemMenuTrigger.Json.data.started -eq $true -and $systemMenuTrigger.Json.data.instance.id -gt 0) "system menu doc flow trigger starts approval" ("status=$($systemMenuTrigger.Status) content=$($systemMenuTrigger.Content)")
+$systemMenuFlowDelete = Invoke-Api -Method DELETE -Path "/api/approval/doc-flows/$systemMenuFlowId" -Token $adminToken
+Assert-True ($systemMenuFlowDelete.Status -eq 200) "cleanup system menu doc flow" ("status=$($systemMenuFlowDelete.Status)")
 
 $docFlowDelete = Invoke-Api -Method DELETE -Path "/api/approval/doc-flows/$docFlowId" -Token $adminToken
 $docMenuDelete = Invoke-Api -Method DELETE -Path "/api/system/menus/$docMenuId" -Token $adminToken

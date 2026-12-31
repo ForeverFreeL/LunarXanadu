@@ -408,6 +408,7 @@ public partial class ApprovalService
                     node.Props.BizType = string.IsNullOrWhiteSpace(node.Props.BizType) ? null : node.Props.BizType.Trim().ToLowerInvariant();
                     if (node.Props.BizType is { Length: > 64 }) throw new BusinessException("开始节点绑定的单据类型长度不能超过 64");
                     if (node.Props.FormId is <= 0) node.Props.FormId = null;
+                    if (node.Props.MenuId is <= 0) node.Props.MenuId = null;
                     break;
                 case "end":
                     endCount++;

@@ -255,6 +255,8 @@ public class DocApprovalFlowOptionsDto
     public List<DocApprovalFlowOptionDto> Flows { get; set; } = [];
     /// <summary>可作为条件字段来源的菜单列表（已配置数据源或数据绑定）。</summary>
     public List<DocApprovalMenuOptionDto> Menus { get; set; } = [];
+    /// <summary>系统菜单单据类型可选的菜单列表：来自菜单管理中的全部未删除页面菜单（Type=2），供单据类型为“系统菜单”时选择具体菜单。</summary>
+    public List<DocApprovalMenuOptionDto> DocMenus { get; set; } = [];
 }
 
 /// <summary>
