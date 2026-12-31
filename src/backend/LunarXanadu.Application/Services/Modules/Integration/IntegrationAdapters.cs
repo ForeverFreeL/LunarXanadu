@@ -10,6 +10,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Application.Services.Modules.Integration;
@@ -20,6 +21,7 @@ namespace LunarXanadu.Application.Services.Modules.Integration;
 /// 发布到配置的 Topic 交换机、以队列名作为 routingKey。未启用时静默跳过，发布失败记录告警并重置连接，
 /// 不阻塞或中断业务流程。消费端由 RabbitMqConsumerHostedService 独立消费。
 /// </summary>
+[AutoService(AutoServiceLifetime.Singleton)]
 public class RabbitMqEventPublisher
 {
     /// <summary>JSON 序列化选项（Web 默认小驼峰），用于生成事件消息体和读取配置字段。</summary>

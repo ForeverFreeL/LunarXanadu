@@ -20,6 +20,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.IdentityModel.Tokens;
 using LunarXanadu.Api.BackgroundServices;
+using LunarXanadu.Api.DependencyInjection;
 using LunarXanadu.Api.Filters;
 using LunarXanadu.Api.Hubs;
 using LunarXanadu.Api.Middleware;
@@ -136,34 +137,14 @@ var weComSettings = builder.Configuration.GetSection("WeCom").Get<WeComSettings>
 var pluginsSettings = builder.Configuration.GetSection("Plugins").Get<PluginsSettings>() ?? new PluginsSettings();
 var pdfSettings = builder.Configuration.GetSection("Pdf").Get<PdfSettings>() ?? new PdfSettings();
 
-// 配置对象不可变且被多个请求共享，统一注册为单例，避免重复绑定配置节。
-builder.Services.AddSingleton(jwtSettings);
-builder.Services.AddSingleton(securitySettings);
-builder.Services.AddSingleton(fileStorageSettings);
-builder.Services.AddSingleton(cacheSettings);
-builder.Services.AddSingleton(remoteHttpSettings);
-builder.Services.AddSingleton(snowflakeSettings);
-builder.Services.AddSingleton(codeGenSettings);
-builder.Services.AddSingleton(emailSettings);
-builder.Services.AddSingleton(logArchiveSettings);
-builder.Services.AddSingleton(backupSettings);
-builder.Services.AddSingleton(rabbitMqSettings);
-builder.Services.AddSingleton(elasticsearchSettings);
-builder.Services.AddSingleton(smsSettings);
-builder.Services.AddSingleton(oauthSettings);
-builder.Services.AddSingleton(robotNotifySettings);
-builder.Services.AddSingleton(paymentSettings);
-builder.Services.AddSingleton(wechatSettings);
-builder.Services.AddSingleton(mqttSettings);
-builder.Services.AddSingleton(k3CloudSettings);
-builder.Services.AddSingleton(reZeroSettings);
-builder.Services.AddSingleton(shardingSettings);
-builder.Services.AddSingleton(qrLoginSettings);
-builder.Services.AddSingleton(ldapSettings);
-builder.Services.AddSingleton(dingTalkSettings);
-builder.Services.AddSingleton(weComSettings);
-builder.Services.AddSingleton(pluginsSettings);
-builder.Services.AddSingleton(pdfSettings);
+// 配置对象不可变且被多个请求共享，通过批量扩展一次性注册为单例，避免重复绑定配置节和逐行 AddSingleton。
+builder.Services.AddLunarXanaduSettings(
+    jwtSettings, securitySettings, fileStorageSettings, cacheSettings, remoteHttpSettings,
+    snowflakeSettings, codeGenSettings, emailSettings, logArchiveSettings, backupSettings,
+    rabbitMqSettings, elasticsearchSettings, smsSettings, oauthSettings, robotNotifySettings,
+    paymentSettings, wechatSettings, mqttSettings, k3CloudSettings, reZeroSettings,
+    shardingSettings, qrLoginSettings, ldapSettings, dingTalkSettings, weComSettings,
+    pluginsSettings, pdfSettings);
 // 注册 MVC 控制器并全局挂载 TraceId 结果过滤器，为每个响应回写链路追踪标识。
 builder.Services.AddControllers(options =>
 {
@@ -248,101 +229,15 @@ builder.Services.AddHttpClient<IHttpClientService, RemoteHttpClient>(client =>
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(remoteHttpSettings.TimeoutSeconds, 1, 120));
 });
 
-// 应用业务服务注册：绝大多数服务依赖请求级 SqlSugar 客户端或当前用户上下文，使用 Scoped；
-// 无状态工具类（如 Excel 导出、插件运行时、服务器监控）注册为 Singleton 以减少重复初始化开销。
-builder.Services.AddSingleton<ExcelService>();
-builder.Services.AddScoped<PermissionService>();
-builder.Services.AddScoped<CaptchaService>();
-builder.Services.AddScoped<LogService>();
-builder.Services.AddScoped<AuthService>();
-builder.Services.AddScoped<LoginTenantResolver>();
-builder.Services.AddScoped<AccountUniquenessService>();
-builder.Services.AddScoped<TenantMenuScopeService>();
-builder.Services.AddScoped<LoginQrService>();
-builder.Services.AddScoped<LdapService>();
-builder.Services.AddScoped<ContactsService>();
-builder.Services.AddScoped<DbViewService>();
-builder.Services.AddScoped<ApiJsonService>();
-builder.Services.AddScoped<PdfService>();
-// 插件任务处理器目录为单例：PluginRuntimeService 加载/卸载插件时登记/移除插件任务处理器，
-// 供 TaskHandlerRegistry 合并到定时任务与后台任务的处理器列表。
-builder.Services.AddSingleton<PluginTaskHandlerCatalog>();
-builder.Services.AddSingleton<PluginRuntimeService>();
-builder.Services.AddScoped<DataScopeService>();
-builder.Services.AddScoped<UserService>();
-builder.Services.AddScoped<RoleService>();
-builder.Services.AddScoped<MenuCodeRuleService>();
-builder.Services.AddScoped<MenuService>();
-builder.Services.AddScoped<OrgService>();
-builder.Services.AddScoped<PositionService>();
-builder.Services.AddScoped<FileService>();
-builder.Services.AddScoped<DictService>();
-builder.Services.AddScoped<ConfigService>();
-builder.Services.AddScoped<DashboardService>();
-builder.Services.AddScoped<CodeGenService>();
-builder.Services.AddScoped<OnlineSessionService>();
-builder.Services.AddScoped<LoginIpBlacklistService>();
-builder.Services.AddScoped<NoticeService>();
-builder.Services.AddScoped<MessageService>();
-builder.Services.AddScoped<SensitiveWordService>();
-builder.Services.AddScoped<ToolService>();
-builder.Services.AddScoped<DomainEventService>();
-builder.Services.AddScoped<EmailService>();
-builder.Services.AddScoped<EmailTemplateService>();
-builder.Services.AddScoped<IpLocationService>();
-builder.Services.AddScoped<LogArchiveService>();
-builder.Services.AddScoped<BackupService>();
-builder.Services.AddScoped<IFileStorageProvider, DynamicFileStorageProvider>();
-builder.Services.AddScoped<TenantService>();
-builder.Services.AddScoped<PluginService>();
-builder.Services.AddScoped<IntegrationConfigService>();
-builder.Services.AddScoped<TotpService>();
-builder.Services.AddScoped<SmsService>();
-builder.Services.AddScoped<OAuthService>();
-builder.Services.AddScoped<RobotNotifyService>();
-builder.Services.AddScoped<ApprovalService>();
-builder.Services.AddScoped<FormService>();
-builder.Services.AddScoped<PrintDataSourceService>();
-builder.Services.AddScoped<PrintTemplateService>();
-builder.Services.AddScoped<WechatService>();
-builder.Services.AddScoped<PaymentService>();
-builder.Services.AddScoped<MqttService>();
-builder.Services.AddScoped<ScreenService>();
-builder.Services.AddScoped<K3CloudService>();
-builder.Services.AddScoped<ReZeroService>();
-builder.Services.AddScoped<ApiKeyService>();
-builder.Services.AddScoped<PluginMarketService>();
-// 消息与事件基础设施：RabbitMQ 发布器、事件总线为单例；领域事件处理器按事件类型注册为 Scoped，
-// 供 InMemoryEventBus 通过 GetServices<IEventHandler<TEvent>> 解析。后台任务队列为进程内单例，
-// 多个任务处理器以同一接口注册，BackgroundTaskService 按任务类型键选择具体处理器执行。
-builder.Services.AddSingleton<RabbitMqEventPublisher>();
-builder.Services.AddScoped<ElasticsearchService>();
+// 应用层业务服务、任务处理器与事件处理器采用 Scrutor 约定扫描自动注册：
+// 扫描 LunarXanadu.Application.Services 命名空间下以 Service/Handler/Resolver/Registry/Publisher/Catalog 结尾的公共类，
+// 同时注册为自身与所实现接口，默认 Scoped；ExcelService、PluginRuntimeService、PluginTaskHandlerCatalog、
+// RabbitMqEventPublisher、ServerMonitorService、BackgroundTaskCancellationRegistry 等单例通过 [AutoService] 标注声明。
+// 新增业务服务只需按约定命名并放入 Services 命名空间，无需再修改本文件逐行 AddScoped。
+builder.Services.AddLunarXanaduApplicationServices();
+// 进程内事件总线与后台任务队列属于 Api 层基础设施实现，需显式按接口注册为单例。
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
-builder.Services.AddScoped<IEventHandler<LoginSucceededEvent>, LoginSucceededEventHandler>();
-builder.Services.AddSingleton<ServerMonitorService>();
 builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>();
-builder.Services.AddScoped<ITaskHandler, NoopTaskHandler>();
-builder.Services.AddScoped<ITaskHandler, CleanupOnlineSessionsHandler>();
-builder.Services.AddScoped<ITaskHandler, CleanupFinishedTasksHandler>();
-builder.Services.AddScoped<ITaskHandler, SimulateErrorTaskHandler>();
-builder.Services.AddScoped<ITaskHandler, SendEmailTaskHandler>();
-builder.Services.AddScoped<ITaskHandler, SendEmailTemplateTaskHandler>();
-// 配置化通用任务处理器：HTTP 请求、SQL 执行、多步骤编排、插件动作调用与本地命令执行，配合字段 Schema 实现无代码配置。
-builder.Services.AddScoped<ITaskHandler, HttpRequestTaskHandler>();
-builder.Services.AddScoped<ITaskHandler, SqlTaskHandler>();
-builder.Services.AddScoped<ITaskHandler, WorkflowTaskHandler>();
-builder.Services.AddScoped<ITaskHandler, PluginTaskHandler>();
-builder.Services.AddScoped<ITaskHandler, ShellCommandTaskHandler>();
-// 任务处理器注册表、权限/参数守卫、自定义处理器服务与运行支撑服务（安全开关、密钥解析）均为 Scoped，跟随请求或任务作用域。
-builder.Services.AddScoped<TaskHandlerRegistry>();
-// 后台任务取消令牌注册表为单例，确保取消接口与后台任务执行线程共享同一任务的取消源。
-builder.Services.AddSingleton<BackgroundTaskCancellationRegistry>();
-builder.Services.AddScoped<CustomJobHandlerService>();
-builder.Services.AddScoped<TaskHandlerGuardService>();
-builder.Services.AddScoped<JobSecuritySettingsService>();
-builder.Services.AddScoped<TaskSecretService>();
-builder.Services.AddScoped<BackgroundTaskService>();
-builder.Services.AddScoped<JobService>();
 // 托管后台服务随应用宿主启动/优雅停止：任务队列消费者、定时任务调度、RabbitMQ 与 MQTT 消费者。
 builder.Services.AddHostedService<BackgroundTaskWorker>();
 builder.Services.AddHostedService<JobSchedulerHostedService>();

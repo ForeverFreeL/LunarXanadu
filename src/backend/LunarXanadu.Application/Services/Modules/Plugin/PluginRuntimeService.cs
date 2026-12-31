@@ -25,6 +25,7 @@ namespace LunarXanadu.Application.Services.Modules.Plugin;
 /// 3. 动作调用：在内存中定位已加载插件实例并执行其声明的业务动作，返回执行结果或包装后的业务异常。
 /// 仅管理来源为 package 的外部插件包，市场/内置插件的元数据由 PluginMarketService 负责。
 /// </summary>
+[AutoService(AutoServiceLifetime.Singleton)]
 public class PluginRuntimeService
 {
     /// <summary>

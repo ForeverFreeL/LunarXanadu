@@ -32,6 +32,7 @@ public sealed record TaskHandlerMeta(
 /// ITaskHandler 且具备公共无参构造函数的处理器，统一使用 plugin-{插件编码}-{处理器名称} 作为注册名，
 /// 避免与内置处理器重名；目录只保存类型与元数据，执行时按需创建实例，移除后释放插件类型引用以支持卸载。
 /// </summary>
+[AutoService(AutoServiceLifetime.Singleton)]
 public class PluginTaskHandlerCatalog
 {
     /// <summary>单个插件处理器登记项：保存处理器类型（用于执行时创建实例）与对外元数据。</summary>

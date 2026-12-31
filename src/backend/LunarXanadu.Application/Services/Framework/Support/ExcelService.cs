@@ -4,6 +4,7 @@
 //           与导入读取（按字节上限流式缓冲后解析为首行作表头的字典行列表，忽略全空行并统一表头大小写）。
 // ------------------------------------------------------------
 using MiniExcelLibs;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 
 namespace LunarXanadu.Application.Services.Framework.Support;
@@ -13,6 +14,7 @@ namespace LunarXanadu.Application.Services.Framework.Support;
 /// 导出将字典行集合（键作为表头）保存为 xlsx 字节数组；导入先执行字节上限校验，
 /// 再将首个工作表按首行表头解析为字典行，键名去空白并按大小写不敏感比较，同时丢弃所有单元格均为空白的行。
 /// </summary>
+[AutoService(AutoServiceLifetime.Singleton)]
 public sealed class ExcelService
 {
     /// <summary>

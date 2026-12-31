@@ -4,6 +4,7 @@
 //           避免后台任务只能取消排队状态、执行中的耗时任务无法中止。任务结束或宿主停止时由执行流程注销令牌。
 // ------------------------------------------------------------
 using System.Collections.Concurrent;
+using LunarXanadu.Core.Abstractions;
 
 namespace LunarXanadu.Application.Services.Framework.Monitor;
 
@@ -12,6 +13,7 @@ namespace LunarXanadu.Application.Services.Framework.Monitor;
 /// 执行线程开始处理任务时注册、结束时注销，取消接口通过 TryCancel 触发对应任务取消；
 /// 同一任务重复注册时取消旧令牌，防止状态竞争产生多个取消源。
 /// </summary>
+[AutoService(AutoServiceLifetime.Singleton)]
 public sealed class BackgroundTaskCancellationRegistry
 {
     /// <summary>执行中任务主键到取消源的并发字典，键为后台任务 ID。</summary>

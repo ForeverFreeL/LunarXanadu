@@ -6,6 +6,7 @@
 // ------------------------------------------------------------
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Dtos;
 
 namespace LunarXanadu.Application.Services.Framework.Monitor;
@@ -15,6 +16,7 @@ namespace LunarXanadu.Application.Services.Framework.Monitor;
 /// 进程级 CPU 使用率、进程与 GC 内存占用、线程数、运行时长、主机与 .NET 运行时描述，
 /// 以及可见磁盘卷的容量、可用空间与使用率；单块磁盘不可访问时自动跳过，不影响整体返回。
 /// </summary>
+[AutoService(AutoServiceLifetime.Singleton)]
 public class ServerMonitorService
 {
     /// <summary>
