@@ -205,6 +205,10 @@ public class CodeGenService
             Content = menuSql
         });
 
+        // 在写盘前先完成父级菜单校验：父级菜单不存在、已删除或为按钮类型时直接抛业务异常返回 400，
+        // 避免请求失败后生成文件已经写入项目目录而数据库菜单/历史却回滚的不一致残留。
+        await ValidateParentMenuAsync(request.ParentMenuId ?? 0);
+
         // 按配置把全部生成文件写入真实项目目录（开发环境默认指向仓库根目录；回归测试通过环境变量重定向到临时目录）。
         string? outputRoot = null;
         if (_settings.WriteFiles && !string.IsNullOrWhiteSpace(_settings.OutputPath))
@@ -268,15 +272,8 @@ public class CodeGenService
     {
         var now = DateTime.Now;
         var parentId = Math.Max(0, parentMenuId);
-        if (parentId > 0)
-        {
-            var parent = await _db.Queryable<SysMenu>()
-                .Where(x => x.Id == parentId && !x.IsDeleted)
-                .Select(x => new { x.Id, x.Type })
-                .FirstAsync();
-            if (parent is null) throw new BusinessException("父级菜单不存在");
-            if (parent.Type == 3) throw new BusinessException("按钮类型不能作为父级菜单");
-        }
+        // 事务内再次校验父级菜单，防止生成请求处理期间父菜单被并发删除或改为按钮类型。
+        await ValidateParentMenuAsync(parentId);
 
         var listPermission = $"{permissionPrefix}:list";
         var createPermission = $"{permissionPrefix}:create";
@@ -407,6 +404,35 @@ public class CodeGenService
         }
 
         return (pageMenu.Id, created);
+    }
+
+    /// <summary>
+    /// 校验代码生成使用的父级菜单：父级菜单主键小于等于 0 表示挂在根节点直接通过；
+    /// 大于 0 时查询未删除菜单，不存在抛“父级菜单不存在”，类型为按钮（Type=3）抛“按钮类型不能作为父级菜单”。
+    /// 写盘前与菜单落库事务内各调用一次，前者避免失败请求残留生成文件，后者防止并发修改导致脏数据。
+    /// </summary>
+    /// <param name="parentMenuId">父级菜单主键，0 或负数表示根菜单。</param>
+    private async Task ValidateParentMenuAsync(long parentMenuId)
+    {
+        var parentId = Math.Max(0, parentMenuId);
+        if (parentId <= 0)
+        {
+            return;
+        }
+
+        var parent = await _db.Queryable<SysMenu>()
+            .Where(x => x.Id == parentId && !x.IsDeleted)
+            .Select(x => new { x.Id, x.Type })
+            .FirstAsync();
+        if (parent is null)
+        {
+            throw new BusinessException("父级菜单不存在");
+        }
+
+        if (parent.Type == 3)
+        {
+            throw new BusinessException("按钮类型不能作为父级菜单");
+        }
     }
 
     /// <summary>

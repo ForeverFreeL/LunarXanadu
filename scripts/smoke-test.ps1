@@ -1331,6 +1331,22 @@ Assert-True ($codegenInvalid.Status -eq 400) "codegen rejects invalid entity nam
 $codegenHistory = Invoke-Api -Method GET -Path "/api/codegen/history" -Token $adminToken
 $historyItem = $codegenHistory.Json.data | Where-Object { $_.entityName -eq $codegenEntity } | Select-Object -First 1
 Assert-True ($codegenHistory.Status -eq 200 -and $null -ne $historyItem -and $historyItem.fileCount -ge 7) "codegen history recorded"
+$codegenHistoryBeforeBadParent = @($codegenHistory.Json.data).Count
+$codegenBadParentEntity = "BadParent$suffix"
+$codegenBadParent = Invoke-Api -Method POST -Path "/api/codegen/generate" -Token $adminToken -Body @{
+    tableName = "sys_config"
+    entityName = $codegenBadParentEntity
+    moduleName = "bad_parent"
+    menuName = "Bad Parent"
+    parentMenuId = 999999
+}
+Assert-True ($codegenBadParent.Status -eq 400) "codegen rejects nonexistent parent menu" ("actual=$($codegenBadParent.Status)")
+$codegenHistoryAfterBadParent = Invoke-Api -Method GET -Path "/api/codegen/history" -Token $adminToken
+Assert-True (@($codegenHistoryAfterBadParent.Json.data).Count -eq $codegenHistoryBeforeBadParent) "codegen invalid parent does not record history" ("before=$codegenHistoryBeforeBadParent after=$(@($codegenHistoryAfterBadParent.Json.data).Count)")
+if ($env:CodeGen__OutputPath) {
+    $badParentFile = Join-Path $env:CodeGen__OutputPath ("src/backend/LunarXanadu.Core/Entities/Generated/$codegenBadParentEntity.cs" -replace "/", "\")
+    Assert-True (-not (Test-Path $badParentFile)) "codegen invalid parent does not write files"
+}
 
 # 平台工具测试：雪花 ID 与远程 HTTP
 $idResult = Invoke-Api -Method GET -Path "/api/system/platform/id?count=5" -Token $adminToken
