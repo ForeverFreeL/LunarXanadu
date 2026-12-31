@@ -1066,6 +1066,19 @@ $downloadedContent = Get-Content -Path $downloadFilePath -Raw -Encoding UTF8
 Assert-True ((Test-Path $downloadFilePath) -and $downloadedContent -match "LunarXanadu smoke file content") "download file"
 Remove-Item $downloadFilePath -Force -ErrorAction SilentlyContinue
 
+# Markdown 文件上传与内容读取（前端文件预览依赖下载接口返回原始 Markdown 文本）
+$markdownFilePath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-doc-$suffix.md"
+Set-Content -Path $markdownFilePath -Value "# Smoke Markdown $suffix`n`n- item one`n`n**bold**" -Encoding UTF8
+$markdownUpload = Invoke-UploadFile -FilePath $markdownFilePath -Token $adminToken
+Assert-True ($markdownUpload.Status -eq 200 -and $markdownUpload.Json.data.extension -eq ".md" -and $markdownUpload.Json.data.contentType -like "text/markdown*") "upload markdown file" ("status=$($markdownUpload.Status) content=$($markdownUpload.Content)")
+$markdownFileId = $markdownUpload.Json.data.id
+$markdownDownload = Invoke-DownloadBytes -Path "/api/system/files/$markdownFileId/download" -Token $adminToken
+$markdownContent = [System.Text.Encoding]::UTF8.GetString($markdownDownload.Bytes)
+Assert-True ($markdownDownload.Status -eq 200 -and $markdownContent -match "# Smoke Markdown $suffix") "download markdown file content for preview" ("status=$($markdownDownload.Status)")
+$markdownDelete = Invoke-Api -Method DELETE -Path "/api/system/files/$markdownFileId" -Token $adminToken
+Assert-True ($markdownDelete.Status -eq 200) "delete markdown file" ("actual=$($markdownDelete.Status)")
+Remove-Item $markdownFilePath -Force -ErrorAction SilentlyContinue
+
 $dangerUpload = Invoke-UploadFile -FilePath $dangerFilePath -Token $adminToken
 Assert-True ($dangerUpload.Status -eq 400) "disallowed file extension rejected" "actual=$($dangerUpload.Status)"
 

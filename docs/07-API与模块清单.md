@@ -219,10 +219,10 @@
 | --- | --- | --- | --- |
 | GET | `` | `system:file:list` | 文件分页列表，支持 keyword、extension，以及 `bizType`/`bizId` 按业务对象精确筛选关联附件（指定业务对象时先校验来源对象访问权限，无权返回 403） |
 | POST | `/upload` | `system:file:upload` | 上传文件（multipart/form-data，字段名 file；可选 `bizType`/`bizId` 挂接业务对象并校验访问权限） |
-| GET | `/{id}/download` | `system:file:list` | 下载文件；已关联业务对象时复核来源对象访问权限，越权返回 403 |
+| GET | `/{id}/download` | `system:file:list` | 下载/预览文件内容（前端预览同样经此接口获取 Blob，按扩展名渲染图片/PDF/Markdown/文本或在新窗口打开）；已关联业务对象时复核来源对象访问权限，越权返回 403 |
 | DELETE | `/{id}` | `system:file:delete` | 删除文件并移除物理文件；已关联业务对象时复核来源对象访问权限，越权返回 403 |
 
-上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片、文档、表格、文本和压缩包；禁止可执行文件等危险类型。存储通过 `IFileStorageProvider` 抽象，`FileStorage:Provider=Local` 使用本地磁盘，`Provider=Minio` 使用 MinIO / S3 兼容对象存储。V031 起文件元数据带 `bizType`/`bizId` 多态业务关联字段，上传时两者须同时提供并校验当前用户对来源业务对象的访问权限。
+上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片、PDF、Office 文档、文本/CSV/Markdown（`.md` 统一以 `text/markdown; charset=utf-8` 保存）和压缩包；禁止可执行文件等危险类型。存储通过 `IFileStorageProvider` 抽象，`FileStorage:Provider=Local` 使用本地磁盘，`Provider=Minio` 使用 MinIO / S3 兼容对象存储。V031 起文件元数据带 `bizType`/`bizId` 多态业务关联字段，上传时两者须同时提供并校验当前用户对来源业务对象的访问权限。文件管理页点击原始文件名打开在线预览弹窗：图片直接展示、PDF 内嵌查看、Markdown 安全渲染（原文先 HTML 转义，仅允许安全链接协议，禁用脚本注入）、文本/CSV 展示文本内容，其他类型提供新窗口打开与下载。
 
 ### 8.2 业务对象关联 `/api/system/biz-associations`
 

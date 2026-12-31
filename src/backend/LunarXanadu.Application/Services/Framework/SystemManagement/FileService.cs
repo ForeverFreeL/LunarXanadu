@@ -179,7 +179,11 @@ public class FileService
         // 按年月分目录存放，避免单目录文件过多并便于按时间归档清理
         var relativeDir = DateTime.Now.ToString("yyyyMM");
         var storagePath = $"{relativeDir}/{storedName}";
-        var contentTypeValue = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType;
+        // Markdown 文件统一使用 text/markdown 类型保存（浏览器可能传空、text/plain 或 application/octet-stream），
+        // 其余类型保持客户端声明值，缺省回退 application/octet-stream。
+        var contentTypeValue = extension == ".md"
+            ? "text/markdown; charset=utf-8"
+            : string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType;
 
         try
         {

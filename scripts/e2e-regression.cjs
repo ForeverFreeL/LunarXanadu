@@ -317,6 +317,33 @@ async function clickRowAction(page, anchorRow, action) {
   await page.goto(`${frontendUrl}/system/file`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
   check((await page.getByRole('button', { name: /上传文件/ }).count()) > 0, 'file upload button visible');
+  // 文件管理：上传 Markdown 文件后点击文件名打开预览弹窗，校验 Markdown 标题/列表/加粗渲染
+  try {
+    const mdContent = '# E2E Markdown 标题\n\n- 第一项\n\n**加粗文本**';
+    await page.locator('.ant-upload input[type="file"]').setInputFiles({
+      name: `e2e-preview-${Date.now()}.md`,
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(mdContent, 'utf8'),
+    });
+    const mdRow = page.locator('tbody tr', { hasText: 'e2e-preview-' }).first();
+    await mdRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    check((await mdRow.count()) > 0, 'markdown file uploaded via UI');
+    await page.waitForTimeout(300);
+    await clickRowAction(page, mdRow, '[data-testid="file-open"]');
+    const previewModal = page.locator('.ant-modal:visible').last();
+    await previewModal.locator('[data-testid="file-preview-markdown"]').waitFor({ state: 'visible', timeout: 8000 });
+    const mdText = await previewModal.locator('[data-testid="file-preview-markdown"]').innerText();
+    const mdHtml = await previewModal.locator('[data-testid="file-preview-markdown"]').innerHTML();
+    check(
+      mdText.includes('E2E Markdown 标题') && mdText.includes('第一项') && mdHtml.includes('<strong>加粗文本</strong>'),
+      'markdown file preview rendered via UI',
+      mdText.slice(0, 100),
+    );
+    await previewModal.locator('.ant-modal-close').click();
+    await page.waitForTimeout(300);
+  } catch (error) {
+    fail('file preview UI scenario', error.message);
+  }
 
   await page.goto(`${frontendUrl}/system/user`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);

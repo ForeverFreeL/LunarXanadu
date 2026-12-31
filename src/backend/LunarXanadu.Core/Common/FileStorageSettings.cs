@@ -56,12 +56,12 @@ public class FileStorageSettings
 
     /// <summary>
     /// 允许上传的文件扩展名白名单（包含点号，匹配时统一转为小写后精确比较）。
-    /// 默认放行常见图片、PDF、Office 文档、文本/CSV 与压缩包；不在列表中的扩展名会被拒绝，从而阻止可执行文件或脚本上传。
+    /// 默认放行常见图片、PDF、Office 文档、文本/CSV/Markdown 与压缩包；不在列表中的扩展名会被拒绝，从而阻止可执行文件或脚本上传。
     /// </summary>
     public string[] AllowedExtensions { get; set; } =
     [
         ".jpg", ".jpeg", ".png", ".gif", ".webp",
         ".pdf", ".doc", ".docx", ".xls", ".xlsx",
-        ".txt", ".csv", ".zip", ".rar"
+        ".txt", ".csv", ".md", ".zip", ".rar"
     ];
 }
