@@ -1261,6 +1261,12 @@ async function clickRowAction(page, anchorRow, action) {
     (await page.locator('[data-testid="codegen-menu-sql"]').innerText()).includes('INSERT INTO sys_menu'),
     'codegen UI generate shows menu sql',
   );
+  // 生成完成后页面需明确展示真实写入目录与自动创建菜单的结果，便于确认生成链路生效
+  const codegenWriteStatus = await page.locator('[data-testid="codegen-write-status"]').innerText();
+  check(
+    codegenWriteStatus.includes('文件已写入真实项目目录') && codegenWriteStatus.includes('已创建菜单'),
+    'codegen UI shows written path and created menu',
+  );
 
   // V3：公告管理、消息中心、实时通知与在线用户
   let adminToken = null;

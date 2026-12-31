@@ -88,9 +88,10 @@ public class CodeGenSettings
     public bool WriteFiles { get; set; } = true;
 
     /// <summary>
-    /// 生成代码的输出目录，默认 Data/generated；相对路径在应用启动时解析为基于内容根目录的绝对路径，开启 WriteFiles 时写入该目录。
+    /// 生成代码写入的项目根目录，默认 ../../..（相对后端项目目录指向仓库根目录，使生成文件进入真实项目源码目录并参与编译）；
+    /// 相对路径在应用启动时基于内容根目录解析为绝对路径，独立部署时建议配置绝对路径；开启 WriteFiles 时按源码相对路径写入该目录。
     /// </summary>
-    public string OutputPath { get; set; } = "Data/generated";
+    public string OutputPath { get; set; } = "../../..";
 }
 
 /// <summary>

@@ -183,9 +183,10 @@ public class CodeGenRequest
 public class CodeGenFileDto
 {
     /// <summary>
-    /// 相对项目根目录的目标文件路径，例如 <c>src/backend/LunarXanadu.Generated/Entities/{Entity}.cs</c>、
-    /// <c>src/backend/LunarXanadu.Api/Controllers/{Entity}Controller.cs</c>、
-    /// <c>src/LunarXanadu.Frontend/src/views/...</c>、<c>sql/{tableName}_menu.sql</c>。
+    /// 相对项目根目录的目标文件路径，例如 <c>src/backend/LunarXanadu.Core/Entities/Generated/{Entity}.cs</c>、
+    /// <c>src/backend/LunarXanadu.Application/Services/Modules/Generated/{Entity}Service.cs</c>、
+    /// <c>src/backend/LunarXanadu.Api/Controllers/Modules/Generated/{Entity}Controller.cs</c>、
+    /// <c>src/LunarXanadu.Frontend/src/views/...</c>、<c>src/backend/LunarXanadu.Api/Data/generated-sql/{tableName}_menu.sql</c>。
     /// </summary>
     public string Path { get; set; } = string.Empty;
     /// <summary>文件语言/类型标识：csharp、javascript、vue、sql。</summary>
@@ -213,6 +214,14 @@ public class CodeGenResultDto
     public string MenuSql { get; set; } = string.Empty;
     /// <summary>本次生成写入 sys_codegen_history 后返回的历史记录主键编号。</summary>
     public long HistoryId { get; set; }
+    /// <summary>是否已将生成文件实际写入磁盘（由 CodeGen:WriteFiles 与 OutputPath 配置决定）。</summary>
+    public bool FilesWritten { get; set; }
+    /// <summary>实际写入文件的根目录绝对路径，未写入时为 null。</summary>
+    public string? OutputRoot { get; set; }
+    /// <summary>本次自动创建或更新的页面菜单主键（sys_menu.Id）。</summary>
+    public long? MenuId { get; set; }
+    /// <summary>页面菜单是否为本次新建：true 新建菜单，false 更新已存在同权限码菜单。</summary>
+    public bool MenuCreated { get; set; }
 }
 
 /// <summary>

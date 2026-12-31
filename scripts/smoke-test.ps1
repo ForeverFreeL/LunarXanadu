@@ -1308,13 +1308,18 @@ $codegenGenerate = Invoke-Api -Method POST -Path "/api/codegen/generate" -Token 
     menuName = "Smoke CodeGen $suffix"
     parentMenuId = $null
 }
-Assert-True ($codegenGenerate.Status -eq 200 -and $codegenGenerate.Json.data.files.Count -ge 7 -and $codegenGenerate.Json.data.menuSql -match "INSERT INTO sys_menu" -and $codegenGenerate.Json.data.historyId -gt 0) "codegen generate files and menu sql" ("status=$($codegenGenerate.Status) content=$($codegenGenerate.Content)")
-$entityPath = "src/backend/LunarXanadu.Generated/Entities/$codegenEntity.cs"
+Assert-True ($codegenGenerate.Status -eq 200 -and $codegenGenerate.Json.data.files.Count -ge 7 -and $codegenGenerate.Json.data.menuSql -match "INSERT INTO sys_menu" -and $codegenGenerate.Json.data.historyId -gt 0 -and $codegenGenerate.Json.data.menuId -gt 0 -and $codegenGenerate.Json.data.menuCreated -eq $true) "codegen generate files menu sql and menu record" ("status=$($codegenGenerate.Status) content=$($codegenGenerate.Content)")
+$codegenMenuId = $codegenGenerate.Json.data.menuId
+$codegenMenuDetail = Invoke-Api -Method GET -Path "/api/system/menus/$codegenMenuId" -Token $adminToken
+$codegenMenuButtons = Invoke-Api -Method GET -Path "/api/system/menus/$codegenMenuId/buttons" -Token $adminToken
+Assert-True ($codegenMenuDetail.Status -eq 200 -and $codegenMenuDetail.Json.data.path -eq "/$codegenModule/smoke-gen$suffix" -and @($codegenMenuButtons.Json.data).Count -eq 3) "codegen auto creates menu and buttons" ("menu=$($codegenMenuDetail.Status) buttons=$(@($codegenMenuButtons.Json.data).Count) content=$($codegenMenuDetail.Content)")
+$entityPath = "src/backend/LunarXanadu.Core/Entities/Generated/$codegenEntity.cs"
 $entityFile = $codegenGenerate.Json.data.files | Where-Object { $_.path -eq $entityPath } | Select-Object -First 1
 Assert-True ($null -ne $entityFile -and $entityFile.content -match "public class $codegenEntity" -and $entityFile.content -match "sys_config") "codegen entity content"
 if ($env:CodeGen__OutputPath) {
     $writtenFile = Join-Path $env:CodeGen__OutputPath ($entityPath -replace "/", "\")
     Assert-True (Test-Path $writtenFile) "codegen writes files to output path"
+    Assert-True ($codegenGenerate.Json.data.filesWritten -eq $true -and $codegenGenerate.Json.data.outputRoot -eq $env:CodeGen__OutputPath) "codegen reports real output path" ("written=$($codegenGenerate.Json.data.filesWritten) root=$($codegenGenerate.Json.data.outputRoot)")
 }
 $codegenInvalid = Invoke-Api -Method POST -Path "/api/codegen/generate" -Token $adminToken -Body @{
     tableName = "sys_config"

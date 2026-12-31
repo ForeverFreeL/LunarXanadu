@@ -122,7 +122,18 @@
         show-icon
         :message="t('codegen.resultMessage', '', { entity: result.entityName, count: result.files.length })"
         style="margin-bottom: 12px"
-      />
+      >
+        <template #description>
+          <div data-testid="codegen-write-status">
+            <div v-if="result.filesWritten">{{ t('codegen.writtenTo', '', { path: result.outputRoot || '' }) }}</div>
+            <div v-else>{{ t('codegen.notWritten') }}</div>
+            <div v-if="result.menuId">
+              {{ result.menuCreated ? t('codegen.menuCreated', '', { id: result.menuId }) : t('codegen.menuUpdated', '', { id: result.menuId }) }}
+              · {{ t('codegen.menuRefreshTip') }}
+            </div>
+          </div>
+        </template>
+      </a-alert>
       <a-tabs v-model:active-key="activeFileKey">
         <a-tab-pane v-for="file in result.files" :key="file.path" :tab="file.path">
           <div class="file-actions">

@@ -53,7 +53,7 @@ dotnet run
 - `RabbitMQ:*`、`Elasticsearch:*`、`FileStorage:*` 仍保留 appsettings/环境变量默认值作为未配置时的兜底
 - `RemoteHttp:BaseAddress`、`RemoteHttp:AllowedHosts`：远程请求封装的基地址与 Host 白名单
 - `Snowflake:WorkerId`、`Snowflake:DatacenterId`、`Snowflake:EpochUtc`：雪花 ID 参数
-- `CodeGen:WriteFiles`、`CodeGen:OutputPath`：代码生成是否落盘及输出目录（默认 `Data/generated`）
+- `CodeGen:WriteFiles`、`CodeGen:OutputPath`：代码生成是否落盘及真实项目根目录（默认 `../../..`，相对后端项目目录指向仓库根目录；独立部署可用绝对路径覆盖）
 
 默认管理员：
 
@@ -93,7 +93,7 @@ npm run dev
 - 角色管理（新增、编辑、删除、分配菜单权限、角色数据范围与自定义机构）
 - 职位管理（新增、编辑、删除）
 - 文件管理（存储 Provider 抽象、本地/MinIO S3 兼容对象存储、单文件与文件夹上传、下载列表删除；左侧多级目录树按相对目录分级展示并可点击按目录及子目录筛选，点击文件名在线预览全部可上传类型：图片/PDF/Markdown/CSV/文本/旧版 doc 文本/docx 文档/xls·xlsx 工作表/zip·rar 压缩包目录，文件夹上传保留相对目录并可检索）
-- 代码生成器（表/字段浏览、生成后端 + 前端代码与菜单 SQL、文件预览、生成历史、可选落盘）
+- 代码生成器（表/字段浏览、生成后端 + 前端代码与菜单 SQL、文件预览、生成历史、真实写入项目源码目录并自动创建菜单与按钮权限）
 - 菜单管理（目录、菜单、按钮三级类型，树形结构；页面选项支持显示、缓存、外链与是否软删除）
 - 机构管理（树形结构）
 - 字典管理（字典类型、字典数据）
@@ -185,12 +185,12 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：695 项全部通过
+- 接口冒烟：697 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：24 项全部通过
-- 浏览器 E2E：318 项全部通过，无控制台报错
+- 浏览器 E2E：319 项全部通过，无控制台报错
 - 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过（41 个迁移脚本）
-- 合计 1056 项断言全部通过
+- 合计 1059 项断言全部通过
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -200,12 +200,12 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：695 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：697 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：24 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：318 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：319 项浏览器回归全部通过
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
-- 全量回归合计 1056 项断言全部通过
+- 全量回归合计 1059 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

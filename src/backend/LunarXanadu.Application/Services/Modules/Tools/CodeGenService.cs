@@ -155,29 +155,31 @@ public class CodeGenService
         var menuPath = $"/{moduleName}/{routeSegment}";
         var apiFileName = $"{moduleName}-{routeSegment}";
 
+        // 生成文件直接落到各后端/前端项目的真实源码目录，放入项目目录内后随 SDK 默认编译项自动参与构建：
+        // 实体与 DTO 归入 Core 项目，服务归入 Application 项目（命名空间命中约定式依赖注入扫描），控制器归入 Api 项目。
         var files = new List<CodeGenFileDto>
         {
             new()
             {
-                Path = $"src/backend/LunarXanadu.Generated/Entities/{entityName}.cs",
+                Path = $"src/backend/LunarXanadu.Core/Entities/Generated/{entityName}.cs",
                 Language = "csharp",
                 Content = BuildEntity(entityName, tableName, columns, primaryKey)
             },
             new()
             {
-                Path = $"src/backend/LunarXanadu.Generated/Dtos/{entityName}Dtos.cs",
+                Path = $"src/backend/LunarXanadu.Core/Dtos/Generated/{entityName}Dtos.cs",
                 Language = "csharp",
                 Content = BuildDtos(entityName, columns, primaryKey)
             },
             new()
             {
-                Path = $"src/backend/LunarXanadu.Generated/Services/{entityName}Service.cs",
+                Path = $"src/backend/LunarXanadu.Application/Services/Modules/Generated/{entityName}Service.cs",
                 Language = "csharp",
                 Content = BuildService(entityName, columns, primaryKey)
             },
             new()
             {
-                Path = $"src/backend/LunarXanadu.Api/Controllers/{entityName}Controller.cs",
+                Path = $"src/backend/LunarXanadu.Api/Controllers/Modules/Generated/{entityName}Controller.cs",
                 Language = "csharp",
                 Content = BuildController(entityName, moduleName, routeSegment, permissionPrefix, menuName)
             },
@@ -198,10 +200,17 @@ public class CodeGenService
         var menuSql = BuildMenuSql(tableName, entityName, moduleName, routeSegment, vueComponent, menuPath, permissionPrefix, menuName, request.ParentMenuId ?? 0);
         files.Add(new CodeGenFileDto
         {
-            Path = $"sql/{tableName}_menu.sql",
+            Path = $"src/backend/LunarXanadu.Api/Data/generated-sql/{tableName}_menu.sql",
             Language = "sql",
             Content = menuSql
         });
+
+        // 按配置把全部生成文件写入真实项目目录（开发环境默认指向仓库根目录；回归测试通过环境变量重定向到临时目录）。
+        string? outputRoot = null;
+        if (_settings.WriteFiles && !string.IsNullOrWhiteSpace(_settings.OutputPath))
+        {
+            outputRoot = await WriteFilesAsync(files);
+        }
 
         var history = new SysCodegenHistory
         {
@@ -212,12 +221,15 @@ public class CodeGenService
             CreateBy = currentAccount,
             CreateTime = DateTime.Now
         };
-        history.Id = await _db.Insertable(history).ExecuteReturnBigIdentityAsync();
-
-        if (_settings.WriteFiles && !string.IsNullOrWhiteSpace(_settings.OutputPath))
+        long menuId = 0;
+        var menuCreated = false;
+        await _db.ExecuteInTransactionAsync(async () =>
         {
-            await WriteFilesAsync(files);
-        }
+            // 直接在数据库创建/更新页面菜单与新增/编辑/删除按钮权限，并授权给 super_admin 角色，无需手动执行菜单 SQL。
+            (menuId, menuCreated) = await EnsureGeneratedMenuAsync(
+                permissionPrefix, menuName, menuPath, vueComponent, request.ParentMenuId ?? 0, currentAccount);
+            history.Id = await _db.Insertable(history).ExecuteReturnBigIdentityAsync();
+        });
 
         return new CodeGenResultDto
         {
@@ -226,8 +238,175 @@ public class CodeGenService
             ModuleName = moduleName,
             Files = files,
             MenuSql = menuSql,
-            HistoryId = history.Id
+            HistoryId = history.Id,
+            FilesWritten = outputRoot is not null,
+            OutputRoot = outputRoot,
+            MenuId = menuId,
+            MenuCreated = menuCreated
         };
+    }
+
+    /// <summary>
+    /// 在数据库幂等创建或更新代码生成对应的页面菜单及按钮权限：按权限码定位已有未删除菜单，存在则更新父级、
+    /// 名称、路由路径与组件路径，不存在则新建页面菜单；随后确保新增/编辑/删除三个按钮节点挂在页面菜单下，
+    /// 并将这四个权限节点授权给 super_admin 角色（已授权则跳过）。父级菜单非 0 时校验其存在、未删除且不是按钮节点。
+    /// </summary>
+    /// <param name="permissionPrefix">权限前缀（格式 module:snake_entity）。</param>
+    /// <param name="menuName">页面菜单显示名称。</param>
+    /// <param name="menuPath">页面路由路径。</param>
+    /// <param name="vueComponent">前端 Vue 组件相对路径。</param>
+    /// <param name="parentMenuId">父级菜单主键，0 表示根菜单。</param>
+    /// <param name="currentAccount">操作账号。</param>
+    /// <returns>页面菜单主键及是否为本次新建。</returns>
+    private async Task<(long MenuId, bool Created)> EnsureGeneratedMenuAsync(
+        string permissionPrefix,
+        string menuName,
+        string menuPath,
+        string vueComponent,
+        long parentMenuId,
+        string currentAccount)
+    {
+        var now = DateTime.Now;
+        var parentId = Math.Max(0, parentMenuId);
+        if (parentId > 0)
+        {
+            var parent = await _db.Queryable<SysMenu>()
+                .Where(x => x.Id == parentId && !x.IsDeleted)
+                .Select(x => new { x.Id, x.Type })
+                .FirstAsync();
+            if (parent is null) throw new BusinessException("父级菜单不存在");
+            if (parent.Type == 3) throw new BusinessException("按钮类型不能作为父级菜单");
+        }
+
+        var listPermission = $"{permissionPrefix}:list";
+        var createPermission = $"{permissionPrefix}:create";
+        var updatePermission = $"{permissionPrefix}:update";
+        var deletePermission = $"{permissionPrefix}:delete";
+        var pageMenu = await _db.Queryable<SysMenu>()
+            .Where(x => x.PermissionCode == listPermission && !x.IsDeleted)
+            .OrderBy(x => x.Id, OrderByType.Asc)
+            .FirstAsync();
+        var created = pageMenu is null;
+        if (pageMenu is null)
+        {
+            pageMenu = new SysMenu
+            {
+                ParentId = parentId,
+                Name = menuName,
+                Type = 2,
+                Path = menuPath,
+                Component = vueComponent,
+                PermissionCode = listPermission,
+                Icon = "AppstoreOutlined",
+                Sort = 99,
+                Visible = true,
+                KeepAlive = true,
+                IsExternal = false,
+                SoftDelete = false,
+                Status = 1,
+                Remark = "代码生成菜单",
+                CreateBy = currentAccount,
+                CreateTime = now
+            };
+            pageMenu.Id = await _db.Insertable(pageMenu).ExecuteReturnBigIdentityAsync();
+        }
+        else
+        {
+            pageMenu.ParentId = parentId;
+            pageMenu.Name = menuName;
+            pageMenu.Type = 2;
+            pageMenu.Path = menuPath;
+            pageMenu.Component = vueComponent;
+            pageMenu.Icon ??= "AppstoreOutlined";
+            pageMenu.Visible = true;
+            pageMenu.KeepAlive = true;
+            pageMenu.IsExternal = false;
+            pageMenu.SoftDelete = false;
+            pageMenu.Status = 1;
+            pageMenu.Remark = "代码生成菜单";
+            pageMenu.UpdateBy = currentAccount;
+            pageMenu.UpdateTime = now;
+            await _db.Updateable(pageMenu).ExecuteCommandAsync();
+        }
+
+        var buttonSeeds = new (string Name, string Permission, int Sort)[]
+        {
+            ("新增", createPermission, 1),
+            ("编辑", updatePermission, 2),
+            ("删除", deletePermission, 3)
+        };
+        var allMenuIds = new List<long> { pageMenu.Id };
+        foreach (var seed in buttonSeeds)
+        {
+            var button = await _db.Queryable<SysMenu>()
+                .Where(x => x.PermissionCode == seed.Permission && !x.IsDeleted)
+                .OrderBy(x => x.Id, OrderByType.Asc)
+                .FirstAsync();
+            if (button is null)
+            {
+                button = new SysMenu
+                {
+                    ParentId = pageMenu.Id,
+                    Name = seed.Name,
+                    Type = 3,
+                    Path = null,
+                    Component = null,
+                    PermissionCode = seed.Permission,
+                    Icon = null,
+                    Sort = seed.Sort,
+                    Visible = false,
+                    KeepAlive = false,
+                    IsExternal = false,
+                    SoftDelete = false,
+                    Status = 1,
+                    Remark = "代码生成按钮",
+                    CreateBy = currentAccount,
+                    CreateTime = now
+                };
+                button.Id = await _db.Insertable(button).ExecuteReturnBigIdentityAsync();
+            }
+            else
+            {
+                button.ParentId = pageMenu.Id;
+                button.Name = seed.Name;
+                button.Type = 3;
+                button.Path = null;
+                button.Component = null;
+                button.Visible = false;
+                button.KeepAlive = false;
+                button.IsExternal = false;
+                button.SoftDelete = false;
+                button.Status = 1;
+                button.Remark = "代码生成按钮";
+                button.UpdateBy = currentAccount;
+                button.UpdateTime = now;
+                await _db.Updateable(button).ExecuteCommandAsync();
+            }
+
+            allMenuIds.Add(button.Id);
+        }
+
+        // 将页面与按钮权限授权给内置超级管理员角色，确保生成后立即在侧边栏与前端权限中可见
+        var superRoleIds = await _db.Queryable<SysRole>()
+            .Where(x => x.Code == "super_admin" && !x.IsDeleted)
+            .Select(x => x.Id)
+            .ToListAsync();
+        foreach (var roleId in superRoleIds)
+        {
+            foreach (var menuId in allMenuIds.Distinct())
+            {
+                var exists = await _db.Queryable<SysRoleMenu>().AnyAsync(x => x.RoleId == roleId && x.MenuId == menuId);
+                if (exists) continue;
+                await _db.Insertable(new SysRoleMenu
+                {
+                    RoleId = roleId,
+                    MenuId = menuId,
+                    CreateTime = now
+                }).ExecuteCommandAsync();
+            }
+        }
+
+        return (pageMenu.Id, created);
     }
 
     /// <summary>
@@ -236,7 +415,7 @@ public class CodeGenService
     /// 强制校验最终路径仍位于输出根目录内（阻止 ../ 或绝对路径越界写入），随后自动创建父目录并以
     /// 无 BOM UTF-8 编码覆盖写入，最后记录输出根路径和写入文件数量日志。
     /// </summary>
-    private async Task WriteFilesAsync(IEnumerable<CodeGenFileDto> files)
+    private async Task<string> WriteFilesAsync(IEnumerable<CodeGenFileDto> files)
     {
         var root = Path.GetFullPath(_settings.OutputPath);
         var rootWithSeparator = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
@@ -267,6 +446,7 @@ public class CodeGenService
         }
 
         _logger.LogInformation("代码生成文件已写入 OutputPath={OutputPath} FileCount={FileCount}", root, count);
+        return root;
     }
 
     /// <summary>
@@ -463,7 +643,7 @@ public class CodeGenService
         builder.AppendLine("using LunarXanadu.Generated.Dtos;");
         builder.AppendLine("using LunarXanadu.Generated.Entities;");
         builder.AppendLine();
-        builder.AppendLine("namespace LunarXanadu.Generated.Services;");
+        builder.AppendLine("namespace LunarXanadu.Application.Services.Modules.Generated;");
         builder.AppendLine();
         builder.AppendLine($"public class {entityName}Service");
         builder.AppendLine("{");
@@ -565,9 +745,9 @@ public class CodeGenService
         builder.AppendLine("using LunarXanadu.Api.Filters;");
         builder.AppendLine("using LunarXanadu.Core.Common;");
         builder.AppendLine("using LunarXanadu.Generated.Dtos;");
-        builder.AppendLine("using LunarXanadu.Generated.Services;");
+        builder.AppendLine("using LunarXanadu.Application.Services.Modules.Generated;");
         builder.AppendLine();
-        builder.AppendLine("namespace LunarXanadu.Api.Controllers;");
+        builder.AppendLine("namespace LunarXanadu.Api.Controllers.Modules.Generated;");
         builder.AppendLine();
         builder.AppendLine("[ApiController]");
         builder.AppendLine($"[Route(\"api/{moduleName}/{routeSegment}\")]");
@@ -904,7 +1084,8 @@ WHERE r.code = 'super_admin' AND r.is_deleted = 0
             type = "string";
         }
 
-        if (column.IsNullable && type is not ("string" or "byte[]"))
+        // 可空字符串同样追加 ?，避免生成实体与 DTO 在 nullable 启用时出现 CS8618 未初始化警告
+        if (column.IsNullable && type != "byte[]")
         {
             type += "?";
         }

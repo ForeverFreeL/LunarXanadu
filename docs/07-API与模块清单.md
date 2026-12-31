@@ -280,7 +280,7 @@
 | GET | `/history` | `system:codegen:list` | 查询代码生成历史记录 |
 | POST | `/generate` | `system:codegen:generate` | 按配置生成实体、DTO、服务、控制器、前端 API、前端页面和菜单 SQL，并记录历史 |
 
-生成配置字段：`tableName`、`entityName`（PascalCase）、`moduleName`（小写/下划线）、`menuName`、`parentMenuId`（可选）。响应返回 `entityName`、`files`（路径、语言、内容）、`menuSql`、`historyId`；`CodeGen:WriteFiles=true` 时同时写入 `CodeGen:OutputPath` 指定目录（默认 `Data/generated`，带路径越界校验）。
+生成配置字段：`tableName`、`entityName`（PascalCase）、`moduleName`（小写/下划线）、`menuName`、`parentMenuId`（可选）。响应返回 `entityName`、`files`（路径、语言、内容）、`menuSql`、`historyId`、`filesWritten`、`outputRoot`、`menuId`、`menuCreated`；`CodeGen:WriteFiles=true` 时同时按真实项目源码路径写入 `CodeGen:OutputPath` 指定项目根目录（默认 `../../..` 相对后端项目目录指向仓库根目录，带路径越界校验），生成文件分别落在 Core 实体/DTO、Application 服务、Api 控制器、前端 API/Vue 页面与 Api/Data/generated-sql，并在同一事务中自动化创建或更新页面菜单、新增/编辑/删除按钮权限并授权给 `super_admin` 角色。
 
 ## 13. 平台工具 `/api/system/platform`
 
