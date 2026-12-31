@@ -211,12 +211,20 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `` | `system:file:list` | 文件分页列表，支持 keyword、extension |
-| POST | `/upload` | `system:file:upload` | 上传文件（multipart/form-data，字段名 file） |
+| GET | `` | `system:file:list` | 文件分页列表，支持 keyword、extension，以及 `bizType`/`bizId` 按业务对象精确筛选关联附件 |
+| POST | `/upload` | `system:file:upload` | 上传文件（multipart/form-data，字段名 file；可选 `bizType`/`bizId` 挂接业务对象并校验访问权限） |
 | GET | `/{id}/download` | `system:file:list` | 下载文件 |
 | DELETE | `/{id}` | `system:file:delete` | 删除文件并移除物理文件 |
 
-上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片、文档、表格、文本和压缩包；禁止可执行文件等危险类型。存储通过 `IFileStorageProvider` 抽象，`FileStorage:Provider=Local` 使用本地磁盘，`Provider=Minio` 使用 MinIO / S3 兼容对象存储。
+上传限制通过 `FileStorage` 配置：默认最大 10MB，扩展名白名单包括图片、文档、表格、文本和压缩包；禁止可执行文件等危险类型。存储通过 `IFileStorageProvider` 抽象，`FileStorage:Provider=Local` 使用本地磁盘，`Provider=Minio` 使用 MinIO / S3 兼容对象存储。V031 起文件元数据带 `bizType`/`bizId` 多态业务关联字段，上传时两者须同时提供并校验当前用户对来源业务对象的访问权限。
+
+### 8.2 业务对象关联 `/api/system/biz-associations`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/{bizType}/{bizId}` | 登录（由服务层校验来源业务对象数据权限或审批参与关系） | 按 `biz_type + biz_id` 聚合查询业务对象摘要及其关联审批实例、附件与支付订单；支持 `form_data`、`pay_order`、`approval_instance`，来源不存在返回 404，越权返回 403 |
+
+该接口不依赖统一单据主表，而是按多态关联字段跨模块查找：审批实例、文件与支付订单只需写入对应的 `biz_type`/`biz_id` 即可被业务对象详情页一次性聚合展示；响应包含来源对象的 `creatorId`/`creatorOrgId` 创建人快照与 `approvals`/`files`/`payOrders` 列表。
 
 ## 9. 日志管理 `/api/system/logs`
 
@@ -481,16 +489,16 @@
 | POST | `/flows` | `approval:flow:create` | 新增流程，校验节点 JSON 与用户有效性 |
 | PUT | `/flows/{id}` | `approval:flow:update` | 编辑流程 |
 | DELETE | `/flows/{id}` | `approval:flow:delete` | 删除流程 |
-| POST | `/instances` | `approval:instance:create` | 发起申请，创建首节点任务并发送站内消息 |
-| GET | `/instances/mine` | `approval:instance:list` | 我发起的申请分页 |
-| GET | `/instances/{id}` | `approval:instance:list` | 申请详情（任务与流转记录；仅申请人、审批人或超管可查看） |
+| POST | `/instances` | `approval:instance:create` | 发起申请，创建首节点任务并发送站内消息；可选 `bizType`/`bizId` 成对提供并校验当前用户对来源业务对象的访问权限 |
+| GET | `/instances/mine` | `approval:instance:list` | 我发起的申请分页（含 `bizType`/`bizId` 关联字段） |
+| GET | `/instances/{id}` | `approval:instance:list` | 申请详情（任务与流转记录；仅申请人、审批人或超管可查看；实例 DTO 含 `bizType`/`bizId`） |
 | POST | `/instances/{id}/withdraw` | `approval:instance:create` | 撤回进行中的申请（仅申请人） |
 | GET | `/tasks/mine` | `approval:approve` | 我的待办任务分页 |
 | POST | `/tasks/{id}/handle` | `approval:approve` | 通过/驳回任务；或签任一通过推进节点，会签需全部通过，比例通过达到阈值即推进，驳回结束流程，节点完成后自动进入下一节点并通知审批人/抄送人/申请人 |
 | POST | `/tasks/{id}/transfer` | `approval:approve` | 转交当前待办任务给目标用户并发送待办通知 |
 | POST | `/tasks/{id}/add-sign` | `approval:approve` | 为当前节点加签一名审批人并发送待办通知 |
 
-节点定义示例：`[{"name":"部门审批","mode":"all","approvers":[1],"cc":[2]},{"name":"比例审批","mode":"ratio","approveRatio":0.6,"approvers":[1,2],"condition":{"field":"days","operator":"gte","value":3}}]`。条件运算符支持 `eq/ne/gt/gte/lt/lte/contains/in`，不满足条件的节点自动跳过并记录 `skip`；发起申请可携带 `variablesJson` 作为条件变量；前端流程编辑采用可视化节点设计器（拖动排序、节点属性面板配置）。
+节点定义示例：`[{"name":"部门审批","mode":"all","approvers":[1],"cc":[2]},{"name":"比例审批","mode":"ratio","approveRatio":0.6,"approvers":[1,2],"condition":{"field":"days","operator":"gte","value":3}}]`。条件运算符支持 `eq/ne/gt/gte/lt/lte/contains/in`，不满足条件的节点自动跳过并记录 `skip`；发起申请可携带 `variablesJson` 作为条件变量；前端流程编辑采用可视化节点设计器（拖动排序、节点属性面板配置）。V031 起审批实例支持 `biz_type`/`biz_id` 多态关联来源业务单据，表单提交自动发起的审批会以表单数据作为变量并关联 `form_data`。
 
 ## 31. 在线表单 `/api/system/forms`
 
@@ -499,14 +507,14 @@
 | GET | `` | `system:form:list` | 表单定义分页（关键字、状态） |
 | GET | `/enabled` | `system:form:submit` | 已启用表单列表 |
 | GET | `/{id}` | `system:form:list` | 表单定义详情 |
-| POST | `` | `system:form:create` | 新增表单，校验字段定义（text/textarea/number/select/date/switch） |
-| PUT | `/{id}` | `system:form:update` | 编辑表单 |
+| POST | `` | `system:form:create` | 新增表单，校验字段定义（text/textarea/number/select/date/switch）；可选 `approvalFlowId` 绑定提交后自动发起的审批流程 |
+| PUT | `/{id}` | `system:form:update` | 编辑表单（可更新或清空 `approvalFlowId` 绑定） |
 | DELETE | `/{id}` | `system:form:delete` | 删除表单（已有提交数据时需改为停用） |
-| POST | `/{id}/data` | `system:form:submit` | 提交表单数据，按字段定义校验必填、类型、下拉选项与日期 |
-| GET | `/data` | `system:form:data` | 表单提交数据分页（按 formId、关键字筛选） |
-| PUT | `/data/{id}` | `system:form:update` | 编辑表单提交数据（按表单定义重新校验） |
-| DELETE | `/data/{id}` | `system:form:delete` | 删除表单提交数据（软删除） |
-| GET | `/data/export?formId=` | `system:form:data` | 导出表单提交数据为带 UTF-8 BOM 的 CSV（表头为字段名称，最多 5000 条） |
+| POST | `/{id}/data` | `system:form:submit` | 提交表单数据，按字段定义校验必填、类型、下拉选项与日期；配置了 `approvalFlowId` 时自动发起审批（`biz_type=form_data`）并回写 `approvalInstanceId`，审批失败自动补偿删除本次提交 |
+| GET | `/data` | `system:form:data` | 表单提交数据分页（按 formId、关键字筛选；应用当前用户对 `system:form:data` 的行级数据权限，返回 `approvalInstanceId`） |
+| PUT | `/data/{id}` | `system:form:update` | 编辑表单提交数据（按表单定义重新校验，并校验当前用户对目标数据的数据权限） |
+| DELETE | `/data/{id}` | `system:form:delete` | 删除表单提交数据（软删除，并校验当前用户对目标数据的数据权限） |
+| GET | `/data/export?formId=` | `system:form:data` | 导出表单提交数据为带 UTF-8 BOM 的 CSV（表头为字段名称，最多 5000 条；与列表一致应用行级数据权限） |
 
 ## 32. 微信登录与公众号校验 `/api/auth/wechat`
 
@@ -521,11 +529,11 @@
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/config` | `pay:order:list` | 微信支付/支付宝渠道启用状态、模式与配置状态 |
-| GET | `/orders` | `pay:order:list` | 支付订单分页（关键字、渠道、状态） |
-| GET | `/orders/{id}` | `pay:order:list` | 订单详情（含支付参数） |
-| POST | `/orders` | `pay:order:manage` | 创建订单：微信支付 V3 Native 下单（RSA-SHA256 签名）/ 支付宝 RSA2 `alipay.trade.precreate`；Mock 模式生成 `mockpay://` 参数 |
-| POST | `/orders/{id}/mock-pay` | `pay:order:manage` | Mock 模式模拟支付成功 |
-| POST | `/orders/{id}/refund` | `pay:order:manage` | 退款（微信支付 V3 退款 / 支付宝 `alipay.trade.refund`；Mock 模式直接标记已退款） |
+| GET | `/orders` | `pay:order:list` | 支付订单分页（关键字、渠道、状态；应用 `pay:order:list` 行级数据权限） |
+| GET | `/orders/{id}` | `pay:order:list` | 订单详情（含支付参数与 `bizType`/`bizId` 关联字段；越权返回 403） |
+| POST | `/orders` | `pay:order:manage` | 创建订单：微信支付 V3 Native 下单（RSA-SHA256 签名）/ 支付宝 RSA2 `alipay.trade.precreate`；Mock 模式生成 `mockpay://` 参数；可选 `bizType`/`bizId` 关联来源业务单据并校验访问权限 |
+| POST | `/orders/{id}/mock-pay` | `pay:order:manage` | Mock 模式模拟支付成功（校验订单数据权限） |
+| POST | `/orders/{id}/refund` | `pay:order:manage` | 退款（微信支付 V3 退款 / 支付宝 `alipay.trade.refund`；Mock 模式直接标记已退款；校验订单数据权限） |
 | POST | `/notify/wechat` | 匿名 | 微信支付回调：Real 模式校验平台签名并用 ApiV3Key AES-256-GCM 解密 resource；Mock 模式接受 `{outTradeNo, transactionId}` |
 | POST | `/notify/alipay` | 匿名 | 支付宝回调：Real 模式 RSA2 验签并校验 `trade_status`；Mock 模式直接按订单号完成支付 |
 

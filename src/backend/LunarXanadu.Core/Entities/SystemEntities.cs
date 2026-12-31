@@ -528,6 +528,18 @@ public class SysFile : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "provider", Length = 32, IsNullable = false)]
     public string Provider { get; set; } = "local";
+
+    /// <summary>
+    /// 文件关联的业务对象类型（多态关联，例如 form_data、pay_order、approval_instance），为空表示未关联业务对象。
+    /// </summary>
+    [SugarColumn(ColumnName = "biz_type", Length = 64, IsNullable = true)]
+    public string? BizType { get; set; }
+
+    /// <summary>
+    /// 文件关联的业务对象主键（与 BizType 共同定位业务记录），为空表示未关联业务对象。
+    /// </summary>
+    [SugarColumn(ColumnName = "biz_id", IsNullable = true)]
+    public long? BizId { get; set; }
 }
 
 /// <summary>

@@ -36,21 +36,30 @@ public class FileService
     private readonly ILogger<FileService> _logger;
     /// <summary>当前生效的文件存储实现（本地磁盘或 MinIO），负责文件流写入、读取与删除。</summary>
     private readonly IFileStorageProvider _storage;
+    /// <summary>业务对象关联服务：文件可选挂接到上游业务单据时校验 biz_type/biz_id 合法性与当前用户访问权限。</summary>
+    private readonly BizAssociationService _bizAssociationService;
 
     /// <summary>
-    /// 构造函数：注入数据库客户端、文件存储配置、日志记录器与存储 Provider。
+    /// 构造函数：注入数据库客户端、文件存储配置、日志记录器、存储 Provider 与业务对象关联服务。
     /// 存储 Provider 由运行时按配置动态解析，从而在不修改本服务的情况下切换本地/MinIO 存储。
     /// </summary>
-    public FileService(ISqlSugarClient db, FileStorageSettings settings, ILogger<FileService> logger, IFileStorageProvider storage)
+    public FileService(
+        ISqlSugarClient db,
+        FileStorageSettings settings,
+        ILogger<FileService> logger,
+        IFileStorageProvider storage,
+        BizAssociationService bizAssociationService)
     {
         _db = db;
         _settings = settings;
         _logger = logger;
         _storage = storage;
+        _bizAssociationService = bizAssociationService;
     }
 
     /// <summary>
     /// 分页查询未删除的文件元数据：关键字按原始文件名模糊匹配，扩展名精确匹配（统一转小写），
+    /// 可按 bizType/bizId 多态业务关联字段精确筛选某业务单据的附件，
     /// 结果按 Id 倒序返回并转换为 FileDto。
     /// </summary>
     /// <param name="query">分页与筛选条件，页码/页大小经 Normalized 属性归一化。</param>
@@ -60,12 +69,16 @@ public class FileService
         var keyword = query.Keyword?.Trim();
         // 数据库中的 Extension 统一以带点小写形式保存（如 .pdf），查询条件需同样归一化后再精确比较
         var extension = query.Extension?.Trim().ToLowerInvariant();
+        // 业务对象类型统一去空白并转小写，与保存时规范化口径保持一致，避免大小写导致查不到关联附件。
+        var bizType = query.BizType?.Trim().ToLowerInvariant();
         RefAsync<int> total = 0;
 
         var list = await _db.Queryable<SysFile>()
             .Where(x => !x.IsDeleted)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x => x.OriginalName.Contains(keyword!))
             .WhereIF(!string.IsNullOrWhiteSpace(extension), x => x.Extension == extension)
+            .WhereIF(!string.IsNullOrWhiteSpace(bizType), x => x.BizType == bizType)
+            .WhereIF(query.BizId.HasValue, x => x.BizId == query.BizId!.Value)
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
 
@@ -89,13 +102,29 @@ public class FileService
     /// <param name="contentType">客户端声明的 MIME 类型，缺省回退为 application/octet-stream。</param>
     /// <param name="length">文件字节数，用于非空、上限校验以及写入 MinIO 时声明对象大小。</param>
     /// <param name="currentAccount">当前操作账号，写入 CreateBy 便于审计。</param>
+    /// <param name="bizType">可选关联业务对象类型（例如 form_data），与 bizId 同时填写并校验访问权限。</param>
+    /// <param name="bizId">可选关联业务对象主键，与 bizType 同时填写。</param>
     /// <returns>已落库并补齐下载地址的文件 DTO。</returns>
-    public async Task<FileDto> UploadAsync(Stream stream, string fileName, string? contentType, long length, string currentAccount)
+    public async Task<FileDto> UploadAsync(
+        Stream stream,
+        string fileName,
+        string? contentType,
+        long length,
+        string currentAccount,
+        string? bizType = null,
+        long? bizId = null)
     {
         // 禁止空文件：长度为 0 或负数直接视为非法上传
         if (length <= 0)
         {
             throw new BusinessException("文件不能为空");
+        }
+
+        // 在写入存储前完成业务关联字段规范化和访问校验，避免存储已落盘后才发现越权或参数非法。
+        var (normalizedBizType, normalizedBizId) = BizAssociationService.NormalizeOptionalLink(bizType, bizId);
+        if (normalizedBizType is not null && normalizedBizId.HasValue)
+        {
+            await _bizAssociationService.EnsureAccessAsync(normalizedBizType, normalizedBizId);
         }
 
         // 配置值做下限保护（至少 1 MB），并按 MB 换算为字节后与声明长度比较
@@ -163,6 +192,8 @@ public class FileService
             StoragePath = storagePath,
             Url = string.Empty,
             Provider = _storage.Name,
+            BizType = normalizedBizType,
+            BizId = normalizedBizId,
             CreateBy = currentAccount,
             CreateTime = DateTime.Now
         };
@@ -324,6 +355,8 @@ public class FileService
         ContentType = entity.ContentType,
         Url = entity.Url,
         Provider = entity.Provider,
+        BizType = entity.BizType,
+        BizId = entity.BizId,
         CreateBy = entity.CreateBy,
         CreateTime = entity.CreateTime
     };

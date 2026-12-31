@@ -47,7 +47,7 @@ public class SysApprovalFlow : EntityBase
 /// 审批申请实例（sys_approval_instance）。记录一次审批发起的内容、变量、当前节点与最终结果；发起时写入流程名称快照和“发起申请”记录，按顺序寻找满足条件的节点生成待办，节点驳回或申请人撤回则流程结束。
 /// </summary>
 [SugarTable("sys_approval_instance")]
-public class SysApprovalInstance : EntityBase
+public class SysApprovalInstance : BusinessEntityBase
 {
     /// <summary>
     /// 关联的审批流程主键（SysApprovalFlow.Id），用于处理待办时重新读取流程节点定义。
@@ -102,6 +102,18 @@ public class SysApprovalInstance : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "applicant_name", Length = 64, IsNullable = false)]
     public string ApplicantName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 关联业务对象类型（多态关联）：例如 form_data 表示来源为在线表单提交数据；为空表示独立审批申请。
+    /// </summary>
+    [SugarColumn(ColumnName = "biz_type", Length = 64, IsNullable = true)]
+    public string? BizType { get; set; }
+
+    /// <summary>
+    /// 关联业务对象主键（与 BizType 共同定位来源业务记录），为空表示独立审批申请。
+    /// </summary>
+    [SugarColumn(ColumnName = "biz_id", IsNullable = true)]
+    public long? BizId { get; set; }
 }
 
 /// <summary>
@@ -255,13 +267,19 @@ public class SysFormDef : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]
     public int Status { get; set; } = 1;
+
+    /// <summary>
+    /// 表单提交后自动发起的审批流程主键（SysApprovalFlow.Id），为空表示提交后不自动发起审批。
+    /// </summary>
+    [SugarColumn(ColumnName = "approval_flow_id", IsNullable = true)]
+    public long? ApprovalFlowId { get; set; }
 }
 
 /// <summary>
 /// 在线表单提交数据（sys_form_data）。保存用户按表单 Schema 提交并校验后的数据 JSON，支持分页查询、修改、逻辑删除与 CSV 导出；FormId 关联表单定义，FormCode 冗余保存表单编码。
 /// </summary>
 [SugarTable("sys_form_data")]
-public class SysFormData : EntityBase
+public class SysFormData : BusinessEntityBase
 {
     /// <summary>
     /// 所属表单定义主键（SysFormDef.Id），用于按表单查询提交数据以及在删除表单前做引用校验。
@@ -292,4 +310,10 @@ public class SysFormData : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "submit_time", IsNullable = false)]
     public DateTime SubmitTime { get; set; } = DateTime.Now;
+
+    /// <summary>
+    /// 表单提交后自动创建的审批实例主键（SysApprovalInstance.Id），未配置审批流程时为 null。
+    /// </summary>
+    [SugarColumn(ColumnName = "approval_instance_id", IsNullable = true)]
+    public long? ApprovalInstanceId { get; set; }
 }

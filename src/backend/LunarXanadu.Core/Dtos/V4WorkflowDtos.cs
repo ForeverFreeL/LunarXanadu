@@ -170,6 +170,10 @@ public class ApprovalInstanceDto
     /// 申请实例最近一次状态/节点流转更新时间，未更新时为 null。
     /// </summary>
     public DateTime? UpdateTime { get; set; }
+    /// <summary>关联业务对象类型（例如 form_data），独立审批申请时为 null。</summary>
+    public string? BizType { get; set; }
+    /// <summary>关联业务对象主键，独立审批申请时为 null。</summary>
+    public long? BizId { get; set; }
 }
 
 /// <summary>
@@ -330,6 +334,18 @@ public class StartApprovalRequest
     /// </summary>
     [StringLength(4000, ErrorMessage = "申请变量长度不能超过 4000")]
     public string? VariablesJson { get; set; }
+
+    /// <summary>
+    /// 可选关联业务对象类型（例如 form_data），与 BizId 同时填写用于关联来源业务单据。
+    /// </summary>
+    [StringLength(64, ErrorMessage = "业务对象类型长度不能超过 64")]
+    public string? BizType { get; set; }
+
+    /// <summary>
+    /// 可选关联业务对象主键，与 BizType 同时填写；发起时会校验当前用户对业务对象具有访问权限。
+    /// </summary>
+    [Range(1, long.MaxValue, ErrorMessage = "业务对象主键必须大于 0")]
+    public long? BizId { get; set; }
 }
 
 /// <summary>
@@ -423,6 +439,8 @@ public class FormDefDto
     /// 表单定义最近一次修改时间，未修改时为 null。
     /// </summary>
     public DateTime? UpdateTime { get; set; }
+    /// <summary>表单提交后自动发起的审批流程主键，为空表示不自动发起审批。</summary>
+    public long? ApprovalFlowId { get; set; }
 }
 
 /// <summary>
@@ -462,6 +480,11 @@ public class SaveFormDefRequest
     /// </summary>
     [Range(0, 1, ErrorMessage = "状态仅支持 0（停用）或 1（启用）")]
     public int Status { get; set; } = 1;
+
+    /// <summary>
+    /// 可选配置的审批流程主键：表单提交后自动以该流程发起审批并关联表单数据；为空表示只保存提交数据。
+    /// </summary>
+    public long? ApprovalFlowId { get; set; }
 }
 
 /// <summary>
@@ -539,6 +562,8 @@ public class FormDataDto
     /// 提交数据记录创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
+    /// <summary>提交后自动创建的审批实例主键，未配置审批流程时为 null。</summary>
+    public long? ApprovalInstanceId { get; set; }
 }
 
 /// <summary>

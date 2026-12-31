@@ -69,4 +69,16 @@ public class HttpContextCurrentUser : ICurrentUser
     /// 未登录或缺少声明时返回 null。
     /// </summary>
     public string? SessionId => Principal?.FindFirst("sid")?.Value;
+
+    /// <summary>
+    /// 当前登录用户所属机构主键：解析 JWT 的 org 声明为 long，未登录、缺失声明或非正整数时返回 null。
+    /// </summary>
+    public long? OrgId
+    {
+        get
+        {
+            var value = Principal?.FindFirst("org")?.Value;
+            return long.TryParse(value, out var id) && id > 0 ? id : null;
+        }
+    }
 }

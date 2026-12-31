@@ -106,7 +106,8 @@ function Get-JwtPayload {
 function Invoke-UploadFile {
     param(
         [string]$FilePath,
-        [string]$Token
+        [string]$Token,
+        [hashtable]$Fields = @{}
     )
     $client = $null
     $form = $null
@@ -118,6 +119,10 @@ function Invoke-UploadFile {
         $content = New-Object System.Net.Http.ByteArrayContent -ArgumentList (,$bytes)
         $content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse("text/plain")
         $form.Add($content, "file", [System.IO.Path]::GetFileName($FilePath))
+        foreach ($fieldKey in $Fields.Keys) {
+            $fieldContent = New-Object System.Net.Http.StringContent -ArgumentList ([string]$Fields[$fieldKey])
+            $form.Add($fieldContent, [string]$fieldKey)
+        }
         $response = $client.PostAsync("$BaseUrl/api/system/files/upload", $form).Result
         $text = $response.Content.ReadAsStringAsync().Result
         $json = $null
@@ -2676,6 +2681,223 @@ $apiScopeBadResp = Invoke-Api -Method PUT -Path "/api/system/roles/$apiScopeRole
     scopes = @(@{ apiCode = "not:supported"; dataScope = 1 })
 }
 Assert-True ($apiScopeBadResp.Status -eq 400) "invalid api scope rejected" ("actual=$($apiScopeBadResp.Status)")
+
+# V17: 业务审计快照、通用行级数据权限与多态业务关联底座
+# 创建具备表单与支付权限的机构数据范围角色（dataScope=3 仅本机构），用于验证业务单据行级数据权限
+$bizRoleResp = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
+    code = "smoke_biz_scope_$suffix"
+    name = "Smoke Biz Scope Role"
+    orgId = [long]$hqOrgId
+    sort = 95
+    status = 1
+    dataScope = 3
+    dataScopeOrgIds = @()
+    remark = "smoke biz scope role"
+}
+$bizRoleId = $bizRoleResp.Json.data
+$bizPermCodes = @(
+    "system:form:list", "system:form:create", "system:form:submit", "system:form:data", "system:form:update", "system:form:delete",
+    "pay:order:list", "pay:order:manage", "system:file:upload", "approval:instance:create"
+)
+$bizMenuIds = @()
+foreach ($bizPermCode in $bizPermCodes) {
+    $bizPermMenu = $allMenus | Where-Object { $_.permissionCode -eq $bizPermCode } | Select-Object -First 1
+    if ($null -ne $bizPermMenu) {
+        $bizMenuIds += [long]$bizPermMenu.id
+    }
+}
+$bizRoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$bizRoleId/menus" -Token $adminToken -Body @{ menuIds = $bizMenuIds }
+Assert-True ($bizRoleResp.Status -eq 200 -and $bizRoleId -gt 0 -and $bizRoleMenus.Status -eq 200 -and $bizMenuIds.Count -eq 10) "create biz scope role with form and pay permissions" ("status=$($bizRoleResp.Status) menus=$($bizMenuIds.Count) content=$($bizRoleMenus.Content)")
+
+# 在机构 A、机构 B 各创建一名业务用户并登录，用于验证创建人机构快照与跨机构越权
+$bizPassword = "Biz@123456"
+$bizAccountA = "biz_scope_a_$suffix"
+$bizAccountB = "biz_scope_b_$suffix"
+$bizUserAResp = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $bizAccountA
+    password = $bizPassword
+    name = "Biz Scope User A"
+    gender = 0
+    status = 1
+    orgId = [long]$scopeOrgAId
+    roleIds = @([long]$bizRoleId)
+    positionIds = @()
+    remark = "smoke biz scope user a"
+}
+$bizUserIdA = $bizUserAResp.Json.data
+$bizUserBResp = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $bizAccountB
+    password = $bizPassword
+    name = "Biz Scope User B"
+    gender = 0
+    status = 1
+    orgId = [long]$scopeOrgBId
+    roleIds = @([long]$bizRoleId)
+    positionIds = @()
+    remark = "smoke biz scope user b"
+}
+$bizUserIdB = $bizUserBResp.Json.data
+Assert-True ($bizUserAResp.Status -eq 200 -and $bizUserIdA -gt 0 -and $bizUserBResp.Status -eq 200 -and $bizUserIdB -gt 0) "create biz scope users in different orgs"
+$bizLoginA = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $bizAccountA; password = $bizPassword }
+$bizLoginB = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $bizAccountB; password = $bizPassword }
+$bizTokenA = $bizLoginA.Json.data.accessToken
+$bizTokenB = $bizLoginB.Json.data.accessToken
+$bizPayloadA = Get-JwtPayload $bizTokenA
+Assert-True ($bizLoginA.Status -eq 200 -and $bizLoginB.Status -eq 200 -and [long]$bizPayloadA.org -eq [long]$scopeOrgAId) "jwt contains org claim for audit snapshot" ("org=$($bizPayloadA.org)")
+
+# 表单定义绑定审批流程：不存在的流程应被拒绝，有效流程应持久化并可通过详情读取
+$bizFormSchema = '[{"key":"applyReason","label":"Reason","type":"text","required":true,"options":[]},{"key":"days","label":"Days","type":"number","required":false,"options":[]}]'
+$bizFormBadFlow = Invoke-Api -Method POST -Path "/api/system/forms" -Token $adminToken -Body @{
+    name = "Biz Form Bad Flow"
+    code = "smoke_biz_badform_$suffix"
+    description = "smoke"
+    schemaJson = $bizFormSchema
+    status = 1
+    approvalFlowId = 99999999
+}
+Assert-True ($bizFormBadFlow.Status -eq 400) "form rejects nonexistent approval flow" ("actual=$($bizFormBadFlow.Status)")
+$bizFormCreate = Invoke-Api -Method POST -Path "/api/system/forms" -Token $adminToken -Body @{
+    name = "Biz Form With Flow"
+    code = "smoke_biz_form_$suffix"
+    description = "smoke"
+    schemaJson = $bizFormSchema
+    status = 1
+    approvalFlowId = [long]$approvalFlowId
+}
+$bizFormId = $bizFormCreate.Json.data
+$bizFormDetail = Invoke-Api -Method GET -Path "/api/system/forms/$bizFormId" -Token $adminToken
+Assert-True ($bizFormCreate.Status -eq 200 -and $bizFormId -gt 0 -and $bizFormDetail.Status -eq 200 -and [long]$bizFormDetail.Json.data.approvalFlowId -eq [long]$approvalFlowId) "form stores approval flow binding" ("status=$($bizFormCreate.Status) display=$($bizFormDetail.Content)")
+
+# 机构 A 用户提交表单：自动发起审批并回写 approvalInstanceId，审批实例带 biz_type/biz_id 与表单变量
+$bizSubmitA = Invoke-Api -Method POST -Path "/api/system/forms/$bizFormId/data" -Token $bizTokenA -Body @{
+    data = @{ applyReason = "biz-A-reason"; days = 2 }
+}
+$bizFormDataId = $bizSubmitA.Json.data.id
+$bizApprovalId = $bizSubmitA.Json.data.approvalInstanceId
+Assert-True ($bizSubmitA.Status -eq 200 -and $bizFormDataId -gt 0 -and $bizApprovalId -gt 0) "form submit auto starts linked approval" ("status=$($bizSubmitA.Status) content=$($bizSubmitA.Content)")
+$bizApprovalDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$bizApprovalId" -Token $adminToken
+Assert-True ($bizApprovalDetail.Status -eq 200 -and $bizApprovalDetail.Json.data.instance.bizType -eq "form_data" -and [long]$bizApprovalDetail.Json.data.instance.bizId -eq [long]$bizFormDataId -and ($bizApprovalDetail.Json.data.instance.variablesJson -match "biz-A-reason")) "auto approval carries biz link and form data variables" ("status=$($bizApprovalDetail.Status) content=$($bizApprovalDetail.Content)")
+
+# 通用关联聚合：申请人 A 与超级管理员可访问并看到创建人/机构快照，机构 B 用户越权返回 403
+$bizAssocA = Invoke-Api -Method GET -Path "/api/system/biz-associations/form_data/$bizFormDataId" -Token $bizTokenA
+Assert-True ($bizAssocA.Status -eq 200 -and @($bizAssocA.Json.data.approvals).Count -ge 1 -and [long]$bizAssocA.Json.data.approvals[0].id -eq [long]$bizApprovalId -and [long]$bizAssocA.Json.data.creatorId -eq [long]$bizUserIdA -and [long]$bizAssocA.Json.data.creatorOrgId -eq [long]$scopeOrgAId) "form data association aggregates approval and audit snapshot" ("status=$($bizAssocA.Status) content=$($bizAssocA.Content)")
+$bizAssocB = Invoke-Api -Method GET -Path "/api/system/biz-associations/form_data/$bizFormDataId" -Token $bizTokenB
+Assert-True ($bizAssocB.Status -eq 403) "association query denies out-of-org user" ("actual=$($bizAssocB.Status)")
+
+# 表单数据行级数据权限：机构 A 列表可见、机构 B 列表为空，B 修改/删除 A 的数据均返回 403
+$bizFormDataListA = Invoke-Api -Method GET -Path "/api/system/forms/data?pageIndex=1&pageSize=10&formId=$bizFormId" -Token $bizTokenA
+Assert-True ($bizFormDataListA.Status -eq 200 -and $bizFormDataListA.Json.data.total -eq 1 -and [long]$bizFormDataListA.Json.data.items[0].approvalInstanceId -eq [long]$bizApprovalId) "form data list visible to creator org with approval link" ("status=$($bizFormDataListA.Status) content=$($bizFormDataListA.Content)")
+$bizFormDataListB = Invoke-Api -Method GET -Path "/api/system/forms/data?pageIndex=1&pageSize=10&formId=$bizFormId" -Token $bizTokenB
+Assert-True ($bizFormDataListB.Status -eq 200 -and $bizFormDataListB.Json.data.total -eq 0) "form data list hidden from other org" ("status=$($bizFormDataListB.Status) total=$($bizFormDataListB.Json.data.total)")
+$bizFormDataUpdateB = Invoke-Api -Method PUT -Path "/api/system/forms/data/$bizFormDataId" -Token $bizTokenB -Body @{ data = @{ applyReason = "hacked"; days = 9 } }
+Assert-True ($bizFormDataUpdateB.Status -eq 403) "form data update denied across org" ("actual=$($bizFormDataUpdateB.Status)")
+$bizFormDataDeleteB = Invoke-Api -Method DELETE -Path "/api/system/forms/data/$bizFormDataId" -Token $bizTokenB
+Assert-True ($bizFormDataDeleteB.Status -eq 403) "form data delete denied across org" ("actual=$($bizFormDataDeleteB.Status)")
+
+# 手工发起审批关联业务对象：跨机构引用返回 403，非法关联参数返回 400
+$bizStartDenied = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $bizTokenB -Body @{
+    flowId = [long]$approvalFlowId
+    title = "Biz Link Denied"
+    bizType = "form_data"
+    bizId = [long]$bizFormDataId
+}
+Assert-True ($bizStartDenied.Status -eq 403) "approval start denies inaccessible biz link" ("actual=$($bizStartDenied.Status)")
+$bizStartHalfLink = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{
+    flowId = [long]$approvalFlowId
+    title = "Biz Half Link"
+    bizType = "form_data"
+}
+Assert-True ($bizStartHalfLink.Status -eq 400) "approval start rejects half biz link" ("actual=$($bizStartHalfLink.Status)")
+$bizStartBadType = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{
+    flowId = [long]$approvalFlowId
+    title = "Biz Bad Type"
+    bizType = "unknown_type"
+    bizId = 1
+}
+Assert-True ($bizStartBadType.Status -eq 400) "approval start rejects unsupported biz type" ("actual=$($bizStartBadType.Status)")
+
+# 支付订单关联业务对象并应用行级数据权限：A 可下单/查看/模拟支付，B 关联或访问均被拒绝
+$bizPayA = Invoke-Api -Method POST -Path "/api/pay/orders" -Token $bizTokenA -Body @{
+    channel = "wechat"
+    subject = "bizpay A"
+    amount = 3.21
+    bizType = "form_data"
+    bizId = [long]$bizFormDataId
+}
+Assert-True ($bizPayA.Status -eq 200 -and $bizPayA.Json.data.bizType -eq "form_data" -and [long]$bizPayA.Json.data.bizId -eq [long]$bizFormDataId) "pay order links accessible biz object" ("status=$($bizPayA.Status) content=$($bizPayA.Content)")
+$bizPayId = $bizPayA.Json.data.id
+$bizPayDenied = Invoke-Api -Method POST -Path "/api/pay/orders" -Token $bizTokenB -Body @{
+    channel = "wechat"
+    subject = "bizpay B"
+    amount = 1.23
+    bizType = "form_data"
+    bizId = [long]$bizFormDataId
+}
+Assert-True ($bizPayDenied.Status -eq 403) "pay order denies inaccessible biz link" ("actual=$($bizPayDenied.Status)")
+$bizPayListA = Invoke-Api -Method GET -Path "/api/pay/orders?pageIndex=1&pageSize=20&keyword=bizpay" -Token $bizTokenA
+Assert-True ($bizPayListA.Status -eq 200 -and $bizPayListA.Json.data.total -ge 1 -and @($bizPayListA.Json.data.items | Where-Object { $_.id -eq $bizPayId }).Count -eq 1) "pay order list visible to creator org" ("status=$($bizPayListA.Status) total=$($bizPayListA.Json.data.total)")
+$bizPayListB = Invoke-Api -Method GET -Path "/api/pay/orders?pageIndex=1&pageSize=20&keyword=bizpay" -Token $bizTokenB
+Assert-True ($bizPayListB.Status -eq 200 -and $bizPayListB.Json.data.total -eq 0) "pay order list hidden from other org" ("status=$($bizPayListB.Status) total=$($bizPayListB.Json.data.total)")
+$bizPayDetailB = Invoke-Api -Method GET -Path "/api/pay/orders/$bizPayId" -Token $bizTokenB
+Assert-True ($bizPayDetailB.Status -eq 403) "pay order detail denied across org" ("actual=$($bizPayDetailB.Status)")
+$bizPayMockB = Invoke-Api -Method POST -Path "/api/pay/orders/$bizPayId/mock-pay" -Token $bizTokenB
+Assert-True ($bizPayMockB.Status -eq 403) "pay order operation denied across org" ("actual=$($bizPayMockB.Status)")
+$bizPayMockA = Invoke-Api -Method POST -Path "/api/pay/orders/$bizPayId/mock-pay" -Token $bizTokenA
+Assert-True ($bizPayMockA.Status -eq 200 -and $bizPayMockA.Json.data.status -eq 1) "pay order operation allowed for creator org" ("status=$($bizPayMockA.Status) content=$($bizPayMockA.Content)")
+
+# 文件按 biz_type/biz_id 挂接业务对象：A 上传成功、B 关联上传返回 403、按业务对象筛选可查询
+$bizFilePath = Join-Path ([System.IO.Path]::GetTempPath()) ("smoke-biz-$suffix.txt")
+Set-Content -Path $bizFilePath -Value "biz file content" -Encoding UTF8
+$bizUploadA = Invoke-UploadFile -FilePath $bizFilePath -Token $bizTokenA -Fields @{ bizType = "form_data"; bizId = [long]$bizFormDataId }
+Assert-True ($bizUploadA.Status -eq 200 -and $bizUploadA.Json.data.bizType -eq "form_data" -and [long]$bizUploadA.Json.data.bizId -eq [long]$bizFormDataId) "file upload links accessible biz object" ("status=$($bizUploadA.Status) content=$($bizUploadA.Content)")
+$bizFileId = $bizUploadA.Json.data.id
+$bizUploadB = Invoke-UploadFile -FilePath $bizFilePath -Token $bizTokenB -Fields @{ bizType = "form_data"; bizId = [long]$bizFormDataId }
+Assert-True ($bizUploadB.Status -eq 403) "file upload denies inaccessible biz link" ("actual=$($bizUploadB.Status)")
+$bizFileList = Invoke-Api -Method GET -Path "/api/system/files?pageIndex=1&pageSize=10&bizType=form_data&bizId=$bizFormDataId&keyword=smoke-biz-$suffix" -Token $adminToken
+Assert-True ($bizFileList.Status -eq 200 -and $bizFileList.Json.data.total -eq 1 -and [long]$bizFileList.Json.data.items[0].id -eq [long]$bizFileId) "file list filters by biz link" ("status=$($bizFileList.Status) total=$($bizFileList.Json.data.total)")
+
+# 关联聚合最终应同时返回审批实例、附件与支付订单，证明多模块通过 biz_type/biz_id 串联
+$bizAssocFinal = Invoke-Api -Method GET -Path "/api/system/biz-associations/form_data/$bizFormDataId" -Token $adminToken
+Assert-True ($bizAssocFinal.Status -eq 200 -and @($bizAssocFinal.Json.data.approvals).Count -ge 1 -and @($bizAssocFinal.Json.data.files).Count -eq 1 -and @($bizAssocFinal.Json.data.payOrders).Count -eq 1 -and [long]$bizAssocFinal.Json.data.payOrders[0].id -eq [long]$bizPayId) "association aggregates approval file and pay order" ("status=$($bizAssocFinal.Status) content=$($bizAssocFinal.Content)")
+
+# 审批流程停用后表单提交失败应补偿删除已插入的表单数据，不留下孤儿提交记录
+$bizFlowDisable = Invoke-Api -Method PUT -Path "/api/approval/flows/$approvalFlowId" -Token $adminToken -Body @{
+    name = "Smoke Leave Flow"
+    code = "smoke_leave_$suffix"
+    description = "smoke"
+    nodesJson = $approvalNodes
+    status = 0
+}
+$bizSubmitDisabled = Invoke-Api -Method POST -Path "/api/system/forms/$bizFormId/data" -Token $bizTokenA -Body @{
+    data = @{ applyReason = "biz-rollback"; days = 1 }
+}
+$bizListAfterRollback = Invoke-Api -Method GET -Path "/api/system/forms/data?pageIndex=1&pageSize=10&formId=$bizFormId" -Token $adminToken
+Assert-True ($bizFlowDisable.Status -eq 200 -and $bizSubmitDisabled.Status -eq 400 -and $bizListAfterRollback.Status -eq 200 -and $bizListAfterRollback.Json.data.total -eq 1) "failed auto approval rolls back form data insert" ("disable=$($bizFlowDisable.Status) submit=$($bizSubmitDisabled.Status) total=$($bizListAfterRollback.Json.data.total) content=$($bizSubmitDisabled.Content)")
+$bizFlowRestore = Invoke-Api -Method PUT -Path "/api/approval/flows/$approvalFlowId" -Token $adminToken -Body @{
+    name = "Smoke Leave Flow"
+    code = "smoke_leave_$suffix"
+    description = "smoke"
+    nodesJson = $approvalNodes
+    status = 1
+}
+Assert-True ($bizFlowRestore.Status -eq 200) "restore approval flow status"
+
+# 清理本轮新增的关联文件、测试用户与角色，避免影响后续清理统计
+if ($bizFileId) {
+    Invoke-Api -Method DELETE -Path "/api/system/files/$bizFileId" -Token $adminToken | Out-Null
+}
+if (Test-Path $bizFilePath) {
+    Remove-Item $bizFilePath -Force -ErrorAction SilentlyContinue
+}
+if ($bizUserIdA) {
+    Invoke-Api -Method DELETE -Path "/api/system/users/$bizUserIdA" -Token $adminToken | Out-Null
+}
+if ($bizUserIdB) {
+    Invoke-Api -Method DELETE -Path "/api/system/users/$bizUserIdB" -Token $adminToken | Out-Null
+}
+if ($bizRoleId) {
+    Invoke-Api -Method DELETE -Path "/api/system/roles/$bizRoleId" -Token $adminToken | Out-Null
+}
 
 if ($createdUserId) {
     $deleteCreated = Invoke-Api -Method DELETE -Path "/api/system/users/$createdUserId" -Token $adminToken

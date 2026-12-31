@@ -44,7 +44,9 @@ public class FilesController : ControllerBase
         => ApiResult<PageResult<FileDto>>.Ok(await _fileService.GetPageAsync(query));
 
     /// <summary>
-    /// 上传单个文件：通过表单字段 <paramref name="file"/> 接收文件流、原始文件名、内容类型与大小。
+    /// 上传单个文件：通过表单字段 <paramref name="file"/> 接收文件流、原始文件名、内容类型与大小；
+    /// 可选表单字段 <paramref name="bizType"/> 与 <paramref name="bizId"/> 用于把文件挂接到上游业务单据
+    /// （如 form_data、pay_order、approval_instance），两者须同时提供并由服务层校验当前用户访问权限。
     /// 未选择文件或文件为空时直接抛出业务异常；服务层进一步校验最大体积、文件名长度、必须带扩展名以及扩展名白名单，
     /// 成功后保存到文件存储并生成 <c>/api/system/files/{id}/download</c> 访问地址，返回文件元数据。
     /// 该操作需要文件上传权限并记录“文件管理/上传文件”操作日志。
@@ -52,7 +54,10 @@ public class FilesController : ControllerBase
     [HttpPost("upload")]
     [Permission(PermissionCodes.File.Upload)]
     [OperationLog("文件管理", "上传文件")]
-    public async Task<ApiResult<FileDto>> Upload(IFormFile? file)
+    public async Task<ApiResult<FileDto>> Upload(
+        IFormFile? file,
+        [FromForm] string? bizType = null,
+        [FromForm] long? bizId = null)
     {
         if (file is null || file.Length == 0)
         {
@@ -65,7 +70,9 @@ public class FilesController : ControllerBase
             file.FileName,
             file.ContentType,
             file.Length,
-            _currentUser.Account);
+            _currentUser.Account,
+            bizType,
+            bizId);
         return ApiResult<FileDto>.Ok(result, "上传成功");
     }
 

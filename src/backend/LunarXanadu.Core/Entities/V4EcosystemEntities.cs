@@ -10,7 +10,7 @@ namespace LunarXanadu.Core.Entities;
 /// 支付订单（sys_pay_order）。记录支付中心创建的商户订单及微信支付或支付宝渠道的支付参数与状态流转，支持 Mock 模拟支付与 Real 渠道下单、回调入账和退款；金额单位为人民币元并保留两位小数。
 /// </summary>
 [SugarTable("sys_pay_order")]
-public class SysPayOrder : EntityBase
+public class SysPayOrder : BusinessEntityBase
 {
     /// <summary>
     /// 商户订单号，由系统生成（LX 前缀加秒级时间戳和 6 位随机数），作为本地订单与支付渠道下单、回调匹配及退款的业务主键。
@@ -71,6 +71,18 @@ public class SysPayOrder : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "remark", Length = 500, IsNullable = true)]
     public string? Remark { get; set; }
+
+    /// <summary>
+    /// 支付订单关联的上游业务对象类型（多态关联，例如 form_data），用于支付成功后关联查询原业务单据。
+    /// </summary>
+    [SugarColumn(ColumnName = "biz_type", Length = 64, IsNullable = true)]
+    public string? BizType { get; set; }
+
+    /// <summary>
+    /// 支付订单关联的上游业务对象主键（与 BizType 共同定位业务记录），为空表示独立支付订单。
+    /// </summary>
+    [SugarColumn(ColumnName = "biz_id", IsNullable = true)]
+    public long? BizId { get; set; }
 }
 
 /// <summary>

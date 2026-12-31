@@ -10,6 +10,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
+using LunarXanadu.Application.Services.Framework.Auth;
+using LunarXanadu.Application.Services.Framework.SystemManagement;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
@@ -33,15 +36,31 @@ public class PaymentService
     private readonly PaymentSettings _settings;
     /// <summary>日志记录器：在真实渠道请求返回非成功状态码时输出告警，便于排查支付通道故障。</summary>
     private readonly ILogger<PaymentService> _logger;
+    /// <summary>数据权限服务：支付订单继承业务单据基类，按当前用户角色数据范围过滤列表并校验单条访问。</summary>
+    private readonly DataScopeService _dataScopeService;
+    /// <summary>当前登录用户上下文：提供用户主键用于数据权限判断，回调等匿名场景无登录身份。</summary>
+    private readonly ICurrentUser _currentUser;
+    /// <summary>业务对象关联服务：校验支付订单可选关联的上游业务单据（biz_type + biz_id）访问权限。</summary>
+    private readonly BizAssociationService _bizAssociationService;
 
     /// <summary>
-    /// 注入支付数据库客户端、支付通道配置与日志记录器，供订单查询、渠道下单、回调验签和状态流转使用。
+    /// 注入支付数据库客户端、支付通道配置、日志记录器、数据权限服务、当前用户上下文与业务关联服务，
+    /// 供订单查询、渠道下单、回调验签、状态流转及行级数据权限过滤使用。
     /// </summary>
-    public PaymentService(ISqlSugarClient db, PaymentSettings settings, ILogger<PaymentService> logger)
+    public PaymentService(
+        ISqlSugarClient db,
+        PaymentSettings settings,
+        ILogger<PaymentService> logger,
+        DataScopeService dataScopeService,
+        ICurrentUser currentUser,
+        BizAssociationService bizAssociationService)
     {
         _db = db;
         _settings = settings;
         _logger = logger;
+        _dataScopeService = dataScopeService;
+        _currentUser = currentUser;
+        _bizAssociationService = bizAssociationService;
     }
 
     /// <summary>
@@ -75,13 +94,17 @@ public class PaymentService
     /// <summary>
     /// 分页查询未删除的支付订单，按主键倒序返回并转换为 DTO。
     /// 支持按渠道（大小写不敏感的 wechat/alipay）、订单状态（0 待支付、1 已支付、2 已退款、3 已关闭）筛选，
-    /// 关键字会模糊匹配商户订单号、商品标题或渠道交易号；分页参数使用查询对象中的归一化页码和页大小。
+    /// 关键字会模糊匹配商户订单号、商品标题或渠道交易号；并按当前用户角色数据范围过滤创建人/创建机构快照，
+    /// 分页参数使用查询对象中的归一化页码和页大小。
     /// </summary>
     public async Task<PageResult<PayOrderDto>> GetOrdersAsync(PayOrderQuery query)
     {
         // 关键字去除首尾空白，渠道统一转小写以匹配数据库中小写存储的 wechat/alipay。
         var keyword = query.Keyword?.Trim();
         var channel = query.Channel?.Trim().ToLowerInvariant();
+        var userId = _currentUser.RequireUserId();
+        // 读取当前角色在支付订单接口上的生效数据范围（支持角色级接口覆盖，未覆盖时沿用基础范围）。
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.PayOrderList);
         RefAsync<int> total = 0;
         var list = await _db.Queryable<SysPayOrder>()
             // 软删除过滤：已删除订单不参与分页和总数统计。
@@ -91,6 +114,8 @@ public class PaymentService
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.OutTradeNo.Contains(keyword!) || x.Subject.Contains(keyword!) ||
                 (x.TransactionId != null && x.TransactionId.Contains(keyword!)))
+            // 通用行级数据权限：超管全部可见，普通角色按机构快照集合与仅本人范围过滤。
+            .ApplyDataScope(scope, userId)
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
         return new PageResult<PayOrderDto>
@@ -103,9 +128,15 @@ public class PaymentService
     }
 
     /// <summary>
-    /// 按主键查询单笔未删除支付订单并返回 DTO；订单不存在或已软删除时抛出 404 业务异常。
+    /// 按主键查询单笔未删除支付订单并返回 DTO；订单不存在或已软删除时抛出 404 业务异常，
+    /// 当前用户角色数据范围不包含该订单创建人/创建机构时抛出 403 业务异常。
     /// </summary>
-    public async Task<PayOrderDto> GetOrderAsync(long id) => ToDto(await FindAsync(id));
+    public async Task<PayOrderDto> GetOrderAsync(long id)
+    {
+        var entity = await FindAsync(id);
+        await EnsureOrderAccessAsync(entity);
+        return ToDto(entity);
+    }
 
     /// <summary>
     /// 创建一笔待支付订单：校验金额精度与渠道后，根据渠道模式生成模拟支付参数或调用真实渠道下单参数，
@@ -120,6 +151,14 @@ public class PaymentService
         var amount = Math.Round(request.Amount, 2, MidpointRounding.AwayFromZero);
         if (amount <= 0) throw new BusinessException("支付金额必须大于 0");
         var subject = request.Subject.Trim();
+        // 先规范化并校验可选的上游业务关联（biz_type + biz_id），必须在调用真实支付渠道下单前完成，
+        // 避免业务关联非法时已在渠道侧产生订单却无法落库。
+        var (bizType, bizId) = BizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
+        if (bizType is not null && bizId.HasValue)
+        {
+            await _bizAssociationService.EnsureAccessAsync(bizType, bizId);
+        }
+
         // 商户订单号由 LX 前缀、秒级时间和 6 位加密随机数组成，降低并发下单时的碰撞概率。
         var outTradeNo = $"LX{DateTime.Now:yyyyMMddHHmmss}{RandomNumberGenerator.GetInt32(100000, 999999)}";
         string payParams;
@@ -156,6 +195,8 @@ public class PaymentService
             Status = 0,
             PayParams = payParams,
             Remark = request.Remark?.Trim(),
+            BizType = bizType,
+            BizId = bizId,
             CreateBy = account,
             CreateTime = DateTime.Now
         };
@@ -171,6 +212,7 @@ public class PaymentService
     public async Task<PayOrderDto> MockPayAsync(long id, string account)
     {
         var entity = await FindAsync(id);
+        await EnsureOrderAccessAsync(entity);
         // 根据订单渠道读取对应配置的归一化模式：只有 Mock 模式允许后台人工模拟入账，防止真实订单被绕过渠道标记已支付。
         var mode = entity.Channel == "wechat" ? NormalizeMode(_settings.Wechat.Mode) : NormalizeMode(_settings.Alipay.Mode);
         if (mode != "Mock") throw new BusinessException("仅 Mock 模式支持模拟支付，真实模式请通过支付渠道回调完成支付");
@@ -194,6 +236,7 @@ public class PaymentService
     public async Task<PayOrderDto> RefundAsync(long id, string account)
     {
         var entity = await FindAsync(id);
+        await EnsureOrderAccessAsync(entity);
         if (entity.Status != 1) throw new BusinessException("仅已支付订单支持退款");
         var now = DateTime.Now;
         if (entity.Channel == "wechat")
@@ -602,6 +645,21 @@ public class PaymentService
             ?? throw new BusinessException("支付订单不存在", 404);
 
     /// <summary>
+    /// 校验当前登录用户是否有权操作指定支付订单：按角色数据范围匹配订单创建人主键或创建人机构快照，
+    /// 越权时抛出 403 业务异常，供详情查看、模拟支付与退款等操作复用。
+    /// </summary>
+    private async Task EnsureOrderAccessAsync(SysPayOrder entity)
+    {
+        var userId = _currentUser.RequireUserId();
+        // 单条查看与操作使用与列表一致的支付订单接口数据范围编码，避免口径不一致导致越权。
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.PayOrderList);
+        if (!scope.CanAccess(entity, userId))
+        {
+            throw new BusinessException("无权操作该支付订单", 403);
+        }
+    }
+
+    /// <summary>
     /// 将支付订单实体映射为对外 DTO，完整暴露订单业务字段（商户订单号、渠道、标题、金额、状态、交易号、
     /// 支付参数、支付/退款时间、备注及创建审计信息），不包含数据库内部软删除标记。
     /// </summary>
@@ -618,6 +676,8 @@ public class PaymentService
         PaidTime = x.PaidTime,
         RefundTime = x.RefundTime,
         Remark = x.Remark,
+        BizType = x.BizType,
+        BizId = x.BizId,
         CreateBy = x.CreateBy,
         CreateTime = x.CreateTime
     };

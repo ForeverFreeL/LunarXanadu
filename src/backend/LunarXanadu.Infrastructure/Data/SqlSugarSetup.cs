@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SqlSugar;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Entities;
 
@@ -53,7 +54,9 @@ public static class SqlSugarSetup
         }
 
         var connectionString = ResolveTenantConnectionString(baseConnectionString, dbType, environment, configuration["TenantDatabase:RootPath"], TenantContext.CurrentTenantId);
-        return CreateClient(connectionString, dbType, environment.IsDevelopment(), logger);
+        // 传入当前登录用户上下文，供 AOP 在写入业务实体时自动填充创建人账号、创建人用户 ID 与机构快照。
+        var currentUser = serviceProvider.GetService<ICurrentUser>();
+        return CreateClient(connectionString, dbType, environment.IsDevelopment(), logger, currentUser);
     }
 
     /// <summary>
@@ -124,7 +127,7 @@ public static class SqlSugarSetup
     /// 同时挂载 AOP：开发环境输出执行 SQL 的 Debug 日志、写入实体时自动填充 TenantId 字段，
     /// 并为实现 ITenantEntity 的实体添加 TenantId 等于当前租户的全局查询过滤。
     /// </summary>
-    public static SqlSugarClient CreateClient(string connectionString, DbType dbType, bool isDevelopment, ILogger logger)
+    public static SqlSugarClient CreateClient(string connectionString, DbType dbType, bool isDevelopment, ILogger logger, ICurrentUser? currentUser = null)
     {
         var db = new SqlSugarClient(new ConnectionConfig
         {
@@ -164,6 +167,44 @@ public static class SqlSugarSetup
             if (entityInfo.PropertyName == "TenantId")
             {
                 entityInfo.SetValue(TenantContext.CurrentTenantId);
+                return;
+            }
+
+            // 无登录上下文（启动种子、后台服务或匿名回调）时只填充租户，不覆盖业务代码显式传入的审计字段。
+            if (currentUser is null)
+            {
+                return;
+            }
+
+            var isInsert = entityInfo.OperationType == DataFilterType.InsertByObject;
+            var isUpdate = entityInfo.OperationType == DataFilterType.UpdateByObject;
+            var account = currentUser.Account;
+            var hasAccount = !string.IsNullOrWhiteSpace(account);
+            switch (entityInfo.PropertyName)
+            {
+                case "CreateBy" when isInsert && hasAccount:
+                    entityInfo.SetValue(account);
+                    break;
+                case "CreateTime" when isInsert:
+                    // 未显式赋值时补齐当前时间，避免默认值 DateTime.MinValue 写入数据库。
+                    if (entityInfo.EntityValue is not DateTime createTime || createTime == default)
+                    {
+                        entityInfo.SetValue(DateTime.Now);
+                    }
+                    break;
+                case "UpdateBy" when isUpdate && hasAccount:
+                    entityInfo.SetValue(account);
+                    break;
+                case "UpdateTime" when isUpdate:
+                    entityInfo.SetValue(DateTime.Now);
+                    break;
+                case "CreatorId" when isInsert:
+                    // 创建人用户与机构快照由登录上下文强制写入，防止客户端伪造数据归属。
+                    entityInfo.SetValue(currentUser.UserId ?? 0L);
+                    break;
+                case "CreatorOrgId" when isInsert:
+                    entityInfo.SetValue(currentUser.OrgId ?? 0L);
+                    break;
             }
         };
         // 查询实现 ITenantEntity 的表时自动追加 TenantId 等于当前租户的全局条件，实现租户间数据隔离。

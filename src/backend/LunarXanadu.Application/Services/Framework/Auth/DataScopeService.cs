@@ -21,12 +21,18 @@ public static class DataScopeApiCatalog
     public const string UserList = "system:user:list";
     /// <summary>组织机构树查询接口编码，同时作为 OrgService 数据范围计算标识。</summary>
     public const string OrgTree = "system:org:list";
+    /// <summary>在线表单提交数据列表、导出与单条操作接口编码，作为 FormService 行级数据权限计算标识。</summary>
+    public const string FormDataList = "system:form:data";
+    /// <summary>支付订单列表、详情与操作接口编码，作为 PaymentService 行级数据权限计算标识。</summary>
+    public const string PayOrderList = "pay:order:list";
 
     /// <summary>所有受支持的接口数据范围配置项（编码与中文名称），供角色配置界面展示与后端校验。</summary>
     public static readonly IReadOnlyList<(string Code, string Name)> All = new[]
     {
         (UserList, "用户列表与导出"),
-        (OrgTree, "组织机构树")
+        (OrgTree, "组织机构树"),
+        (FormDataList, "在线表单数据"),
+        (PayOrderList, "支付订单")
     };
 
     /// <summary>按接口编码查找中文名称，不存在时返回 null，用于校验请求中的 ApiCode 是否受支持。</summary>

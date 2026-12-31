@@ -101,6 +101,11 @@ public interface ICurrentUser
     /// 当前登录会话标识，来源于 JWT 的 sid 声明；用于在线会话列表、注销与强制下线定位，未登录时为 null。
     /// </summary>
     string? SessionId { get; }
+
+    /// <summary>
+    /// 当前登录用户所属机构主键（来源 JWT 的 org 声明），用于业务单据创建人机构快照自动填充与数据权限判断，未登录或未分配机构时为 null。
+    /// </summary>
+    long? OrgId { get; }
 }
 
 /// <summary>

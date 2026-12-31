@@ -3,8 +3,9 @@
   对应后端：FormsController（接口封装在 src/api/forms 的 getForms/createForm/updateForm/submitFormData 等）。
   核心流程：① 表单列表：按名称/编码与状态分页查询，展示字段数量（由 schemaJson 解析）、启用状态；
   ② 表单设计弹窗：通过拖拽或点击组件库添加字段，在画布中拖拽调整字段顺序，右侧属性面板配置字段标识/名称/类型/必填/下拉选项，
-  保存时将字段数组序列化为 schemaJson；③ 填写弹窗：按字段类型动态渲染输入控件并提交/编辑表单数据（含必填校验）；
-  ④ 数据弹窗：按表单字段动态生成数据列，查看、编辑、删除提交记录并导出 CSV。
+  保存时将字段数组序列化为 schemaJson，并可绑定审批流程（提交后自动发起审批并回写 approvalInstanceId）；
+  ③ 填写弹窗：按字段类型动态渲染输入控件并提交/编辑表单数据（含必填校验）；
+  ④ 数据弹窗：按表单字段动态生成数据列，查看审批实例关联、编辑、删除提交记录并导出 CSV。
 -->
 <template>
   <div>
@@ -105,13 +106,28 @@
             </a-form-item>
           </a-col>
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
-            <a-form-item label="表单说明" name="description">
-              <a-input v-model:value="form.description" :maxlength="500" />
+            <a-form-item label="状态" name="status">
+              <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
             </a-form-item>
           </a-col>
           <a-col :xs="24" :sm="12" :md="8" :lg="6">
-            <a-form-item label="状态" name="status">
-              <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
+            <a-form-item label="审批流程" name="approvalFlowId">
+              <!-- 可选绑定启用的审批流程：表单提交时自动发起审批并关联来源表单数据 -->
+              <a-select
+                v-model:value="form.approvalFlowId"
+                placeholder="提交后不发起审批"
+                allow-clear
+                show-search
+                option-filter-prop="label"
+                :options="approvalFlowOptions"
+                :loading="approvalFlowLoading"
+                data-testid="form-approval-flow"
+              />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item label="表单说明" name="description">
+              <a-input v-model:value="form.description" :maxlength="500" />
             </a-form-item>
           </a-col>
         </a-row>
@@ -293,6 +309,10 @@
         </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'submitTime'">{{ formatTime(record.submitTime) }}</template>
+          <template v-else-if="column.key === 'approvalInstanceId'">
+            <a-tag v-if="record.approvalInstanceId" color="blue">#{{ record.approvalInstanceId }}</a-tag>
+            <span v-else>-</span>
+          </template>
           <template v-else-if="column.key.startsWith('field_')">
             {{ formatFieldValue(fieldValue(record, column.key.slice(6)), column.field) }}
           </template>
@@ -340,6 +360,7 @@ import {
   updateForm,
   updateFormData,
 } from '../../../api/forms';
+import { getEnabledApprovalFlows } from '../../../api/approval';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
@@ -396,8 +417,28 @@ const formRef = ref();
 let fieldSeed = 1;
 // 创建一个新字段对象：uid 自动递增，默认类型为单行文本、非必填
 const emptyField = (type = 'text') => ({ uid: fieldSeed++, key: '', label: '', type, required: false, optionsText: '' });
-// 表单设计数据：基础信息（名称/编码/说明/状态）与字段数组 fields
-const form = reactive({ name: '', code: '', description: '', status: 1, fields: [emptyField()] });
+// 表单设计数据：基础信息（名称/编码/说明/状态/绑定审批流程）与字段数组 fields
+const form = reactive({ name: '', code: '', description: '', status: 1, approvalFlowId: null, fields: [emptyField()] });
+// 可绑定的审批流程下拉选项：由启用流程接口加载并映射为 value/label 形式，无权限或加载失败时保持为空
+const approvalFlowOptions = ref([]);
+// 审批流程下拉加载中标志，用于在加载期间展示下拉 loading 状态
+const approvalFlowLoading = ref(false);
+// 加载已启用的审批流程选项：仅当当前用户具有发起审批权限时调用，避免无权限用户进入表单页产生 403 提示
+async function loadApprovalFlows() {
+  if (!can('approval:instance:create')) return;
+  approvalFlowLoading.value = true;
+  try {
+    const list = await getEnabledApprovalFlows();
+    approvalFlowOptions.value = (list || []).map((item) => ({
+      value: item.id,
+      label: `${item.name}（${item.code}）`,
+    }));
+  } catch {
+    // 审批流程加载失败不阻断表单管理主流程，保持空选项并沿用后端错误提示。
+  } finally {
+    approvalFlowLoading.value = false;
+  }
+}
 // 画布中当前选中字段的下标，用于高亮和属性面板绑定
 const selectedIndex = ref(0);
 // 当前选中的字段对象：随 selectedIndex 或字段数组变化自动计算，无可选字段时为 null
@@ -476,7 +517,7 @@ function handleReset() {
 function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
-  Object.assign(form, { name: '', code: '', description: '', status: 1, fields: [emptyField()] });
+  Object.assign(form, { name: '', code: '', description: '', status: 1, approvalFlowId: null, fields: [emptyField()] });
   selectedIndex.value = 0;
   modal.open = true;
 }
@@ -490,6 +531,8 @@ function openEdit(record) {
     code: record.code,
     description: record.description || '',
     status: record.status,
+    // 回填审批流程绑定；后端未配置时为 null，编辑保存时保持不发起审批语义
+    approvalFlowId: record.approvalFlowId ?? null,
     fields: fields.length ? fields : [emptyField()],
   });
   selectedIndex.value = 0;
@@ -575,6 +618,8 @@ async function handleSave() {
     code: form.code.trim(),
     description: form.description.trim() || undefined,
     status: form.status,
+    // 未选择审批流程时显式传 null，确保编辑表单时清空旧绑定；选择了流程则提交对应主键
+    approvalFlowId: form.approvalFlowId || null,
     schemaJson: JSON.stringify(
       form.fields.map((field) => ({
         key: field.key.trim(),
@@ -724,6 +769,8 @@ async function openData(record) {
   dataModal.columns = [
     { title: '提交人', dataIndex: 'submitBy', key: 'submitBy', width: 110 },
     { title: '提交时间', key: 'submitTime', width: 160 },
+    // 展示提交数据自动关联的审批实例主键，未配置审批流程时由单元格显示占位符
+    { title: '审批实例', key: 'approvalInstanceId', width: 110 },
     ...dataModal.fields.map((field) => ({
       title: field.label,
       key: `field_${field.key}`,
@@ -795,8 +842,11 @@ async function handleExportData() {
   }
 }
 
-// 页面首次挂载时加载第一页表单列表
-onMounted(loadData);
+// 页面首次挂载时加载审批流程选项与第一页表单列表
+onMounted(() => {
+  loadApprovalFlows();
+  loadData();
+});
 </script>
 
 <style scoped>

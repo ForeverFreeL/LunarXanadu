@@ -58,6 +58,8 @@ public class JwtTokenService : ITokenService
             new("name", user.Name),
             new("super", user.IsSuperAdmin ? "true" : "false"),
             new("tid", user.TenantId.ToString(CultureInfo.InvariantCulture)),
+            // 机构声明用于审计字段创建人机构快照自动填充与数据权限判断，缺省为 0。
+            new("org", (user.OrgId ?? 0).ToString(CultureInfo.InvariantCulture)),
             // 为每个令牌分配全局唯一 jti，便于后续黑名单、审计追踪或令牌撤销。
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             // sid 绑定登录会话，刷新令牌校验与强制下线时据此定位并作废对应会话。

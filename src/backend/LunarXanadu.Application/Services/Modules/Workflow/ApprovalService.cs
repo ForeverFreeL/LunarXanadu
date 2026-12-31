@@ -7,6 +7,7 @@
 using System.Text.Json;
 using SqlSugar;
 using LunarXanadu.Core.Abstractions;
+using LunarXanadu.Application.Services.Framework.SystemManagement;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
@@ -45,14 +46,19 @@ public class ApprovalService
     /// 实时通知器：站内消息落库后推送 MessageCreated 事件给目标用户，实现待办、通过、驳回、抄送等即时提醒。
     /// </summary>
     private readonly IRealtimeNotifier _notifier;
+    /// <summary>
+    /// 业务对象关联服务：审批发起时规范化可选的 biz_type/biz_id 关联字段，并校验当前用户对来源业务单据具有访问权限。
+    /// </summary>
+    private readonly BizAssociationService _bizAssociationService;
 
     /// <summary>
-    /// 构造函数：注入数据库客户端与实时通知器，分别用于审批数据持久化及审批消息实时推送。
+    /// 构造函数：注入数据库客户端、实时通知器与业务对象关联服务，分别用于审批数据持久化、审批消息实时推送及来源业务对象访问校验。
     /// </summary>
-    public ApprovalService(ISqlSugarClient db, IRealtimeNotifier notifier)
+    public ApprovalService(ISqlSugarClient db, IRealtimeNotifier notifier, BizAssociationService bizAssociationService)
     {
         _db = db;
         _notifier = notifier;
+        _bizAssociationService = bizAssociationService;
     }
 
     /// <summary>
@@ -210,6 +216,7 @@ public class ApprovalService
 
     /// <summary>
     /// 发起审批申请：加载并确认流程处于启用状态，解析校验流程节点，校验并规范化申请变量 JSON 对象；
+    /// 可选 bizType/bizId 须成对提供并校验当前用户对来源业务单据具有数据权限，写入实例形成多态业务关联；
     /// 创建状态为审批中（Status = 0）的审批实例，并在事务内写入“发起申请”提交记录、从第 0 个节点开始
     /// 查找首个条件满足的节点并为其创建待办任务，若所有节点条件均不满足则直接置实例为通过（Status = 1）。
     /// 事务提交后，若有待办节点则向审批人发送待办消息并向该节点抄送人发送抄送消息，否则通知申请人自动通过；
@@ -221,6 +228,14 @@ public class ApprovalService
         if (flow.Status != 1) throw new BusinessException("流程已停用，无法发起申请");
         var nodes = await ParseAndValidateNodesAsync(flow.NodesJson);
         var variablesJson = NormalizeVariablesJson(request.VariablesJson);
+        // 规范化多态业务关联字段：bizType 与 bizId 必须同时提供，并对来源业务单据执行数据权限访问校验，
+        // 避免把审批实例挂接到当前用户无权访问的业务数据上形成越权引用。
+        var (bizType, bizId) = BizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
+        if (bizType is not null && bizId.HasValue)
+        {
+            await _bizAssociationService.EnsureAccessAsync(bizType, bizId);
+        }
+
         var now = DateTime.Now;
         var instance = new SysApprovalInstance
         {
@@ -233,6 +248,8 @@ public class ApprovalService
             CurrentNode = 0,
             ApplicantId = userId,
             ApplicantName = string.IsNullOrWhiteSpace(userName) ? account : userName,
+            BizType = bizType,
+            BizId = bizId,
             CreateBy = account,
             CreateTime = now
         };
@@ -1160,7 +1177,9 @@ public class ApprovalService
         ApplicantId = x.ApplicantId,
         ApplicantName = x.ApplicantName,
         CreateTime = x.CreateTime,
-        UpdateTime = x.UpdateTime
+        UpdateTime = x.UpdateTime,
+        BizType = x.BizType,
+        BizId = x.BizId
     };
 
     /// <summary>

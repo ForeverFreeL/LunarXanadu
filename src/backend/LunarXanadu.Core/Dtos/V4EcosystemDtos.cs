@@ -78,6 +78,14 @@ public class CreatePayOrderRequest
     /// </summary>
     [StringLength(500, ErrorMessage = "备注长度不能超过 500")]
     public string? Remark { get; set; }
+
+    /// <summary>可选关联业务对象类型（例如 form_data），与 BizId 同时填写。</summary>
+    [StringLength(64, ErrorMessage = "业务对象类型长度不能超过 64")]
+    public string? BizType { get; set; }
+
+    /// <summary>可选关联业务对象主键，与 BizType 同时填写并校验当前用户具有访问权限。</summary>
+    [Range(1, long.MaxValue, ErrorMessage = "业务对象主键必须大于 0")]
+    public long? BizId { get; set; }
 }
 
 /// <summary>
@@ -152,6 +160,10 @@ public class PayOrderDto
     /// 订单创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
+    /// <summary>关联业务对象类型（例如 form_data），独立支付订单时为 null。</summary>
+    public string? BizType { get; set; }
+    /// <summary>关联业务对象主键，独立支付订单时为 null。</summary>
+    public long? BizId { get; set; }
 }
 
 #endregion

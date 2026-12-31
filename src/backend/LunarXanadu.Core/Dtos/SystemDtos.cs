@@ -1493,6 +1493,10 @@ public class FileQuery : PagedQuery
     /// 按文件扩展名精确筛选，需包含前导点（如 .pdf、.png），服务端会统一转为小写并去除首尾空白后与库中值比较；为空时不过滤。
     /// </summary>
     public string? Extension { get; set; }
+    /// <summary>按关联业务对象类型精确筛选文件，可为空。</summary>
+    public string? BizType { get; set; }
+    /// <summary>按关联业务对象主键精确筛选文件，可为空。</summary>
+    public long? BizId { get; set; }
 }
 
 /// <summary>
@@ -1536,6 +1540,10 @@ public class FileDto
     /// 文件记录创建时间，由服务端写入。
     /// </summary>
     public DateTime CreateTime { get; set; }
+    /// <summary>关联业务对象类型（多态关联，例如 form_data、pay_order、approval_instance），未关联时为 null。</summary>
+    public string? BizType { get; set; }
+    /// <summary>关联业务对象主键，未关联时为 null。</summary>
+    public long? BizId { get; set; }
 }
 
 #endregion

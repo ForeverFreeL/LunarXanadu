@@ -6,6 +6,9 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SqlSugar;
+using LunarXanadu.Application.Services.Framework.Auth;
+using LunarXanadu.Application.Services.Framework.SystemManagement;
+using LunarXanadu.Core.Abstractions;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
@@ -43,11 +46,34 @@ public class FormService
     /// SqlSugar 数据库客户端：读写表单定义、提交数据表，并支持字段 Schema 校验所需的数据查询。
     /// </summary>
     private readonly ISqlSugarClient _db;
+    /// <summary>
+    /// 审批服务：表单定义配置审批流程后，提交数据时自动发起审批并关联来源表单数据，形成表单与审批的业务串联。
+    /// </summary>
+    private readonly ApprovalService _approvalService;
+    /// <summary>
+    /// 数据权限服务：按当前用户角色数据范围计算表单数据可见机构集合与仅本人范围，用于列表、导出过滤及单条操作校验。
+    /// </summary>
+    private readonly DataScopeService _dataScopeService;
+    /// <summary>
+    /// 当前登录用户上下文：提供用户主键用于数据权限判断与自动发起审批的申请人身份。
+    /// </summary>
+    private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 构造函数：注入数据库客户端，用于动态表单定义与提交数据的查询、校验和持久化。
+    /// 构造函数：注入数据库客户端、审批服务、数据权限服务与当前登录用户上下文，
+    /// 用于动态表单定义与提交数据的查询、校验、持久化、行级数据权限过滤及提交后自动发起审批。
     /// </summary>
-    public FormService(ISqlSugarClient db) => _db = db;
+    public FormService(
+        ISqlSugarClient db,
+        ApprovalService approvalService,
+        DataScopeService dataScopeService,
+        ICurrentUser currentUser)
+    {
+        _db = db;
+        _approvalService = approvalService;
+        _dataScopeService = dataScopeService;
+        _currentUser = currentUser;
+    }
 
     /// <summary>
     /// 分页查询未删除的动态表单定义，支持按启停状态精确筛选，并用关键字模糊匹配名称、编码或描述；
@@ -102,6 +128,7 @@ public class FormService
         if (await _db.Queryable<SysFormDef>().AnyAsync(x => x.Code == code && !x.IsDeleted))
             throw new BusinessException("表单编码已存在");
         var schema = ValidateAndNormalizeSchema(request.SchemaJson);
+        await EnsureApprovalFlowExistsAsync(request.ApprovalFlowId);
         var entity = new SysFormDef
         {
             Name = request.Name.Trim(),
@@ -109,6 +136,7 @@ public class FormService
             Description = request.Description?.Trim(),
             SchemaJson = JsonSerializer.Serialize(schema, JsonOptions),
             Status = request.Status,
+            ApprovalFlowId = request.ApprovalFlowId,
             CreateBy = account,
             CreateTime = DateTime.Now
         };
@@ -126,11 +154,13 @@ public class FormService
         if (await _db.Queryable<SysFormDef>().AnyAsync(x => x.Code == code && x.Id != id && !x.IsDeleted))
             throw new BusinessException("表单编码已存在");
         var schema = ValidateAndNormalizeSchema(request.SchemaJson);
+        await EnsureApprovalFlowExistsAsync(request.ApprovalFlowId);
         entity.Name = request.Name.Trim();
         entity.Code = code;
         entity.Description = request.Description?.Trim();
         entity.SchemaJson = JsonSerializer.Serialize(schema, JsonOptions);
         entity.Status = request.Status;
+        entity.ApprovalFlowId = request.ApprovalFlowId;
         entity.UpdateBy = account;
         entity.UpdateTime = DateTime.Now;
         await _db.Updateable(entity).ExecuteCommandAsync();
@@ -156,6 +186,9 @@ public class FormService
     /// 提交动态表单数据：加载表单定义并要求处于启用状态，按当前字段 Schema 校验并规范化提交 JSON
     /// （过滤非 Schema 字段、校验必填与控件类型），然后写入 sys_form_data 记录表单编码、数据 JSON、
     /// 提交人显示名（优先 userName，缺省回退账号）和提交时间，返回包含表单名称的数据 DTO。
+    /// 若表单定义配置了 approvalFlowId，则在提交后以当前用户为申请人自动发起审批，
+    /// 通过 biz_type=form_data、biz_id=表单数据主键建立多态业务关联并把审批实例主键回写到表单数据；
+    /// 审批发起失败时补偿删除刚插入的表单数据，保证不会留下脱离审批的孤儿提交记录。
     /// </summary>
     public async Task<FormDataDto> SubmitAsync(long formId, JsonElement data, string account, string userName)
     {
@@ -164,22 +197,58 @@ public class FormService
         var fields = ValidateAndNormalizeSchema(form.SchemaJson);
         var dataJson = SerializeValidatedData(fields, data);
         var now = DateTime.Now;
+        var submitterName = string.IsNullOrWhiteSpace(userName) ? account : userName;
         var entity = new SysFormData
         {
             FormId = form.Id,
             FormCode = form.Code,
             DataJson = dataJson,
-            SubmitBy = string.IsNullOrWhiteSpace(userName) ? account : userName,
+            SubmitBy = submitterName,
             SubmitTime = now,
             CreateBy = account,
             CreateTime = now
         };
         entity.Id = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
-        return ToDataDto(entity, form.Name);
+        if (!form.ApprovalFlowId.HasValue)
+        {
+            return ToDataDto(entity, form.Name);
+        }
+
+        try
+        {
+            var approval = await _approvalService.StartAsync(new StartApprovalRequest
+            {
+                FlowId = form.ApprovalFlowId.Value,
+                Title = $"{form.Name}提交申请",
+                Content = $"在线表单 {form.Code} 提交数据 #{entity.Id} 自动发起审批",
+                // 表单规范化数据本身为 JSON 对象，直接作为申请变量，供审批节点按表单字段值做条件分支。
+                VariablesJson = dataJson,
+                BizType = BizAssociationService.FormDataBizType,
+                BizId = entity.Id
+            }, _currentUser.RequireUserId(), account, submitterName);
+            entity.ApprovalInstanceId = approval.Id;
+            // 回写审批实例主键到表单数据；整实体更新由 SqlSugar AOP 自动填充更新人和更新时间。
+            await _db.Updateable(entity).ExecuteCommandAsync();
+            return ToDataDto(entity, form.Name);
+        }
+        catch
+        {
+            try
+            {
+                // 审批发起失败时物理删除本次刚插入的表单数据作为补偿，避免留下孤儿提交记录。
+                await _db.Deleteable<SysFormData>().Where(x => x.Id == entity.Id).ExecuteCommandAsync();
+            }
+            catch
+            {
+                // 补偿删除失败时保留原始业务异常，不让清理异常覆盖真实失败原因。
+            }
+            throw;
+        }
     }
 
     /// <summary>
-    /// 修改已提交的表单数据：按主键加载未删除数据记录及其所属表单定义，要求表单仍处于启用状态，
+    /// 修改已提交的表单数据：按主键加载未删除数据记录及其所属表单定义，校验当前用户对该业务数据具有数据权限
+    /// （角色数据范围不包含该记录创建人或创建机构快照时返回 403），要求表单仍处于启用状态，
     /// 使用当前 Schema 重新校验规范化提交 JSON 后更新数据内容与修改审计字段，返回更新后的数据 DTO。
     /// </summary>
     public async Task<FormDataDto> UpdateDataAsync(long id, JsonElement data, string account)
@@ -187,6 +256,7 @@ public class FormService
         var entity = await _db.Queryable<SysFormData>()
             .Where(x => x.Id == id && !x.IsDeleted)
             .FirstAsync() ?? throw new BusinessException("表单数据不存在", 404);
+        await EnsureDataAccessAsync(entity);
         var form = await FindFormAsync(entity.FormId);
         if (form.Status != 1) throw new BusinessException("表单已停用，无法修改数据");
         var fields = ValidateAndNormalizeSchema(form.SchemaJson);
@@ -198,14 +268,15 @@ public class FormService
     }
 
     /// <summary>
-    /// 逻辑删除指定表单数据：确认未删除数据记录存在后标记 IsDeleted 并写入删除操作人及时间，
-    /// 不做物理删除；数据不存在或已删除时返回 404 业务异常。
+    /// 逻辑删除指定表单数据：确认未删除数据记录存在并校验当前用户数据权限后标记 IsDeleted 并写入删除操作人及时间，
+    /// 不做物理删除；数据不存在或已删除时返回 404 业务异常，越权时返回 403 业务异常。
     /// </summary>
     public async Task DeleteDataAsync(long id, string account)
     {
         var entity = await _db.Queryable<SysFormData>()
             .Where(x => x.Id == id && !x.IsDeleted)
             .FirstAsync() ?? throw new BusinessException("表单数据不存在", 404);
+        await EnsureDataAccessAsync(entity);
         await _db.Updateable<SysFormData>()
             .SetColumns(x => new SysFormData { IsDeleted = true, UpdateBy = account, UpdateTime = DateTime.Now })
             .Where(x => x.Id == id && !x.IsDeleted)
@@ -214,7 +285,8 @@ public class FormService
 
     /// <summary>
     /// 按查询条件导出指定表单的提交数据为带 UTF-8 BOM 的 CSV 文件字节内容。
-    /// 必须提供 FormId，先加载表单定义与字段 Schema；数据筛选仅限未删除记录，支持关键字匹配表单编码、
+    /// 必须提供 FormId，先加载表单定义与字段 Schema；数据筛选仅限未删除记录并应用当前用户角色数据范围
+    /// （全部数据、机构范围或仅本人，与列表查询口径一致），支持关键字匹配表单编码、
     /// 提交人或原始 JSON 内容，按主键倒序最多取 5000 条。CSV 首列为提交人和提交时间，后续按 Schema
     /// 顺序输出字段标签列；switch 转成“是/否”，历史损坏 JSON 按空值处理；所有单元格经转义与公式注入防护。
     /// 返回格式为「表单编码_data_时间戳.csv」的文件名和内容字节。
@@ -225,10 +297,15 @@ public class FormService
         var form = await FindFormAsync(query.FormId.Value);
         var fields = ValidateAndNormalizeSchema(form.SchemaJson);
         var keyword = query.Keyword?.Trim();
+        var userId = _currentUser.RequireUserId();
+        // 读取当前角色在表单数据接口上的生效数据范围（支持角色级接口覆盖，未覆盖时沿用基础范围）。
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.FormDataList);
         var list = await _db.Queryable<SysFormData>()
             .Where(x => !x.IsDeleted && x.FormId == form.Id)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.FormCode.Contains(keyword!) || x.SubmitBy.Contains(keyword!) || x.DataJson.Contains(keyword!))
+            // 导出口径与列表查询一致，统一应用创建人/创建机构快照的数据权限过滤，防止越权导出他人数据。
+            .ApplyDataScope(scope, userId)
             .OrderBy(x => x.Id, OrderByType.Desc)
             // 单次导出最多 5000 行，避免大表导出耗尽内存或阻塞请求线程。
             .Take(5000)
@@ -351,22 +428,29 @@ public class FormService
         DataJson = entity.DataJson,
         SubmitBy = entity.SubmitBy,
         SubmitTime = entity.SubmitTime,
-        CreateTime = entity.CreateTime
+        CreateTime = entity.CreateTime,
+        ApprovalInstanceId = entity.ApprovalInstanceId
     };
 
     /// <summary>
     /// 分页查询未删除的表单提交数据：支持按 FormId 精确筛选，关键字模糊匹配表单编码、提交人或原始 JSON；
+    /// 按当前用户角色数据范围过滤（超管全部数据，普通角色按创建机构快照集合与仅本人范围组合），
     /// 按主键倒序分页后批量查询关联表单定义以补充 FormName，避免逐行查询。
     /// </summary>
     public async Task<PageResult<FormDataDto>> GetDataPageAsync(FormDataQuery query)
     {
         var keyword = query.Keyword?.Trim();
+        var userId = _currentUser.RequireUserId();
+        // 读取当前角色在表单数据接口上的生效数据范围（支持角色级接口覆盖，未覆盖时沿用基础范围）。
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.FormDataList);
         RefAsync<int> total = 0;
         var list = await _db.Queryable<SysFormData>()
             .Where(x => !x.IsDeleted)
             .WhereIF(query.FormId.HasValue, x => x.FormId == query.FormId!.Value)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.FormCode.Contains(keyword!) || x.SubmitBy.Contains(keyword!) || x.DataJson.Contains(keyword!))
+            // 通用行级数据权限：按创建人主键与创建时机构快照过滤业务数据，避免跨机构越权查看。
+            .ApplyDataScope(scope, userId)
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
         var formIds = list.Select(x => x.FormId).Distinct().ToList();
@@ -385,12 +469,47 @@ public class FormService
                 DataJson = x.DataJson,
                 SubmitBy = x.SubmitBy,
                 SubmitTime = x.SubmitTime,
-                CreateTime = x.CreateTime
+                CreateTime = x.CreateTime,
+                ApprovalInstanceId = x.ApprovalInstanceId
             }).ToList(),
             Total = total,
             PageIndex = query.NormalizedPageIndex,
             PageSize = query.NormalizedPageSize
         };
+    }
+
+    /// <summary>
+    /// 校验表单配置的审批流程主键是否有效：为空时不处理；非空时必须对应未删除的审批流程定义，
+    /// 不存在时抛出业务异常，防止保存指向不存在流程的表单配置。
+    /// </summary>
+    private async Task EnsureApprovalFlowExistsAsync(long? approvalFlowId)
+    {
+        if (!approvalFlowId.HasValue)
+        {
+            return;
+        }
+
+        var exists = await _db.Queryable<SysApprovalFlow>()
+            .AnyAsync(x => x.Id == approvalFlowId.Value && !x.IsDeleted);
+        if (!exists)
+        {
+            throw new BusinessException("审批流程不存在");
+        }
+    }
+
+    /// <summary>
+    /// 校验当前登录用户是否有权操作指定表单数据：按角色数据权限计算结果匹配创建人本人或创建机构快照，
+    /// 越权时抛出 403 业务异常，供修改与删除等单条写操作复用。
+    /// </summary>
+    private async Task EnsureDataAccessAsync(SysFormData entity)
+    {
+        var userId = _currentUser.RequireUserId();
+        // 单条写操作与列表查询使用同一接口数据范围编码，保证角色接口级覆盖后权限口径一致。
+        var scope = await _dataScopeService.GetUserScopeAsync(userId, DataScopeApiCatalog.FormDataList);
+        if (!scope.CanAccess(entity, userId))
+        {
+            throw new BusinessException("无权操作该表单数据", 403);
+        }
     }
 
     /// <summary>
@@ -453,6 +572,7 @@ public class FormService
         Status = x.Status,
         CreateBy = x.CreateBy,
         CreateTime = x.CreateTime,
-        UpdateTime = x.UpdateTime
+        UpdateTime = x.UpdateTime,
+        ApprovalFlowId = x.ApprovalFlowId
     };
 }
