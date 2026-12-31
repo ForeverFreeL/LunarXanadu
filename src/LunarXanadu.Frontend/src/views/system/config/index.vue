@@ -7,6 +7,8 @@
 -->
 <template>
   <div>
+    <!-- 运行配置中心：可视化维护邮件/短信/支付/OAuth/LDAP/MQTT/存储/安全策略等运行期配置 -->
+    <runtime-config-panel />
     <!-- 租户品牌配置卡片：每个租户唯一一条记录，统一配置 Logo 图片/文字标记、品牌名称、副标题与水印，替代原先分散的多条品牌配置 -->
     <a-card class="page-card branding-card" :bordered="false" title="租户品牌配置">
       <template #extra>
@@ -249,6 +251,7 @@ import {
   updateBranding,
   updateConfig,
 } from '../../../api/system';
+import RuntimeConfigPanel from '../../../components/RuntimeConfigPanel.vue';
 import { useUserStore } from '../../../stores/user';
 import { useBrandingStore } from '../../../stores/branding';
 import { formatTime } from '../../../utils/format';

@@ -214,6 +214,10 @@ builder.Services.AddCors(options =>
 // 密码哈希、令牌签发、对象映射与雪花 ID 生成器无请求状态，注册为单例以复用实例。
 builder.Services.AddScoped<ISqlSugarClient>(SqlSugarSetup.Create);
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+// 敏感配置保护器：运行配置中心与租户基础设施连接串统一使用应用主密钥加密落库
+builder.Services.AddSingleton<ISecretProtector, LunarXanadu.Infrastructure.Security.ConfigSecretProtector>();
+// 运行配置中心服务位于基础设施层（需要 IConfiguration），显式注册为 Scoped
+builder.Services.AddScoped<LunarXanadu.Infrastructure.Configuration.RuntimeConfigService>();
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddSingleton<IObjectMapper, ObjectMapper>();
@@ -363,6 +367,11 @@ var app = builder.Build();
 // 确保后续托管服务与请求处理时表结构和插件扩展均已就绪。
 await DbInitializer.InitializeAsync(app.Services);
 await app.Services.GetRequiredService<PluginRuntimeService>().LoadEnabledAsync();
+// 应用数据库中保存的运行配置覆盖（配置中心），使重启后仍使用前端保存的配置；
+using (var configScope = app.Services.CreateScope())
+{
+    await configScope.ServiceProvider.GetRequiredService<LunarXanadu.Infrastructure.Configuration.RuntimeConfigService>().ApplyStoredAsync();
+}
 
 // 中间件管道顺序至关重要：
 // 1) TraceId 最外层，保证异常处理与后续日志都能拿到同一链路标识；

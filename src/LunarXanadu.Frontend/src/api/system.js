@@ -316,6 +316,10 @@ export const deleteDictData = (id) => http.delete(`/system/dicts/data/${id}`);
 
 // 参数配置：分页查询系统参数配置。
 export const getConfigs = (params) => http.get('/system/configs', { params });
+// 运行配置中心：读取配置节与字段元数据（敏感字段脱敏）、保存配置节并热更新、恢复部署默认值
+export const getRuntimeConfigSchema = () => http.get('/system/runtime-config/schema');
+export const saveRuntimeConfig = (section, data) => http.put(`/system/runtime-config/${encodeURIComponent(section)}`, data);
+export const resetRuntimeConfig = (section) => http.post(`/system/runtime-config/${encodeURIComponent(section)}/reset`);
 /**
  * 获取当前租户品牌配置（每个租户唯一一条品牌记录）。
  */

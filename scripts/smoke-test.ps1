@@ -1153,6 +1153,21 @@ $softDeleteConfig = Invoke-Api -Method DELETE -Path "/api/system/configs/$softCo
 Assert-True ($softDeleteConfig.Status -eq 200) "config soft delete returns 200" ("actual=$($softDeleteConfig.Status)")
 $recreateAfterSoft = Invoke-Api -Method POST -Path "/api/system/configs" -Token $adminToken -Body @{ name = "Soft Delete Config 3"; configKey = $softConfigKey; configValue = "v3"; groupName = "smoke"; remark = "blocked" }
 Assert-True ($recreateAfterSoft.Status -eq 409) "soft deleted config key remains reserved" ("actual=$($recreateAfterSoft.Status) content=$($recreateAfterSoft.Content)")
+# 运行配置中心：读取配置节元数据、保存热更新、敏感项脱敏、恢复部署默认值
+$runtimeSchema = Invoke-Api -Method GET -Path "/api/system/runtime-config/schema" -Token $adminToken
+$emailSchemaSection = $runtimeSchema.Json.data | Where-Object { $_.key -eq "Email" } | Select-Object -First 1
+$emailPasswordField = $emailSchemaSection.fields | Where-Object { $_.key -eq "Password" } | Select-Object -First 1
+Assert-True ($runtimeSchema.Status -eq 200 -and @($runtimeSchema.Json.data).Count -ge 15 -and $null -ne $emailSchemaSection -and $null -ne $emailPasswordField -and $emailPasswordField.value -eq "") "runtime config schema returns sections and masks secrets" ("status=$($runtimeSchema.Status) count=$(@($runtimeSchema.Json.data).Count)")
+$runtimeSave = Invoke-Api -Method PUT -Path "/api/system/runtime-config/Email" -Token $adminToken -Body @{ values = @{ FromName = "Runtime Smoke"; Password = "smoke-secret" } }
+$runtimeEmailConfig = Invoke-Api -Method GET -Path "/api/system/emails/config" -Token $adminToken
+Assert-True ($runtimeSave.Status -eq 200 -and $runtimeEmailConfig.Status -eq 200 -and $runtimeEmailConfig.Json.data.fromName -eq "Runtime Smoke") "runtime config save hot applies email setting" ("save=$($runtimeSave.Status) config=$($runtimeEmailConfig.Content)")
+$runtimeSchemaAfter = Invoke-Api -Method GET -Path "/api/system/runtime-config/schema" -Token $adminToken
+$emailAfterSection = $runtimeSchemaAfter.Json.data | Where-Object { $_.key -eq "Email" } | Select-Object -First 1
+$passwordAfter = $emailAfterSection.fields | Where-Object { $_.key -eq "Password" } | Select-Object -First 1
+Assert-True ($passwordAfter.value -eq "" -and $passwordAfter.configured -eq $true) "runtime config keeps saved secret masked" ("value=$($passwordAfter.value) configured=$($passwordAfter.configured)")
+$runtimeReset = Invoke-Api -Method POST -Path "/api/system/runtime-config/Email/reset" -Token $adminToken
+$runtimeEmailConfigAfter = Invoke-Api -Method GET -Path "/api/system/emails/config" -Token $adminToken
+Assert-True ($runtimeReset.Status -eq 200 -and $runtimeEmailConfigAfter.Json.data.fromName -ne "Runtime Smoke") "runtime config reset restores deployment default" ("reset=$($runtimeReset.Status) config=$($runtimeEmailConfigAfter.Content)")
 
 # 文件管理测试
 $smokeFilePath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-file-$suffix.txt"
