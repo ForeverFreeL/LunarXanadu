@@ -446,6 +446,10 @@ public class FormDefDto
     /// </summary>
     public string SchemaJson { get; set; } = "[]";
     /// <summary>
+    /// 可视化设计器原始配置 JSON（FormCreate 规则数组与表单配置对象），未使用新设计器的旧表单为空。
+    /// </summary>
+    public string? DesignerJson { get; set; }
+    /// <summary>
     /// 表单定义状态：0 停用（不可提交或修改数据）、1 启用。
     /// </summary>
     public int Status { get; set; }
@@ -496,6 +500,13 @@ public class SaveFormDefRequest
     /// </summary>
     [Required(ErrorMessage = "表单字段定义不能为空")]
     public string SchemaJson { get; set; } = "[]";
+
+    /// <summary>
+    /// 可视化设计器原始配置 JSON（可选）：对象结构包含 rule（设计器规则数组）与 option（表单配置对象），
+    /// 最大 500000 字符；服务端校验 JSON 结构并压缩存储，用于完整保留布局、子表单、校验与联动配置。
+    /// </summary>
+    [StringLength(500000, ErrorMessage = "设计器配置长度不能超过 500000")]
+    public string? DesignerJson { get; set; }
 
     /// <summary>
     /// 表单状态：0 停用、1 启用，取值范围 0-1，默认 1。

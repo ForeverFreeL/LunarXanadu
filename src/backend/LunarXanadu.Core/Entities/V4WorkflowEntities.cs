@@ -287,6 +287,13 @@ public class SysFormDef : EntityBase
     public string SchemaJson { get; set; } = "[]";
 
     /// <summary>
+    /// 可视化设计器原始 JSON（TEXT，可空）：保存 FormCreate 设计器导出的规则数组与表单配置对象，
+    /// 完整保留布局、子表单、校验、联动、样式等高级配置；旧表单为空时由前端按 schema_json 自动转换回显。
+    /// </summary>
+    [SugarColumn(ColumnName = "designer_json", ColumnDataType = "TEXT", IsNullable = true)]
+    public string? DesignerJson { get; set; }
+
+    /// <summary>
     /// 表单启用状态：1 启用、0 停用；仅启用表单允许提交或修改数据，停用表单仍可查询历史数据。
     /// </summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]

@@ -1,12 +1,8 @@
 <!--
   页面说明：在线表单设计与管理页（system/form）。
-  对应后端：FormsController（接口封装在 src/api/forms 的 getForms/createForm/updateForm/submitFormData 等）。
-  核心流程：① 表单列表：按名称/编码与状态分页查询，展示字段数量（由 schemaJson 解析）、启用状态；
-  ② 表单设计弹窗：通过拖拽或点击组件库添加字段，在画布中拖拽调整字段顺序，右侧属性面板配置字段标识/名称/类型/必填/下拉选项，
-  保存时将字段数组序列化为 schemaJson，并可绑定审批流程（提交后自动发起审批并回写 approvalInstanceId）；
-  ③ 填写弹窗：按字段类型动态渲染输入控件并提交/编辑表单数据（含必填校验）；
-  ④ 数据弹窗：按表单字段动态生成数据列，查看审批状态与审批实例关联、打开业务关联详情弹窗、
-  编辑、删除提交记录并导出 CSV。
+  设计参考：基于 Vue3 + Ant Design Vue 生态成熟低代码表单方案 FormCreate（@form-create/antd-designer + @form-create/ant-design-vue），
+  替换原有自研简易字段编排器，提供拖拽组件库、栅格/卡片/折叠/标签页/子表单/表格表单等布局组件、校验规则、事件联动、样式配置、
+  大纲树、撤销重做、多端预览与 JSON 预览能力；同时保留表单基础信息维护、审批流程绑定、填写/编辑数据、数据列表与 CSV 导出。
 -->
 <template>
   <div>
@@ -76,212 +72,109 @@
               <a-button v-if="can('system:form:data')" type="link" size="small" data-testid="form-data" @click="openData(record)">
                 数据
               </a-button>
-              <a-button v-if="can('system:form:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
-              <a-button v-if="can('system:form:delete')" type="link" size="small" danger @click="handleDelete(record)">删除</a-button>
+              <a-button v-if="can('system:form:update')" type="link" size="small" data-testid="form-edit" @click="openEdit(record)">编辑</a-button>
+              <a-button v-if="can('system:form:delete')" type="link" size="small" danger data-testid="form-delete" @click="handleDelete(record)">删除</a-button>
             </div>
           </template>
         </template>
       </app-data-table>
     </a-card>
 
-    <!-- 表单设计器弹窗：宽度加宽至 1160px 并使用响应式栅格，基础信息 + 三栏式字段设计器（组件库 / 画布 / 属性面板） -->
+    <!-- 表单设计弹窗：顶部为基础信息，主体集成 FormCreate 可视化设计器（组件库/画布/属性面板/预览/大纲/JSON） -->
     <a-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增在线表单' : '编辑在线表单'"
-      width="1160px"
+      width="96vw"
+      :style="{ top: '16px', paddingBottom: 0 }"
       :confirm-loading="modal.saving"
       destroy-on-close
       @ok="handleSave"
-      wrap-class-name="lx-form-modal"
+      wrap-class-name="lx-form-modal lx-fc-designer-modal"
     >
-      <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-row :gutter="[16, 0]">
-          <a-col :xs="24" :sm="12" :md="8" :lg="6">
-            <a-form-item label="表单名称" name="name">
-              <a-input v-model:value="form.name" :maxlength="128" data-testid="form-name" />
-            </a-form-item>
-          </a-col>
-          <a-col :xs="24" :sm="12" :md="8" :lg="6">
-            <a-form-item label="表单编码" name="code">
-              <a-input v-model:value="form.code" :maxlength="64" placeholder="仅字母、数字、下划线和短横线" data-testid="form-code" />
-            </a-form-item>
-          </a-col>
-          <a-col :xs="24" :sm="12" :md="8" :lg="6">
-            <a-form-item label="状态" name="status">
-              <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
-            </a-form-item>
-          </a-col>
-          <a-col :xs="24" :sm="12" :md="8" :lg="6">
-            <a-form-item label="审批流程" name="approvalFlowId">
-              <!-- 可选绑定启用的审批流程：表单提交时自动发起审批并关联来源表单数据 -->
-              <a-select
-                v-model:value="form.approvalFlowId"
-                placeholder="提交后不发起审批"
-                allow-clear
-                show-search
-                option-filter-prop="label"
-                :options="approvalFlowOptions"
-                :loading="approvalFlowLoading"
-                data-testid="form-approval-flow"
-              />
-            </a-form-item>
-          </a-col>
-          <a-col :span="24">
-            <a-form-item label="表单说明" name="description">
-              <a-input v-model:value="form.description" :maxlength="500" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-form-item label="表单字段（拖拽排序 / 从左侧拖入或点击添加）" required>
-          <!-- 表单设计器主体：左侧组件库可拖拽/点击添加，中间画布拖拽排序，右侧属性面板配置选中字段 -->
-          <div class="form-designer" data-testid="form-designer">
-            <!-- 组件库：列出支持的字段类型，点击或拖拽到画布即可新增字段 -->
-            <div class="designer-palette">
-              <div class="panel-title">组件库</div>
-              <div
-                v-for="item in fieldTypes"
-                :key="item.value"
-                class="palette-item"
-                draggable="true"
-                :data-testid="`form-palette-${item.value}`"
-                @click="addFieldOfType(item.value)"
-                @dragstart="onPaletteDragStart($event, item.value)"
-              >
-                {{ item.label }}
-              </div>
-            </div>
-            <!-- 画布区：已添加字段卡片可点击选中、拖拽调整顺序、删除；从组件库拖入画布末尾新增字段 -->
-            <div class="designer-canvas" data-testid="form-canvas" @dragover.prevent @drop.prevent="onCanvasDrop">
-              <div
-                v-for="(field, index) in form.fields"
-                :key="field.uid"
-                class="canvas-field"
-                :class="{ active: selectedIndex === index }"
-                draggable="true"
-                :data-testid="`form-field-card-${index}`"
-                @click="selectedIndex = index"
-                @dragstart="onFieldDragStart($event, index)"
-                @dragover.prevent
-                @drop.stop.prevent="onFieldDrop(index)"
-              >
-                <span class="drag-handle">⋮⋮</span>
-                <div class="canvas-field-body">
-                  <div class="canvas-label">
-                    {{ field.label || '未命名字段' }}
-                    <span v-if="field.required" class="required-mark">*</span>
-                  </div>
-                  <div class="canvas-key">{{ field.key || 'field_key' }} · {{ typeLabel(field.type) }}</div>
-                </div>
-                <a-button type="link" danger size="small" @click.stop="removeField(index)">删除</a-button>
-              </div>
-              <div v-if="!form.fields.length" class="canvas-empty">从左侧拖入或点击组件添加字段</div>
-            </div>
-            <!-- 属性面板：编辑当前选中字段的标识、名称、类型、必填及下拉选项；未选中字段时展示空态提示 -->
-            <div class="designer-panel" v-if="selectedField">
-              <div class="panel-title">字段属性（第 {{ selectedIndex + 1 }} 项）</div>
-              <a-form-item label="字段标识" required>
-                <a-input
-                  v-model:value="selectedField.key"
-                  placeholder="如 userName"
-                  :maxlength="32"
-                  :data-testid="`form-field-key-${selectedIndex}`"
+      <a-spin :spinning="modal.loading">
+        <a-form ref="formRef" :model="form" :rules="rules" layout="vertical" class="fc-basic-form">
+          <a-row :gutter="[16, 0]">
+            <a-col :xs="24" :sm="12" :md="6" :lg="5">
+              <a-form-item label="表单名称" name="name">
+                <a-input v-model:value="form.name" :maxlength="128" placeholder="请输入表单名称" data-testid="form-name" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="6" :lg="4">
+              <a-form-item label="表单编码" name="code">
+                <a-input v-model:value="form.code" :maxlength="64" placeholder="仅字母、数字、下划线和短横线" data-testid="form-code" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="4" :lg="3">
+              <a-form-item label="状态" name="status">
+                <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="审批流程" name="approvalFlowId">
+                <!-- 可选绑定启用的审批流程：表单提交时自动发起审批并关联来源表单数据 -->
+                <a-select
+                  v-model:value="form.approvalFlowId"
+                  placeholder="提交后不发起审批"
+                  allow-clear
+                  show-search
+                  option-filter-prop="label"
+                  :options="approvalFlowOptions"
+                  :loading="approvalFlowLoading"
+                  data-testid="form-approval-flow"
                 />
               </a-form-item>
-              <a-form-item label="字段名称" required>
-                <a-input
-                  v-model:value="selectedField.label"
-                  placeholder="如 姓名"
-                  :maxlength="64"
-                  :data-testid="`form-field-label-${selectedIndex}`"
-                />
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="6" :lg="6">
+              <a-form-item label="表单说明" name="description">
+                <a-input v-model:value="form.description" :maxlength="500" placeholder="可选" />
               </a-form-item>
-              <a-form-item label="字段类型">
-                <a-select v-model:value="selectedField.type" style="width: 100%" :options="fieldTypes" />
-              </a-form-item>
-              <a-form-item>
-                <a-checkbox v-model:checked="selectedField.required">必填字段</a-checkbox>
-              </a-form-item>
-              <a-form-item v-if="selectedField.type === 'select'" label="选项（英文逗号分隔）">
-                <a-input v-model:value="selectedField.optionsText" placeholder="选项A,选项B" />
-              </a-form-item>
-            </div>
-            <div v-else class="designer-panel">
-              <a-empty description="点击画布中的字段进行属性配置" />
-            </div>
-          </div>
-        </a-form-item>
-      </a-form>
+            </a-col>
+          </a-row>
+        </a-form>
+
+        <!-- 设计器工具栏：导出设计 JSON 供备份与外部复用 -->
+        <div class="fc-designer-toolbar">
+          <span class="fc-designer-tip">
+            从左侧拖拽或点击组件到中间画布；选中组件后在右侧配置字段标识、标题、校验规则、事件联动与样式；可使用右上角预览查看真实填写效果。
+          </span>
+          <a-space :size="8">
+            <a-button size="small" data-testid="form-export-schema" @click="exportDesigner">导出设计 JSON</a-button>
+          </a-space>
+        </div>
+
+        <!-- FormCreate 可视化设计器：禁止 AI 模块，关闭内置保存按钮，保留预览、JSON 预览、大纲树与撤销重做 -->
+        <div class="fc-designer-wrap" data-testid="form-designer">
+          <fc-designer
+            ref="designerRef"
+            :config="designerConfig"
+            height="62vh"
+          />
+        </div>
+      </a-spin>
     </a-modal>
 
-    <!-- 填写/编辑数据弹窗：宽度加宽至 1160px 并使用响应式栅格，按字段类型动态渲染输入控件，editingId 存在时为编辑已提交记录 -->
+    <!-- 填写/编辑数据弹窗：使用 FormCreate 渲染设计器规则，支持所有组件与校验规则，编辑时回填已提交数据 -->
     <a-modal
       v-model:open="fill.open"
       :title="fill.editingId ? `编辑数据：${fill.form?.name || ''}` : `填写表单：${fill.form?.name || ''}`"
       :confirm-loading="fill.saving"
-      width="1160px"
+      width="900px"
       destroy-on-close
       @ok="handleFillSubmit"
       wrap-class-name="lx-form-modal"
     >
-      <a-form layout="vertical">
-        <a-row :gutter="[16, 0]">
-          <a-col
-            v-for="field in fill.fields"
-            :key="field.key"
-            :xs="24"
-            :sm="field.type === 'textarea' ? 24 : 12"
-            :md="field.type === 'textarea' ? 24 : 8"
-            :lg="field.type === 'textarea' ? 24 : 6"
-          >
-            <a-form-item
-              :label="field.label"
-              :required="field.required"
-            >
-              <a-input
-                v-if="field.type === 'text'"
-                v-model:value="fill.values[field.key]"
-                :maxlength="2000"
-                :data-testid="`form-input-${field.key}`"
-              />
-              <a-textarea
-                v-else-if="field.type === 'textarea'"
-                v-model:value="fill.values[field.key]"
-                :rows="3"
-                :maxlength="2000"
-                :data-testid="`form-input-${field.key}`"
-              />
-              <a-input-number
-                v-else-if="field.type === 'number'"
-                v-model:value="fill.values[field.key]"
-                style="width: 100%"
-                :data-testid="`form-input-${field.key}`"
-              />
-              <a-select
-                v-else-if="field.type === 'select'"
-                v-model:value="fill.values[field.key]"
-                style="width: 100%"
-                :options="(field.options || []).map((item) => ({ value: item, label: item }))"
-                :data-testid="`form-input-${field.key}`"
-              />
-              <a-input
-                v-else-if="field.type === 'date'"
-                v-model:value="fill.values[field.key]"
-                type="date"
-                :data-testid="`form-input-${field.key}`"
-              />
-              <a-switch
-                v-else-if="field.type === 'switch'"
-                v-model:checked="fill.values[field.key]"
-                :data-testid="`form-input-${field.key}`"
-              />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-empty v-if="!fill.fields.length" description="该表单暂无字段" />
-      </a-form>
+      <form-create
+        v-if="fillRule.length"
+        :key="fill.renderKey"
+        v-model="fillModel"
+        v-model:api="fillApi"
+        :rule="fillRule"
+        :option="fillOption"
+      />
+      <a-empty v-else description="该表单暂无可填写组件" />
     </a-modal>
 
-    <!-- 表单数据弹窗：宽度加宽至 1160px，导出 CSV 工具栏 + 按表单字段动态生成列的提交数据表格 -->
+    <!-- 表单数据弹窗：导出 CSV 工具栏 + 按表单字段动态生成列的提交数据表格 -->
     <a-modal
       v-model:open="dataModal.open"
       :title="`表单数据：${dataModal.form?.name || ''}`"
@@ -371,8 +264,8 @@
 </template>
 
 <script setup>
-// ===== 脚本逻辑区：响应式状态、计算属性、接口调用与页面事件方法 =====
-import { computed, onMounted, reactive, ref } from 'vue';
+// ===== 脚本逻辑区：列表查询、FormCreate 设计器存取、填写提交、数据管理与导出 =====
+import { nextTick, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
@@ -380,6 +273,7 @@ import {
   deleteForm,
   deleteFormData,
   exportFormData,
+  getForm,
   getFormDataList,
   getForms,
   submitFormData,
@@ -387,10 +281,22 @@ import {
   updateFormData,
 } from '../../../api/forms';
 import { getEnabledApprovalFlows } from '../../../api/approval';
+import formCreatePlugin from '@form-create/ant-design-vue';
+import FcDesigner from '@form-create/antd-designer';
 import BizAssociationModal from '../../../components/BizAssociationModal.vue';
+import {
+  buildFillOption,
+  buildSchemaFieldsFromRules,
+  parseJsonSafe,
+  resolveDesignerConfig,
+  validateDesignerRules,
+} from '../../../utils/formDesigner';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
+
+// FormCreate 表单渲染组件与可视化设计器按需在本页面注册，避免进入主包影响其他页面首屏加载
+const FormCreate = formCreatePlugin.$form();
 
 const userStore = useUserStore();
 // 权限判断工具：表单创建/填写/数据/编辑/删除分别校验 system:form:create/submit/data/update/delete
@@ -416,15 +322,6 @@ const statusOptions = useDictOptions('enable_status', [
   { value: 1, label: '启用' },
   { value: 0, label: '停用' },
 ], { valueType: 'number' });
-// 表单设计器支持的字段类型：作为组件库列表、字段类型下拉与画布类型文案的数据源
-const fieldTypes = [
-  { value: 'text', label: '单行文本' },
-  { value: 'textarea', label: '多行文本' },
-  { value: 'number', label: '数字' },
-  { value: 'select', label: '下拉选择' },
-  { value: 'date', label: '日期' },
-  { value: 'switch', label: '开关' },
-];
 // 表单列表表头定义：字段列展示解析后的字段数量，操作列包含填写/数据/编辑/删除
 const columns = [
   { title: '表单名称', dataIndex: 'name', key: 'name', width: 180 },
@@ -436,16 +333,17 @@ const columns = [
   { title: '操作', key: 'actions', width: 230, fixed: 'right' },
 ];
 
-// 表单设计弹窗状态：open 显隐、saving 提交 loading、mode 新增/编辑、editingId 编辑目标表单 id
-const modal = reactive({ open: false, saving: false, mode: 'create', editingId: null });
+// 表单设计弹窗状态：open 显隐、loading 加载中、saving 保存中、mode 新增/编辑、editingId 编辑目标表单 id
+const modal = reactive({ open: false, loading: false, saving: false, mode: 'create', editingId: null });
 // 表单基础信息表单实例引用，保存前校验名称与编码
 const formRef = ref();
-// 字段 uid 自增种子：为画布字段生成稳定且唯一的 v-for key，避免拖拽/删除时复用错位
-let fieldSeed = 1;
-// 创建一个新字段对象：uid 自动递增，默认类型为单行文本、非必填
-const emptyField = (type = 'text') => ({ uid: fieldSeed++, key: '', label: '', type, required: false, optionsText: '' });
-// 表单设计数据：基础信息（名称/编码/说明/状态/绑定审批流程）与字段数组 fields
-const form = reactive({ name: '', code: '', description: '', status: 1, approvalFlowId: null, fields: [emptyField()] });
+// 表单基础信息数据：名称、编码、说明、状态、绑定审批流程
+const form = reactive({ name: '', code: '', description: '', status: 1, approvalFlowId: null });
+// 表单基础信息校验规则：名称与编码必填
+const rules = {
+  name: [{ required: true, message: '请输入表单名称', trigger: 'blur' }],
+  code: [{ required: true, message: '请输入表单编码', trigger: 'blur' }],
+};
 // 可绑定的审批流程下拉选项：由启用流程接口加载并映射为 value/label 形式，无权限或加载失败时保持为空
 const approvalFlowOptions = ref([]);
 // 审批流程下拉加载中标志，用于在加载期间展示下拉 loading 状态
@@ -466,39 +364,41 @@ async function loadApprovalFlows() {
     approvalFlowLoading.value = false;
   }
 }
-// 画布中当前选中字段的下标，用于高亮和属性面板绑定
-const selectedIndex = ref(0);
-// 当前选中的字段对象：随 selectedIndex 或字段数组变化自动计算，无可选字段时为 null
-const selectedField = computed(() => form.fields[selectedIndex.value] || null);
-// 画布内字段拖拽排序时被拖动的源字段下标，-1 表示当前没有画布内拖拽
-const dragFieldIndex = ref(-1);
-// 从组件库拖拽到画布时暂存的字段类型（非响应式即可，仅在一次拖拽会话内使用）
-let paletteDragType = '';
-// 根据字段类型编码取中文名称，未知类型回退显示原编码
-const typeLabel = (type) => fieldTypes.find((item) => item.value === type)?.label || type;
-// 表单基础信息校验规则：名称与编码必填
-const rules = {
-  name: [{ required: true, message: '请输入表单名称', trigger: 'blur' }],
-  code: [{ required: true, message: '请输入表单编码', trigger: 'blur' }],
+
+// FormCreate 设计器实例引用：用于新建/编辑时加载与读取规则配置
+const designerRef = ref(null);
+// 设计器配置：关闭未接入的 AI 助手与内置保存按钮，保留预览、JSON 预览、大纲树、属性/校验/样式配置与撤销重做
+const designerConfig = {
+  showAi: false,
+  showSaveBtn: false,
+  showPreviewBtn: true,
+  showPreviewForm: true,
+  showPreviewComponent: false,
+  showPreviewHtml: false,
+  showPreviewSql: false,
+  showPreviewJson: false,
+  showLanguage: false,
+  showJsonPreview: true,
+  showInputData: false,
+  showDevice: true,
+  showConfig: true,
+  showBaseForm: true,
+  showComponentName: true,
+  // 允许自定义字段 ID，便于流程条件变量与业务数据按字段标识读取
+  fieldReadonly: false,
+  showControl: true,
+  showPropsForm: true,
+  showValidateForm: true,
+  showEventForm: true,
+  showStyleForm: true,
+  showFormConfig: true,
+  exitConfirm: false,
 };
 
-// 解析 schemaJson 为设计器字段数组：非法 JSON 返回空数组，并补齐 uid、required 布尔值及 optionsText 逗号拼接文本
+// 解析后端 schemaJson 为展示用字段数组：用于列表字段计数与数据表格动态列
 function parseSchema(json) {
-  try {
-    const fields = JSON.parse(json || '[]');
-    if (!Array.isArray(fields)) return [];
-    return fields.map((field) => ({
-      uid: fieldSeed++,
-      key: field.key || '',
-      label: field.label || '',
-      type: field.type || 'text',
-      required: !!field.required,
-      options: Array.isArray(field.options) ? field.options : [],
-      optionsText: Array.isArray(field.options) ? field.options.join(',') : '',
-    }));
-  } catch {
-    return [];
-  }
+  const fields = parseJsonSafe(json, []);
+  return Array.isArray(fields) ? fields.filter((item) => item && typeof item === 'object' && item.key) : [];
 }
 // 统计表单 schemaJson 中的字段数量，用于列表“X 个字段”列展示
 function fieldCount(json) {
@@ -540,105 +440,105 @@ function handleReset() {
   pagination.current = 1;
   loadData();
 }
-// 打开新增表单弹窗：重置基础信息，并默认预置一个空的单行文本字段
-function openCreate() {
+// 重置基础信息表单
+function resetBasicForm(record = {}) {
+  Object.assign(form, {
+    name: record.name || '',
+    code: record.code || '',
+    description: record.description || '',
+    status: record.status ?? 1,
+    approvalFlowId: record.approvalFlowId ?? null,
+  });
+}
+// 等待设计器渲染完成后加载规则与表单配置
+async function applyDesignerConfig(record) {
+  const config = resolveDesignerConfig(record);
+  await nextTick();
+  const designer = designerRef.value;
+  if (!designer) return;
+  designer.setRule(Array.isArray(config.rule) ? config.rule : []);
+  if (typeof designer.setOptions === 'function') {
+    designer.setOptions(config.option || {});
+  }
+}
+// 打开新增表单弹窗：清空基础信息并初始化空白设计器
+async function openCreate() {
   modal.mode = 'create';
   modal.editingId = null;
-  Object.assign(form, { name: '', code: '', description: '', status: 1, approvalFlowId: null, fields: [emptyField()] });
-  selectedIndex.value = 0;
+  modal.loading = true;
+  resetBasicForm();
   modal.open = true;
+  await nextTick();
+  await applyDesignerConfig({ schemaJson: '[]', designerJson: null });
+  modal.loading = false;
 }
-// 打开编辑表单弹窗：回填基础信息并解析 schemaJson 还原字段列表，无法解析时兜底一个空字段
-function openEdit(record) {
+// 打开编辑表单弹窗：加载表单详情并回显基础信息与设计器规则（旧表单自动按 schemaJson 转换）
+async function openEdit(record) {
   modal.mode = 'edit';
   modal.editingId = record.id;
-  const fields = parseSchema(record.schemaJson);
-  Object.assign(form, {
-    name: record.name,
-    code: record.code,
-    description: record.description || '',
-    status: record.status,
-    // 回填审批流程绑定；后端未配置时为 null，编辑保存时保持不发起审批语义
-    approvalFlowId: record.approvalFlowId ?? null,
-    fields: fields.length ? fields : [emptyField()],
-  });
-  selectedIndex.value = 0;
+  modal.loading = true;
   modal.open = true;
+  try {
+    const detail = await getForm(record.id);
+    resetBasicForm(detail);
+    await nextTick();
+    await applyDesignerConfig(detail);
+  } catch {
+    modal.open = false;
+  } finally {
+    modal.loading = false;
+  }
 }
-// 向画布追加一个默认单行文本字段，并自动选中新字段便于立即配置属性
-function addField() {
-  form.fields.push(emptyField());
-  selectedIndex.value = form.fields.length - 1;
+// 读取当前设计器配置：规则数组与表单配置对象
+function currentDesignerConfig() {
+  const designer = designerRef.value;
+  if (!designer) return { rule: [], option: {} };
+  const rule = designer.getRule();
+  const option = typeof designer.getOption === 'function' ? designer.getOption() : {};
+  return { rule: Array.isArray(rule) ? rule : [], option: option && typeof option === 'object' ? option : {} };
 }
-// 按指定字段类型追加字段（点击组件库或从组件库拖入画布时调用），并选中新字段
-function addFieldOfType(type) {
-  form.fields.push(emptyField(type));
-  selectedIndex.value = form.fields.length - 1;
-}
-// 删除画布中指定下标的字段：至少保留一个字段；删除后把选中下标收缩到合法范围
-function removeField(index) {
-  if (form.fields.length <= 1) {
-    message.warning('至少保留一个表单字段');
+// 导出当前设计器配置为 JSON 文件，便于备份、迁移与研发复用
+function exportDesigner() {
+  const config = currentDesignerConfig();
+  if (!config.rule.length) {
+    message.warning('当前画布暂无可导出的表单组件');
     return;
   }
-  form.fields.splice(index, 1);
-  selectedIndex.value = Math.min(selectedIndex.value, form.fields.length - 1);
+  const payload = {
+    name: form.name || '',
+    code: form.code || '',
+    description: form.description || '',
+    rule: config.rule,
+    option: config.option,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${form.code || 'form'}_design_${Date.now()}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  message.success('设计 JSON 已导出');
 }
-// 组件库项 dragstart：记录被拖动的字段类型，清空画布内拖拽下标，并标记为 copy 复制语义
-function onPaletteDragStart(event, type) {
-  paletteDragType = type;
-  dragFieldIndex.value = -1;
-  event.dataTransfer.effectAllowed = 'copy';
-  event.dataTransfer.setData('text/plain', type);
-}
-// 画布字段 dragstart：记录源字段下标并清空组件库拖拽标记，标记为 move 移动语义
-function onFieldDragStart(event, index) {
-  paletteDragType = '';
-  dragFieldIndex.value = index;
-  event.dataTransfer.effectAllowed = 'move';
-  event.dataTransfer.setData('text/plain', String(index));
-}
-// 画布 drop：若拖入来源是组件库则在画布末尾新增对应类型字段，并清空拖拽标记
-function onCanvasDrop() {
-  if (paletteDragType) {
-    addFieldOfType(paletteDragType);
-    paletteDragType = '';
-  }
-}
-// 字段卡片 drop：实现画布内字段拖拽排序——把源字段从原位置取出并插入目标下标，随后选中该字段
-function onFieldDrop(targetIndex) {
-  if (paletteDragType) {
-    paletteDragType = '';
-    return;
-  }
-  // 源下标无效或拖回原位时无需调整顺序
-  if (dragFieldIndex.value < 0 || dragFieldIndex.value === targetIndex) return;
-  const [item] = form.fields.splice(dragFieldIndex.value, 1);
-  form.fields.splice(targetIndex, 0, item);
-  selectedIndex.value = targetIndex;
-  dragFieldIndex.value = -1;
-}
-// 保存表单定义：校验基础信息与每个字段（标识/名称必填、下拉字段至少一个选项），
-// 再把字段列表序列化为 schemaJson（下拉选项按中英文逗号拆分去空）提交新增或更新
+// 保存表单定义：校验基础信息与设计器规则，转换为后端 schemaJson 并保存设计器完整配置
 async function handleSave() {
   try {
     await formRef.value.validate();
   } catch {
     return;
   }
-  if (!form.fields.length) {
-    message.warning('至少添加一个表单字段');
+  const config = currentDesignerConfig();
+  const designerError = validateDesignerRules(config.rule);
+  if (designerError) {
+    message.warning(designerError);
     return;
   }
-  for (const field of form.fields) {
-    if (!String(field.key || '').trim() || !String(field.label || '').trim()) {
-      message.warning('请填写字段标识和字段名称');
-      return;
-    }
-    if (field.type === 'select' && !String(field.optionsText || '').trim()) {
-      message.warning(`下拉字段「${field.label}」至少需要一个选项`);
-      return;
-    }
+  const schemaFields = buildSchemaFieldsFromRules(config.rule);
+  if (!schemaFields.length) {
+    message.warning('请至少添加一个可填写的输入组件');
+    return;
   }
   const payload = {
     name: form.name.trim(),
@@ -647,22 +547,8 @@ async function handleSave() {
     status: form.status,
     // 未选择审批流程时显式传 null，确保编辑表单时清空旧绑定；选择了流程则提交对应主键
     approvalFlowId: form.approvalFlowId || null,
-    schemaJson: JSON.stringify(
-      form.fields.map((field) => ({
-        key: field.key.trim(),
-        label: field.label.trim(),
-        type: field.type,
-        required: !!field.required,
-        // 仅下拉选择字段保留选项数组，其他类型统一存空数组；选项文本支持中英文逗号分隔
-        options:
-          field.type === 'select'
-            ? String(field.optionsText || '')
-                .split(/[,，]/)
-                .map((item) => item.trim())
-                .filter(Boolean)
-            : [],
-      })),
-    ),
+    schemaJson: JSON.stringify(schemaFields),
+    designerJson: JSON.stringify({ rule: config.rule, option: config.option }),
   };
   modal.saving = true;
   try {
@@ -700,42 +586,44 @@ function handleDelete(record) {
   });
 }
 
-// 填写/编辑数据弹窗状态：open 显隐、saving 提交 loading、editingId 有值表示编辑记录、form 所属表单、fields 解析后的字段、values 按字段 key 存放的值
-const fill = reactive({ open: false, saving: false, editingId: null, form: null, fields: [], values: {} });
-// 打开发起填写弹窗：解析表单字段并按类型初始化空值（开关 false、数字 null、其他空字符串）
+// 填写/编辑数据弹窗状态：open 显隐、saving 提交 loading、editingId 有值表示编辑记录、form 所属表单、renderKey 强制重绘
+const fill = reactive({ open: false, saving: false, editingId: null, form: null, renderKey: 0 });
+// FormCreate 填写表单独立状态：规则、配置、数据模型与表单 API
+const fillRule = ref([]);
+const fillOption = ref({});
+const fillModel = ref({});
+const fillApi = ref({});
+// 按表单定义初始化填写表单规则与初始数据
+function prepareFillForm(formDef, data) {
+  const config = resolveDesignerConfig(formDef);
+  fillRule.value = config.rule;
+  fillOption.value = buildFillOption(config.option);
+  fillModel.value = data && typeof data === 'object' ? { ...data } : {};
+  fillApi.value = {};
+  fill.form = formDef;
+  fill.renderKey += 1;
+}
+// 打开发起填写弹窗：加载设计器规则并初始化空数据
 function openFill(record) {
   fill.editingId = null;
-  fill.form = record;
-  fill.fields = parseSchema(record.schemaJson);
-  const values = {};
-  for (const field of fill.fields) {
-    if (field.type === 'switch') values[field.key] = false;
-    else if (field.type === 'number') values[field.key] = null;
-    else values[field.key] = '';
-  }
-  fill.values = values;
+  prepareFillForm(record, {});
   fill.open = true;
 }
-// 提交填写/编辑数据：按字段类型逐项转换值并校验必填，提交成功后刷新表单列表或当前数据表格
+// 提交填写/编辑数据：先通过 FormCreate 校验并收集数据，再调用后端提交或更新接口
 async function handleFillSubmit() {
-  const data = {};
-  for (const field of fill.fields) {
-    const value = fill.values[field.key];
-    // 统一判断空值：null/undefined/纯空白字符串都视为未填写
-    const empty =
-      value === null ||
-      value === undefined ||
-      (typeof value === 'string' && !value.trim());
-    if (field.required && empty) {
-      message.warning(`请填写「${field.label}」`);
-      return;
-    }
-    if (empty) continue;
-    // 按字段类型做值转换：数字字段转 Number、开关转布尔、文本去首尾空白
-    if (field.type === 'number') data[field.key] = Number(value);
-    else if (field.type === 'switch') data[field.key] = !!value;
-    else data[field.key] = typeof value === 'string' ? value.trim() : value;
+  if (!fill.form) return;
+  const api = fillApi.value;
+  if (!api || typeof api.validate !== 'function') {
+    message.warning('表单尚未渲染完成，请稍后重试');
+    return;
   }
+  try {
+    await api.validate();
+  } catch {
+    message.warning('请检查表单必填项与校验规则');
+    return;
+  }
+  const data = typeof api.formData === 'function' ? api.formData() : { ...fillModel.value };
   fill.saving = true;
   try {
     if (fill.editingId) {
@@ -775,11 +663,21 @@ function approvalStatusColor(status) {
   if (status === 2) return 'red';
   return 'default';
 }
-// 格式化数据表格中的字段展示值：空值显示“-”，开关字段转为“是/否”，其他值转字符串
+// 格式化数据表格中的字段展示值：空值显示“-”，开关转为“是/否”，数组顿号拼接，对象转 JSON 文本并截断
 function formatFieldValue(value, field) {
   if (value === null || value === undefined || value === '') return '-';
   if (field?.type === 'switch') return value ? '是' : '否';
-  return String(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return '-';
+    const text = value.map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join('、');
+    return text.length > 120 ? `${text.slice(0, 120)}...` : text;
+  }
+  if (typeof value === 'object') {
+    const text = JSON.stringify(value);
+    return text.length > 120 ? `${text.slice(0, 120)}...` : text;
+  }
+  const text = String(value);
+  return text.length > 120 ? `${text.slice(0, 120)}...` : text;
 }
 // 刷新当前表单的提交记录表格（最多拉取 100 条），供打开数据弹窗及编辑/删除后复用
 async function refreshDataRows() {
@@ -803,9 +701,7 @@ async function openData(record) {
   dataModal.columns = [
     { title: '提交人', dataIndex: 'submitBy', key: 'submitBy', width: 110 },
     { title: '提交时间', key: 'submitTime', width: 160 },
-    // 展示提交数据关联审批实例的当前状态文本（审批中/已通过/已驳回/已撤回），未关联时显示占位符
     { title: '审批状态', key: 'approvalStatus', width: 110 },
-    // 展示提交数据自动关联的审批实例主键，未配置审批流程时由单元格显示占位符
     { title: '审批实例', key: 'approvalInstanceId', width: 110 },
     ...dataModal.fields.map((field) => ({
       title: field.label,
@@ -814,31 +710,22 @@ async function openData(record) {
       width: 140,
       ellipsis: true,
     })),
-    { title: '操作', key: 'actions', width: 120, fixed: 'right' },
+    { title: '操作', key: 'actions', width: 175, fixed: 'right' },
   ];
   await refreshDataRows();
 }
-// 从数据表格行打开发起编辑弹窗：解析该行 dataJson 并按字段类型回填到 fill.values，复用填写弹窗
+// 从数据表格行打开发起编辑弹窗：解析该行 dataJson 并回填到 FormCreate 表单
 function openEditData(record) {
   const formDef = dataModal.form;
   if (!formDef) return;
-  fill.form = formDef;
-  fill.fields = parseSchema(formDef.schemaJson);
   let data = {};
   try {
     data = JSON.parse(record.dataJson || '{}') || {};
   } catch {
     data = {};
   }
-  const values = {};
-  for (const field of fill.fields) {
-    const value = data[field.key];
-    if (field.type === 'switch') values[field.key] = !!value;
-    else if (field.type === 'number') values[field.key] = value === null || value === undefined ? null : Number(value);
-    else values[field.key] = value === null || value === undefined ? '' : String(value);
-  }
   fill.editingId = record.id;
-  fill.values = values;
+  prepareFillForm(formDef, data);
   fill.open = true;
 }
 // 删除单条表单提交数据：确认后调用删除接口，成功后刷新数据表格与表单列表
@@ -895,90 +782,40 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.form-designer {
-  display: flex;
-  gap: 12px;
-  align-items: stretch;
-  min-height: 320px;
+.fc-basic-form {
+  margin-bottom: -8px;
 }
-.designer-palette {
-  width: 130px;
-  flex-shrink: 0;
-  padding: 10px;
-  border: 1px solid var(--lx-border, #f0f0f0);
-  border-radius: 8px;
-  background: var(--lx-canvas-bg, #fafafa);
-}
-.panel-title {
-  font-weight: 600;
-  margin-bottom: 10px;
-  font-size: 13px;
-}
-.palette-item {
-  padding: 8px;
-  margin-bottom: 8px;
-  text-align: center;
-  border: 1px dashed var(--lx-border, #d9d9d9);
-  border-radius: 6px;
-  background: var(--lx-card-bg, #fff);
-  cursor: grab;
-  font-size: 13px;
-}
-.designer-canvas {
-  flex: 1;
-  min-width: 0;
-  padding: 10px;
-  border: 1px dashed var(--lx-border, #d9d9d9);
-  border-radius: 8px;
-  background: var(--lx-canvas-bg, #fafafa);
-}
-.canvas-field {
+.fc-designer-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  margin-bottom: 8px;
-  border: 1px solid var(--lx-border, #d9d9d9);
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 8px;
+  padding: 8px 12px;
+  border: 1px solid #f0f0f0;
   border-radius: 6px;
-  background: var(--lx-card-bg, #fff);
-  cursor: pointer;
+  background: #fafafa;
 }
-.canvas-field.active {
-  border-color: var(--lx-primary, #1677ff);
-  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.12);
-}
-.drag-handle {
-  color: #9ca3af;
-  cursor: grab;
-  user-select: none;
-}
-.canvas-field-body {
-  flex: 1;
-  min-width: 0;
-}
-.canvas-label {
-  font-weight: 600;
-  font-size: 14px;
-}
-.required-mark {
-  color: #ff4d4f;
-  margin-left: 2px;
-}
-.canvas-key {
-  color: var(--lx-text-secondary, #8c8c8c);
+.fc-designer-tip {
+  color: #8c8c8c;
   font-size: 12px;
 }
-.canvas-empty {
-  color: var(--lx-text-secondary, #8c8c8c);
-  text-align: center;
-  padding: 40px 0;
-}
-.designer-panel {
-  width: 260px;
-  flex-shrink: 0;
-  padding: 10px;
-  border: 1px solid var(--lx-border, #f0f0f0);
+/* 设计器容器：统一边框与圆角，并隐藏第三方设计器自带的底部推广链接 */
+.fc-designer-wrap {
+  border: 1px solid #f0f0f0;
   border-radius: 8px;
-  overflow: auto;
+  overflow: hidden;
+  background: #fff;
+}
+.fc-designer-wrap :deep(._fc-m-con > a[href*="form-create.com"]) {
+  display: none !important;
+}
+.fc-designer-wrap :deep(._fc-designer) {
+  border-radius: 8px;
+}
+/* 弹窗内容不限高，避免设计器高度压缩 */
+:deep(.lx-fc-designer-modal .ant-modal-body) {
+  max-height: 80vh;
+  overflow-y: auto;
 }
 </style>

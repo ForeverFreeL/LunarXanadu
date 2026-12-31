@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@ant-design/icons-vue": "^7.0.1",
+    "@form-create/ant-design-vue": "^3.3.8",
+    "@form-create/antd-designer": "^3.6.0",
     "@microsoft/signalr": "^11.0.0",
     "@vue-flow/core": "^1.48.2",
     "@vxe-ui/core": "^4.5.18",

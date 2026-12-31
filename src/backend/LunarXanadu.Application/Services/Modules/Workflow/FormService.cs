@@ -32,10 +32,18 @@ public class FormService
     };
 
     /// <summary>
-    /// 允许的表单字段控件类型白名单：单行文本 text、多行文本 textarea、数字 number、
-    /// 下拉单选 select、日期 date、开关 switch，超出白名单的类型在定义和校验阶段均被拒绝。
+    /// 允许的表单字段控件类型白名单：覆盖 FormCreate 设计器常用组件映射后的字段类型，
+    /// 包括基础输入、选择、多选、开关、日期时间、区间、评分/滑块映射数字、上传、级联、穿梭框、树、富文本与签名。
     /// </summary>
-    private static readonly HashSet<string> AllowedTypes = ["text", "textarea", "number", "select", "date", "switch"];
+    private static readonly HashSet<string> AllowedTypes =
+    [
+        "text", "textarea", "number", "select", "multiselect", "checkbox", "switch",
+        "date", "datetime", "daterange", "time", "timerange", "color", "upload",
+        "cascader", "transfer", "tree", "richtext", "signature"
+    ];
+
+    /// <summary>必须配置至少一个选项的选项类控件类型集合（单选下拉值必须命中选项）。</summary>
+    private static readonly HashSet<string> OptionRequiredTypes = ["select"];
     /// <summary>
     /// 字段标识格式规则：必须以字母开头，后续仅允许字母、数字、下划线，总长度 2-32，
     /// 用于作为提交数据 JSON 的属性键并避免前端字段名出现特殊字符。
@@ -128,6 +136,7 @@ public class FormService
         if (await _db.Queryable<SysFormDef>().AnyAsync(x => x.Code == code && !x.IsDeleted))
             throw new BusinessException("表单编码已存在");
         var schema = ValidateAndNormalizeSchema(request.SchemaJson);
+        var designerJson = ValidateAndNormalizeDesignerJson(request.DesignerJson);
         await EnsureApprovalFlowExistsAsync(request.ApprovalFlowId);
         var entity = new SysFormDef
         {
@@ -135,6 +144,7 @@ public class FormService
             Code = code,
             Description = request.Description?.Trim(),
             SchemaJson = JsonSerializer.Serialize(schema, JsonOptions),
+            DesignerJson = designerJson,
             Status = request.Status,
             ApprovalFlowId = request.ApprovalFlowId,
             CreateBy = account,
@@ -157,11 +167,13 @@ public class FormService
         if (await _db.Queryable<SysFormDef>().AnyAsync(x => x.Code == code && x.Id != id && !x.IsDeleted))
             throw new BusinessException("表单编码已存在");
         var schema = ValidateAndNormalizeSchema(request.SchemaJson);
+        var designerJson = ValidateAndNormalizeDesignerJson(request.DesignerJson);
         await EnsureApprovalFlowExistsAsync(request.ApprovalFlowId);
         entity.Name = request.Name.Trim();
         entity.Code = code;
         entity.Description = request.Description?.Trim();
         entity.SchemaJson = JsonSerializer.Serialize(schema, JsonOptions);
+        entity.DesignerJson = designerJson;
         entity.Status = request.Status;
         entity.ApprovalFlowId = request.ApprovalFlowId;
         entity.UpdateBy = account;
@@ -396,14 +408,74 @@ public class FormService
                     normalized[field.Key] = value.GetBoolean();
                     break;
                 case "select":
-                    if (value.ValueKind != JsonValueKind.String || !(field.Options ?? []).Contains(value.GetString() ?? string.Empty))
-                        throw new BusinessException($"字段「{field.Label}」取值不在选项范围内");
-                    normalized[field.Key] = value.GetString();
+                case "multiselect":
+                case "checkbox":
+                case "transfer":
+                case "tree":
+                    ReadOptionValue(field, value, normalized);
                     break;
                 case "date":
                     if (value.ValueKind != JsonValueKind.String || !DateTime.TryParse(value.GetString(), out var dt))
                         throw new BusinessException($"字段「{field.Label}」日期格式不正确");
                     normalized[field.Key] = dt.ToString("yyyy-MM-dd");
+                    break;
+                case "datetime":
+                    if (value.ValueKind != JsonValueKind.String || !DateTime.TryParse(value.GetString(), out var dateTime))
+                        throw new BusinessException($"字段「{field.Label}」日期时间格式不正确");
+                    normalized[field.Key] = dateTime.ToString("yyyy-MM-dd HH:mm:ss");
+                    break;
+                case "daterange":
+                case "timerange":
+                {
+                    if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2)
+                        throw new BusinessException($"字段「{field.Label}」需要提供开始和结束值");
+                    var items = value.EnumerateArray().ToList();
+                    if (field.Type == "daterange")
+                    {
+                        if (items.Any(x => x.ValueKind != JsonValueKind.String || !DateTime.TryParse(x.GetString(), out _)))
+                            throw new BusinessException($"字段「{field.Label}」日期区间格式不正确");
+                        var start = DateTime.Parse(items[0].GetString()!);
+                        var end = DateTime.Parse(items[1].GetString()!);
+                        if (start > end) throw new BusinessException($"字段「{field.Label}」开始日期不能晚于结束日期");
+                        normalized[field.Key] = new List<string> { start.ToString("yyyy-MM-dd"), end.ToString("yyyy-MM-dd") };
+                    }
+                    else
+                    {
+                        normalized[field.Key] = items.Select(x => ReadScalarText(x)).ToList();
+                    }
+                    break;
+                }
+                case "time":
+                {
+                    if (value.ValueKind != JsonValueKind.String || !TimeSpan.TryParse(value.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var timeSpan))
+                        throw new BusinessException($"字段「{field.Label}」时间格式不正确");
+                    normalized[field.Key] = timeSpan.ToString(@"hh\:mm");
+                    break;
+                }
+                case "color":
+                    if (value.ValueKind != JsonValueKind.String || (value.GetString() ?? string.Empty).Length > 32)
+                        throw new BusinessException($"字段「{field.Label}」颜色值不正确");
+                    normalized[field.Key] = value.GetString()!.Trim();
+                    break;
+                case "upload":
+                    normalized[field.Key] = value.Clone();
+                    break;
+                case "cascader":
+                    normalized[field.Key] = value.ValueKind == JsonValueKind.Array
+                        ? value.EnumerateArray().Select(ReadScalarText).ToList()
+                        : new List<string> { ReadScalarText(value) };
+                    break;
+                case "richtext":
+                    if (value.ValueKind != JsonValueKind.String) throw new BusinessException($"字段「{field.Label}」必须是文本");
+                    var richText = value.GetString() ?? string.Empty;
+                    if (richText.Length > 20000) throw new BusinessException($"字段「{field.Label}」长度不能超过 20000");
+                    normalized[field.Key] = richText;
+                    break;
+                case "signature":
+                    if (value.ValueKind != JsonValueKind.String) throw new BusinessException($"字段「{field.Label}」签名必须是图片数据文本");
+                    var signature = value.GetString() ?? string.Empty;
+                    if (signature.Length > 200000) throw new BusinessException($"字段「{field.Label}」签名数据过大");
+                    normalized[field.Key] = signature;
                     break;
                 default:
                     if (value.ValueKind != JsonValueKind.String) throw new BusinessException($"字段「{field.Label}」必须是文本");
@@ -416,6 +488,52 @@ public class FormService
 
         return JsonSerializer.Serialize(normalized, JsonOptions);
     }
+
+    /// <summary>
+    /// 读取选项类字段值：单选类型取标量文本并校验在选项内；多选/复选框/穿梭框/树类型取标量或数组统一为字符串列表，
+    /// 配置了选项时逐项校验必须命中选项；空值保持原有空值。用于 FormCreate 组件值与后端 Schema 校验的兼容。
+    /// </summary>
+    private static void ReadOptionValue(FormFieldDto field, JsonElement value, Dictionary<string, object?> normalized)
+    {
+        var options = field.Options ?? [];
+        if (field.Type == "select")
+        {
+            var text = ReadScalarText(value);
+            if (options.Count > 0 && !options.Contains(text)) throw new BusinessException($"字段「{field.Label}」取值不在选项范围内");
+            normalized[field.Key] = text;
+            return;
+        }
+        if (field.Type == "tree" && value.ValueKind != JsonValueKind.Array)
+        {
+            var single = ReadScalarText(value);
+            if (options.Count > 0 && !options.Contains(single)) throw new BusinessException($"字段「{field.Label}」取值不在选项范围内");
+            normalized[field.Key] = single;
+            return;
+        }
+        var items = value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().Select(ReadScalarText).ToList()
+            : [ReadScalarText(value)];
+        if (options.Count > 0)
+        {
+            var invalid = items.FirstOrDefault(item => !options.Contains(item));
+            if (invalid is not null) throw new BusinessException($"字段「{field.Label}」包含不可选值：{invalid}");
+        }
+        normalized[field.Key] = items;
+    }
+
+    /// <summary>
+    /// 将标量 JSON 值转换为文本：字符串保持原值，数字/布尔输出标准文本，数组或对象转换为原始 JSON 文本。
+    /// 用于选择器选项值、多选数组项与穿梭框键的兼容存储。
+    /// </summary>
+    private static string ReadScalarText(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.String => element.GetString() ?? string.Empty,
+        JsonValueKind.Number => element.GetRawText(),
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        JsonValueKind.Null or JsonValueKind.Undefined => string.Empty,
+        _ => element.GetRawText()
+    };
 
     /// <summary>
     /// CSV 单元格安全转义：对以 =、+、-、@、制表符或回车开头的文本前置单引号，防止在 Excel 中被当作公式执行；
@@ -573,7 +691,7 @@ public class FormService
         }
 
         if (fields is null || fields.Count == 0) throw new BusinessException("至少需要配置一个表单字段");
-        if (fields.Count > 50) throw new BusinessException("表单字段数量不能超过 50");
+        if (fields.Count > 100) throw new BusinessException("表单字段数量不能超过 100");
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in fields)
         {
@@ -586,11 +704,37 @@ public class FormService
             if (field.Label.Length > 64) throw new BusinessException("字段名称长度不能超过 64");
             if (!AllowedTypes.Contains(field.Type)) throw new BusinessException($"字段 {field.Label} 类型不支持：{field.Type}");
             field.Options = (field.Options ?? []).Select(x => (x ?? string.Empty).Trim()).Where(x => x.Length > 0).Distinct().ToList();
-            if (field.Type == "select" && field.Options.Count == 0) throw new BusinessException($"下拉字段 {field.Label} 至少需要一个选项");
-            if (field.Options.Count > 50) throw new BusinessException($"字段 {field.Label} 选项数量不能超过 50");
+            if (OptionRequiredTypes.Contains(field.Type) && field.Options.Count == 0) throw new BusinessException($"选项字段 {field.Label} 至少需要一个选项");
+            if (field.Options.Count > 200) throw new BusinessException($"字段 {field.Label} 选项数量不能超过 200");
         }
 
         return fields;
+    }
+
+    /// <summary>
+    /// 校验并规范化可视化设计器原始配置 JSON：空值返回 null；要求根节点为对象且最大 500000 字符，
+    /// 存在 rule 属性时必须为数组、存在 option 属性时必须为对象；校验通过后压缩序列化存储，
+    /// 完整保留布局、子表单、校验、联动与样式等设计器配置。
+    /// </summary>
+    private static string? ValidateAndNormalizeDesignerJson(string? designerJson)
+    {
+        if (string.IsNullOrWhiteSpace(designerJson)) return null;
+        if (designerJson.Length > 500000) throw new BusinessException("设计器配置长度不能超过 500000");
+        try
+        {
+            using var doc = JsonDocument.Parse(designerJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new BusinessException("设计器配置必须是 JSON 对象");
+            if (doc.RootElement.TryGetProperty("rule", out var rule) && rule.ValueKind != JsonValueKind.Array)
+                throw new BusinessException("设计器配置 rule 必须是数组");
+            if (doc.RootElement.TryGetProperty("option", out var option) && option.ValueKind != JsonValueKind.Object)
+                throw new BusinessException("设计器配置 option 必须是对象");
+            return JsonSerializer.Serialize(doc.RootElement.Clone(), JsonOptions);
+        }
+        catch (JsonException)
+        {
+            throw new BusinessException("设计器配置 JSON 格式不正确");
+        }
     }
 
     /// <summary>
@@ -603,6 +747,7 @@ public class FormService
         Code = x.Code,
         Description = x.Description,
         SchemaJson = x.SchemaJson,
+        DesignerJson = x.DesignerJson,
         Status = x.Status,
         CreateBy = x.CreateBy,
         CreateTime = x.CreateTime,

@@ -3663,6 +3663,31 @@ Assert-True ($visibleTenantDelete.Status -eq 200) "cleanup super admin visibilit
 if ($smokeFilePath) {
     Remove-Item $smokeFilePath -Force -ErrorAction SilentlyContinue
 }
+# V043: FormCreate 设计器配置持久化与扩展组件类型提交校验
+$designerSchema = '[{"key":"title","label":"标题","type":"text","required":true,"options":[]},{"key":"tags","label":"标签","type":"checkbox","required":false,"options":["A","B"]},{"key":"range","label":"区间","type":"daterange","required":false,"options":[]},{"key":"multi","label":"多选","type":"multiselect","required":false,"options":["X","Y"]},{"key":"attachment","label":"附件","type":"upload","required":false,"options":[]}]'
+$designerConfig = '{"rule":[{"type":"input","field":"title","title":"标题","$required":true},{"type":"checkbox","field":"tags","title":"标签","options":[{"label":"A","value":"A"},{"label":"B","value":"B"}]}],"option":{"form":{"layout":"vertical","size":"middle"}}}'
+$designerForm = Invoke-Api -Method POST -Path "/api/system/forms" -Token $adminToken -Body @{
+    name = "Smoke 设计器表单 $suffix"; code = "smoke_designer_$suffix"; schemaJson = $designerSchema; designerJson = $designerConfig; status = 1
+}
+$designerFormId = $designerForm.Json.data
+$designerFormDetail = Invoke-Api -Method GET -Path "/api/system/forms/$designerFormId" -Token $adminToken
+Assert-True ($designerForm.Status -eq 200 -and $designerFormId -gt 0 -and $designerFormDetail.Status -eq 200 -and $designerFormDetail.Json.data.designerJson -match '"checkbox"' -and $designerFormDetail.Json.data.designerJson -match '"layout":"vertical"') "create form with designer json config" ("status=$($designerForm.Status) content=$($designerForm.Content)")
+$designerBadConfig = Invoke-Api -Method POST -Path "/api/system/forms" -Token $adminToken -Body @{
+    name = "Smoke 设计器非法 $suffix"; code = "smoke_designer_bad_$suffix"; schemaJson = $designerSchema; designerJson = '{"rule":{}}'; status = 1
+}
+Assert-True ($designerBadConfig.Status -eq 400) "reject designer json when rule is not array" ("status=$($designerBadConfig.Status)")
+$designerSubmit = Invoke-Api -Method POST -Path "/api/system/forms/$designerFormId/data" -Token $adminToken -Body @{
+    data = @{ title = "Designer Smoke"; tags = @("A", "B"); range = @("2026-12-01", "2026-12-31"); multi = @("X", "Y"); attachment = @("file1.pdf", "file2.png") }
+}
+$designerSubmitJson = $designerSubmit.Json.data.dataJson
+Assert-True ($designerSubmit.Status -eq 200 -and $designerSubmitJson -match '"tags":\["A","B"\]' -and $designerSubmitJson -match '"range":\["2026-12-01","2026-12-31"\]' -and $designerSubmitJson -match '"multi":\["X","Y"\]') "submit formcreate extended widget values" ("status=$($designerSubmit.Status) content=$($designerSubmit.Content)")
+$designerBadTags = Invoke-Api -Method POST -Path "/api/system/forms/$designerFormId/data" -Token $adminToken -Body @{
+    data = @{ title = "Designer Smoke"; tags = @("BAD") }
+}
+Assert-True ($designerBadTags.Status -eq 400) "reject checkbox value outside designed options" ("status=$($designerBadTags.Status)")
+if ($designerSubmit.Json.data.id) { [void](Invoke-Api -Method DELETE -Path "/api/system/forms/data/$($designerSubmit.Json.data.id)" -Token $adminToken) }
+if ($designerFormId) { [void](Invoke-Api -Method DELETE -Path "/api/system/forms/$designerFormId" -Token $adminToken) }
+
 if ($dangerFilePath) {
     Remove-Item $dangerFilePath -Force -ErrorAction SilentlyContinue
 }
