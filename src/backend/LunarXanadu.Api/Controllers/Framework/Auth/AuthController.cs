@@ -82,6 +82,17 @@ public class AuthController : ControllerBase
             request.Username, request.Password, HttpContext.GetClientIp(), Request.Headers.UserAgent.ToString(), HttpContext.TraceIdentifier), "登录成功");
 
     /// <summary>
+    /// 获取当前租户品牌配置：匿名公开接口，供登录页渲染 Logo、品牌名称与副标题；
+    /// 每个租户唯一一条品牌记录，未配置时返回默认品牌（LunarXanadu / 文字标记 L），
+    /// 可通过 X-Tenant-Id 请求头指定租户（默认使用平台默认租户）。
+    /// </summary>
+    /// <returns>当前租户品牌配置，包含品牌名称、副标题、Logo 图片/文字标记与水印配置。</returns>
+    [HttpGet("branding")]
+    [AllowAnonymous]
+    public async Task<ApiResult<BrandingDto>> Branding()
+        => ApiResult<BrandingDto>.Ok(await _authService.GetBrandingAsync());
+
+    /// <summary>
     /// 创建登录二维码：匿名接口并受登录限流保护，在缓存中生成带有效期的随机票据，
     /// 返回票据编号、供扫码确认的完整 URL 以及二维码有效秒数。
     /// </summary>

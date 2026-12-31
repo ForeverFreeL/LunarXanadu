@@ -99,6 +99,12 @@
 }
 ```
 
+### 2.4 租户品牌公开接口
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/branding`（位于 `/api/auth`） | 匿名（支持 `X-Tenant-Id` 指定租户） | 获取当前租户唯一品牌配置：品牌名称、副标题、Logo 图片或文字标记、水印开关与水印文本；未配置时返回默认品牌（LunarXanadu / 文字标记 L），供登录页与后台布局渲染 |
+
 ## 3. 用户管理 `/api/system/users`
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -225,6 +231,15 @@
 | GET | `/{bizType}/{bizId}` | 登录（由 `IBizObjectResolver` 解析器校验来源业务对象访问权限） | 按 `biz_type + biz_id` 聚合查询业务对象摘要及其关联审批实例、附件、支付订单、站内消息与打印记录；支持 `form_data`、`pay_order`、`approval_instance`、`notice`，来源不存在返回 404，越权返回 403 |
 
 该接口不依赖统一单据主表，而是按多态关联字段跨模块查找：审批实例、文件、支付订单、消息与打印记录只需写入对应的 `biz_type`/`biz_id` 即可被业务对象详情页一次性聚合展示；响应包含来源对象的 `creatorId`/`creatorOrgId` 创建人快照与 `approvals`/`files`/`payOrders`/`messages`/`prints` 列表（各类关联最多返回最近 100 条，非超级管理员仅返回本人接收或发送的关联消息）。业务对象类型通过 `IBizObjectResolver` 解析器扩展注册，新增模块实现接口并自动扫描即可接入；表单/支付解析器在数据范围之外，还允许该业务对象关联审批实例的申请人或审批任务处理人读取来源单据摘要。
+
+### 8.3 租户品牌配置 `/api/system/branding`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | `system:config:list` | 获取当前租户唯一品牌配置（不存在时自动创建默认品牌记录） |
+| PUT | `` | `system:config:update` | 保存当前租户品牌配置（每个租户只维护一条记录，重复保存覆盖）：品牌名称必填，副标题可选；Logo 支持 data:image 常见格式 Base64（≤512KB）、http(s) 地址或以 `/` 开头的站内路径；并保存水印开关与水印文本 |
+
+原先分散在系统配置表的 `system.name`、`system.watermark.enabled`、`system.watermark.text` 已由 V035 迁移合并为租户品牌配置并软删除旧配置行，个人资料水印字段与文本/CSV 文件下载水印统一读取当前租户品牌配置。
 
 ## 9. 日志管理 `/api/system/logs`
 

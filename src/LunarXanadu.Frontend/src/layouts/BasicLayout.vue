@@ -23,9 +23,11 @@
       breakpoint="md"
       @breakpoint="onSiderBreakpoint"
     >
-      <div class="logo" @click="router.push('/dashboard')">
-        <span class="logo-mark">L</span>
-        <span v-if="!collapsed" class="logo-text">LunarXanadu</span>
+      <div class="logo" data-testid="layout-brand" @click="router.push('/dashboard')">
+        <!-- 租户品牌 Logo：配置 Logo 图片时展示图片，否则展示品牌文字标记；右侧显示品牌名称 -->
+        <img v-if="brandingStore.logoUrl" :src="brandingStore.logoUrl" class="logo-image" alt="logo" />
+        <span v-else class="logo-mark">{{ brandingStore.displayMark }}</span>
+        <span v-if="!collapsed" class="logo-text">{{ brandingStore.brandName || 'LunarXanadu' }}</span>
       </div>
       <a-menu
         :theme="themeStore.isDark ? 'dark' : 'light'"
@@ -415,6 +417,7 @@ import { useUserStore } from '../stores/user';
 import { useNotificationStore } from '../stores/notification';
 import { useThemeStore, themePresets, sidebarPresets, sidebarTextPresets } from '../stores/theme';
 import { useLocaleStore } from '../stores/locale';
+import { useBrandingStore } from '../stores/branding';
 import { changePassword, heartbeat } from '../api/auth';
 import { TENANT_ID_KEY } from '../api/http';
 import { getTenants } from '../api/operations';
@@ -435,6 +438,8 @@ const notificationStore = useNotificationStore();
 const themeStore = useThemeStore();
 // 语言仓库：提供当前语言、Ant Design 语言包与翻译方法。
 const localeStore = useLocaleStore();
+// 品牌仓库：保存当前租户 Logo、品牌名称与副标题，用于左上角品牌区渲染与保存后即时更新。
+const brandingStore = useBrandingStore();
 // 布局内翻译快捷方法：等价于 localeStore.t(key, fallback, params)。
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 侧边栏是否收起：false 展开显示完整菜单，true 仅显示图标；由顶栏按钮或响应式断点控制。
@@ -602,6 +607,8 @@ function stopOnlineHeartbeat() {
 onMounted(() => {
   notificationStore.connect();
   startOnlineHeartbeat();
+  // 每次进入后台布局强制刷新当前租户品牌配置，保证租户切换或保存品牌后左上角 Logo 与名称准确。
+  brandingStore.load(true);
   loadTenants();
   document.addEventListener('click', handleDocumentClick);
   window.addEventListener('resize', updateRouteTabScrollState);
@@ -1130,6 +1137,15 @@ async function handleChangePasswordOk() {
   align-items: center;
   justify-content: center;
   font-weight: 700;
+  flex-shrink: 0;
+}
+/* 租户自定义 Logo 图片：固定 30px 方形区域并等比缩放，避免变形撑开侧栏头部 */
+.logo-image {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 .logo-text {
   font-size: 18px;

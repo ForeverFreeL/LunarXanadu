@@ -19,6 +19,11 @@ export const login = (data) => http.post('/auth/login', data);
  */
 export const getCaptcha = () => http.get('/auth/captcha');
 /**
+ * 获取当前租户品牌配置（匿名公开接口）：登录页与后台布局渲染 Logo、品牌名称、副标题与水印配置。
+ * @returns {Promise<object>} 品牌配置对象
+ */
+export const getPublicBranding = () => http.get('/auth/branding', { skipErrorMessage: true });
+/**
  * 修改当前登录用户密码，后端会校验原密码并按密码规则更新。
  * @param {object} data 包含 oldPassword、newPassword 的修改密码表单
  */

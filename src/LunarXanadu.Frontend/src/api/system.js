@@ -317,6 +317,15 @@ export const deleteDictData = (id) => http.delete(`/system/dicts/data/${id}`);
 // 参数配置：分页查询系统参数配置。
 export const getConfigs = (params) => http.get('/system/configs', { params });
 /**
+ * 获取当前租户品牌配置（每个租户唯一一条品牌记录）。
+ */
+export const getBranding = () => http.get('/system/branding');
+/**
+ * 保存当前租户品牌配置（品牌名称、副标题、Logo 图片/文字标记、水印开关与水印文本）。
+ * @param {object} data 品牌配置保存请求体
+ */
+export const updateBranding = (data) => http.put('/system/branding', data);
+/**
  * 查询单个系统参数配置详情。
  * @param {string|number} id 参数配置 ID
  */

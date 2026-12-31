@@ -1415,7 +1415,7 @@ Assert-True ($sqlReadLogs.Status -eq 200 -and $sqlLogSummary -like '*"token":"**
 
 $sqlWritePayloadDenied = @{
     sql = "UPDATE sys_config SET config_value = @value WHERE config_key = @key AND is_deleted = 0"
-    parameters = @{ value = "LunarXanadu"; key = "system.name" }
+    parameters = @{ value = "5.6.0"; key = "system.version" }
     timeoutSeconds = 10
     allowWrite = $false
     allowDdl = $false
@@ -1429,7 +1429,7 @@ Assert-True ($sqlWriteDeniedRun.Status -eq 200 -and $sqlWriteDeniedRun.Json.data
 
 $sqlWritePayloadAllowed = @{
     sql = "UPDATE sys_config SET config_value = @value WHERE config_key = @key AND is_deleted = 0"
-    parameters = @{ value = "LunarXanadu"; key = "system.name" }
+    parameters = @{ value = "5.6.0"; key = "system.version" }
     timeoutSeconds = 10
     allowWrite = $true
     allowDdl = $false
@@ -1769,29 +1769,39 @@ $events = Invoke-Api -Method GET -Path "/api/monitor/events?pageIndex=1&pageSize
 $eventNames = @($events.Json.data.items | ForEach-Object { $_.eventName })
 Assert-True ($events.Status -eq 200 -and ($eventNames -contains "LoginSucceededEvent") -and ($eventNames -contains "NoticePublishedEvent") -and ($eventNames -contains "MessageSentEvent") -and ($eventNames -contains "BackgroundTaskFinishedEvent") -and ($eventNames -contains "EmailSentEvent")) "domain events logged and dispatched" ("status=$($events.Status) events=" + (($eventNames | Select-Object -Unique) -join ","))
 
-$watermarkConfigList = Invoke-Api -Method GET -Path "/api/system/configs?pageIndex=1&pageSize=50" -Token $adminToken
-$watermarkConfig = @($watermarkConfigList.Json.data.items) | Where-Object { $_.configKey -eq "system.watermark.enabled" } | Select-Object -First 1
-Assert-True ($null -ne $watermarkConfig) "watermark config exists"
-if ($null -ne $watermarkConfig) {
-    $watermarkOn = Invoke-Api -Method PUT -Path "/api/system/configs/$($watermarkConfig.id)" -Token $adminToken -Body @{
-        name = $watermarkConfig.name
-        configKey = $watermarkConfig.configKey
-        configValue = "true"
-        groupName = $watermarkConfig.groupName
-        remark = $watermarkConfig.remark
-    }
-    $profileWatermarkOn = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $adminToken
-    Assert-True ($watermarkOn.Status -eq 200 -and $profileWatermarkOn.Json.data.watermarkEnabled -eq $true -and $profileWatermarkOn.Json.data.watermarkText) "watermark enabled in profile" ("enabled=$($profileWatermarkOn.Json.data.watermarkEnabled)")
-    $watermarkOff = Invoke-Api -Method PUT -Path "/api/system/configs/$($watermarkConfig.id)" -Token $adminToken -Body @{
-        name = $watermarkConfig.name
-        configKey = $watermarkConfig.configKey
-        configValue = "false"
-        groupName = $watermarkConfig.groupName
-        remark = $watermarkConfig.remark
-    }
-    $profileWatermarkOff = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $adminToken
-    Assert-True ($watermarkOff.Status -eq 200 -and $profileWatermarkOff.Json.data.watermarkEnabled -eq $false) "watermark disabled in profile" ("enabled=$($profileWatermarkOff.Json.data.watermarkEnabled)")
+# V035: 租户品牌配置（每个租户唯一一条，合并系统名称/Logo/水印配置）
+$brandingDefault = Invoke-Api -Method GET -Path "/api/auth/branding"
+Assert-True ($brandingDefault.Status -eq 200 -and $brandingDefault.Json.data.brandName -eq "LunarXanadu" -and $brandingDefault.Json.data.logoMark -eq "L" -and $brandingDefault.Json.data.watermarkEnabled -eq $false) "public branding returns default single record" ("status=$($brandingDefault.Status) content=$($brandingDefault.Content)")
+$brandingGet = Invoke-Api -Method GET -Path "/api/system/branding" -Token $adminToken
+$brandingId = $brandingGet.Json.data.id
+Assert-True ($brandingGet.Status -eq 200 -and $brandingId -gt 0) "admin gets tenant branding record" ("status=$($brandingGet.Status) content=$($brandingGet.Content)")
+$brandingSave = Invoke-Api -Method PUT -Path "/api/system/branding" -Token $adminToken -Body @{
+    brandName = "Smoke Brand $suffix"
+    brandSubtitle = "Smoke Subtitle"
+    logoUrl = "data:image/png;base64,iVBORw0KGgo="
+    logoMark = "S"
+    watermarkEnabled = $true
+    watermarkText = "Smoke Watermark"
 }
+Assert-True ($brandingSave.Status -eq 200 -and [long]$brandingSave.Json.data.id -eq [long]$brandingId -and $brandingSave.Json.data.brandName -eq "Smoke Brand $suffix" -and $brandingSave.Json.data.logoMark -eq "S" -and $brandingSave.Json.data.logoUrl -like "data:image/png;base64,*") "save tenant branding merges logo and text in one record" ("status=$($brandingSave.Status) content=$($brandingSave.Content)")
+$brandingPublicAfter = Invoke-Api -Method GET -Path "/api/auth/branding"
+Assert-True ($brandingPublicAfter.Status -eq 200 -and $brandingPublicAfter.Json.data.brandName -eq "Smoke Brand $suffix" -and $brandingPublicAfter.Json.data.brandSubtitle -eq "Smoke Subtitle" -and $brandingPublicAfter.Json.data.watermarkText -eq "Smoke Watermark") "public branding reflects saved settings" ("status=$($brandingPublicAfter.Status) content=$($brandingPublicAfter.Content)")
+$profileWatermarkOn = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $adminToken
+Assert-True ($profileWatermarkOn.Status -eq 200 -and $profileWatermarkOn.Json.data.watermarkEnabled -eq $true -and $profileWatermarkOn.Json.data.watermarkText -eq "Smoke Watermark") "branding watermark enabled in profile" ("enabled=$($profileWatermarkOn.Json.data.watermarkEnabled) text=$($profileWatermarkOn.Json.data.watermarkText)")
+$brandingBadLogo = Invoke-Api -Method PUT -Path "/api/system/branding" -Token $adminToken -Body @{
+    brandName = "Smoke Brand $suffix"; brandSubtitle = ""; logoUrl = "javascript:alert(1)"; logoMark = "S"; watermarkEnabled = $false; watermarkText = ""
+}
+Assert-True ($brandingBadLogo.Status -eq 400) "branding rejects unsafe logo url" ("actual=$($brandingBadLogo.Status)")
+$brandingWatermarkOff = Invoke-Api -Method PUT -Path "/api/system/branding" -Token $adminToken -Body @{
+    brandName = "Smoke Brand $suffix"; brandSubtitle = "Smoke Subtitle"; logoUrl = ""; logoMark = "S"; watermarkEnabled = $false; watermarkText = "Smoke Watermark"
+}
+$profileWatermarkOff = Invoke-Api -Method GET -Path "/api/auth/profile" -Token $adminToken
+Assert-True ($brandingWatermarkOff.Status -eq 200 -and [long]$brandingWatermarkOff.Json.data.id -eq [long]$brandingId -and $profileWatermarkOff.Json.data.watermarkEnabled -eq $false) "branding watermark disabled in profile with single record" ("status=$($brandingWatermarkOff.Status) enabled=$($profileWatermarkOff.Json.data.watermarkEnabled)")
+$brandingRestore = Invoke-Api -Method PUT -Path "/api/system/branding" -Token $adminToken -Body @{
+    brandName = "LunarXanadu"; brandSubtitle = ""; logoUrl = ""; logoMark = "L"; watermarkEnabled = $false; watermarkText = "LunarXanadu"
+}
+$brandingRestoredPublic = Invoke-Api -Method GET -Path "/api/auth/branding"
+Assert-True ($brandingRestore.Status -eq 200 -and $brandingRestoredPublic.Json.data.brandName -eq "LunarXanadu" -and $brandingRestoredPublic.Json.data.logoMark -eq "L") "restore default tenant branding" ("status=$($brandingRestore.Status) content=$($brandingRestoredPublic.Content)")
 
 $archiveLogs = Invoke-Api -Method POST -Path "/api/system/logs/archive" -Token $adminToken -Body @{ logType = "operation"; beforeDays = 0 }
 Assert-True ($archiveLogs.Status -eq 200 -and $archiveLogs.Json.data.recordCount -gt 0 -and $archiveLogs.Json.data.fileName -like "*.json") "archive operation logs" ("status=$($archiveLogs.Status) content=$($archiveLogs.Content)")
@@ -1921,6 +1931,16 @@ Assert-True ($tenantCreate.Status -eq 200 -and $tenantCreate.Json.data -gt 0) "c
 $tenantId = $tenantCreate.Json.data
 $tenantList = Invoke-Api -Method GET -Path "/api/system/extensions/tenants?pageIndex=1&pageSize=10&keyword=smoke_tenant_$suffix" -Token $adminToken
 Assert-True ($tenantList.Status -eq 200 -and $tenantList.Json.data.total -eq 1 -and $tenantList.Json.data.items[0].packageName -eq "Smoke Package") "query tenant" ("status=$($tenantList.Status)")
+# 每个租户独立一条品牌配置：新租户默认品牌与默认租户隔离，保存后互不影响
+$tenantBrandHeaders = @{ "X-Tenant-Id" = "$tenantId" }
+$tenantBrandDefault = Invoke-Api -Method GET -Path "/api/system/branding" -Token $adminToken -ExtraHeaders $tenantBrandHeaders
+Assert-True ($tenantBrandDefault.Status -eq 200 -and $tenantBrandDefault.Json.data.brandName -eq "LunarXanadu" -and [long]$tenantBrandDefault.Json.data.tenantId -eq [long]$tenantId -and [long]$tenantBrandDefault.Json.data.id -ne [long]$brandingId) "new tenant has isolated default branding" ("status=$($tenantBrandDefault.Status) content=$($tenantBrandDefault.Content)")
+$tenantBrandSave = Invoke-Api -Method PUT -Path "/api/system/branding" -Token $adminToken -ExtraHeaders $tenantBrandHeaders -Body @{
+    brandName = "Tenant Brand $suffix"; brandSubtitle = "Tenant Sub"; logoUrl = ""; logoMark = "T"; watermarkEnabled = $false; watermarkText = "Tenant Watermark"
+}
+$tenantBrandAfter = Invoke-Api -Method GET -Path "/api/system/branding" -Token $adminToken -ExtraHeaders $tenantBrandHeaders
+$defaultBrandAfter = Invoke-Api -Method GET -Path "/api/system/branding" -Token $adminToken
+Assert-True ($tenantBrandSave.Status -eq 200 -and $tenantBrandAfter.Json.data.brandName -eq "Tenant Brand $suffix" -and $defaultBrandAfter.Json.data.brandName -eq "LunarXanadu") "tenant branding saved independently from default tenant" ("save=$($tenantBrandSave.Status) tenant=$($tenantBrandAfter.Json.data.brandName) default=$($defaultBrandAfter.Json.data.brandName)")
 $tenantDelete = Invoke-Api -Method DELETE -Path "/api/system/extensions/tenants/$tenantId" -Token $adminToken
 $pkgDelete = Invoke-Api -Method DELETE -Path "/api/system/extensions/packages/$pkgId" -Token $adminToken
 Assert-True ($tenantDelete.Status -eq 200 -and $pkgDelete.Status -eq 200) "delete tenant and package" ("tenant=$($tenantDelete.Status) package=$($pkgDelete.Status)")

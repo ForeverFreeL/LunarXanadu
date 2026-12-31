@@ -20,11 +20,14 @@
     </div>
     <!-- 主登录卡片：品牌头、账号密码登录表单、其他登录方式按钮 -->
     <div class="login-card">
-      <!-- 品牌标题区 -->
-      <div class="login-header">
-        <div class="login-logo">L</div>
-        <h1>LunarXanadu</h1>
-        <p>{{ t('login.subtitle') }}</p>
+      <!-- 品牌标题区：读取当前租户品牌配置渲染 Logo 图片或文字标记、品牌名称与副标题 -->
+      <div class="login-header" data-testid="login-brand">
+        <div class="login-logo">
+          <img v-if="brandingStore.logoUrl" :src="brandingStore.logoUrl" alt="logo" />
+          <span v-else>{{ brandingStore.displayMark }}</span>
+        </div>
+        <h1>{{ brandingStore.brandName || 'LunarXanadu' }}</h1>
+        <p>{{ brandingStore.brandSubtitle || t('login.subtitle') }}</p>
       </div>
       <!-- 无菜单权限提示：外部账号登录成功后未分配任何页面菜单时，由路由守卫退回本页并说明原因 -->
       <a-alert
@@ -131,6 +134,7 @@ import { BulbFilled, BulbOutlined, LockOutlined, UserOutlined } from '@ant-desig
 import { useUserStore } from '../../stores/user';
 import { useThemeStore } from '../../stores/theme';
 import { useLocaleStore } from '../../stores/locale';
+import { useBrandingStore } from '../../stores/branding';
 import { createQrLogin, getCaptcha, getLdapConfig, getOAuthAuthorizeUrl, getOAuthProviders, getQrLoginStatus, getWechatConfig, ldapLogin, wechatLogin } from '../../api/auth';
 import {
   clearRememberedCredentials,
@@ -148,6 +152,8 @@ const userStore = useUserStore();
 const themeStore = useThemeStore();
 // 语言 store 提供多语言文案并维护当前语言。
 const localeStore = useLocaleStore();
+// 品牌 store 保存当前租户 Logo、品牌名称与副标题，登录页打开时强制刷新一次公开品牌配置。
+const brandingStore = useBrandingStore();
 // 多语言翻译快捷函数：从 localeStore 按 key 取文案，支持兜底文案与插值参数。
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 路由守卫在登录账号没有任何页面菜单时会退回 /login?reason=no-menu，据此在登录页展示明确提示。
@@ -433,7 +439,8 @@ function closeQrLogin() {
 }
 
 onMounted(() => {
-  // 首屏并行初始化验证码及各类扩展登录方式的可用配置，并尝试恢复本地记住的账号密码。
+  // 首屏加载当前租户公开品牌配置（Logo/品牌名称/副标题），并并行初始化验证码与扩展登录配置。
+  brandingStore.load(true);
   restoreRememberedCredentials();
   loadCaptcha();
   loadOAuthProviders();
@@ -492,6 +499,13 @@ onUnmounted(stopQrPolling);
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+}
+/* Logo 图片：等比缩放并完整显示在品牌方形容器内，兼容透明 PNG/SVG */
+.login-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .login-header h1 {
   margin: 0 0 6px;

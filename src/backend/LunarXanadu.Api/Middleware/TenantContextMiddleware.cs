@@ -92,6 +92,7 @@ public class TenantContextMiddleware
         => path.StartsWithSegments("/api/auth/login")
            || path.StartsWithSegments("/api/auth/refresh")
            || path.StartsWithSegments("/api/auth/captcha")
+           || path.StartsWithSegments("/api/auth/branding")
            || path.StartsWithSegments("/api/auth/wechat/login");
 
     /// <summary>

@@ -1,11 +1,125 @@
 <!--
   页面说明：系统参数配置页（system/config）。
   对应后端：ConfigsController（前端接口封装在 src/api/system 的 getConfigs/createConfig/updateConfig/deleteConfig）。
-  核心流程：按配置名称/配置键关键字与分组筛选参数列表，分页展示配置值、分组、来源（内置/自定义）和备注；
+  核心流程：顶部“租户品牌配置”卡片为每个租户维护唯一一条品牌记录（Logo 图片/文字标记、品牌名称、副标题与水印）；
+  下方为通用系统参数列表，按配置名称/配置键关键字与分组筛选，分页展示配置值、分组、来源（内置/自定义）和备注；
   支持新增自定义配置、编辑已有配置、删除配置；内置配置（isBuiltIn）禁止删除，仅保留编辑能力。
 -->
 <template>
   <div>
+    <!-- 租户品牌配置卡片：每个租户唯一一条记录，统一配置 Logo 图片/文字标记、品牌名称、副标题与水印，替代原先分散的多条品牌配置 -->
+    <a-card class="page-card branding-card" :bordered="false" title="租户品牌配置">
+      <template #extra>
+        <a-tag color="blue">{{ userStore.userInfo?.tenantName || '当前租户' }}</a-tag>
+      </template>
+      <a-spin :spinning="branding.loading">
+        <a-form ref="brandingFormRef" :model="branding.form" :rules="brandingRules" layout="vertical">
+          <a-row :gutter="[16, 0]">
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="品牌名称" name="brandName">
+                <a-input
+                  v-model:value="branding.form.brandName"
+                  :maxlength="128"
+                  placeholder="登录页与左上角显示名称"
+                  data-testid="branding-name"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="品牌副标题" name="brandSubtitle">
+                <a-input
+                  v-model:value="branding.form.brandSubtitle"
+                  :maxlength="256"
+                  placeholder="留空使用默认副标题"
+                  data-testid="branding-subtitle"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="Logo 文字标记" name="logoMark">
+                <a-input
+                  v-model:value="branding.form.logoMark"
+                  :maxlength="8"
+                  placeholder="未上传图片时显示，如 L"
+                  data-testid="branding-mark"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="水印文本" name="watermarkText">
+                <a-input
+                  v-model:value="branding.form.watermarkText"
+                  :maxlength="128"
+                  placeholder="留空使用品牌名称"
+                  data-testid="branding-watermark-text"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="24" :md="16" :lg="12">
+              <a-form-item label="Logo 图片地址 / 上传图片" name="logoUrl">
+                <a-input
+                  v-model:value="branding.form.logoUrl"
+                  :maxlength="800000"
+                  placeholder="支持图片 Base64、http(s) 链接或 / 开头的站内路径"
+                  data-testid="branding-logo-url"
+                />
+                <!-- 上传按钮与提示不参与 logoUrl 表单值收集，避免 Form.Item 同时收集输入框与上传组件触发控制台警告 -->
+                <a-form-item-rest>
+                  <div class="branding-logo-actions">
+                    <a-upload
+                      accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                      :show-upload-list="false"
+                      :before-upload="handleLogoUpload"
+                    >
+                      <a-button size="small" data-testid="branding-logo-upload">上传 Logo 图片</a-button>
+                    </a-upload>
+                    <a-button v-if="branding.form.logoUrl" size="small" @click="branding.form.logoUrl = ''">清除图片</a-button>
+                    <span class="branding-tip">建议 512KB 以内，图片以 Base64 保存</span>
+                  </div>
+                </a-form-item-rest>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8" :lg="6">
+              <a-form-item label="页面与文件水印">
+                <a-switch
+                  v-model:checked="branding.form.watermarkEnabled"
+                  checked-children="开启"
+                  un-checked-children="关闭"
+                  data-testid="branding-watermark-switch"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="24" :md="16" :lg="18">
+              <a-form-item label="效果预览">
+                <div class="branding-preview" data-testid="branding-preview">
+                  <div class="branding-preview-logo">
+                    <img v-if="branding.form.logoUrl" :src="branding.form.logoUrl" alt="Logo 预览" />
+                    <span v-else>{{ (branding.form.logoMark || branding.form.brandName || 'L').slice(0, 1).toUpperCase() }}</span>
+                  </div>
+                  <div class="branding-preview-text">
+                    <div class="branding-preview-name">{{ branding.form.brandName || 'LunarXanadu' }}</div>
+                    <div class="branding-preview-subtitle">{{ branding.form.brandSubtitle || '默认副标题（按当前语言显示）' }}</div>
+                  </div>
+                </div>
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <div class="branding-actions">
+            <a-button
+              type="primary"
+              :loading="branding.saving"
+              :disabled="!can('system:config:update')"
+              data-testid="branding-save"
+              @click="handleSaveBranding"
+            >
+              保存品牌配置
+            </a-button>
+            <a-button :disabled="branding.loading" @click="loadBranding">重置</a-button>
+          </div>
+        </a-form>
+      </a-spin>
+    </a-card>
+
     <a-card class="page-card" :bordered="false">
       <!-- 查询条件栏：按配置名称/配置键和分组筛选；新增按钮位于表格工具栏左侧并受 system:config:create 权限控制 -->
       <div class="toolbar">
@@ -130,13 +244,18 @@ import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-
 import {
   createConfig,
   deleteConfig,
+  getBranding,
   getConfigs,
+  updateBranding,
   updateConfig,
 } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
+import { useBrandingStore } from '../../../stores/branding';
 import { formatTime } from '../../../utils/format';
 
 const userStore = useUserStore();
+// 全局品牌仓库：保存当前租户品牌后同步更新，登录页/后台布局的 Logo 与品牌文字无需刷新即可生效。
+const brandingStore = useBrandingStore();
 // 权限判断工具：按权限码校验当前用户是否可操作配置（新增/编辑/删除分别对应 system:config:create/update/delete）
 const can = (code) => userStore.hasPermission(code);
 
@@ -299,6 +418,164 @@ function handleDelete(record) {
   });
 }
 
-// 页面首次挂载时加载第一页配置列表
-onMounted(loadData);
+// ===== 租户品牌配置：每个租户唯一一条记录，保存 Logo、品牌名称/副标题与水印设置 =====
+// 品牌表单状态：loading 加载中、saving 保存中、form 为当前租户品牌表单数据
+const branding = reactive({
+  loading: false,
+  saving: false,
+  form: {
+    brandName: 'LunarXanadu',
+    brandSubtitle: '',
+    logoUrl: '',
+    logoMark: 'L',
+    watermarkEnabled: false,
+    watermarkText: 'LunarXanadu',
+  },
+});
+// 品牌表单实例引用，保存前执行必填校验
+const brandingFormRef = ref();
+// 品牌表单校验规则：品牌名称必填
+const brandingRules = {
+  brandName: [{ required: true, message: '请输入品牌名称', trigger: 'blur' }],
+};
+
+// 加载当前租户品牌配置并回填品牌表单：接口异常时保留表单默认值，错误提示由拦截器处理。
+async function loadBranding() {
+  branding.loading = true;
+  try {
+    const data = await getBranding();
+    Object.assign(branding.form, {
+      brandName: data?.brandName || 'LunarXanadu',
+      brandSubtitle: data?.brandSubtitle || '',
+      logoUrl: data?.logoUrl || '',
+      logoMark: data?.logoMark || 'L',
+      watermarkEnabled: !!data?.watermarkEnabled,
+      watermarkText: data?.watermarkText || '',
+    });
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    branding.loading = false;
+  }
+}
+
+// 处理 Logo 图片选择：校验图片类型与 512KB 大小上限后读取为 Data URL 并回填 logoUrl 输入框，阻止默认上传行为。
+function handleLogoUpload(file) {
+  if (!/^image\/(png|jpeg|jpg|gif|webp|svg\+xml)$/i.test(file?.type || '')) {
+    message.warning('Logo 仅支持 PNG/JPG/GIF/WEBP/SVG 图片');
+    return false;
+  }
+  if (file.size > 512 * 1024) {
+    message.warning('Logo 图片不能超过 512KB');
+    return false;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    branding.form.logoUrl = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+  return false;
+}
+
+// 保存当前租户品牌配置：校验必填后调用品牌保存接口，成功时同步更新全局品牌仓库与用户资料中的水印展示字段。
+async function handleSaveBranding() {
+  try {
+    await brandingFormRef.value.validate();
+  } catch {
+    return;
+  }
+  branding.saving = true;
+  try {
+    const saved = await updateBranding({
+      brandName: branding.form.brandName.trim(),
+      brandSubtitle: (branding.form.brandSubtitle || '').trim(),
+      logoUrl: (branding.form.logoUrl || '').trim() || null,
+      logoMark: (branding.form.logoMark || '').trim(),
+      watermarkEnabled: !!branding.form.watermarkEnabled,
+      watermarkText: (branding.form.watermarkText || '').trim(),
+    });
+    brandingStore.apply(saved);
+    if (userStore.userInfo) {
+      userStore.userInfo.watermarkEnabled = !!saved?.watermarkEnabled;
+      userStore.userInfo.watermarkText = saved?.watermarkText || saved?.brandName || 'LunarXanadu';
+    }
+    message.success('保存成功');
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    branding.saving = false;
+  }
+}
+
+// 页面首次挂载时并行加载品牌配置与第一页系统配置列表
+onMounted(() => {
+  loadBranding();
+  loadData();
+});
 </script>
+
+<style scoped>
+/* 品牌配置卡片与下方系统配置列表之间保留 16px 间距，符合页面卡片间距规范 */
+.branding-card {
+  margin-bottom: 16px;
+}
+/* Logo 地址输入框下方操作区：上传/清除按钮与提示文字横向排列并在窄屏自动换行 */
+.branding-logo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* 辅助提示文字使用次级文字色与 12px 字号，避免与可操作控件抢视线 */
+.branding-tip {
+  color: var(--lx-text-secondary, #8c8c8c);
+  font-size: 12px;
+}
+/* 品牌效果预览：模拟登录页/侧栏品牌区的方形容器与品牌名称、副标题排版 */
+.branding-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 1px solid var(--lx-border, #f0f0f0);
+  border-radius: 8px;
+  background: var(--lx-canvas-bg, #fafafa);
+}
+.branding-preview-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--lx-primary, #1677ff);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.branding-preview-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.branding-preview-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+}
+.branding-preview-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--lx-text-secondary, #8c8c8c);
+}
+/* 保存与重置按钮之间保留 12px 间距，主按钮在左、次要按钮在右 */
+.branding-actions {
+  display: flex;
+  gap: 12px;
+  padding-top: 4px;
+}
+</style>

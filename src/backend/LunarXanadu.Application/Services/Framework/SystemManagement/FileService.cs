@@ -38,9 +38,11 @@ public class FileService
     private readonly IFileStorageProvider _storage;
     /// <summary>业务对象关联服务：文件可选挂接到上游业务单据时校验 biz_type/biz_id 合法性与当前用户访问权限。</summary>
     private readonly BizAssociationService _bizAssociationService;
+    /// <summary>租户品牌配置服务：文本/CSV 下载水印开关与水印文本统一来源于当前租户唯一品牌记录。</summary>
+    private readonly BrandingService _brandingService;
 
     /// <summary>
-    /// 构造函数：注入数据库客户端、文件存储配置、日志记录器、存储 Provider 与业务对象关联服务。
+    /// 构造函数：注入数据库客户端、文件存储配置、日志记录器、存储 Provider、业务对象关联服务与品牌配置服务。
     /// 存储 Provider 由运行时按配置动态解析，从而在不修改本服务的情况下切换本地/MinIO 存储。
     /// </summary>
     public FileService(
@@ -48,13 +50,15 @@ public class FileService
         FileStorageSettings settings,
         ILogger<FileService> logger,
         IFileStorageProvider storage,
-        BizAssociationService bizAssociationService)
+        BizAssociationService bizAssociationService,
+        BrandingService brandingService)
     {
         _db = db;
         _settings = settings;
         _logger = logger;
         _storage = storage;
         _bizAssociationService = bizAssociationService;
+        _brandingService = brandingService;
     }
 
     /// <summary>
@@ -238,16 +242,14 @@ public class FileService
         // 仅对纯文本/CSV 追加水印，二进制格式直接追加文本会破坏文件内容
         if (entity.Extension is ".txt" or ".csv")
         {
-            // 一次性读取水印开关与文本两项配置，减少数据库往返
-            var configs = await _db.Queryable<SysConfig>()
-                .Where(x => !x.IsDeleted && (x.ConfigKey == "system.watermark.enabled" || x.ConfigKey == "system.watermark.text"))
-                .ToListAsync();
-            var enabled = configs.FirstOrDefault(x => x.ConfigKey == "system.watermark.enabled")?.ConfigValue
-                ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
-            if (enabled)
+            // 水印开关与文本统一读取当前租户品牌配置（每个租户唯一一条），不再分散读取系统配置表。
+            var branding = await _brandingService.GetCurrentAsync();
+            if (branding.WatermarkEnabled)
             {
-                // 水印文本为空或仅空白时使用系统默认标识，避免输出空水印
-                var watermark = configs.FirstOrDefault(x => x.ConfigKey == "system.watermark.text")?.ConfigValue;
+                // 水印文本为空或仅空白时回退品牌名称，再为空回退默认产品名，避免输出空水印
+                var watermark = string.IsNullOrWhiteSpace(branding.WatermarkText)
+                    ? branding.BrandName
+                    : branding.WatermarkText;
                 if (string.IsNullOrWhiteSpace(watermark))
                 {
                     watermark = "LunarXanadu";

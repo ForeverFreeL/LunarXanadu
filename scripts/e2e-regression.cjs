@@ -1616,33 +1616,29 @@ async function clickRowAction(page, anchorRow, action) {
 
   if (adminToken) {
     try {
-      const configResp = await page.request.get(`${apiUrl}/api/system/configs?pageIndex=1&pageSize=50`, { headers: apiHeaders() });
-      const configBody = await configResp.json();
-      const watermarkConfig = (configBody?.data?.items || []).find((item) => item.configKey === 'system.watermark.enabled');
-      check(!!watermarkConfig, 'watermark config found for UI test');
-      if (watermarkConfig) {
-        await page.request.put(`${apiUrl}/api/system/configs/${watermarkConfig.id}`, {
+      const brandResp = await page.request.get(`${apiUrl}/api/system/branding`, { headers: apiHeaders() });
+      const brandBody = await brandResp.json();
+      const branding = brandBody?.data;
+      check(!!branding, 'branding config found for UI test');
+      if (branding) {
+        const brandPayload = {
+          brandName: branding.brandName,
+          brandSubtitle: branding.brandSubtitle || '',
+          logoUrl: branding.logoUrl || '',
+          logoMark: branding.logoMark || 'L',
+          watermarkEnabled: true,
+          watermarkText: branding.watermarkText || branding.brandName,
+        };
+        await page.request.put(`${apiUrl}/api/system/branding`, {
           headers: apiHeaders(),
-          data: {
-            name: watermarkConfig.name,
-            configKey: watermarkConfig.configKey,
-            configValue: 'true',
-            groupName: watermarkConfig.groupName,
-            remark: watermarkConfig.remark,
-          },
+          data: brandPayload,
         });
         await page.goto(`${frontendUrl}/dashboard`, { waitUntil: 'networkidle' });
         await page.waitForTimeout(700);
         check((await page.locator('[data-testid="watermark-layer"]').count()) === 1, 'page watermark visible when enabled');
-        await page.request.put(`${apiUrl}/api/system/configs/${watermarkConfig.id}`, {
+        await page.request.put(`${apiUrl}/api/system/branding`, {
           headers: apiHeaders(),
-          data: {
-            name: watermarkConfig.name,
-            configKey: watermarkConfig.configKey,
-            configValue: 'false',
-            groupName: watermarkConfig.groupName,
-            remark: watermarkConfig.remark,
-          },
+          data: { ...brandPayload, watermarkEnabled: false },
         });
         await page.reload({ waitUntil: 'networkidle' });
         await page.waitForTimeout(500);
@@ -1651,6 +1647,43 @@ async function clickRowAction(page, anchorRow, action) {
     } catch (error) {
       fail('page watermark UI scenario', error.message);
     }
+  }
+
+  // 租户品牌配置 UI：每个租户唯一一条品牌记录，保存后左上角 Logo 与品牌名称即时更新
+  try {
+    await page.goto(`${frontendUrl}/system/config`, { waitUntil: 'networkidle' });
+    await page.locator('[data-testid="branding-name"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(400);
+    const initialBrand = await page.locator('[data-testid="branding-name"]').inputValue();
+    check(
+      initialBrand === 'LunarXanadu' && (await page.locator('[data-testid="branding-preview"]').count()) === 1,
+      'tenant branding card rendered with single record',
+    );
+    await page.locator('[data-testid="branding-name"]').fill('E2E 品牌名称');
+    await page.locator('[data-testid="branding-mark"]').fill('E');
+    await page.locator('[data-testid="branding-save"]').click();
+    check(await waitToast('保存成功'), 'tenant branding saved via UI');
+    await page.waitForTimeout(400);
+    const layoutBrand = await page.locator('[data-testid="layout-brand"]').innerText();
+    check(
+      layoutBrand.includes('E2E 品牌名称') && layoutBrand.includes('E'),
+      'layout brand updates immediately after save',
+      layoutBrand,
+    );
+    const restoreBrand = await page.request.put(`${apiUrl}/api/system/branding`, {
+      headers: apiHeaders(),
+      data: {
+        brandName: 'LunarXanadu',
+        brandSubtitle: '',
+        logoUrl: '',
+        logoMark: 'L',
+        watermarkEnabled: false,
+        watermarkText: 'LunarXanadu',
+      },
+    });
+    check(restoreBrand.ok(), 'tenant branding restored after UI test');
+  } catch (error) {
+    fail('tenant branding UI scenario', error.message);
   }
 
   // V6：邮件模板与 IP 归属地页面

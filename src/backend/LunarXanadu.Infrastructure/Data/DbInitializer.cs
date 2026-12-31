@@ -81,6 +81,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysDictType>();
             db.CodeFirst.InitTables<SysDictData>();
             db.CodeFirst.InitTables<SysConfig>();
+            db.CodeFirst.InitTables<SysTenantBrand>();
             db.CodeFirst.InitTables<SysRefreshToken>();
             db.CodeFirst.InitTables<SysLoginLog>();
             db.CodeFirst.InitTables<SysOperationLog>();
@@ -1559,36 +1560,8 @@ public static class DbInitializer
                 await BindSuperRoleAsync([eventMenuId]);
             }
 
-            // 水印配置
-            if (!await db.Queryable<SysConfig>().AnyAsync(x => x.ConfigKey == "system.watermark.enabled" && !x.IsDeleted))
-            {
-                await db.Insertable(new SysConfig
-                {
-                    Name = "页面水印开关",
-                    ConfigKey = "system.watermark.enabled",
-                    ConfigValue = "false",
-                    GroupName = "system",
-                    IsBuiltIn = true,
-                    Remark = "true 开启页面水印，false 关闭",
-                    CreateBy = "system",
-                    CreateTime = now
-                }).ExecuteCommandAsync();
-            }
-
-            if (!await db.Queryable<SysConfig>().AnyAsync(x => x.ConfigKey == "system.watermark.text" && !x.IsDeleted))
-            {
-                await db.Insertable(new SysConfig
-                {
-                    Name = "页面水印文本",
-                    ConfigKey = "system.watermark.text",
-                    ConfigValue = "LunarXanadu",
-                    GroupName = "system",
-                    IsBuiltIn = true,
-                    Remark = "页面水印附加文本，实际文本会拼接当前用户姓名",
-                    CreateBy = "system",
-                    CreateTime = now
-                }).ExecuteCommandAsync();
-            }
+            // 页面水印开关/文本与系统名称已合并为租户品牌配置（sys_tenant_brand，由 V035 迁移与 BrandingService 维护），
+            // 此处不再向系统配置表写入分散的 system.watermark.* / system.name 记录。
 
             var versionConfig = await db.Queryable<SysConfig>()
                 .Where(x => x.ConfigKey == "system.version" && !x.IsDeleted)
@@ -2505,7 +2478,7 @@ public static class DbInitializer
 
         var configs = new List<SysConfig>
         {
-            new() { Name = "系统名称", ConfigKey = "system.name", ConfigValue = "LunarXanadu", GroupName = "system", IsBuiltIn = true, Remark = "系统展示名称", CreateBy = "system", CreateTime = now },
+            // 系统名称、页面水印开关与水印文本已合并至每租户唯一的品牌配置表 sys_tenant_brand（V035）。
             new() { Name = "系统版本", ConfigKey = "system.version", ConfigValue = "1.0.0", GroupName = "system", IsBuiltIn = true, Remark = "当前系统版本", CreateBy = "system", CreateTime = now },
             new() { Name = "登录验证码开关", ConfigKey = "system.login.captcha.enabled", ConfigValue = "false", GroupName = "security", IsBuiltIn = true, Remark = "V2 启用验证码后生效", CreateBy = "system", CreateTime = now }
         };

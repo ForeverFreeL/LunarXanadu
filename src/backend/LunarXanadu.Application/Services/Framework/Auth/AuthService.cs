@@ -7,6 +7,7 @@
 using SqlSugar;
 using LunarXanadu.Application.Common;
 using LunarXanadu.Core.Abstractions;
+using LunarXanadu.Application.Services.Framework.SystemManagement;
 using LunarXanadu.Core.Common;
 using LunarXanadu.Core.Dtos;
 using LunarXanadu.Core.Entities;
@@ -51,9 +52,11 @@ public class AuthService
     private readonly AccountUniquenessService _accountUniqueness;
     /// <summary>当前登录用户身份：用于识别平台超级管理员，在切换租户后从主库加载其本人账号。</summary>
     private readonly ICurrentUser _currentUser;
+    /// <summary>租户品牌配置服务：公开登录页品牌读取与个人资料中水印开关/水印文本来源。</summary>
+    private readonly BrandingService _brandingService;
 
     /// <summary>
-    /// 注入认证流程所需的数据库、密码/令牌/权限/日志/会话/验证码/TOTP 等服务与安全配置，
+    /// 注入认证流程所需的数据库、密码/令牌/权限/日志/会话/验证码/TOTP/品牌配置等服务与安全配置，
     /// 所有依赖由容器以单例或作用域生命周期统一提供，构造函数本身不访问数据库。
     /// </summary>
     public AuthService(
@@ -71,7 +74,8 @@ public class AuthService
         TenantMenuScopeService tenantMenuScope,
         ITenantDirectory tenantDirectory,
         AccountUniquenessService accountUniqueness,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        BrandingService brandingService)
     {
         _eventBus = eventBus;
         _totpService = totpService;
@@ -79,6 +83,7 @@ public class AuthService
         _tenantDirectory = tenantDirectory;
         _accountUniqueness = accountUniqueness;
         _currentUser = currentUser;
+        _brandingService = brandingService;
         _db = db;
         _passwordHasher = passwordHasher;
         _tokenService = tokenService;
@@ -96,6 +101,12 @@ public class AuthService
     /// </summary>
     public async Task<CaptchaResultDto> GetCaptchaAsync()
         => await _captchaService.CreateResultAsync();
+
+    /// <summary>
+    /// 获取当前租户品牌配置，供公开登录页与后台布局渲染 Logo、品牌名称与副标题；
+    /// 每个租户唯一一条品牌记录，不存在时由 BrandingService 自动创建默认品牌。
+    /// </summary>
+    public async Task<BrandingDto> GetBrandingAsync() => await _brandingService.GetCurrentAsync();
 
     /// <summary>
     /// 本地账号密码登录。按顺序执行：账号去空白、图形验证码校验、用户查找、锁定过期重置与锁定拦截、
@@ -488,15 +499,10 @@ public class AuthService
                 permissionArray = entry.IsValid ? entry.Permissions : [];
             }
 
-            // 水印配置缺失或未开启时返回关闭状态，文案为空时由前端/接口回退为默认产品名。
-            var watermarkConfigs = await _db.Queryable<SysConfig>()
-                .Where(x => !x.IsDeleted && (x.ConfigKey == "system.watermark.enabled" || x.ConfigKey == "system.watermark.text"))
-                .ToListAsync();
-            var watermarkEnabled = watermarkConfigs
-                .FirstOrDefault(x => x.ConfigKey == "system.watermark.enabled")?.ConfigValue
-                ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
-            var watermarkText = watermarkConfigs
-                .FirstOrDefault(x => x.ConfigKey == "system.watermark.text")?.ConfigValue;
+            // 水印开关与文本统一来源于当前租户唯一品牌配置，替代原先分散的 system.watermark.* 多条系统配置。
+            var branding = await _brandingService.GetCurrentAsync();
+            var watermarkEnabled = branding.WatermarkEnabled;
+            var watermarkText = string.IsNullOrWhiteSpace(branding.WatermarkText) ? branding.BrandName : branding.WatermarkText;
             var tenantInfo = await _tenantDirectory.GetTenantAsync(user.TenantId);
 
             return new UserProfileDto

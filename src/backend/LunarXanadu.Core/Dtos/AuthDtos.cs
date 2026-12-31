@@ -239,8 +239,8 @@ public class UserProfileDto
     /// </summary>
     public List<string> Permissions { get; set; } = [];
     /// <summary>
-    /// 是否开启全局页面水印，对应系统配置 system.watermark.enabled 忽略大小写等于 "true"；
-    /// 配置缺失、被删除或为其他值时为 false。
+    /// 是否开启全局页面水印，来源于当前租户唯一品牌配置（sys_tenant_brand.watermark_enabled）；
+    /// 未配置品牌或水印关闭时为 false。
     /// </summary>
     public bool WatermarkEnabled { get; set; }
     /// <summary>当前登录账号所属租户主键编号，供前端显示租户上下文与判断租户字段展示。</summary>
@@ -248,8 +248,8 @@ public class UserProfileDto
     /// <summary>当前登录账号所属租户显示名称，由主库租户目录按 TenantId 查询回填，查询不到时为空字符串。</summary>
     public string TenantName { get; set; } = string.Empty;
     /// <summary>
-    /// 页面水印展示文字，对应系统配置 system.watermark.text；配置为空或纯空白时服务端回退为默认产品名
-    /// <c>LunarXanadu</c>。
+    /// 页面水印展示文字，来源于当前租户唯一品牌配置（sys_tenant_brand.watermark_text）；
+    /// 配置为空或纯空白时服务端回退品牌名称，品牌名称再为空时回退默认产品名 <c>LunarXanadu</c>。
     /// </summary>
     public string? WatermarkText { get; set; }
 }
