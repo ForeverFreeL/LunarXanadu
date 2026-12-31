@@ -28,6 +28,7 @@ public static class TreeBuilder
         Visible = m.Visible,
         KeepAlive = m.KeepAlive,
         IsExternal = m.IsExternal,
+        SoftDelete = m.SoftDelete,
         Status = m.Status,
         Remark = m.Remark,
         DataSourceType = m.DataSourceType,

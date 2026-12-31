@@ -3,7 +3,7 @@
   对应后端：system API 的 /system/menus 系列接口（菜单树查询、页面按钮列表查询、创建/更新同步内嵌按钮、删除）
   核心流程：主列表仅加载目录与页面菜单（includeButtons=false），按钮权限不再作为独立菜单行展示以精简菜单数据量；
            页面菜单（类型 2）的按钮权限统一放在编辑弹窗的“页面按钮权限”区域维护，随页面保存时批量同步；
-           弹窗同时维护父级（仅目录/菜单可选）、类型、路由路径、组件路径、图标、权限码及显示/缓存/外链开关。
+           弹窗同时维护父级（仅目录/菜单可选）、类型、路由路径、组件路径、图标、权限码及显示/缓存/外链/软删除开关。
 -->
 <template>
   <div>
@@ -189,6 +189,8 @@
                     <span>显示 <a-switch v-model:checked="form.visible" size="small" /></span>
                     <span>缓存 <a-switch v-model:checked="form.keepAlive" size="small" /></span>
                     <span>外链 <a-switch v-model:checked="form.isExternal" size="small" /></span>
+                    <!-- 页面选项“软删除”：控制该页面业务数据删除时是否采用标记删除并保留历史记录 -->
+                    <span>软删除 <a-switch v-model:checked="form.softDelete" size="small" data-testid="menu-soft-delete-switch" /></span>
                   </div>
                 </a-form-item>
               </a-col>
@@ -785,6 +787,8 @@ const emptyForm = () => ({
   visible: true,
   keepAlive: false,
   isExternal: false,
+  // 页面选项“软删除”：默认关闭，开启后该页面业务数据删除采用标记删除方式
+  softDelete: false,
   status: 1,
   remark: '',
   buttons: [],
@@ -854,6 +858,8 @@ function buildMenuPayloadForSort(record, sort) {
     visible: !!record.visible,
     keepAlive: !!record.keepAlive,
     isExternal: !!record.isExternal,
+    // 行内修改排序时保留原软删除配置，避免覆盖页面选项
+    softDelete: !!record.softDelete,
     status: record.status ?? 1,
     remark: record.remark || null,
     dataSourceType: record.type === 2 ? record.dataSourceType || null : null,
@@ -976,6 +982,7 @@ async function openEdit(record) {
     visible: !!menuData.visible,
     keepAlive: !!menuData.keepAlive,
     isExternal: !!menuData.isExternal,
+    softDelete: !!menuData.softDelete,
     status: menuData.status ?? 1,
     remark: menuData.remark || '',
     buttons: (buttons || []).map((item) => ({
@@ -1108,6 +1115,7 @@ async function handleSave() {
     visible: form.visible,
     keepAlive: form.keepAlive,
     isExternal: form.isExternal,
+    softDelete: form.softDelete,
     status: form.status,
     remark: form.remark?.trim() || null,
     buttons:

@@ -86,7 +86,7 @@ public class MenusController : ControllerBase
         => ApiResult<List<MenuButtonDto>>.Ok(await _menuService.GetButtonsAsync(id));
 
     /// <summary>
-    /// 新增菜单节点（目录、菜单或按钮）。request 包含父节点 ID、名称、类型、路由、组件、权限码、图标、排序、显示/缓存/外链、状态和备注；
+    /// 新增菜单节点（目录、菜单或按钮）。request 包含父节点 ID、名称、类型、路由、组件、权限码、图标、排序、显示/缓存/外链/软删除、状态和备注；
     /// 页面菜单（Type=2）还可携带 Buttons 列表，服务端在同一事务中创建页面及其按钮权限节点；
     /// 校验通过并保存成功后使权限缓存失效，返回新菜单 ID，同时写入“菜单管理/新增菜单”操作日志。
     /// </summary>

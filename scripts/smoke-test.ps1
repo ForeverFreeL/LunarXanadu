@@ -373,6 +373,35 @@ $menuPageDelete = Invoke-Api -Method DELETE -Path "/api/system/menus/$menuPageId
 $menuPageAfterDelete = Invoke-Api -Method GET -Path "/api/system/menus/$menuPageId/buttons" -Token $adminToken
 Assert-True ($menuPageDelete.Status -eq 200 -and $menuPageAfterDelete.Status -eq 404) "delete page cascades embedded buttons" ("delete=$($menuPageDelete.Status) buttons=$($menuPageAfterDelete.Status)")
 
+# V37: 菜单页面选项“是否软删除”随创建/更新持久化，默认关闭且可切换回关闭状态
+$softDeleteMenuCreate = Invoke-Api -Method POST -Path "/api/system/menus" -Token $adminToken -Body @{
+    name = "Smoke Soft Delete Option"
+    type = 2
+    path = "/smoke-soft-delete-$suffix"
+    component = "smoke/soft-delete/index"
+    sort = 997
+    visible = $false
+    softDelete = $true
+    status = 1
+}
+Assert-True ($softDeleteMenuCreate.Status -eq 200 -and $softDeleteMenuCreate.Json.data -gt 0) "create page menu with soft delete option" ("status=$($softDeleteMenuCreate.Status) content=$($softDeleteMenuCreate.Content)")
+$softDeleteMenuId = $softDeleteMenuCreate.Json.data
+$softDeleteMenuDetail = Invoke-Api -Method GET -Path "/api/system/menus/$softDeleteMenuId" -Token $adminToken
+Assert-True ($softDeleteMenuDetail.Status -eq 200 -and $softDeleteMenuDetail.Json.data.softDelete -eq $true) "menu soft delete option returned as true" ("status=$($softDeleteMenuDetail.Status) content=$($softDeleteMenuDetail.Content)")
+$softDeleteMenuUpdate = Invoke-Api -Method PUT -Path "/api/system/menus/$softDeleteMenuId" -Token $adminToken -Body @{
+    name = "Smoke Soft Delete Option"
+    type = 2
+    path = "/smoke-soft-delete-$suffix"
+    component = "smoke/soft-delete/index"
+    sort = 997
+    visible = $false
+    softDelete = $false
+    status = 1
+}
+$softDeleteMenuDetailAfter = Invoke-Api -Method GET -Path "/api/system/menus/$softDeleteMenuId" -Token $adminToken
+Assert-True ($softDeleteMenuUpdate.Status -eq 200 -and $softDeleteMenuDetailAfter.Json.data.softDelete -eq $false) "menu soft delete option updated to false" ("status=$($softDeleteMenuUpdate.Status) content=$($softDeleteMenuDetailAfter.Content)")
+[void](Invoke-Api -Method DELETE -Path "/api/system/menus/$softDeleteMenuId" -Token $adminToken)
+
 # V25: 菜单数据绑定（数据表/数据库视图）与字段元数据
 $menuDataTables = Invoke-Api -Method GET -Path "/api/system/menus/data-sources?type=table" -Token $adminToken
 $menuDataTableNames = @($menuDataTables.Json.data | ForEach-Object { $_.name })

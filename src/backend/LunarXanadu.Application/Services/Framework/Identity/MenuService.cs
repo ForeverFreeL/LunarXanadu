@@ -133,6 +133,7 @@ public class MenuService
             Visible = request.Visible,
             KeepAlive = request.KeepAlive,
             IsExternal = request.IsExternal,
+            SoftDelete = request.SoftDelete,
             Status = request.Status,
             Remark = TrimToNull(request.Remark),
             DataSourceType = request.Type == 2 ? master?.DataSourceType : null,
@@ -205,6 +206,7 @@ public class MenuService
         menu.Visible = request.Visible;
         menu.KeepAlive = request.KeepAlive;
         menu.IsExternal = request.IsExternal;
+        menu.SoftDelete = request.SoftDelete;
         menu.Status = request.Status;
         menu.Remark = TrimToNull(request.Remark);
         if (request.Type != 2)
@@ -344,6 +346,7 @@ public class MenuService
                     Visible = false,
                     KeepAlive = false,
                     IsExternal = false,
+                    SoftDelete = false,
                     Sort = item.Request.Sort,
                     Status = item.Request.Status,
                     Remark = remark,

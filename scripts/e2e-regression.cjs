@@ -1018,6 +1018,33 @@ async function clickRowAction(page, anchorRow, action) {
     'menu detail binding relation saved and restored',
     restoredBindingText.slice(0, 200).replace(/\s+/g, ' '),
   );
+  // 页面选项“是否软删除”：基本信息页选项区展示软删除开关，切换保存后重新编辑回显为开启，并恢复关闭
+  await page.locator('[data-testid="menu-tab-basic"]').click();
+  const softDeleteSwitch = page.locator('[data-testid="menu-soft-delete-switch"]:visible');
+  check((await softDeleteSwitch.count()) === 1, 'menu soft delete option rendered');
+  if ((await softDeleteSwitch.count()) > 0) {
+    const initialSoftDelete = await softDeleteSwitch.evaluate((el) => el.classList.contains('ant-switch-checked'));
+    if (!initialSoftDelete) {
+      await softDeleteSwitch.click();
+      await page.waitForTimeout(200);
+    }
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    await page.waitForTimeout(900);
+    const softDeleteMenuRow = page.locator('tbody tr', { hasText: '用户管理' }).first();
+    await clickRowAction(page, softDeleteMenuRow, '编辑');
+    await page.locator('[data-testid="menu-tab-basic"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(300);
+    const restoredSoftDeleteSwitch = page.locator('[data-testid="menu-soft-delete-switch"]:visible');
+    const restoredSoftDelete =
+      (await restoredSoftDeleteSwitch.count()) === 1 &&
+      (await restoredSoftDeleteSwitch.evaluate((el) => el.classList.contains('ant-switch-checked')));
+    check(restoredSoftDelete === true, 'menu soft delete option saved and restored');
+    // 恢复关闭状态并保存，保持页面无弹窗供后续行内排序测试
+    await restoredSoftDeleteSwitch.click();
+    await page.waitForTimeout(200);
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    await page.waitForTimeout(900);
+  }
   // 调用编码生成接口验证：新增场景生成编码并递增流水号，编辑场景原样返回现有编码不重新生成
   const codeRuleGenerateResult = await page.evaluate(
     async ({ baseApi }) => {

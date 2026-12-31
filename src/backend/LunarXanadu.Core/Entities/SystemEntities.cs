@@ -294,6 +294,12 @@ public class SysMenu : GlobalEntityBase
     public bool IsExternal { get; set; }
 
     /// <summary>
+    /// 页面是否启用软删除：true 表示该页面业务数据删除时采用标记删除并保留历史记录，false 表示普通删除模式；默认 false。
+    /// </summary>
+    [SugarColumn(ColumnName = "soft_delete", IsNullable = false)]
+    public bool SoftDelete { get; set; }
+
+    /// <summary>
     /// 菜单启用状态：1 启用、0 禁用；权限计算仅统计未删除且启用菜单上的权限码，禁用菜单不产生授权。
     /// </summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]

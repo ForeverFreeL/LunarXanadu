@@ -98,7 +98,7 @@ function resolveView(component) {
 /**
  * 根据后端返回的菜单树动态注册业务路由。
  * 原理：遍历可访问菜单，解析其前端组件后以 Root（BasicLayout）为父路由调用 router.addRoute 追加子路由；
- * 路由 name 使用 Menu_<菜单ID> 保证唯一，meta 携带标题、图标、keepAlive 与权限码供布局和鉴权使用。
+ * 路由 name 使用 Menu_<菜单ID> 保证唯一，meta 携带标题、图标、keepAlive、softDelete 与权限码供布局和鉴权使用。
  * 容错：缺少 path 的菜单直接跳过；后端配置了不存在的前端组件时输出警告并跳过，不影响其他菜单加载。
  * @param {Array} menus 后端下发的菜单树
  */
@@ -123,6 +123,8 @@ export function installDynamicRoutes(menus) {
         title: menu.name,
         icon: menu.icon,
         keepAlive: menu.keepAlive,
+        // 页面选项“是否软删除”：供业务页面判断删除数据时是否采用标记删除
+        softDelete: !!menu.softDelete,
         permissionCode: menu.permissionCode,
       },
     });

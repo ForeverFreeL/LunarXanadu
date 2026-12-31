@@ -552,6 +552,10 @@ public class MenuDto
     /// </summary>
     public bool IsExternal { get; set; }
     /// <summary>
+    /// 页面是否启用软删除：true 表示该页面业务数据删除时采用标记删除并保留历史记录，默认 false。
+    /// </summary>
+    public bool SoftDelete { get; set; }
+    /// <summary>
     /// 启用状态：0 停用、1 启用；停用的菜单不参与动态路由与权限判定。
     /// </summary>
     public int Status { get; set; }
@@ -758,6 +762,10 @@ public class CreateMenuRequest
     /// 是否外部链接，默认 false。
     /// </summary>
     public bool IsExternal { get; set; }
+    /// <summary>
+    /// 页面是否启用软删除：true 表示该页面业务数据删除时采用标记删除并保留历史记录，默认 false。
+    /// </summary>
+    public bool SoftDelete { get; set; }
 
     /// <summary>
     /// 状态：0 停用、1 启用，取值范围 0-1，默认 1。
