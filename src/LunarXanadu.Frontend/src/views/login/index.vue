@@ -6,12 +6,15 @@
   第三方登录获取授权地址后整页跳转；扫码登录创建票据生成二维码并每 2 秒轮询确认状态，确认后写入令牌关闭弹窗并跳转。
   页面右上角提供中英文切换与明暗主题切换，卸载时停止扫码轮询。
   视觉背景：参考 GitHub 优秀后台项目（soybean-admin 流体色块、vue-pure-admin 波浪线、vue3-element-admin 品牌淡彩底与点阵）
-          采用纯 CSS/SVG 绘制流动色块、丝带曲线与点阵背景，亮色与暗色主题自动切换配色；不引入外部图片，不改动登录卡片与输入框结构。
+          采用纯 CSS/SVG 绘制旋转极光光幕、流动色块、丝带曲线与渐隐点阵，并用 Canvas 绘制漂浮粒子星座、连线、偶发流星与鼠标排斥/跟随光斑；
+          亮色与暗色主题自动切换配色，支持手机端轻量适配与 prefers-reduced-motion 降级，不引入外部图片，不改动登录卡片与输入框结构。
 -->
 <template>
   <div class="login-page">
     <!-- 背景装饰层：仅负责视觉氛围，不承载交互，整体设置 aria-hidden 且 pointer-events:none 避免影响表单与无障碍阅读 -->
     <div class="login-bg" aria-hidden="true">
+      <!-- 极光旋转光幕：大尺寸锥形渐变配合高斯模糊缓慢旋转，让整体底色产生流动的光感 -->
+      <span class="login-bg-aurora"></span>
       <svg class="login-bg-scene" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" fill="none">
         <defs>
           <!-- 顶部右侧流体色块渐变：品牌主色向天蓝过渡，边缘半透明融入底色 -->
@@ -68,8 +71,12 @@
           <path d="M -120 148 C 240 310 480 220 760 330 C 1010 428 1200 366 1440 470" stroke="url(#lx-login-silk)" stroke-width="1.2" stroke-linecap="round" opacity="0.45" />
         </g>
       </svg>
+      <!-- 粒子星座画布：由脚本绘制缓慢漂浮的彩色光点、邻近连线和偶发流星，支持鼠标轻微排斥交互与主题配色切换 -->
+      <canvas ref="particleCanvasRef" class="login-bg-particles"></canvas>
       <!-- 点阵层：细密圆点在中心区域逐渐消退，增加质感同时不干扰中央登录卡片 -->
       <span class="login-bg-dots"></span>
+      <!-- 鼠标跟随光斑：由脚本更新 --login-mx/--login-my 百分比坐标，悬停时形成柔和的品牌色聚光效果 -->
+      <span class="login-bg-spotlight"></span>
       <!-- 柔光层：在登录卡片后方形成一圈柔和提亮，使白色卡片自然浮起 -->
       <span class="login-bg-halo"></span>
     </div>
@@ -236,6 +243,10 @@ const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, pa
 const noMenuNotice = computed(() => route.query.reason === 'no-menu');
 // 账号密码登录提交中的按钮加载状态，防止重复提交。
 const loading = ref(false);
+// 背景粒子星座画布引用：用于在登录背景层绘制漂浮粒子、连线与偶发流星特效。
+const particleCanvasRef = ref(null);
+// 粒子特效清理函数：保存取消动画帧、移除事件监听与断开主题监听的收尾逻辑，离开登录页时调用防止泄漏。
+let disposeParticleEffect = null;
 
 // 账号密码登录表单：默认账号 admin 方便演示；租户由后端根据账号自动解析，表单不再收集租户。
 const form = reactive({
@@ -519,6 +530,301 @@ function closeQrLogin() {
   qrModal.open = false;
 }
 
+/**
+ * 初始化登录页背景粒子星座与鼠标光斑特效。
+ * 实现要点：
+ * 1. canvas 按设备像素比放大绘制尺寸，保证高分屏粒子与连线清晰不模糊；
+ * 2. 粒子缓慢漂浮并在画布四边循环，距离较近的粒子之间绘制低透明度连线形成星座网络；
+ * 3. 鼠标移动时邻近粒子产生轻微排斥，并实时更新 --login-mx/--login-my 驱动跟随光斑；
+ * 4. 监听 html[data-theme] 变化重新读取 CSS 变量配色，实现明暗主题切换时粒子颜色同步；
+ * 5. 系统开启 prefers-reduced-motion 时仅绘制一帧静态粒子，不启动 requestAnimationFrame 循环。
+ * @returns {() => void} 清理函数：取消动画帧、移除事件监听、停止尺寸与主题观察
+ */
+function setupParticleEffect() {
+  const canvas = particleCanvasRef.value;
+  if (!canvas || typeof window === 'undefined') return null;
+  const pageEl = canvas.closest('.login-page');
+  const ctx = canvas.getContext && canvas.getContext('2d');
+  if (!pageEl || !ctx) return null;
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  // 粒子配色与透明度通过 CSS 变量读取，避免在脚本写死颜色导致暗色主题不协调
+  let palette = {
+    particleA: '37, 99, 235',
+    particleB: '99, 102, 241',
+    line: '59, 130, 246',
+    shooting: '59, 130, 246',
+    lineOpacity: 1,
+    particleOpacity: 1,
+  };
+  let width = 0;
+  let height = 0;
+  let particles = [];
+  let rafId = 0;
+  let resizeObserver = null;
+  let nextShootingAt = 2600;
+  let shootingStar = null;
+  // 指针位置（相对登录页左上角），未移动时设为负值表示不做粒子排斥
+  const pointer = { x: -9999, y: -9999 };
+
+  /**
+   * 从登录页根元素的 CSS 变量读取当前主题的粒子配色与透明度。
+   */
+  function readPalette() {
+    const styles = getComputedStyle(pageEl);
+    const read = (name, fallback) => (styles.getPropertyValue(name) || fallback).trim();
+    palette = {
+      particleA: read('--login-particle-a', '37, 99, 235'),
+      particleB: read('--login-particle-b', '99, 102, 241'),
+      line: read('--login-particles-line', '59, 130, 246'),
+      shooting: read('--login-shooting-rgb', '59, 130, 246'),
+      lineOpacity: Number(read('--login-particles-line-opacity', '1')) || 1,
+      particleOpacity: Number(read('--login-particles-opacity', '1')) || 1,
+    };
+  }
+
+  /**
+   * 根据当前画布尺寸生成粒子集合：桌面端按面积生成 46~84 个，手机端固定 32 个保证轻量。
+   */
+  function createParticles() {
+    const isSmall = width < 768;
+    const count = isSmall ? 32 : Math.max(46, Math.min(84, Math.round((width * height) / 22000)));
+    particles = Array.from({ length: count }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      // 每个粒子初始速度保持在 ±0.17 像素/帧以内，形成缓慢漂浮的呼吸感
+      vx: (Math.random() - 0.5) * 0.34,
+      vy: (Math.random() - 0.5) * 0.34,
+      radius: 0.9 + Math.random() * 1.7,
+      colorMix: Math.random(),
+      twinklePhase: Math.random() * Math.PI * 2,
+      twinkleSpeed: 0.008 + Math.random() * 0.014,
+    }));
+  }
+
+  /**
+   * 调整 canvas 像素尺寸并重新生成粒子，监听窗口或登录页容器尺寸变化时调用。
+   */
+  function handleResize() {
+    const rect = pageEl.getBoundingClientRect();
+    width = Math.max(1, rect.width);
+    height = Math.max(1, rect.height);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    createParticles();
+    if (reduceMotion.matches) drawFrame(0, false);
+  }
+
+  /**
+   * 绘制一帧粒子星座画面。
+   * @param {number} time 当前帧时间戳（毫秒）
+   * @param {boolean} animate 是否执行位置更新与流星生成；减弱动态时传 false 只绘制静态一帧
+   */
+  function drawFrame(time, animate) {
+    if (!width || !height) return;
+    ctx.clearRect(0, 0, width, height);
+    const isSmall = width < 768;
+    const linkDistance = isSmall ? 96 : 138;
+
+    // 更新粒子位置并做四边回绕，避免粒子飞出屏幕后消失
+    if (animate) {
+      for (const particle of particles) {
+        particle.x += particle.vx;
+        particle.y += particle.vy;
+        particle.twinklePhase += particle.twinkleSpeed;
+        if (particle.x < -16) particle.x = width + 16;
+        if (particle.x > width + 16) particle.x = -16;
+        if (particle.y < -16) particle.y = height + 16;
+        if (particle.y > height + 16) particle.y = -16;
+      }
+    }
+
+    // 计算鼠标排斥后的绘制坐标，粒子本身坐标不改变，避免鼠标移开后网络形态被破坏
+    const points = particles.map((particle) => {
+      let offsetX = 0;
+      let offsetY = 0;
+      if (pointer.x > -9000) {
+        const dx = particle.x - pointer.x;
+        const dy = particle.y - pointer.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        const repulseRadius = isSmall ? 88 : 142;
+        if (distance < repulseRadius) {
+          const force = (1 - distance / repulseRadius) * 18;
+          offsetX = (dx / distance) * force;
+          offsetY = (dy / distance) * force;
+        }
+      }
+      return { x: particle.x + offsetX, y: particle.y + offsetY, particle };
+    });
+
+    // 绘制邻近粒子连线：距离越近透明度越高，形成若隐若现的星座网格
+    ctx.lineWidth = 1;
+    for (let i = 0; i < points.length; i += 1) {
+      for (let j = i + 1; j < points.length; j += 1) {
+        const a = points[i];
+        const b = points[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < linkDistance) {
+          const alpha = (1 - distance / linkDistance) * 0.24 * palette.lineOpacity;
+          ctx.strokeStyle = `rgba(${palette.line}, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 绘制粒子本体：通过正弦相位控制闪烁透明度，两种配色随机分布增强层次
+    for (const point of points) {
+      const particle = point.particle;
+      const twinkle = 0.55 + 0.45 * Math.sin(particle.twinklePhase);
+      const alpha = (0.34 + 0.44 * twinkle) * palette.particleOpacity;
+      const color = particle.colorMix > 0.5 ? palette.particleB : palette.particleA;
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(${color}, ${alpha.toFixed(3)})`;
+      ctx.arc(point.x, point.y, particle.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 偶发流星：每 5.5~11 秒生成一颗斜向划过的光 streak，拖尾渐变至透明
+    if (animate) {
+      if (!shootingStar && time > nextShootingAt) {
+        shootingStar = {
+          x: width * (0.5 + Math.random() * 0.35),
+          y: height * (0.08 + Math.random() * 0.2),
+          vx: 8 + Math.random() * 4,
+          vy: 3 + Math.random() * 2,
+          life: 1,
+        };
+        nextShootingAt = time + 5500 + Math.random() * 5500;
+      }
+      if (shootingStar) {
+        const star = shootingStar;
+        const tailX = star.x - star.vx * 9;
+        const tailY = star.y - star.vy * 9;
+        const gradient = ctx.createLinearGradient(star.x, star.y, tailX, tailY);
+        gradient.addColorStop(0, `rgba(${palette.shooting}, ${(0.78 * star.life).toFixed(3)})`);
+        gradient.addColorStop(1, `rgba(${palette.shooting}, 0)`);
+        ctx.strokeStyle = gradient;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(star.x, star.y);
+        ctx.lineTo(tailX, tailY);
+        ctx.stroke();
+        star.x += star.vx;
+        star.y += star.vy;
+        star.life -= 0.012;
+        if (star.life <= 0 || star.x > width + 60 || star.y > height + 60) shootingStar = null;
+      }
+    }
+  }
+
+  /**
+   * 动画循环：每帧绘制粒子并预约下一帧；减弱动态模式不会启动该循环。
+   * @param {number} time 当前帧时间戳
+   */
+  function frame(time) {
+    drawFrame(time, true);
+    rafId = window.requestAnimationFrame(frame);
+  }
+
+  /**
+   * 指针移动时更新粒子排斥坐标与跟随光斑位置（百分比），卡片遮挡区域同样会触发但不会影响输入交互。
+   * @param {PointerEvent} event 指针事件对象
+   */
+  function handlePointerMove(event) {
+    const rect = pageEl.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    pointer.x = x;
+    pointer.y = y;
+    const xPercent = Math.max(0, Math.min(100, (x / rect.width) * 100));
+    const yPercent = Math.max(0, Math.min(100, (y / rect.height) * 100));
+    pageEl.style.setProperty('--login-mx', `${xPercent.toFixed(2)}%`);
+    pageEl.style.setProperty('--login-my', `${yPercent.toFixed(2)}%`);
+  }
+
+  /**
+   * 指针离开登录页时停止粒子排斥，并隐藏跟随光斑。
+   */
+  function handlePointerLeave() {
+    pointer.x = -9999;
+    pointer.y = -9999;
+    pageEl.style.setProperty('--login-mx', '50%');
+    pageEl.style.setProperty('--login-my', '46%');
+  }
+
+  /**
+   * 系统减弱动态偏好变化时切换动画循环：开启时取消动画并绘制静态一帧，关闭后重新启动循环。
+   * @param {MediaQueryListEvent} event 媒体查询变化事件
+   */
+  function handleMotionChange(event) {
+    if (event.matches) {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = 0;
+      shootingStar = null;
+      drawFrame(0, false);
+    } else if (!rafId) {
+      nextShootingAt = performance.now() + 2600;
+      rafId = window.requestAnimationFrame(frame);
+    }
+  }
+
+  readPalette();
+  handleResize();
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(pageEl);
+  } else {
+    window.addEventListener('resize', handleResize);
+  }
+  // 监听根元素 data-theme 切换后同步更新粒子配色
+  const themeObserver = new MutationObserver(() => {
+    readPalette();
+    if (reduceMotion.matches) drawFrame(0, false);
+  });
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  pageEl.addEventListener('pointermove', handlePointerMove, { passive: true });
+  pageEl.addEventListener('pointerleave', handlePointerLeave, { passive: true });
+  if (typeof reduceMotion.addEventListener === 'function') {
+    reduceMotion.addEventListener('change', handleMotionChange);
+  }
+  if (!reduceMotion.matches) {
+    nextShootingAt = performance.now() + 2600;
+    rafId = window.requestAnimationFrame(frame);
+  } else {
+    drawFrame(0, false);
+  }
+
+  // 返回统一清理函数，防止组件卸载后动画帧、观察器与事件监听继续占用资源
+  return () => {
+    if (rafId) window.cancelAnimationFrame(rafId);
+    rafId = 0;
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    } else {
+      window.removeEventListener('resize', handleResize);
+    }
+    themeObserver.disconnect();
+    pageEl.removeEventListener('pointermove', handlePointerMove);
+    pageEl.removeEventListener('pointerleave', handlePointerLeave);
+    if (typeof reduceMotion.removeEventListener === 'function') {
+      reduceMotion.removeEventListener('change', handleMotionChange);
+    }
+    pageEl.style.removeProperty('--login-mx');
+    pageEl.style.removeProperty('--login-my');
+    canvas.width = 0;
+    canvas.height = 0;
+  };
+}
+
 onMounted(() => {
   // 首屏加载当前租户公开品牌配置（Logo/品牌名称/副标题），并并行初始化验证码与扩展登录配置。
   brandingStore.load(true);
@@ -527,9 +833,17 @@ onMounted(() => {
   loadOAuthProviders();
   loadWechatConfig();
   loadLdapConfig();
+  // 启动登录背景粒子星座、流星与鼠标光斑特效，返回的清理函数在页面卸载时统一执行
+  disposeParticleEffect = setupParticleEffect();
 });
-// 离开登录页时停止可能仍在运行的扫码轮询，防止定时器泄漏与已卸载组件继续跳转。
-onUnmounted(stopQrPolling);
+// 离开登录页时停止扫码轮询并回收粒子特效资源，防止定时器、动画帧与事件监听泄漏。
+onUnmounted(() => {
+  stopQrPolling();
+  if (disposeParticleEffect) {
+    disposeParticleEffect();
+    disposeParticleEffect = null;
+  }
+});
 </script>
 
 <style scoped>
@@ -562,6 +876,20 @@ onUnmounted(stopQrPolling);
   --login-halo-color: rgba(255, 255, 255, 0.78);
   --login-mobile-glow-a: rgba(59, 130, 246, 0.22);
   --login-mobile-glow-b: rgba(129, 140, 248, 0.2);
+  /* 极光光幕配色：三组低透明度品牌色绕中心缓慢旋转，营造呼吸式流光 */
+  --login-aurora-a: rgba(59, 130, 246, 0.16);
+  --login-aurora-b: rgba(139, 92, 246, 0.12);
+  --login-aurora-c: rgba(34, 211, 238, 0.1);
+  --login-aurora-opacity: 0.9;
+  /* 粒子星座配色（RGB 三元组，供 Canvas 拼接 rgba 使用）与连线/粒子透明度系数 */
+  --login-particle-a: 37, 99, 235;
+  --login-particle-b: 99, 102, 241;
+  --login-particles-line: 59, 130, 246;
+  --login-shooting-rgb: 59, 130, 246;
+  --login-particles-line-opacity: 0.9;
+  --login-particles-opacity: 1;
+  /* 鼠标跟随光斑品牌色 */
+  --login-spotlight-rgb: 59, 130, 246;
   /* 右上角工具按钮颜色与悬浮底色：亮色背景下用深色图标保证可读 */
   --login-tools-color: #334155;
   --login-tool-hover-bg: rgba(22, 119, 255, 0.08);
@@ -606,6 +934,17 @@ onUnmounted(stopQrPolling);
   --login-halo-color: rgba(59, 130, 246, 0.12);
   --login-mobile-glow-a: rgba(37, 99, 235, 0.36);
   --login-mobile-glow-b: rgba(99, 102, 241, 0.3);
+  --login-aurora-a: rgba(37, 99, 235, 0.3);
+  --login-aurora-b: rgba(124, 58, 237, 0.24);
+  --login-aurora-c: rgba(34, 211, 238, 0.16);
+  --login-aurora-opacity: 0.85;
+  --login-particle-a: 147, 197, 253;
+  --login-particle-b: 165, 180, 252;
+  --login-particles-line: 96, 165, 250;
+  --login-shooting-rgb: 147, 197, 253;
+  --login-particles-line-opacity: 0.95;
+  --login-particles-opacity: 0.95;
+  --login-spotlight-rgb: 96, 165, 250;
   --login-tools-color: rgba(255, 255, 255, 0.88);
   --login-tool-hover-bg: rgba(255, 255, 255, 0.1);
 }
@@ -617,12 +956,47 @@ onUnmounted(stopQrPolling);
   overflow: hidden;
   pointer-events: none;
 }
+/* 极光旋转光幕：超大锥形渐变经模糊后缓慢旋转，叠在基底之上、流体色块之下形成流动光感 */
+.login-bg-aurora {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 150vmax;
+  height: 150vmax;
+  margin-top: -75vmax;
+  margin-left: -75vmax;
+  z-index: 0;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    var(--login-aurora-a) 68deg,
+    transparent 138deg,
+    var(--login-aurora-b) 224deg,
+    transparent 286deg,
+    var(--login-aurora-c) 332deg,
+    transparent 360deg
+  );
+  filter: blur(72px);
+  opacity: var(--login-aurora-opacity);
+  animation: login-aurora-spin 48s linear infinite;
+  will-change: transform;
+}
 /* SVG 流体场景：铺满视口并裁切多余部分，色块与丝带由 SVG 路径与 CSS 变量渐变绘制 */
 .login-bg-scene {
   position: absolute;
   inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
+}
+/* 粒子星座画布：位于流体色块上方、点阵与光晕下方，绘制漂浮光点、连线与偶发流星 */
+.login-bg-particles {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 /* 渐变色标：通过 CSS 类绑定 stop-color 与 stop-opacity，便于暗色主题统一覆盖配色 */
 .login-stop-a-start {
@@ -691,16 +1065,44 @@ onUnmounted(stopQrPolling);
 .login-bg-dots {
   position: absolute;
   inset: 0;
+  z-index: 3;
   background-image: radial-gradient(var(--login-dot-color) 1.1px, transparent 1.1px);
   background-size: 28px 28px;
   -webkit-mask-image: radial-gradient(ellipse 64% 58% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.35) 54%, transparent 78%);
   mask-image: radial-gradient(ellipse 64% 58% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.35) 54%, transparent 78%);
 }
+/* 鼠标跟随光斑：脚本更新坐标百分比，悬停登录页时在指针位置显现柔和品牌色光晕 */
+.login-bg-spotlight {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: radial-gradient(
+    circle 420px at var(--login-mx, 50%) var(--login-my, 46%),
+    rgba(var(--login-spotlight-rgb), 0.18),
+    rgba(var(--login-spotlight-rgb), 0.04) 42%,
+    transparent 72%
+  );
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.login-page:hover .login-bg-spotlight {
+  opacity: 1;
+}
 /* 柔光层：在登录卡片后方形成一圈柔和提亮，使卡片从流动背景中自然浮起 */
 .login-bg-halo {
   position: absolute;
   inset: 0;
+  z-index: 5;
   background: radial-gradient(ellipse 42% 52% at 50% 50%, var(--login-halo-color) 0%, transparent 68%);
+}
+/* 极光光幕匀速旋转关键帧：通过 transform 旋转触发合成层，避免重排 */
+@keyframes login-aurora-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 /* 流体色块 A：右上大色块缓慢向左下漂移，模拟云层流动 */
 @keyframes login-blob-a {
@@ -738,16 +1140,24 @@ onUnmounted(stopQrPolling);
     transform: translate3d(14px, -10px, 0);
   }
 }
-/* 系统减弱动态效果时停止全部背景动画，保持静态美感且不引起不适 */
+/* 系统减弱动态效果时停止全部背景动画（含极光旋转与粒子动画由脚本降级为静态一帧），保持静态美感且不引起不适 */
 @media (prefers-reduced-motion: reduce) {
+  .login-bg-aurora,
   .login-bg-blob,
   .login-bg-silk {
     animation: none;
   }
 }
-/* 手机端背景适配：隐藏横向铺展的 SVG 场景，改用上下两处柔和品牌色光晕承托卡片，并缩小点阵间距 */
+/* 触屏设备无悬停状态时隐藏鼠标跟随光斑，避免残留固定光斑干扰视觉 */
+@media (hover: none) {
+  .login-bg-spotlight {
+    display: none;
+  }
+}
+/* 手机端背景适配：隐藏横向铺展的 SVG 场景与高 GPU 开销的旋转光幕，改用上下两处柔和品牌色光晕承托卡片，并缩小点阵间距 */
 @media (max-width: 768px) {
-  .login-bg-scene {
+  .login-bg-scene,
+  .login-bg-aurora {
     display: none;
   }
   .login-bg {
