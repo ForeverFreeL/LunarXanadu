@@ -120,8 +120,16 @@ async function collectOverflow(page) {
       contentSW: content ? content.scrollWidth : 0,
       contentCW: content ? content.clientWidth : 0,
       offenders: [],
+      maxActionColumnWidth: 0,
     };
     if (!content) return result;
+    // 统计当前页表格操作列单元格宽度：手机端应统一下降到紧凑宽度（108px 上限），避免固定操作列占据大半屏幕。
+    for (const cell of content.querySelectorAll('.lx-action-cell')) {
+      const td = cell.closest('td');
+      if (td) {
+        result.maxActionColumnWidth = Math.max(result.maxActionColumnWidth, Math.round(td.getBoundingClientRect().width));
+      }
+    }
     const inAllowedScroller = (el) => {
       if (el.closest('.vxe-table--header-wrapper, .vxe-table--body-wrapper, .vxe-table--footer-wrapper, .vxe-table--fixed-left-wrapper, .vxe-table--fixed-right-wrapper, .vxe-table--header-inner-wrapper, .vxe-table--body-inner-wrapper, .ant-switch, .vue-flow, .ant-select-dropdown')) {
         return true;
@@ -389,10 +397,15 @@ async function testViewport(browser, width, height, options) {
       await page.waitForTimeout(650);
       const info = await collectOverflow(page);
       const errorText = runtimeErrors.slice(0, 2).join(' | ');
+      const compactActions = info.maxActionColumnWidth === 0 || info.maxActionColumnWidth <= 120;
       check(
-        info.docSW <= info.vw + 1 && info.contentSW <= info.contentCW + 1 && info.offenders.length === 0 && runtimeErrors.length === 0,
-        `${prefix} 页面 ${route} 手机端无横向溢出且无控制台错误`,
-        `${JSON.stringify(info).slice(0, 360)}${errorText ? ' errors=' + errorText : ''}`,
+        info.docSW <= info.vw + 1 &&
+          info.contentSW <= info.contentCW + 1 &&
+          info.offenders.length === 0 &&
+          compactActions &&
+          runtimeErrors.length === 0,
+        `${prefix} 页面 ${route} 手机端无横向溢出、操作列紧凑且无控制台错误`,
+        `${JSON.stringify(info).slice(0, 420)}${errorText ? ' errors=' + errorText : ''}`,
       );
     }
 

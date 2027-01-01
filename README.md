@@ -140,7 +140,7 @@ npm run dev
 - V5 企业级：开放平台 API Key 管理（`/system/api-key`）与 `/api/open/*` HMAC-SHA256 签名鉴权（时间戳 ±300 秒 + Nonce 防重放 + 租户绑定）
 - 插件市场（`/system/plugin-market`）：内置市场目录、安装/升级/卸载、版本历史、内置插件版本同步
 - 安全加固：CSV 导出公式注入防护、Swagger 生产环境默认关闭、安全响应头增强（X-Permitted-Cross-Domain-Policies / HTTPS HSTS）、`scripts/security-scan.ps1` 安全基线扫描已纳入全量回归
-- 性能与移动端：`scripts/load-test.cjs` 并发压测脚本与 `docs/11-性能压测与容量规划.md`；PC 后台管理系统支持手机端自适应（≤768px 抽屉式导航菜单、顶栏精简、卡片/筛选栏/表单/分页/弹窗响应式、设计器手机端适配），由 `scripts/mobile-responsive.cjs` 在 390×844 与 360×740 视口下执行 160 项全站回归验证
+- 性能与移动端：`scripts/load-test.cjs` 并发压测脚本与 `docs/11-性能压测与容量规划.md`；PC 后台管理系统支持手机端自适应（≤768px 抽屉式导航菜单、顶栏精简、卡片/筛选栏/表单/分页/弹窗响应式、表格操作列统一收敛为 108px 紧凑宽度并允许按钮换行、设计器手机端适配），由 `scripts/mobile-responsive.cjs` 在 390×844 与 360×740 视口下执行 160 项全站回归验证
 - 独立库多租户：`sys_tenant.db_path` 记录独立 SQLite 数据库路径，`/api/system/extensions/tenants/{id}/database/init` 在线初始化（完整迁移 + 完整种子，管理员初始密码按 `Admin@{租户Id}123456` 唯一生成并在响应返回），独立租户按账号+密码自动解析登录（刷新令牌由前端携带 `tenantId` 作为 `X-Tenant-Id`），JWT `tid` 决定请求数据库路由，已通过独立租户登录、数据写入与共享租户不可见隔离验证
 - 多租户可见性：平台超级管理员账号（`admin`）与超级管理员角色（`super_admin`）在每个租户的用户管理与角色管理中只读可见（跨租户全局行不提供编辑、分配、重置密码、删除操作），其他租户数据与数据范围隔离规则保持不变
 - 水平分表：领域事件按月分表 `sys_domain_event_yyyyMM`（`Sharding:Enabled` 默认开启），首次写入自动建表，查询自动合并基础表与所有月分表，`/api/monitor/events/sharding` 查看分表状态

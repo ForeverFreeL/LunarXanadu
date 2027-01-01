@@ -320,6 +320,21 @@ const localCurrentPage = ref(1);
 
 // 识别操作列：操作按钮列不绑定导出字段，避免把按钮文本写入导出结果
 const ACTION_COLUMN_KEYS = ['actions', 'action', 'operate'];
+// 手机端操作列统一收敛宽度：桌面端多按钮操作列常为 200~320px，手机端压缩至 108px 并让按钮紧凑换行，
+// 避免固定右侧操作列占据大半屏幕、挤压数据列的可见区域。
+const MOBILE_ACTION_COLUMN_WIDTH = 108;
+
+/**
+ * 判断列定义是否为按钮操作列：actions/operate 一律视为操作列；
+ * action 仅在未绑定 dataIndex 时视为操作列，避免把操作日志页的“操作内容”文本列误压缩。
+ * @param {object} column 列定义
+ * @returns {boolean} 是否为按钮操作列
+ */
+function isActionColumnDef(column) {
+  const key = String(column?.key || column?.dataIndex || '');
+  if (!ACTION_COLUMN_KEYS.includes(key)) return false;
+  return !(key === 'action' && column?.dataIndex);
+}
 
 // 是否树形模式：只要页面传入 expandedRowKeys（菜单、机构树表）即启用
 const isTree = computed(() => Array.isArray(props.expandedRowKeys));
@@ -354,18 +369,25 @@ function hasRenderableContent(nodes) {
   return true;
 }
 
-// 渲染单元格：优先调用页面原有 bodyCell 插槽；若该列没有任何自定义内容则回退显示字段原始值
+// 渲染单元格：优先调用页面原有 bodyCell 插槽；若该列没有任何自定义内容则回退显示字段原始值。
+// 操作列统一包裹 lx-action-cell 容器，供手机端样式收紧按钮间距并允许自动换行；桌面端不改变视觉。
 function renderBodyCell(antColumn, record) {
+  let content;
   const parentSlot = slots.bodyCell;
   if (parentSlot) {
     const rendered = parentSlot({ column: antColumn, record });
     if (hasRenderableContent(rendered)) {
-      return rendered;
+      content = rendered;
     }
   }
-  const value = readFieldValue(record, antColumn.dataIndex);
-  if (value === null || value === undefined) return '';
-  return value === '' ? '' : String(value);
+  if (content === undefined) {
+    const value = readFieldValue(record, antColumn.dataIndex);
+    content = value === null || value === undefined ? '' : value === '' ? '' : String(value);
+  }
+  if (isActionColumnDef(antColumn)) {
+    return h('div', { class: 'lx-action-cell' }, [content]);
+  }
+  return content;
 }
 
 // 将 Ant 列定义转换为 vxe-grid 列配置，并为每列绑定统一的单元格渲染器
@@ -376,11 +398,25 @@ const vxeColumns = computed(() => {
     // 操作列不设置 field，vxe 默认导出逻辑会自动排除无字段列；其他列保留字段用于导出
     const isActionColumn = ACTION_COLUMN_KEYS.includes(String(key));
     const field = typeof column.dataIndex === 'string' ? column.dataIndex : isActionColumn ? undefined : column.key;
+    const actionColumn = isActionColumnDef(column);
+    // 手机端操作列统一限制为紧凑宽度：原本更窄的操作列保持原宽不放大；未设置宽度或宽度过大的列统一收敛到上限。
+    const mobileActionColumn = isMobile.value && actionColumn;
+    const resolvedWidth = mobileActionColumn
+      ? typeof column.width === 'number' && column.width <= MOBILE_ACTION_COLUMN_WIDTH
+        ? column.width
+        : MOBILE_ACTION_COLUMN_WIDTH
+      : column.width;
+    // 同步限制最小宽度，避免未显式设置 width 的操作列被 vxe 按内容或最小宽度撑开超过上限。
+    const resolvedMinWidth = mobileActionColumn
+      ? typeof column.minWidth === 'number' && column.minWidth <= MOBILE_ACTION_COLUMN_WIDTH
+        ? column.minWidth
+        : MOBILE_ACTION_COLUMN_WIDTH
+      : column.minWidth;
     const vxeColumn = {
       field,
       title: column.title,
-      width: column.width,
-      minWidth: column.minWidth,
+      width: resolvedWidth,
+      minWidth: resolvedMinWidth,
       align: column.align,
       fixed: column.fixed === true ? 'left' : column.fixed,
       // 省略列使用 vxe tooltip 模式，鼠标悬停可查看被截断字段/注释全文
@@ -633,6 +669,10 @@ function handleTreeExpandChange() {
 .app-data-table :deep(.vxe-body--row.selected-row > td) {
   background: rgba(22, 119, 255, 0.18) !important;
 }
+/* 操作列单元格包裹层在桌面端透明占位，保持与原直接子元素完全一致的布局，避免按钮意外换行或列宽变化 */
+.app-data-table :deep(.lx-action-cell) {
+  display: contents;
+}
 /* 手机端表格适配：工具栏与分页控件允许换行，表格横向滚动保持在组件内部而不撑破页面宽度 */
 @media (max-width: 768px) {
   .app-data-table {
@@ -669,6 +709,39 @@ function handleTreeExpandChange() {
   }
   .app-data-table :deep(.vxe-table) {
     font-size: 13px;
+  }
+  /* 手机端操作列：收紧单元格左右内边距，按钮使用紧凑字号与间距并自动换行，只读标签允许换行避免撑宽 */
+  .app-data-table :deep(.vxe-body--column .vxe-cell),
+  .app-data-table :deep(.vxe-header--column .vxe-cell) {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .app-data-table :deep(.lx-action-cell) {
+    display: block;
+    max-width: 100%;
+    white-space: normal;
+    line-height: 20px;
+  }
+  .app-data-table :deep(.lx-action-cell .table-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 2px;
+  }
+  .app-data-table :deep(.lx-action-cell .ant-btn-link) {
+    margin-inline-start: 0;
+    padding: 0 2px;
+    height: auto;
+    line-height: 20px;
+    font-size: 11px;
+  }
+  .app-data-table :deep(.lx-action-cell .ant-tag) {
+    margin: 0;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 16px;
+    height: auto;
+    white-space: normal;
+    text-align: center;
   }
 }
 </style>
