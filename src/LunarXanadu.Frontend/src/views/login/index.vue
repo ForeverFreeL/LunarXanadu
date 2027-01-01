@@ -5,19 +5,73 @@
   交互流程：账号密码表单校验后调用 userStore.login，若返回密码过期则写入本地强制改密标记并按 redirect 站内回跳；
   第三方登录获取授权地址后整页跳转；扫码登录创建票据生成二维码并每 2 秒轮询确认状态，确认后写入令牌关闭弹窗并跳转。
   页面右上角提供中英文切换与明暗主题切换，卸载时停止扫码轮询。
-  视觉背景：使用纯 CSS 极光光晕、星点、网格与轨道环叠加出深空夜景背景，不引入外部图片资源，也不改动登录卡片与输入框结构。
+  视觉背景：参考 GitHub 优秀后台项目（soybean-admin 流体色块、vue-pure-admin 波浪线、vue3-element-admin 品牌淡彩底与点阵）
+          采用纯 CSS/SVG 绘制流动色块、丝带曲线与点阵背景，亮色与暗色主题自动切换配色；不引入外部图片，不改动登录卡片与输入框结构。
 -->
 <template>
   <div class="login-page">
-    <!-- 背景装饰层：仅负责视觉氛围，不承载交互，所有元素设置 aria-hidden 且 pointer-events:none 避免影响表单与无障碍阅读 -->
+    <!-- 背景装饰层：仅负责视觉氛围，不承载交互，整体设置 aria-hidden 且 pointer-events:none 避免影响表单与无障碍阅读 -->
     <div class="login-bg" aria-hidden="true">
-      <span class="login-bg-orb login-bg-orb--cyan"></span>
-      <span class="login-bg-orb login-bg-orb--indigo"></span>
-      <span class="login-bg-orb login-bg-orb--teal"></span>
-      <span class="login-bg-ring login-bg-ring--large"></span>
-      <span class="login-bg-ring login-bg-ring--small"></span>
-      <span class="login-bg-grid"></span>
-      <span class="login-bg-vignette"></span>
+      <svg class="login-bg-scene" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" fill="none">
+        <defs>
+          <!-- 顶部右侧流体色块渐变：品牌主色向天蓝过渡，边缘半透明融入底色 -->
+          <linearGradient id="lx-login-blob-a" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" class="login-stop-a-start" />
+            <stop offset="55%" class="login-stop-a-mid" />
+            <stop offset="100%" class="login-stop-a-end" />
+          </linearGradient>
+          <!-- 底部左侧流体色块渐变：靛蓝向紫罗兰过渡，与右上色块形成对角平衡 -->
+          <linearGradient id="lx-login-blob-b" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" class="login-stop-b-start" />
+            <stop offset="100%" class="login-stop-b-end" />
+          </linearGradient>
+          <!-- 右下辅助色块渐变：青蓝向薄雾紫过渡，增加画面纵深 -->
+          <linearGradient id="lx-login-blob-c" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" class="login-stop-c-start" />
+            <stop offset="100%" class="login-stop-c-end" />
+          </linearGradient>
+          <!-- 丝带线条渐变：贯穿画面的细曲线，颜色随品牌主色变化 -->
+          <linearGradient id="lx-login-silk" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" class="login-stop-silk-start" />
+            <stop offset="50%" class="login-stop-silk-mid" />
+            <stop offset="100%" class="login-stop-silk-end" />
+          </linearGradient>
+        </defs>
+        <!-- 流体色块 A：右上大色块，采用有机曲边轮廓（参考 soybean-admin 波浪色块思路自行绘制） -->
+        <g class="login-bg-blob login-bg-blob--a">
+          <path
+            d="M 668 0 C 1037 0 1337 299 1337 668 C 1337 1037 1037 1337 668 1337 C 523 1337 337 1236 371 1094 C 434 825 0 893 0 668 C 0 299 299 0 668 0 Z"
+            fill="url(#lx-login-blob-a)"
+            transform="translate(940 -480) scale(1.12)"
+          />
+        </g>
+        <!-- 流体色块 B：左下大色块，与右上色块对角呼应 -->
+        <g class="login-bg-blob login-bg-blob--b">
+          <path
+            d="M 668 0 C 1037 0 1337 299 1337 668 C 1337 1037 1037 1337 668 1337 C 523 1337 337 1236 371 1094 C 434 825 0 893 0 668 C 0 299 299 0 668 0 Z"
+            fill="url(#lx-login-blob-b)"
+            transform="translate(-620 520) rotate(-18 668 668) scale(1.04)"
+          />
+        </g>
+        <!-- 流体色块 C：右下小色块，半透明薄雾感 -->
+        <g class="login-bg-blob login-bg-blob--c">
+          <path
+            d="M 668 0 C 1037 0 1337 299 1337 668 C 1337 1037 1037 1337 668 1337 C 523 1337 337 1236 371 1094 C 434 825 0 893 0 668 C 0 299 299 0 668 0 Z"
+            fill="url(#lx-login-blob-c)"
+            transform="translate(1180 520) rotate(24 668 668) scale(0.58)"
+          />
+        </g>
+        <!-- 丝带曲线：三条贯穿画面的细曲线，模拟玻璃/丝绸流光，低透明度避免喧宾夺主 -->
+        <g class="login-bg-silk">
+          <path d="M -80 820 C 260 660 520 800 820 590 C 1080 408 1340 444 1700 236" stroke="url(#lx-login-silk)" stroke-width="2" stroke-linecap="round" />
+          <path d="M -80 884 C 280 724 556 860 862 654 C 1120 482 1390 520 1700 320" stroke="url(#lx-login-silk)" stroke-width="1.1" stroke-linecap="round" opacity="0.62" />
+          <path d="M -120 148 C 240 310 480 220 760 330 C 1010 428 1200 366 1440 470" stroke="url(#lx-login-silk)" stroke-width="1.2" stroke-linecap="round" opacity="0.45" />
+        </g>
+      </svg>
+      <!-- 点阵层：细密圆点在中心区域逐渐消退，增加质感同时不干扰中央登录卡片 -->
+      <span class="login-bg-dots"></span>
+      <!-- 柔光层：在登录卡片后方形成一圈柔和提亮，使白色卡片自然浮起 -->
+      <span class="login-bg-halo"></span>
     </div>
     <!-- 右上角工具区：语言切换与明暗主题切换，不参与登录表单提交 -->
     <div class="login-tools">
@@ -479,21 +533,81 @@ onUnmounted(stopQrPolling);
 </script>
 
 <style scoped>
-/* 登录页根容器：深空蓝紫渐变打底，叠加多层径向光晕营造极光氛围；overflow:hidden 裁切外围光斑避免产生页面横向滚动 */
+/* 登录页根容器：默认使用品牌淡彩底（参考 vue3-element-admin 清爽浅色品牌背景），通过 CSS 变量统一控制色块、丝带、点阵与主题切换 */
 .login-page {
+  /* 亮色背景基底：冷白到淡蓝紫渐变，避免大面积纯白显得单调 */
+  --login-base-start: #f9fbff;
+  --login-base-mid: #eef5ff;
+  --login-base-end: #f5f2ff;
+  --login-wash-a: rgba(59, 130, 246, 0.12);
+  --login-wash-b: rgba(129, 140, 248, 0.13);
+  /* 流体色块配色：天蓝/蓝/靛蓝、靛紫/紫罗兰、青/淡紫三组柔和渐变 */
+  --login-blob-a-start: #60a5fa;
+  --login-blob-a-mid: #3b82f6;
+  --login-blob-a-end: #6366f1;
+  --login-blob-b-start: #818cf8;
+  --login-blob-b-end: #c084fc;
+  --login-blob-c-start: #67e8f9;
+  --login-blob-c-end: #a78bfa;
+  --login-blob-a-opacity: 0.5;
+  --login-blob-b-opacity: 0.34;
+  --login-blob-c-opacity: 0.26;
+  --login-blob-blend: multiply;
+  /* 丝带曲线与点阵颜色 */
+  --login-silk-start: var(--lx-primary, #1677ff);
+  --login-silk-mid: #6366f1;
+  --login-silk-end: #22d3ee;
+  --login-silk-opacity: 0.5;
+  --login-dot-color: rgba(22, 119, 255, 0.18);
+  --login-halo-color: rgba(255, 255, 255, 0.78);
+  --login-mobile-glow-a: rgba(59, 130, 246, 0.22);
+  --login-mobile-glow-b: rgba(129, 140, 248, 0.2);
+  /* 右上角工具按钮颜色与悬浮底色：亮色背景下用深色图标保证可读 */
+  --login-tools-color: #334155;
+  --login-tool-hover-bg: rgba(22, 119, 255, 0.08);
   position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(120% 85% at 50% 0%, #1b2f63 0%, rgba(11, 21, 51, 0.96) 40%, #060a18 100%),
-    radial-gradient(circle at 88% 86%, rgba(217, 70, 239, 0.16), transparent 46%),
-    #060a18;
+    radial-gradient(60% 52% at 92% 6%, var(--login-wash-a), transparent 66%),
+    radial-gradient(56% 50% at 6% 94%, var(--login-wash-b), transparent 70%),
+    linear-gradient(135deg, var(--login-base-start) 0%, var(--login-base-mid) 48%, var(--login-base-end) 100%);
   padding: 24px;
   box-sizing: border-box;
   overflow: hidden;
   isolation: isolate;
+  transition: background 0.3s ease;
+}
+/* 暗色主题覆盖：同一套流体色块与丝带切换为深蓝紫底 + 明亮蓝紫青渐变，通过 screen 混合呈现柔光质感 */
+:global(html[data-theme='dark'] .login-page) {
+  --login-base-start: #050916;
+  --login-base-mid: #08122b;
+  --login-base-end: #0d1030;
+  --login-wash-a: rgba(37, 99, 235, 0.18);
+  --login-wash-b: rgba(99, 102, 241, 0.16);
+  --login-blob-a-start: #1d4ed8;
+  --login-blob-a-mid: #2563eb;
+  --login-blob-a-end: #38bdf8;
+  --login-blob-b-start: #4f46e5;
+  --login-blob-b-end: #a855f7;
+  --login-blob-c-start: #22d3ee;
+  --login-blob-c-end: #818cf8;
+  --login-blob-a-opacity: 0.42;
+  --login-blob-b-opacity: 0.34;
+  --login-blob-c-opacity: 0.24;
+  --login-blob-blend: screen;
+  --login-silk-start: #60a5fa;
+  --login-silk-mid: #818cf8;
+  --login-silk-end: #22d3ee;
+  --login-silk-opacity: 0.42;
+  --login-dot-color: rgba(148, 197, 255, 0.16);
+  --login-halo-color: rgba(59, 130, 246, 0.12);
+  --login-mobile-glow-a: rgba(37, 99, 235, 0.36);
+  --login-mobile-glow-b: rgba(99, 102, 241, 0.3);
+  --login-tools-color: rgba(255, 255, 255, 0.88);
+  --login-tool-hover-bg: rgba(255, 255, 255, 0.1);
 }
 /* 背景装饰容器：固定在根容器内部最底层，不拦截鼠标事件，避免与登录表单/主题工具按钮抢层级 */
 .login-bg {
@@ -503,130 +617,148 @@ onUnmounted(stopQrPolling);
   overflow: hidden;
   pointer-events: none;
 }
-/* 星点层：在极光之间分散少量微弱星点，增加纵深；使用伪元素绘制，不增加额外 DOM */
-.login-bg::before {
-  content: '';
+/* SVG 流体场景：铺满视口并裁切多余部分，色块与丝带由 SVG 路径与 CSS 变量渐变绘制 */
+.login-bg-scene {
   position: absolute;
   inset: 0;
-  background-image:
-    radial-gradient(1.6px 1.6px at 12% 22%, rgba(255, 255, 255, 0.72), transparent 100%),
-    radial-gradient(1.4px 1.4px at 28% 12%, rgba(186, 230, 253, 0.6), transparent 100%),
-    radial-gradient(1.2px 1.2px at 76% 18%, rgba(255, 255, 255, 0.58), transparent 100%),
-    radial-gradient(1.8px 1.8px at 88% 34%, rgba(196, 181, 253, 0.62), transparent 100%),
-    radial-gradient(1.2px 1.2px at 42% 74%, rgba(255, 255, 255, 0.54), transparent 100%),
-    radial-gradient(1.5px 1.5px at 68% 82%, rgba(153, 246, 228, 0.55), transparent 100%),
-    radial-gradient(1.1px 1.1px at 18% 66%, rgba(255, 255, 255, 0.42), transparent 100%);
-  opacity: 0.7;
+  width: 100%;
+  height: 100%;
 }
-/* 极光光晕通用样式：使用径向渐变模拟柔焦光球，避免大面积 filter:blur 消耗手机 GPU */
-.login-bg-orb {
-  position: absolute;
-  border-radius: 50%;
+/* 渐变色标：通过 CSS 类绑定 stop-color 与 stop-opacity，便于暗色主题统一覆盖配色 */
+.login-stop-a-start {
+  stop-color: var(--login-blob-a-start);
+  stop-opacity: 0.95;
+}
+.login-stop-a-mid {
+  stop-color: var(--login-blob-a-mid);
+  stop-opacity: 0.85;
+}
+.login-stop-a-end {
+  stop-color: var(--login-blob-a-end);
+  stop-opacity: 0.65;
+}
+.login-stop-b-start {
+  stop-color: var(--login-blob-b-start);
+  stop-opacity: 0.9;
+}
+.login-stop-b-end {
+  stop-color: var(--login-blob-b-end);
+  stop-opacity: 0.55;
+}
+.login-stop-c-start {
+  stop-color: var(--login-blob-c-start);
+  stop-opacity: 0.85;
+}
+.login-stop-c-end {
+  stop-color: var(--login-blob-c-end);
+  stop-opacity: 0.45;
+}
+.login-stop-silk-start {
+  stop-color: var(--login-silk-start);
+}
+.login-stop-silk-mid {
+  stop-color: var(--login-silk-mid);
+}
+.login-stop-silk-end {
+  stop-color: var(--login-silk-end);
+}
+/* 流体色块：使用外层分组做缓慢漂移动画，内层 path 保留静态 SVG 定位变换，互不覆盖 */
+.login-bg-blob {
+  mix-blend-mode: var(--login-blob-blend);
   will-change: transform;
-  animation: login-orb-drift 24s ease-in-out infinite alternate;
+  animation: login-blob-a 26s ease-in-out infinite alternate;
 }
-/* 左上青蓝色光晕：主视觉光源，向登录卡片左上方投射冷色辉光 */
-.login-bg-orb--cyan {
-  top: -16%;
-  left: -10%;
-  /* 使用 clamp 保证窄屏下光晕仍有足够直径可见，宽屏时由最大值限制避免铺满整个屏幕 */
-  width: clamp(360px, 54vw, 680px);
-  aspect-ratio: 1;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.42) 0%, rgba(59, 130, 246, 0.22) 36%, rgba(37, 99, 235, 0) 70%);
+.login-bg-blob--a {
+  opacity: var(--login-blob-a-opacity);
 }
-/* 右上靛紫色光晕：与左上青光形成冷暖过渡，平衡画面右侧留白 */
-.login-bg-orb--indigo {
-  top: -20%;
-  right: -14%;
-  width: clamp(400px, 58vw, 760px);
-  aspect-ratio: 1;
-  background: radial-gradient(circle, rgba(129, 140, 248, 0.36) 0%, rgba(99, 102, 241, 0.2) 38%, rgba(79, 70, 229, 0) 72%);
-  animation-duration: 30s;
-  animation-delay: -8s;
+.login-bg-blob--b {
+  opacity: var(--login-blob-b-opacity);
+  animation: login-blob-b 32s ease-in-out infinite alternate;
+  animation-delay: -9s;
 }
-/* 左下青绿色光晕：照亮底部边缘，与右下淡紫背景共同承托中央登录卡片 */
-.login-bg-orb--teal {
-  bottom: -24%;
-  left: 2%;
-  width: clamp(340px, 48vw, 620px);
-  aspect-ratio: 1;
-  background: radial-gradient(circle, rgba(45, 212, 191, 0.3) 0%, rgba(14, 165, 233, 0.16) 40%, rgba(8, 145, 178, 0) 72%);
-  animation-duration: 28s;
+.login-bg-blob--c {
+  opacity: var(--login-blob-c-opacity);
+  animation: login-blob-c 22s ease-in-out infinite alternate;
   animation-delay: -14s;
 }
-/* 装饰轨道环：极细半透明圆环模拟星轨，用大圆角与极低对比度避免抢走登录表单焦点 */
-.login-bg-ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 1px solid rgba(148, 197, 255, 0.14);
-  box-shadow: 0 0 0 1px rgba(148, 197, 255, 0.04), inset 0 0 60px rgba(59, 130, 246, 0.06);
+/* 丝带曲线组：整体极低透明度，叠加在流体色块之上形成丝绸般流动纹理 */
+.login-bg-silk {
+  opacity: var(--login-silk-opacity);
+  animation: login-silk-drift 28s ease-in-out infinite alternate;
+  will-change: transform;
 }
-.login-bg-ring--large {
-  top: 50%;
-  right: -220px;
-  width: 680px;
-  height: 680px;
-  transform: translateY(-50%);
-  box-shadow:
-    0 0 0 72px rgba(99, 102, 241, 0.035),
-    0 0 0 144px rgba(56, 189, 248, 0.022),
-    inset 0 0 80px rgba(59, 130, 246, 0.07);
-}
-.login-bg-ring--small {
-  top: 16%;
-  left: -120px;
-  width: 320px;
-  height: 320px;
-  border-color: rgba(165, 180, 252, 0.12);
-  box-shadow: 0 0 0 44px rgba(129, 140, 248, 0.028);
-}
-/* 网格层：淡蓝细网格通过径向遮罩向四周渐隐，提供科技感又不干扰文字阅读 */
-.login-bg-grid {
+/* 点阵层：细密圆点配合径向遮罩向四周渐隐，增加科技质感但不干扰中央登录表单 */
+.login-bg-dots {
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(148, 197, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 197, 255, 0.055) 1px, transparent 1px);
-  background-size: 64px 64px;
-  -webkit-mask-image: radial-gradient(ellipse 78% 72% at 50% 46%, #000 18%, transparent 78%);
-  mask-image: radial-gradient(ellipse 78% 72% at 50% 46%, #000 18%, transparent 78%);
+  background-image: radial-gradient(var(--login-dot-color) 1.1px, transparent 1.1px);
+  background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(ellipse 64% 58% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.35) 54%, transparent 78%);
+  mask-image: radial-gradient(ellipse 64% 58% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.35) 54%, transparent 78%);
 }
-/* 暗角层：压暗四周边缘并柔化底部，使视觉焦点自然汇聚到中央登录卡片 */
-.login-bg-vignette {
+/* 柔光层：在登录卡片后方形成一圈柔和提亮，使卡片从流动背景中自然浮起 */
+.login-bg-halo {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse 72% 64% at 50% 46%, transparent 40%, rgba(2, 6, 18, 0.55) 100%);
+  background: radial-gradient(ellipse 42% 52% at 50% 50%, var(--login-halo-color) 0%, transparent 68%);
 }
-/* 光晕缓慢漂移关键帧：仅位移和轻微缩放，使用 transform 触发合成层，低开销 */
-@keyframes login-orb-drift {
+/* 流体色块 A：右上大色块缓慢向左下漂移，模拟云层流动 */
+@keyframes login-blob-a {
   0% {
     transform: translate3d(0, 0, 0) scale(1);
   }
   100% {
-    transform: translate3d(4%, 5%, 0) scale(1.08);
+    transform: translate3d(-26px, 20px, 0) scale(1.025);
   }
 }
-/* 系统减弱动态效果时停止漂移动画，保持静态背景美观且不引起不适 */
+/* 流体色块 B：左下大色块缓慢反向漂移 */
+@keyframes login-blob-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(24px, -18px, 0) scale(1.03);
+  }
+}
+/* 流体色块 C：右下小色块轻微呼吸漂移 */
+@keyframes login-blob-c {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-14px, -16px, 0) scale(1.04);
+  }
+}
+/* 丝带曲线轻微横向漂移 */
+@keyframes login-silk-drift {
+  0% {
+    transform: translate3d(-12px, 0, 0);
+  }
+  100% {
+    transform: translate3d(14px, -10px, 0);
+  }
+}
+/* 系统减弱动态效果时停止全部背景动画，保持静态美感且不引起不适 */
 @media (prefers-reduced-motion: reduce) {
-  .login-bg-orb {
+  .login-bg-blob,
+  .login-bg-silk {
     animation: none;
   }
 }
-/* 手机端背景适配：缩小格网间距、隐藏左侧小轨道环，避免小屏装饰元素过密 */
+/* 手机端背景适配：隐藏横向铺展的 SVG 场景，改用上下两处柔和品牌色光晕承托卡片，并缩小点阵间距 */
 @media (max-width: 768px) {
-  .login-bg-grid {
-    background-size: 44px 44px;
-  }
-  .login-bg-ring--large {
-    right: -180px;
-    width: 480px;
-    height: 480px;
-  }
-  .login-bg-ring--small {
+  .login-bg-scene {
     display: none;
   }
-  .login-bg-orb--indigo {
-    right: -28%;
+  .login-bg {
+    background:
+      radial-gradient(74% 34% at 100% 0%, var(--login-mobile-glow-a), transparent 72%),
+      radial-gradient(76% 36% at 4% 100%, var(--login-mobile-glow-b), transparent 74%);
+  }
+  .login-bg-dots {
+    background-size: 22px 22px;
+    -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 50%, #000 8%, transparent 78%);
+    mask-image: radial-gradient(ellipse 88% 72% at 50% 50%, #000 8%, transparent 78%);
   }
 }
 .login-tools {
@@ -639,7 +771,11 @@ onUnmounted(stopQrPolling);
   z-index: 10;
 }
 .login-tools :deep(.ant-btn) {
-  color: #fff;
+  color: var(--login-tools-color);
+}
+.login-tools :deep(.ant-btn:hover) {
+  color: var(--login-tools-color);
+  background: var(--login-tool-hover-bg);
 }
 .login-card {
   width: 400px;
