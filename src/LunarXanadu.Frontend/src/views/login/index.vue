@@ -8,7 +8,8 @@
   视觉背景：参考 GitHub 高质量动态渐变项目（ShaderGradient 的流动网格渐变、WebGL Fluid Simulation 的指针流体扰动、
           soybean-admin / pure-admin 的清爽品牌登录页），使用 WebGL 片元着色器实时绘制多层噪声域扭曲的丝绸渐变、
           光带高光、暗角、胶片颗粒以及鼠标涡旋/涟漪特效；亮暗主题自动切换配色，支持手机端像素预算与
-          prefers-reduced-motion 静态降级，WebGL 不可用时展示 CSS 兜底渐变，不引入外部图片，不改动登录卡片与输入框结构。
+          prefers-reduced-motion 静态降级，WebGL 不可用时展示 CSS 兜底渐变，不引入外部图片；
+          登录卡片与输入框统一为半透明磨砂玻璃面板、柔和描边、品牌渐变主按钮与次级磨砂按钮，保持登录表单结构与交互逻辑不变。
 -->
 <template>
   <div class="login-page">
@@ -106,7 +107,8 @@
             />
           </div>
         </a-form-item>
-        <a-button type="primary" html-type="submit" size="large" block :loading="loading">
+        <!-- 登录主按钮：沿用原有表单提交行为，新增 login-submit-btn 类名用于匹配整体流体背景的渐变与光影样式 -->
+        <a-button type="primary" html-type="submit" size="large" block :loading="loading" class="login-submit-btn">
           {{ t('login.submit') }}
         </a-button>
       </a-form>
@@ -1005,16 +1007,66 @@ onUnmounted(() => {
   background: var(--login-tool-hover-bg);
 }
 .login-card {
+  /* 登录卡片配色变量：亮色采用半透明磨砂玻璃面板，让 WebGL 流体背景透过卡片形成柔和色彩呼应 */
+  --login-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.64));
+  --login-card-border: rgba(255, 255, 255, 0.82);
+  --login-card-shadow:
+    0 28px 70px rgba(42, 78, 170, 0.22),
+    0 2px 8px rgba(42, 78, 170, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --login-title-color: #0f172a;
+  --login-muted-color: rgba(51, 65, 85, 0.7);
+  --login-label-color: #334155;
+  --login-accent-text: var(--lx-primary, #1677ff);
+  /* 输入框配色变量：半透明珠光底与柔和描边，使输入框自然融入玻璃卡片 */
+  --login-field-bg: rgba(255, 255, 255, 0.62);
+  --login-field-bg-focus: rgba(255, 255, 255, 0.92);
+  --login-field-border: rgba(148, 163, 184, 0.36);
+  --login-field-border-hover: rgba(79, 124, 255, 0.55);
+  --login-field-shadow-focus: 0 0 0 3px rgba(79, 124, 255, 0.16);
+  --login-field-icon: #64748b;
+  --login-field-placeholder: rgba(100, 116, 139, 0.62);
+  /* 第三方登录等次级按钮配色：更轻的磨砂按钮，避免与渐变主按钮抢视觉焦点 */
+  --login-secondary-bg: rgba(255, 255, 255, 0.45);
+  --login-secondary-border: rgba(255, 255, 255, 0.72);
+  --login-secondary-hover-bg: rgba(255, 255, 255, 0.72);
   width: 400px;
   max-width: 100%;
-  padding: 32px 32px 24px;
-  border-radius: 14px;
-  background: var(--lx-bg-container);
+  padding: 34px 32px 26px;
+  border-radius: 24px;
+  background: var(--login-card-bg);
+  /* 通过 backdrop-filter 模糊卡片后的流体渐变，形成与背景融合的磨砂玻璃质感 */
+  -webkit-backdrop-filter: blur(26px) saturate(145%);
+  backdrop-filter: blur(26px) saturate(145%);
+  border: 1px solid var(--login-card-border);
   color: var(--lx-text);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
-  /* 仅提升登录卡片的层叠上下文使其显示在背景装饰层之上，原有尺寸、内边距、圆角与输入框样式保持不变 */
+  box-shadow: var(--login-card-shadow);
   position: relative;
   z-index: 1;
+  transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+/* 暗色主题登录卡片：深色半透明玻璃配淡蓝描边，与深空流动渐变保持同一色系 */
+:global(html[data-theme='dark'] .login-card) {
+  --login-card-bg: linear-gradient(145deg, rgba(18, 27, 56, 0.74), rgba(8, 13, 30, 0.6));
+  --login-card-border: rgba(148, 197, 255, 0.2);
+  --login-card-shadow:
+    0 32px 84px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(148, 197, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --login-title-color: rgba(255, 255, 255, 0.94);
+  --login-muted-color: rgba(203, 213, 225, 0.62);
+  --login-label-color: rgba(226, 232, 240, 0.86);
+  --login-accent-text: #93c5fd;
+  --login-field-bg: rgba(255, 255, 255, 0.06);
+  --login-field-bg-focus: rgba(255, 255, 255, 0.1);
+  --login-field-border: rgba(148, 163, 184, 0.22);
+  --login-field-border-hover: rgba(125, 211, 252, 0.55);
+  --login-field-shadow-focus: 0 0 0 3px rgba(56, 189, 248, 0.14);
+  --login-field-icon: rgba(191, 219, 254, 0.75);
+  --login-field-placeholder: rgba(148, 163, 184, 0.58);
+  --login-secondary-bg: rgba(255, 255, 255, 0.06);
+  --login-secondary-border: rgba(148, 197, 255, 0.16);
+  --login-secondary-hover-bg: rgba(255, 255, 255, 0.12);
 }
 .login-header {
   text-align: center;
@@ -1024,8 +1076,8 @@ onUnmounted(() => {
   width: 52px;
   height: 52px;
   margin: 0 auto 12px;
-  border-radius: 14px;
-  background: var(--lx-primary);
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--lx-primary, #1677ff) 0%, #6d5efc 58%, #a855f7 100%);
   color: #fff;
   font-size: 26px;
   font-weight: 700;
@@ -1033,6 +1085,8 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: 0 12px 28px rgba(79, 124, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 /* Logo 图片：等比缩放并完整显示在品牌方形容器内，兼容透明 PNG/SVG */
 .login-logo img {
@@ -1043,13 +1097,89 @@ onUnmounted(() => {
 .login-header h1 {
   margin: 0 0 6px;
   font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--login-title-color);
 }
 .login-header p {
   margin: 0;
-  color: var(--lx-text-secondary);
+  font-size: 13px;
+  color: var(--login-muted-color);
 }
 .login-alert {
   margin-bottom: 16px;
+}
+/* 表单项与标签：统一圆角与字重，让 Ant Design 表单项与磨砂卡片风格一致 */
+.login-card :deep(.ant-form-item) {
+  margin-bottom: 18px;
+}
+.login-card :deep(.ant-form-item-label) {
+  padding-bottom: 6px;
+}
+.login-card :deep(.ant-form-item-label > label) {
+  height: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--login-label-color);
+}
+/* 输入框外壳与独立输入框：统一半透明底、圆角、柔和描边与聚焦光晕 */
+.login-card :deep(.ant-input-affix-wrapper) {
+  min-height: 44px;
+  padding: 4px 14px;
+  border-radius: 14px;
+  background: var(--login-field-bg);
+  border-color: var(--login-field-border);
+  box-shadow: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.login-card :deep(.ant-form-item-control-input-content > .ant-input) {
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: var(--login-field-bg);
+  border-color: var(--login-field-border);
+  color: var(--login-title-color);
+  font-size: 14px;
+  box-shadow: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.login-card :deep(.ant-input-affix-wrapper .ant-input) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--login-title-color);
+  font-size: 14px;
+  box-shadow: none;
+}
+.login-card :deep(.ant-input-affix-wrapper:hover),
+.login-card :deep(.ant-form-item-control-input-content > .ant-input:hover) {
+  border-color: var(--login-field-border-hover);
+  background: var(--login-field-bg-focus);
+}
+.login-card :deep(.ant-input-affix-wrapper-focused),
+.login-card :deep(.ant-form-item-control-input-content > .ant-input:focus) {
+  border-color: var(--lx-primary, #1677ff);
+  background: var(--login-field-bg-focus);
+  box-shadow: var(--login-field-shadow-focus);
+}
+.login-card :deep(.ant-input::placeholder) {
+  color: var(--login-field-placeholder);
+}
+.login-card :deep(.ant-input-prefix) {
+  margin-inline-end: 10px;
+  color: var(--login-field-icon);
+  font-size: 16px;
+}
+.login-card :deep(.ant-input-password-icon),
+.login-card :deep(.ant-input-clear-icon) {
+  color: var(--login-field-icon);
+}
+.login-card :deep(.ant-form-item-has-error .ant-input-affix-wrapper),
+.login-card :deep(.ant-form-item-has-error .ant-input) {
+  border-color: #ff6b6b;
+  box-shadow: 0 0 0 3px rgba(255, 77, 79, 0.12);
 }
 /* 记住密码行：左侧复选框，右侧说明文字在窄屏下自动换行且保持紧凑 */
 .login-remember-row {
@@ -1059,17 +1189,63 @@ onUnmounted(() => {
   gap: 10px;
   margin: -6px 0 14px;
 }
+.login-remember-row :deep(.ant-checkbox-wrapper) {
+  color: var(--login-label-color);
+  font-size: 13px;
+}
+/* 记住密码复选框：与输入框保持同一半透明底与圆角描边，避免暗色主题下默认黑色方块与玻璃卡片割裂 */
+.login-remember-row :deep(.ant-checkbox-inner) {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--login-field-bg);
+  border-color: var(--login-field-border);
+}
+.login-remember-row :deep(.ant-checkbox:hover .ant-checkbox-inner) {
+  border-color: var(--login-field-border-hover);
+}
+.login-remember-row :deep(.ant-checkbox-checked .ant-checkbox-inner) {
+  background: var(--lx-primary, #1677ff);
+  border-color: var(--lx-primary, #1677ff);
+}
+.login-remember-row :deep(.ant-checkbox-input:focus-visible + .ant-checkbox-inner) {
+  box-shadow: var(--login-field-shadow-focus);
+}
 .login-remember-tip {
   flex: 1;
   text-align: right;
   font-size: 11px;
   line-height: 1.35;
-  color: var(--lx-text-secondary);
+  color: var(--login-muted-color);
+}
+/* 主登录按钮：使用与背景一致的蓝紫渐变与柔光阴影，形成卡片内的视觉焦点 */
+.login-card :deep(.login-submit-btn.ant-btn-primary) {
+  height: 46px;
+  border: none;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  background: linear-gradient(135deg, #2563eb 0%, #4f7cff 46%, #7c5cff 100%);
+  box-shadow:
+    0 12px 28px rgba(79, 124, 255, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.login-card :deep(.login-submit-btn.ant-btn-primary:hover) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow:
+    0 16px 32px rgba(79, 124, 255, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+.login-card :deep(.login-submit-btn.ant-btn-primary:active) {
+  transform: translateY(0);
 }
 .login-tip {
   margin-top: 16px;
   text-align: center;
-  color: var(--lx-text-secondary);
+  color: var(--login-muted-color);
   font-size: 12px;
 }
 .oauth-buttons {
@@ -1077,6 +1253,25 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 8px;
   margin-top: 16px;
+}
+/* 第三方/扫码等次级按钮：使用更轻的磨砂按钮样式，与主按钮形成清晰层次而不过度抢眼 */
+.oauth-buttons :deep(.ant-btn) {
+  height: 42px;
+  border-radius: 14px;
+  background: var(--login-secondary-bg);
+  border-color: var(--login-secondary-border);
+  color: var(--login-title-color);
+  font-size: 14px;
+  font-weight: 500;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.18s ease;
+}
+.oauth-buttons :deep(.ant-btn:hover) {
+  background: var(--login-secondary-hover-bg);
+  border-color: var(--login-field-border-hover);
+  color: var(--login-accent-text);
+  transform: translateY(-1px);
 }
 .qr-box {
   display: flex;
@@ -1104,11 +1299,27 @@ onUnmounted(() => {
 }
 .captcha-image {
   width: 120px;
-  height: 40px;
+  height: 44px;
   flex: 0 0 120px;
-  border: 1px solid #d9d9d9;
-  border-radius: 6px;
+  border: 1px solid var(--login-field-border);
+  border-radius: 12px;
   cursor: pointer;
   object-fit: cover;
+  background: var(--login-field-bg);
+}
+/* 手机端卡片：缩小内边距与圆角以适配窄屏，同时保持磨砂玻璃和输入框风格一致 */
+@media (max-width: 480px) {
+  .login-card {
+    padding: 28px 22px 22px;
+    border-radius: 22px;
+  }
+  .login-remember-row {
+    gap: 6px;
+  }
+  /* 手机端说明文字字号略收小，避免较长的安全提示在复选框右侧只剩单字换行 */
+  .login-remember-tip {
+    font-size: 10px;
+    line-height: 1.4;
+  }
 }
 </style>
