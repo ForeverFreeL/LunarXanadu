@@ -54,15 +54,16 @@
         @change="handleTableChange"
       >
         <template #toolbar-buttons>
-          <a-button
-            v-if="can('system:user:export')"
+          <!-- 导出按钮改用 AuthButton 统一处理 system:user:export 权限校验，其他属性与图标插槽原样透传 -->
+          <auth-button
+            permission="system:user:export"
             :loading="exporting"
             data-testid="user-export"
             @click="handleExport"
           >
             <template #icon><DownloadOutlined /></template>
             {{ t('user.export') }}
-          </a-button>
+          </auth-button>
           <!-- 用户导入：仅接受 .xlsx 文件，通过自定义上传请求调用后端并展示导入结果 -->
           <a-upload
             v-if="can('system:user:import')"
@@ -75,10 +76,11 @@
               {{ t('user.import') }}
             </a-button>
           </a-upload>
-          <a-button v-if="can('system:user:create')" type="primary" @click="openCreate">
+          <!-- 新增按钮使用 AuthButton 统一校验 system:user:create 权限并保留主按钮图标插槽 -->
+          <auth-button permission="system:user:create" type="primary" @click="openCreate">
             <template #icon><PlusOutlined /></template>
             新增用户
-          </a-button>
+          </auth-button>
         </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'roles'">
@@ -97,25 +99,11 @@
             {{ formatTime(record.createTime) }}
           </template>
           <template v-else-if="column.key === 'actions'">
-            <div class="table-actions">
-              <!-- 跨租户全局超级管理员账号仅允许查看，不提供编辑、分配角色、重置密码与删除操作 -->
-              <a-tag v-if="isCrossTenantGlobalUser(record)" color="blue">全局超级管理员</a-tag>
-              <template v-else>
-                <a-button v-if="can('system:user:update')" type="link" size="small" @click="openEdit(record)">编辑</a-button>
-                <a-button v-if="can('system:user:assign-role')" type="link" size="small" @click="openAssign(record)">分配角色</a-button>
-                <a-button v-if="can('system:user:reset-password')" type="link" size="small" @click="openReset(record)">重置密码</a-button>
-                <a-button
-                  v-if="can('system:user:delete')"
-                  type="link"
-                  size="small"
-                  danger
-                  :disabled="record.account === 'admin' || record.isSuperAdmin"
-                  @click="handleDelete(record)"
-                >
-                  删除
-                </a-button>
-              </template>
+            <!-- 跨租户全局超级管理员账号仅展示只读标签；普通行操作按钮统一交给 TableActions 按动作配置渲染 -->
+            <div v-if="isCrossTenantGlobalUser(record)" class="table-actions">
+              <a-tag color="blue">全局超级管理员</a-tag>
             </div>
+            <table-actions v-else :actions="getUserActions(record)" />
           </template>
         </template>
       </app-data-table>
@@ -124,14 +112,13 @@
     <!-- 用户新增/编辑弹窗：弹窗加宽至 1160px 并使用响应式栅格（宽屏一行 4 个基础输入项，中等宽度一行 3 个），
          新增时展示密码字段并应用创建校验规则，编辑时账号不可修改；超级管理员新增时可选择全部启用租户，
          编辑超级管理员自身时所属租户与所属机构两个字段禁用并保持空白 -->
-    <a-modal
+    <form-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增用户' : '编辑用户'"
-      :confirm-loading="modal.saving"
+      :loading="modal.saving"
       :width="1160"
       destroy-on-close
       @ok="handleSave"
-      wrap-class-name="lx-form-modal"
     >
       <a-form
         ref="formRef"
@@ -230,7 +217,7 @@
           </a-col>
         </a-row>
       </a-form>
-    </a-modal>
+    </form-modal>
 
     <!-- 分配角色弹窗：多选角色并调用分配接口覆盖用户现有角色 -->
     <a-modal
@@ -297,6 +284,9 @@ import { TENANT_ID_KEY } from '../../../api/http';
 import { useLocaleStore } from '../../../stores/locale';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
+import AuthButton from '../../../components/AuthButton.vue';
+import FormModal from '../../../components/FormModal.vue';
+import TableActions from '../../../components/TableActions.vue';
 
 const userStore = useUserStore();
 const localeStore = useLocaleStore();
@@ -763,24 +753,62 @@ async function handleSave() {
   }
 }
 
-// 删除用户：二次确认并提示删除后无法登录及角色关联清理，成功后刷新列表
-function handleDelete(record) {
-  Modal.confirm({
-    title: `确认删除用户「${record.name}」？`,
-    content: '删除后该用户将无法登录，且关联角色会被清理。',
-    okText: '删除',
-    okType: 'danger',
-    cancelText: '取消',
-    onOk: async () => {
-      try {
-        await deleteUser(record.id);
-        message.success('删除成功');
-        loadData();
-      } catch {
-        return Promise.reject(new Error('删除失败'));
-      }
+/**
+ * 组装用户行操作配置：操作列按钮统一交给 TableActions 渲染，权限码、危险样式、禁用条件与二次确认都在配置中声明。
+ * 删除动作的 onClick 失败时会抛出异常让确认弹窗保持不关闭，同时接口拦截器已弹出具体错误提示。
+ * @param {object} record 当前用户行数据
+ * @returns {Array<object>} TableActions 动作配置数组
+ */
+function getUserActions(record) {
+  return [
+    {
+      key: 'edit',
+      label: '编辑',
+      permission: 'system:user:update',
+      onClick: () => openEdit(record),
     },
-  });
+    {
+      key: 'assign',
+      label: '分配角色',
+      permission: 'system:user:assign-role',
+      onClick: () => openAssign(record),
+    },
+    {
+      key: 'reset',
+      label: '重置密码',
+      permission: 'system:user:reset-password',
+      onClick: () => openReset(record),
+    },
+    {
+      key: 'delete',
+      label: '删除',
+      permission: 'system:user:delete',
+      danger: true,
+      disabled: record.account === 'admin' || record.isSuperAdmin,
+      confirm: {
+        title: `确认删除用户「${record.name}」？`,
+        content: '删除后该用户将无法登录，且关联角色会被清理。',
+        okText: '删除',
+        cancelText: '取消',
+        okType: 'danger',
+      },
+      onClick: () => handleDelete(record),
+    },
+  ];
+}
+
+/**
+ * 删除用户：由 TableActions 二次确认后调用，成功后提示并刷新列表；失败抛出异常保持确认框打开。
+ * @param {object} record 当前用户行数据
+ */
+async function handleDelete(record) {
+  try {
+    await deleteUser(record.id);
+    message.success('删除成功');
+    loadData();
+  } catch {
+    throw new Error('删除失败');
+  }
 }
 
 // 打开分配角色弹窗：记录目标用户并复制其现有角色 ID 作为初始选中值

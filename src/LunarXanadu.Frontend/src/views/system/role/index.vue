@@ -47,10 +47,11 @@
         @change="handleTableChange"
       >
         <template #toolbar-buttons>
-          <a-button v-if="can('system:role:create')" type="primary" @click="openCreate">
+          <!-- 新增按钮使用 AuthButton 统一校验 system:role:create 权限并透传图标插槽 -->
+          <auth-button permission="system:role:create" type="primary" @click="openCreate">
             <template #icon><PlusOutlined /></template>
             新增角色
-          </a-button>
+          </auth-button>
         </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'">
@@ -67,39 +68,24 @@
             {{ formatTime(record.createTime) }}
           </template>
           <template v-else-if="column.key === 'actions'">
-            <div class="table-actions">
-              <!-- 跨租户的全局超级管理员角色仅允许查看，不提供编辑、分配菜单、接口权限与删除操作 -->
-              <a-tag v-if="isCrossTenantGlobalRole(record)" color="blue">全局超级管理员角色</a-tag>
-              <template v-else>
-                <a-button v-if="can('system:role:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
-                <a-button v-if="can('system:role:assign-menu')" type="link" size="small" @click="openAssign(record)">分配菜单</a-button>
-                <a-button v-if="can('system:role:update')" type="link" size="small" data-testid="role-api-scope" @click="openApiScopes(record)">接口权限</a-button>
-                <a-button
-                  v-if="can('system:role:delete')"
-                  type="link"
-                  size="small"
-                  danger
-                  :disabled="record.code === 'super_admin'"
-                  @click="handleDelete(record)"
-                >
-                  {{ t('common.delete') }}
-                </a-button>
-              </template>
+            <!-- 跨租户的全局超级管理员角色仅展示只读标签；普通行操作按钮统一由 TableActions 按动作配置渲染 -->
+            <div v-if="isCrossTenantGlobalRole(record)" class="table-actions">
+              <a-tag color="blue">全局超级管理员角色</a-tag>
             </div>
+            <table-actions v-else :actions="getRoleActions(record)" />
           </template>
         </template>
       </app-data-table>
     </a-card>
 
     <!-- 角色编辑弹窗：宽度加宽至 1160px 并使用响应式栅格（宽屏 4 列/中屏 3 列），维护角色编码/名称/所属机构/排序/状态/数据范围；所属机构必选用于绑定角色归属，选择“自定义”数据范围时展示机构树多选，super_admin 编辑时禁用编码 -->
-    <a-modal
+    <form-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增角色' : '编辑角色'"
-      :confirm-loading="modal.saving"
+      :loading="modal.saving"
       :width="1160"
       destroy-on-close
       @ok="handleSave"
-      wrap-class-name="lx-form-modal"
     >
       <a-form ref="formRef" :model="form" :rules="formRules" layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -175,7 +161,7 @@
           </a-col>
         </a-row>
       </a-form>
-    </a-modal>
+    </form-modal>
 
     <!-- 分配菜单权限弹窗：以可勾选菜单树展示角色已有权限，支持父子联动勾选 -->
     <a-modal
@@ -256,7 +242,7 @@
 <script setup>
 // ===== 脚本逻辑：角色维护、数据范围机构树与菜单权限树授权 =====
 import { computed, onMounted, reactive, ref } from 'vue';
-import { message, Modal } from 'ant-design-vue';
+import { message } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
   assignRoleMenus,
@@ -275,14 +261,15 @@ import { useUserStore } from '../../../stores/user';
 import { TENANT_ID_KEY } from '../../../api/http';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
+import AuthButton from '../../../components/AuthButton.vue';
+import FormModal from '../../../components/FormModal.vue';
+import TableActions from '../../../components/TableActions.vue';
 
 import { useLocaleStore } from '../../../stores/locale';
 const localeStore = useLocaleStore();
 // 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const userStore = useUserStore();
-// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
-const can = (code) => userStore.hasPermission(code);
 // 当前生效租户编号：超级管理员切换租户后写入 localStorage，缺省为平台默认租户 1；用于识别跨租户的全局超级管理员角色
 const effectiveTenantId = Number(localStorage.getItem(TENANT_ID_KEY)) || 1;
 // 判断角色是否为跨租户的全局超级管理员角色：超级管理员角色在每个租户可见，但跨租户时仅允许查看不允许编辑或删除
@@ -581,24 +568,63 @@ async function handleSave() {
   }
 }
 
-// 删除角色：二次确认并提示已分配给用户的角色不可删除，成功后刷新列表
-function handleDelete(record) {
-  Modal.confirm({
-    title: `确认删除角色「${record.name}」？`,
-    content: '已分配给用户的角色不能删除。',
-    okText: '删除',
-    okType: 'danger',
-    cancelText: '取消',
-    onOk: async () => {
-      try {
-        await deleteRole(record.id);
-        message.success('删除成功');
-        loadData();
-      } catch {
-        return Promise.reject(new Error('删除失败'));
-      }
+/**
+ * 组装角色行操作配置：编辑、分配菜单、接口权限与删除动作统一交给 TableActions 渲染，
+ * 权限判断、危险按钮样式、super_admin 禁用删除与二次确认文案均在配置中声明，便于与旧模板逐项对照。
+ * @param {object} record 当前角色行数据
+ * @returns {Array<object>} TableActions 动作配置数组
+ */
+function getRoleActions(record) {
+  return [
+    {
+      key: 'edit',
+      label: t('common.edit'),
+      permission: 'system:role:update',
+      onClick: () => openEdit(record),
     },
-  });
+    {
+      key: 'assign',
+      label: '分配菜单',
+      permission: 'system:role:assign-menu',
+      onClick: () => openAssign(record),
+    },
+    {
+      key: 'api-scope',
+      label: '接口权限',
+      permission: 'system:role:update',
+      testId: 'role-api-scope',
+      onClick: () => openApiScopes(record),
+    },
+    {
+      key: 'delete',
+      label: t('common.delete'),
+      permission: 'system:role:delete',
+      danger: true,
+      disabled: record.code === 'super_admin',
+      confirm: {
+        title: `确认删除角色「${record.name}」？`,
+        content: '已分配给用户的角色不能删除。',
+        okText: '删除',
+        cancelText: '取消',
+        okType: 'danger',
+      },
+      onClick: () => handleDelete(record),
+    },
+  ];
+}
+
+/**
+ * 删除角色：由 TableActions 二次确认后调用，成功后提示并刷新角色列表；失败抛出异常保持确认框打开。
+ * @param {object} record 当前角色行数据
+ */
+async function handleDelete(record) {
+  try {
+    await deleteRole(record.id);
+    message.success('删除成功');
+    loadData();
+  } catch {
+    throw new Error('删除失败');
+  }
 }
 
 // 打开分配菜单权限弹窗：并行加载当前租户套餐允许的菜单树与角色详情，计算角色已授权的叶子勾选节点

@@ -26,10 +26,11 @@
         @expanded-rows-change="(keys) => (expandedKeys = keys)"
       >
         <template #toolbar-buttons>
-          <a-button v-if="can('system:org:create')" type="primary" @click="openCreate(null)">
+          <!-- 新增按钮改用 AuthButton 统一处理 system:org:create 权限并透传图标插槽 -->
+          <auth-button permission="system:org:create" type="primary" @click="openCreate(null)">
             <template #icon><PlusOutlined /></template>
             新增机构
-          </a-button>
+          </auth-button>
           <a-button @click="loadData">
             <template #icon><ReloadOutlined /></template>
             {{ t('common.refresh') }}
@@ -43,25 +44,21 @@
             {{ formatTime(record.createTime) }}
           </template>
           <template v-else-if="column.key === 'actions'">
-            <div class="table-actions">
-              <a-button v-if="can('system:org:create')" type="link" size="small" @click="openCreate(record)">新增子机构</a-button>
-              <a-button v-if="can('system:org:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
-              <a-button v-if="can('system:org:delete')" type="link" size="small" danger @click="handleDelete(record)">{{ t('common.delete') }}</a-button>
-            </div>
+            <!-- 机构行操作统一交给 TableActions 渲染，权限码、危险样式与删除二次确认在动作配置中声明 -->
+            <table-actions :actions="getOrgActions(record)" />
           </template>
         </template>
       </app-data-table>
     </a-card>
 
     <!-- 机构编辑弹窗：宽度加宽至 1160px 并使用响应式栅格（宽屏 4 列/中屏 3 列），上级机构通过树选择指定，机构编码需符合格式校验，联系信息均为选填 -->
-    <a-modal
+    <form-modal
       v-model:open="modal.open"
       :title="modal.mode === 'create' ? '新增机构' : '编辑机构'"
-      :confirm-loading="modal.saving"
+      :loading="modal.saving"
       :width="1160"
       destroy-on-close
       @ok="handleSave"
-      wrap-class-name="lx-form-modal"
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-row :gutter="[16, 0]">
@@ -132,14 +129,14 @@
           </a-col>
         </a-row>
       </a-form>
-    </a-modal>
+    </form-modal>
   </div>
 </template>
 
 <script setup>
 // ===== 脚本逻辑：树形机构维护、上级机构树选择与机构信息表单校验 =====
 import { computed, onMounted, reactive, ref } from 'vue';
-import { message, Modal } from 'ant-design-vue';
+import { message } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue';
 import { createOrg, deleteOrg, getOrgTree, updateOrg } from '../../../api/system';
 import { getTenants } from '../../../api/operations';
@@ -147,14 +144,15 @@ import { TENANT_ID_KEY } from '../../../api/http';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
 import { useDictOptions } from '../../../composables/useDictOptions.js';
+import AuthButton from '../../../components/AuthButton.vue';
+import FormModal from '../../../components/FormModal.vue';
+import TableActions from '../../../components/TableActions.vue';
 
 import { useLocaleStore } from '../../../stores/locale';
 const localeStore = useLocaleStore();
 // 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 const userStore = useUserStore();
-// 权限判断：按权限码查询当前用户是否具备对应操作权限，用于控制按钮和入口显隐
-const can = (code) => userStore.hasPermission(code);
 
 // 机构树加载中标记：请求期间驱动表格 loading 遮罩
 const loading = ref(false);
@@ -403,25 +401,56 @@ async function handleSave() {
   }
 }
 
-// 删除机构：二次确认并提示存在下级机构或用户时不可删除，成功后刷新机构树
-function handleDelete(record) {
-  Modal.confirm({
-    title: `确认删除机构「${record.name}」？`,
-    content: '存在下级机构或用户时不能删除。',
-    okText: '删除',
-    okType: 'danger',
-    cancelText: '取消',
-    onOk: async () => {
-      try {
-        // 超级管理员可删除任意租户的机构，通过该机构所属租户覆盖 X-Tenant-Id 路由到目标租户数据库
-        await deleteOrg(record.id, userStore.isSuperAdmin ? record.tenantId : undefined);
-        message.success('删除成功');
-        loadData();
-      } catch {
-        return Promise.reject(new Error('删除失败'));
-      }
+/**
+ * 组装机构行操作配置：新增子机构、编辑与删除动作统一交给 TableActions 渲染，
+ * 权限判断、危险样式以及删除二次确认的提示内容与原模板完全一致。
+ * @param {object} record 当前机构行数据（树节点）
+ * @returns {Array<object>} TableActions 动作配置数组
+ */
+function getOrgActions(record) {
+  return [
+    {
+      key: 'add-child',
+      label: '新增子机构',
+      permission: 'system:org:create',
+      onClick: () => openCreate(record),
     },
-  });
+    {
+      key: 'edit',
+      label: t('common.edit'),
+      permission: 'system:org:update',
+      onClick: () => openEdit(record),
+    },
+    {
+      key: 'delete',
+      label: t('common.delete'),
+      permission: 'system:org:delete',
+      danger: true,
+      confirm: {
+        title: `确认删除机构「${record.name}」？`,
+        content: '存在下级机构或用户时不能删除。',
+        okText: '删除',
+        cancelText: '取消',
+        okType: 'danger',
+      },
+      onClick: () => handleDelete(record),
+    },
+  ];
+}
+
+/**
+ * 删除机构：由 TableActions 二次确认后调用，成功后提示并刷新机构树；失败抛出异常保持确认框打开。
+ * @param {object} record 当前机构行数据（树节点）
+ */
+async function handleDelete(record) {
+  try {
+    // 超级管理员可删除任意租户的机构，通过该机构所属租户覆盖 X-Tenant-Id 路由到目标租户数据库
+    await deleteOrg(record.id, userStore.isSuperAdmin ? record.tenantId : undefined);
+    message.success('删除成功');
+    loadData();
+  } catch {
+    throw new Error('删除失败');
+  }
 }
 
 // 页面挂载后并行加载租户选项（仅超管）与机构树
