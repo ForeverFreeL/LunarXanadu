@@ -140,7 +140,7 @@ npm run dev
 - V5 企业级：开放平台 API Key 管理（`/system/api-key`）与 `/api/open/*` HMAC-SHA256 签名鉴权（时间戳 ±300 秒 + Nonce 防重放 + 租户绑定）
 - 插件市场（`/system/plugin-market`）：内置市场目录、安装/升级/卸载、版本历史、内置插件版本同步
 - 安全加固：CSV 导出公式注入防护、Swagger 生产环境默认关闭、安全响应头增强（X-Permitted-Cross-Domain-Policies / HTTPS HSTS）、`scripts/security-scan.ps1` 安全基线扫描已纳入全量回归
-- 性能与移动端：`scripts/load-test.cjs` 并发压测脚本与 `docs/11-性能压测与容量规划.md`；PC 后台管理系统支持手机端自适应（≤768px 抽屉式导航菜单、顶栏精简、卡片/筛选栏/表单/分页/弹窗响应式、表格操作列统一收敛为 108px 紧凑宽度并允许按钮换行、设计器手机端适配），由 `scripts/mobile-responsive.cjs` 在 390×844 与 360×740 视口下执行 160 项全站回归验证
+- 性能与移动端：`scripts/load-test.cjs` 并发压测脚本与 `docs/11-性能压测与容量规划.md`；PC 后台管理系统支持手机端自适应（≤768px 抽屉式导航菜单、顶栏精简、卡片/筛选栏/表单/分页/弹窗响应式、表格业务列默认自适应宽度并按最小宽度保护、操作列统一收敛为 108px 紧凑宽度并允许按钮换行、设计器手机端适配），由 `scripts/mobile-responsive.cjs` 在 390×844 与 360×740 视口下执行 160 项全站回归验证
 - 独立库多租户：`sys_tenant.db_path` 记录独立 SQLite 数据库路径，`/api/system/extensions/tenants/{id}/database/init` 在线初始化（完整迁移 + 完整种子，管理员初始密码按 `Admin@{租户Id}123456` 唯一生成并在响应返回），独立租户按账号+密码自动解析登录（刷新令牌由前端携带 `tenantId` 作为 `X-Tenant-Id`），JWT `tid` 决定请求数据库路由，已通过独立租户登录、数据写入与共享租户不可见隔离验证
 - 多租户可见性：平台超级管理员账号（`admin`）与超级管理员角色（`super_admin`）在每个租户的用户管理与角色管理中只读可见（跨租户全局行不提供编辑、分配、重置密码、删除操作），其他租户数据与数据范围隔离规则保持不变
 - 水平分表：领域事件按月分表 `sys_domain_event_yyyyMM`（`Sharding:Enabled` 默认开启），首次写入自动建表，查询自动合并基础表与所有月分表，`/api/monitor/events/sharding` 查看分表状态
@@ -189,10 +189,10 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 接口冒烟：720 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：26 项全部通过
-- 浏览器 E2E：323 项全部通过，无控制台报错
+- 浏览器 E2E：324 项全部通过，无控制台报错
 - 手机端响应式回归：160 项全部通过（390×844 与 360×740 视口，全站 42 个页面、标签页、弹窗与设计器）
 - 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过（44 个迁移脚本）
-- 合计 1248 项断言全部通过
+- 合计 1249 项断言全部通过
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -205,12 +205,12 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - `scripts/smoke-test.ps1`：720 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：26 项移动端工程结构校验全部通过
-- `scripts/e2e-regression.cjs`：323 项浏览器回归全部通过
+- `scripts/e2e-regression.cjs`：324 项浏览器回归全部通过
 - `scripts/mobile-responsive.cjs`：160 项手机端响应式回归全部通过（390×844 与 360×740 视口）
 - SQL Server 独立租户库真实实例浏览器点击联调：10 项全部通过（界面配置 SQLServer 连接→测试连接→一键初始化基础表→独立库管理员登录→新增/发布公告→主库数据隔离，SQL Server 侧核验表与数据写入成功）
 - 真实数据库/缓存与运行配置深度补测：170 项全部通过（便携 MySQL 8.0.28、PostgreSQL 16.4、Redis 5.0.14 真实实例独立租户库/独立缓存联调，以及本地模拟服务验证 SMTP 真实发信、短信 HTTP 网关、钉钉/企业微信机器人、OAuth、MQTT、LDAP、钉钉与企业微信通讯录、K3Cloud、ReZero、微信支付/支付宝 Real 模式、安全策略、扫码登录、文件存储 MinIO Provider、领域事件分表与 Elasticsearch）
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
-- 全量回归合计 1248 项断言全部通过
+- 全量回归合计 1249 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

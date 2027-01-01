@@ -310,6 +310,30 @@ async function clickRowAction(page, anchorRow, action) {
   const positionText = await page.locator('body').innerText();
   check(positionText.includes('系统管理员') && positionText.includes('普通员工'), 'seed positions visible');
 
+  // 列宽自适应校验：职位管理页各业务列最小宽度总和小于桌面端表格容器宽度，
+  // 默认应自动铺满容器（主表头列宽之和等于容器宽度），至少一列被拉伸，且操作列保持原固定宽度不被拉宽。
+  await page.waitForTimeout(300);
+  const positionAdaptive = await page.evaluate(() => {
+    const main = document.querySelector('.app-data-table .vxe-table--main-wrapper');
+    const headers = main ? [...main.querySelectorAll('.vxe-header--column')] : [];
+    const widths = headers.map((header) => header.getBoundingClientRect().width);
+    return {
+      containerWidth: main ? main.clientWidth : 0,
+      headerSum: widths.reduce((sum, width) => sum + width, 0),
+      columnCount: widths.length,
+      firstWidth: widths[0] || 0,
+      actionWidth: widths[widths.length - 1] || 0,
+    };
+  });
+  check(
+    positionAdaptive.columnCount === 7 &&
+      Math.abs(positionAdaptive.headerSum - positionAdaptive.containerWidth) <= 2 &&
+      positionAdaptive.firstWidth > 180 &&
+      Math.abs(positionAdaptive.actionWidth - 130) <= 1,
+    'table columns adapt to container width and fill available space',
+    JSON.stringify(positionAdaptive),
+  );
+
   await page.getByRole('button', { name: /新增职位/ }).click();
   await page.waitForTimeout(400);
   check((await page.locator('.ant-modal').count()) > 0, 'position create modal opens');
@@ -2946,20 +2970,22 @@ async function clickRowAction(page, anchorRow, action) {
   try {
     await page.goto(`${frontendUrl}/system/plugin-market`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(700);
-    await page.locator('[data-testid="market-install-approval-suite"]').click();
+    // vxe 固定右侧操作列在出现横向滚动时会同时渲染主表（被裁剪不可见）与固定列两份按钮节点，
+    // 交互统一选择可见的固定列按钮，避免 Playwright 严格模式同时命中两个节点。
+    await page.locator('[data-testid="market-install-approval-suite"]').filter({ visible: true }).click();
     check(await waitToast('安装成功'), 'plugin installed via UI');
     await page.waitForTimeout(700);
-    await page.locator('[data-testid="market-upgrade-approval-suite"]').click();
+    await page.locator('[data-testid="market-upgrade-approval-suite"]').filter({ visible: true }).click();
     check(await waitToast('升级成功'), 'plugin upgraded via UI');
     await page.waitForTimeout(700);
-    await page.locator('[data-testid="market-versions-approval-suite"]').click();
+    await page.locator('[data-testid="market-versions-approval-suite"]').filter({ visible: true }).click();
     await page.locator('[data-testid="market-versions-table"]').waitFor({ state: 'visible', timeout: 5000 });
     await page.waitForTimeout(500);
     const versionText = await page.locator('[data-testid="market-versions-table"]').innerText();
     check(versionText.includes('1.2.0') && versionText.includes('1.0.0'), 'plugin version history rendered via UI');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(500);
-    await page.locator('[data-testid="market-uninstall-approval-suite"]').click();
+    await page.locator('[data-testid="market-uninstall-approval-suite"]').filter({ visible: true }).click();
     await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').click();
     check(await waitToast('卸载成功'), 'plugin uninstalled via UI');
   } catch (error) {
@@ -2990,7 +3016,22 @@ async function clickRowAction(page, anchorRow, action) {
     await mobilePage.waitForTimeout(450);
     check((await mobilePage.locator('[data-testid="mobile-nav-content"]').filter({ visible: true }).count()) > 0, 'mobile drawer menu opens');
     await mobilePage.locator('.mobile-nav-close').click();
-    await mobilePage.waitForTimeout(300);
+    // 抽屉关闭有收起动画，等待内容节点全部不可见后再断言，避免固定等待时间在负载高时出现时序抖动
+    await mobilePage
+      .waitForFunction(
+        () => {
+          const nodes = [...document.querySelectorAll('[data-testid="mobile-nav-content"]')];
+          return nodes.every((node) => {
+            const rect = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            return rect.width === 0 || rect.height === 0 || style.visibility === 'hidden' || style.display === 'none';
+          });
+        },
+        null,
+        { timeout: 5000 },
+      )
+      .catch(() => {});
+    await mobilePage.waitForTimeout(150);
     check((await mobilePage.locator('[data-testid="mobile-nav-content"]').filter({ visible: true }).count()) === 0, 'mobile drawer menu closes');
     await mobileContext.close();
   } catch (error) {

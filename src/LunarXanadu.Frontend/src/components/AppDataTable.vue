@@ -7,7 +7,9 @@
   - 打印面板增加“使用打印模板”选项：可加载绑定当前菜单的启用打印模板并按模板效果打印，不选择模板时保持 vxe 默认表格打印；
   - 将 Ant 风格的 bodyCell 插槽适配为 vxe 列默认插槽，未命中自定义渲染时回退展示原始字段值；
   - 支持后端分页透传 change 事件与纯前端本地分页（无 total 的内联分页对象）自动切片；
-  - 支持树形表格的展开行键映射、自定义行点击及行样式。
+  - 支持树形表格的展开行键映射、自定义行点击及行样式；
+  - 业务数据列默认启用自适应列宽：页面列定义的固定宽度转为 vxe minWidth（最小可读宽度）参与容器宽度分配，
+    宽屏时自动铺满容器，窄屏或列过多时保持最小宽度并在表格内部横向滚动；操作列保持固定紧凑宽度。
   数据流：业务页面传入响应式 columns 与 dataSource，本组件转换为 vxe-grid 配置并渲染；
           分页变化时抛出 change({ current, pageSize }) 由页面更新查询条件并重新请求接口。
 -->
@@ -32,6 +34,7 @@
       :row-style="resolvedRowStyle"
       :empty-text="emptyText"
       :show-header-overflow="true"
+      :auto-resize="true"
       @page-change="handlePageChange"
       @cell-click="handleCellClick"
       @toggle-tree-expand="handleTreeExpandChange"
@@ -118,6 +121,12 @@ const props = defineProps({
   },
   // 是否显示 vxe 表格工具栏：弹窗内选择表/字段等辅助表格可关闭工具栏，避免导入导出等按钮干扰选择操作
   showToolbar: {
+    type: Boolean,
+    default: true,
+  },
+  // 是否启用业务列自适应宽度（默认开启）：关闭后恢复按页面列定义固定宽度渲染；
+  // 单个列也可通过列定义上的 fixedWidth: true 保留固定宽度，不参与自适应分配。
+  adaptiveColumns: {
     type: Boolean,
     default: true,
   },
@@ -323,6 +332,37 @@ const ACTION_COLUMN_KEYS = ['actions', 'action', 'operate'];
 // 手机端操作列统一收敛宽度：桌面端多按钮操作列常为 200~320px，手机端压缩至 108px 并让按钮紧凑换行，
 // 避免固定右侧操作列占据大半屏幕、挤压数据列的可见区域。
 const MOBILE_ACTION_COLUMN_WIDTH = 108;
+// 桌面端操作列缺少显式 width 时的兜底固定宽度，避免操作按钮列误参与自适应分配而被拉宽或挤压。
+const DEFAULT_ACTION_COLUMN_WIDTH = 140;
+// 普通业务列既未声明 width 也未声明 minWidth 时的默认最小宽度：保证窄屏下每列仍有可读空间，
+// 列数较少且容器充足时由 vxe 按各列 minWidth 比例分配剩余宽度自动铺满。
+const DEFAULT_COLUMN_MIN_WIDTH = 100;
+
+/**
+ * 解析业务列参与自适应分配的最小宽度：显式 minWidth 优先，其次复用页面原固定 width 作为最小可读宽度，
+ * 都未提供时回退默认最小宽度。vxe 会按各列 minWidth 比例分配容器剩余空间，容器不足时保持最小宽度并横向滚动。
+ * @param {object} column 业务页面传入的 Ant 风格列定义
+ * @returns {number|string} 传给 vxe 的 minWidth 值
+ */
+function resolveAdaptiveMinWidth(column) {
+  const explicitMinWidth = column?.minWidth;
+  if (typeof explicitMinWidth === 'number' && Number.isFinite(explicitMinWidth) && explicitMinWidth > 0) {
+    return explicitMinWidth;
+  }
+  if (typeof explicitMinWidth === 'string' && explicitMinWidth.trim() !== '') {
+    return explicitMinWidth;
+  }
+  const width = column?.width;
+  if (typeof width === 'number' && Number.isFinite(width) && width > 0) {
+    return width;
+  }
+  if (typeof width === 'string' && width.trim() !== '') {
+    // vxe 支持百分比字符串与 'auto' 等最小宽度写法，原样透传；纯数字字符串转数值，避免出现无意义字符串宽度
+    const numericWidth = Number(width);
+    return Number.isFinite(numericWidth) && numericWidth > 0 ? numericWidth : width;
+  }
+  return DEFAULT_COLUMN_MIN_WIDTH;
+}
 
 /**
  * 判断列定义是否为按钮操作列：actions/operate 一律视为操作列；
@@ -399,19 +439,27 @@ const vxeColumns = computed(() => {
     const isActionColumn = ACTION_COLUMN_KEYS.includes(String(key));
     const field = typeof column.dataIndex === 'string' ? column.dataIndex : isActionColumn ? undefined : column.key;
     const actionColumn = isActionColumnDef(column);
-    // 手机端操作列统一限制为紧凑宽度：原本更窄的操作列保持原宽不放大；未设置宽度或宽度过大的列统一收敛到上限。
-    const mobileActionColumn = isMobile.value && actionColumn;
-    const resolvedWidth = mobileActionColumn
-      ? typeof column.width === 'number' && column.width <= MOBILE_ACTION_COLUMN_WIDTH
-        ? column.width
-        : MOBILE_ACTION_COLUMN_WIDTH
-      : column.width;
-    // 同步限制最小宽度，避免未显式设置 width 的操作列被 vxe 按内容或最小宽度撑开超过上限。
-    const resolvedMinWidth = mobileActionColumn
-      ? typeof column.minWidth === 'number' && column.minWidth <= MOBILE_ACTION_COLUMN_WIDTH
-        ? column.minWidth
-        : MOBILE_ACTION_COLUMN_WIDTH
-      : column.minWidth;
+    // 列宽策略分三类：
+    // 1. 操作列始终保持固定宽度（手机端上限 108px，桌面端沿用页面原宽度），不参与自适应分配，避免按钮列被拉宽或挤压；
+    // 2. 显式声明 fixedWidth: true 或表格关闭 adaptiveColumns 时保留原始固定宽度；
+    // 3. 其余业务列默认自适应：只传 minWidth（原 width 转作最小可读宽度），由 vxe 按容器宽度分配列宽。
+    let resolvedWidth;
+    let resolvedMinWidth;
+    if (actionColumn) {
+      const hasMobileWidthLimit = typeof column.width === 'number' && column.width > 0 && column.width <= MOBILE_ACTION_COLUMN_WIDTH;
+      resolvedWidth = isMobile.value
+        ? hasMobileWidthLimit
+          ? column.width
+          : MOBILE_ACTION_COLUMN_WIDTH
+        : column.width ?? DEFAULT_ACTION_COLUMN_WIDTH;
+      resolvedMinWidth = undefined;
+    } else if (!props.adaptiveColumns || column.fixedWidth === true) {
+      resolvedWidth = column.width;
+      resolvedMinWidth = column.minWidth;
+    } else {
+      resolvedWidth = undefined;
+      resolvedMinWidth = resolveAdaptiveMinWidth(column);
+    }
     const vxeColumn = {
       field,
       title: column.title,
