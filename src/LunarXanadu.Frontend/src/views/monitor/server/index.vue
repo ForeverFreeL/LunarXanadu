@@ -37,7 +37,7 @@
     <!-- 服务器基础信息卡片：展示主机、运行时与进程时间等描述项，刷新按钮统一放在下方表格工具栏左侧 -->
     <a-card class="page-card" :bordered="false" title="服务器信息">
       <a-spin :spinning="loading">
-        <a-descriptions :column="2" bordered size="small">
+        <a-descriptions :column="isMobile ? 1 : 2" bordered size="small">
           <a-descriptions-item label="主机名">{{ monitor.machineName || '-' }}</a-descriptions-item>
           <a-descriptions-item label="进程 ID">{{ monitor.processId || '-' }}</a-descriptions-item>
           <a-descriptions-item label="操作系统">{{ monitor.osDescription || '-' }}</a-descriptions-item>
@@ -81,7 +81,10 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { ReloadOutlined } from '@ant-design/icons-vue';
 import { getServerMonitor } from '../../../api/operations';
 import { formatTime } from '../../../utils/format';
+import { useIsMobile } from '../../../composables/useResponsive';
 
+// 是否手机视口（≤768px）：服务器基础信息描述列表在手机端改为单列，提升可读性。
+const isMobile = useIsMobile();
 // 服务器监控数据请求中的加载标记，驱动刷新按钮与描述区 Spin。
 const loading = ref(false);
 // 服务器监控快照：后端进程与主机信息、CPU/内存指标、线程数及磁盘列表。

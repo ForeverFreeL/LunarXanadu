@@ -12,8 +12,9 @@
 -->
 <template>
   <a-layout class="layout">
-    <!-- 侧边栏：受控折叠（trigger 置空由顶栏按钮控制），屏幕宽度小于 md 断点时自动收起 -->
+    <!-- 侧边栏：仅桌面/平板宽度显示；受控折叠（trigger 置空由顶栏按钮控制），屏幕宽度小于 md 断点时自动收起；手机端改用抽屉菜单 -->
     <a-layout-sider
+      v-if="!isMobile"
       v-model:collapsed="collapsed"
       :trigger="null"
       collapsible
@@ -45,8 +46,16 @@
     <a-layout class="main-layout">
       <a-layout-header class="header">
         <div class="header-left">
-          <a-button type="text" class="collapse-btn" @click="collapsed = !collapsed">
-            <MenuUnfoldOutlined v-if="collapsed" />
+          <!-- 导航按钮：桌面端展开/收起侧边栏，手机端打开左侧抽屉菜单 -->
+          <a-button
+            type="text"
+            class="collapse-btn"
+            aria-label="打开导航菜单"
+            data-testid="layout-nav-trigger"
+            @click="handleNavToggle"
+          >
+            <MenuOutlined v-if="isMobile" />
+            <MenuUnfoldOutlined v-else-if="collapsed" />
             <MenuFoldOutlined v-else />
           </a-button>
         </div>
@@ -214,6 +223,7 @@
             :value="currentTenantId"
             :options="tenantOptions"
             size="small"
+            class="header-tenant-switch"
             style="width: 128px"
             data-testid="tenant-switch"
             @change="onTenantChange"
@@ -229,7 +239,7 @@
           <a-dropdown>
             <span class="user-trigger">
               <UserOutlined />
-              <span>{{ userStore.userInfo?.name || userStore.userInfo?.account || t('layout.user') }}</span>
+              <span class="user-name">{{ userStore.userInfo?.name || userStore.userInfo?.account || t('layout.user') }}</span>
             </span>
             <template #overlay>
               <a-menu @click="onUserMenuClick">
@@ -323,6 +333,79 @@
       </a-layout-content>
     </a-layout>
   </a-layout>
+
+  <!-- 手机端抽屉菜单：复用同一菜单树与菜单搜索数据，顶部显示品牌与关闭按钮，底部保留超管租户切换，避免窄屏侧栏挤压内容 -->
+  <a-drawer
+    v-if="isMobile"
+    v-model:open="mobileMenuOpen"
+    placement="left"
+    :width="280"
+    :closable="false"
+    :body-style="{ padding: '0' }"
+    root-class-name="mobile-nav-drawer"
+  >
+    <div class="mobile-nav-inner" data-testid="mobile-nav-content">
+      <div class="mobile-nav-header">
+        <div class="logo mobile-nav-logo" data-testid="layout-brand" @click="goHomeFromMobileNav">
+          <img v-if="brandingStore.logoUrl" :src="brandingStore.logoUrl" class="logo-image" alt="logo" />
+          <span v-else class="logo-mark">{{ brandingStore.displayMark }}</span>
+          <span class="logo-text">{{ brandingStore.brandName || 'LunarXanadu' }}</span>
+        </div>
+        <a-button type="text" class="mobile-nav-close" aria-label="关闭菜单" @click="mobileMenuOpen = false">
+          <CloseOutlined />
+        </a-button>
+      </div>
+      <div class="mobile-nav-search">
+        <a-input
+          v-model:value="menuSearchKeyword"
+          allow-clear
+          size="small"
+          placeholder="搜索菜单"
+          data-testid="mobile-menu-search-input"
+          @focus="menuSearchOpen = true"
+          @input="menuSearchOpen = true"
+        >
+          <template #prefix><SearchOutlined /></template>
+        </a-input>
+        <div v-if="menuSearchKeyword.trim()" class="mobile-menu-search-results" data-testid="mobile-menu-search-results">
+          <div v-if="!menuSearchResults.length" class="menu-search-empty">未找到匹配菜单</div>
+          <button
+            v-for="item in menuSearchResults"
+            :key="item.path"
+            type="button"
+            class="menu-search-item"
+            :data-testid="`mobile-menu-search-item-${item.path}`"
+            @click="goMobileSearchResult(item)"
+          >
+            <component :is="resolveIcon(item.icon)" class="menu-search-item-icon" />
+            <span class="menu-search-item-name">{{ getMenuSearchTitle(item) }}</span>
+          </button>
+        </div>
+      </div>
+      <a-menu
+        :theme="themeStore.isDark ? 'dark' : 'light'"
+        mode="inline"
+        class="sider-menu mobile-sider-menu"
+        :selected-keys="[route.path]"
+        :open-keys="openKeys"
+        @update:open-keys="(keys) => (openKeys = keys)"
+        @click="onMenuClick"
+      >
+        <SideMenu :menus="userStore.menus" />
+      </a-menu>
+      <div v-if="userStore.isSuperAdmin && tenants.length" class="mobile-nav-footer">
+        <div class="mobile-nav-footer-label">切换租户</div>
+        <a-select
+          :value="currentTenantId"
+          :options="tenantOptions"
+          size="small"
+          style="width: 100%"
+          data-testid="mobile-tenant-switch"
+          @change="onTenantChange"
+        />
+      </div>
+    </div>
+  </a-drawer>
 
   <!-- 按钮关联在线表单弹窗：点击页面动态按钮后在弹窗中渲染对应在线表单填写界面 -->
   <a-modal
@@ -424,7 +507,8 @@
   <a-drawer
     v-model:open="messageDrawer.open"
     :title="t('layout.messageCenter', '消息中心')"
-    :width="430"
+    :width="isMobile ? '92%' : 430"
+    root-class-name="message-drawer-root"
     destroy-on-close
   >
     <div data-testid="message-drawer">
@@ -488,6 +572,7 @@ import {
   LeftOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
+  MenuOutlined,
   MenuUnfoldOutlined,
   RightOutlined,
   SafetyOutlined,
@@ -505,6 +590,7 @@ import { TENANT_ID_KEY } from '../api/http';
 import { getTenants } from '../api/operations';
 import { getRuntimeFormButtons } from '../api/system';
 import OnlineFormWidget from '../components/OnlineFormWidget.vue';
+import { useIsMobile } from '../composables/useResponsive';
 import { getMyMessages, markAllMessagesRead, markMessageRead } from '../api/realtime';
 import { formatTime } from '../utils/format';
 import { resolveIcon } from '../utils/icons';
@@ -528,6 +614,40 @@ const brandingStore = useBrandingStore();
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 侧边栏是否收起：false 展开显示完整菜单，true 仅显示图标；由顶栏按钮或响应式断点控制。
 const collapsed = ref(false);
+// 是否手机视口（≤768px）：手机端不渲染固定侧边栏，改用顶栏按钮打开左侧抽屉菜单。
+const isMobile = useIsMobile();
+// 手机端抽屉菜单是否展开：点击顶栏菜单按钮打开，点击菜单项/遮罩/关闭按钮或路由切换后自动关闭。
+const mobileMenuOpen = ref(false);
+
+/**
+ * 顶栏导航按钮点击：手机端打开抽屉菜单（不改变桌面端折叠状态），桌面端切换侧边栏展开/收起。
+ */
+function handleNavToggle() {
+  if (isMobile.value) {
+    mobileMenuOpen.value = true;
+    return;
+  }
+  collapsed.value = !collapsed.value;
+}
+
+/**
+ * 手机抽屉菜单品牌区点击：关闭抽屉并返回工作台首页。
+ */
+function goHomeFromMobileNav() {
+  mobileMenuOpen.value = false;
+  router.push('/dashboard');
+}
+
+/**
+ * 手机抽屉菜单搜索结果点击：清空关键字与下拉状态，关闭抽屉并跳转到目标页面。
+ * @param {{path: string}} item 搜索结果菜单项
+ */
+function goMobileSearchResult(item) {
+  menuSearchKeyword.value = '';
+  menuSearchOpen.value = false;
+  mobileMenuOpen.value = false;
+  router.push(item.path);
+}
 
 /**
  * 递归判断菜单树中是否存在指定路径的菜单节点（用于决定是否展示消息中心入口）。
@@ -975,10 +1095,20 @@ watch(
   (path) => {
     addHistoryTab(path);
     menuSearchOpen.value = false;
+    mobileMenuOpen.value = false;
     scrollActiveTabIntoView();
   },
   { immediate: true },
 );
+
+// 监听手机抽屉展开：自动展开当前页面所在的菜单目录链，保证用户打开抽屉能直接看到当前高亮菜单项。
+watch(mobileMenuOpen, (open) => {
+  if (!open) return;
+  const activeDirs = findActiveDirKeys(userStore.menus, route.path) || [];
+  if (activeDirs.length) {
+    openKeys.value = Array.from(new Set([...(openKeys.value || []), ...activeDirs]));
+  }
+});
 
 // 是否启用页面水印：由当前用户资料中的 watermarkEnabled 配置决定。
 const watermarkEnabled = computed(() => !!userStore.userInfo?.watermarkEnabled);
@@ -1022,6 +1152,8 @@ const openKeys = ref(findActiveDirKeys(userStore.menus, route.path) || []);
 function onMenuClick({ key }) {
   if (typeof key === 'string' && key.startsWith('/')) {
     router.push(key);
+    // 手机抽屉菜单跳转后立即收起，避免遮挡目标页面内容。
+    mobileMenuOpen.value = false;
   }
 }
 
@@ -1640,9 +1772,94 @@ async function handleChangePasswordOk() {
   border-color: var(--lx-text);
   box-shadow: 0 0 0 2px var(--lx-bg-container) inset;
 }
+/* 手机端抽屉菜单内部样式：纵向撑满抽屉，顶部品牌与关闭按钮、搜索区、可滚动菜单与底部租户切换 */
+.mobile-nav-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--lx-sider-bg, #001529);
+  color: var(--lx-sider-text, #d9d9d9);
+  overflow: hidden;
+}
+.mobile-nav-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.mobile-nav-header .mobile-nav-logo {
+  flex: 1;
+  min-width: 0;
+  padding: 0 14px;
+}
+.mobile-nav-close {
+  flex-shrink: 0;
+  color: var(--lx-sider-text, #d9d9d9) !important;
+  font-size: 16px;
+}
+.mobile-nav-search {
+  position: relative;
+  padding: 10px 12px 6px;
+  flex-shrink: 0;
+}
+.mobile-nav-search :deep(.ant-input-affix-wrapper) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: transparent;
+}
+.mobile-nav-search :deep(.ant-input) {
+  background: transparent;
+  color: var(--lx-sider-text, #ffffff);
+}
+.mobile-nav-search :deep(.ant-input::placeholder) {
+  color: rgba(255, 255, 255, 0.55);
+}
+.mobile-nav-search :deep(.ant-input-prefix) {
+  color: var(--lx-sider-text, #d9d9d9);
+}
+.mobile-menu-search-results {
+  margin-top: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--lx-bg-container, #ffffff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.mobile-menu-search-results .menu-search-item {
+  color: var(--lx-text, rgba(0, 0, 0, 0.88));
+}
+.mobile-menu-search-results .menu-search-item:hover {
+  background: rgba(22, 119, 255, 0.12);
+  color: var(--lx-primary);
+}
+.mobile-sider-menu {
+  flex: 1;
+  min-height: 0;
+  background: transparent !important;
+  border-inline-end: none !important;
+}
+.mobile-nav-footer {
+  flex-shrink: 0;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.mobile-nav-footer-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  opacity: 0.78;
+}
 @media (max-width: 768px) {
+  .layout,
+  .main-layout {
+    height: 100vh;
+    height: 100dvh;
+  }
   .header {
-    padding: 0 8px;
+    height: 52px;
+    line-height: 52px;
+    padding: 0 6px;
   }
   .header-right {
     gap: 4px;
@@ -1651,10 +1868,59 @@ async function handleChangePasswordOk() {
     display: none;
   }
   .header-menu-search {
-    width: 130px;
+    display: none;
+  }
+  .header :deep(.header-tenant-switch) {
+    display: none;
+  }
+  .user-name {
+    display: inline-block;
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
   .logo {
-    padding: 0 12px;
+    height: 52px;
+    padding: 0 14px;
+  }
+  .route-tabs-wrapper {
+    min-height: 36px;
+    padding: 4px 4px;
+    gap: 2px;
+  }
+  .route-tabs-nav {
+    width: 20px;
+    height: 22px;
+  }
+  .route-tabs-bar {
+    gap: 4px;
+  }
+  .history-tab {
+    height: 26px;
+    line-height: 26px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .content {
+    margin: 0;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0;
+  }
+  .mobile-nav-inner .logo {
+    height: 52px;
+  }
+}
+@media (max-width: 480px) {
+  .header-right {
+    gap: 2px;
+  }
+  .user-name {
+    max-width: 52px;
+  }
+  .locale-label {
+    display: none;
   }
 }
 </style>

@@ -52,6 +52,7 @@ import { useRoute } from 'vue-router';
 import dayjs from 'dayjs';
 import { Select as ASelect } from 'ant-design-vue';
 import { getPrintTemplatesByMenu, renderPrintTemplateByMenu } from '../api/ecosystem';
+import { useIsMobile } from '../composables/useResponsive';
 
 // 组件属性：保留 a-table 原有属性名，页面迁移时只需替换标签名即可继续工作
 const props = defineProps({
@@ -128,6 +129,8 @@ const emit = defineEmits(['change', 'refresh', 'expanded-rows-change']);
 // 读取父级作用域下的 bodyCell 插槽与当前路由标题（用于默认导出文件名）
 const slots = useSlots();
 const route = useRoute();
+// 是否手机视口（≤768px）：手机端精简分页布局并允许工具栏与分页控件换行，桌面端保持完整工具栏与分页。
+const isMobile = useIsMobile();
 // 当前组件实例：用于判断业务页面是否传入 @refresh 监听，未传入时刷新按钮降级为重新载入当前数据源
 const instance = getCurrentInstance();
 
@@ -438,13 +441,15 @@ const vxePagerConfig = computed(() => {
   const currentPage = localMode
     ? Math.min(Math.max(1, localCurrentPage.value), maxLocalPage)
     : Number(pager.current) || 1;
-  // 页码工具条布局：本地分页和普通后端分页默认展示总数、上下页与页码跳转
-  const layouts = ['Total', 'PrevJump', 'PrevPage', 'Number', 'NextPage', 'NextJump'];
-  // 原 a-table 传入 showSizeChanger/showQuickJumper 时保留对应交互能力
-  if (!localMode && pager.showSizeChanger) {
+  // 页码工具条布局：桌面端展示总数、上下页与页码跳转；手机端仅保留上一页/页码/下一页，避免分页控件溢出屏幕
+  const layouts = isMobile.value
+    ? ['PrevPage', 'Number', 'NextPage']
+    : ['Total', 'PrevJump', 'PrevPage', 'Number', 'NextPage', 'NextJump'];
+  // 原 a-table 传入 showSizeChanger/showQuickJumper 时桌面端保留对应交互能力；手机端不追加，减少占宽
+  if (!isMobile.value && !localMode && pager.showSizeChanger) {
     layouts.push('Sizes');
   }
-  if (!localMode && pager.showQuickJumper) {
+  if (!isMobile.value && !localMode && pager.showQuickJumper) {
     layouts.push('Jump');
   }
   return {
@@ -453,7 +458,7 @@ const vxePagerConfig = computed(() => {
     pageSize,
     total,
     pageSizes: [10, 20, 50, 100],
-    pagerCount: 7,
+    pagerCount: isMobile.value ? 5 : 7,
     layouts,
   };
 });
@@ -627,5 +632,43 @@ function handleTreeExpandChange() {
 /* 覆盖原 Ant 选中行样式：使用半透明主题色适配亮暗模式，避免暗色模式下出现亮白色块 */
 .app-data-table :deep(.vxe-body--row.selected-row > td) {
   background: rgba(22, 119, 255, 0.18) !important;
+}
+/* 手机端表格适配：工具栏与分页控件允许换行，表格横向滚动保持在组件内部而不撑破页面宽度 */
+@media (max-width: 768px) {
+  .app-data-table {
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .app-data-table :deep(.vxe-grid) {
+    max-width: 100%;
+  }
+  .app-data-table :deep(.vxe-toolbar) {
+    height: auto;
+    min-height: 36px;
+    padding: 4px 0;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    gap: 6px;
+  }
+  .app-data-table :deep(.vxe-toolbar .vxe-buttons--wrapper),
+  .app-data-table :deep(.vxe-toolbar .vxe-tools--wrapper),
+  .app-data-table :deep(.vxe-toolbar .vxe-tools--operate),
+  .app-data-table :deep(.vxe-toolbar .vxe-button--item-wrapper) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .app-data-table :deep(.vxe-toolbar .vxe-button--item-wrapper) {
+    gap: 6px;
+  }
+  .app-data-table :deep(.vxe-pager) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 8px 4px;
+  }
+  .app-data-table :deep(.vxe-table) {
+    font-size: 13px;
+  }
 }
 </style>

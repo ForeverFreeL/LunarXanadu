@@ -28,11 +28,11 @@
         />
         <template v-if="data">
           <!-- 业务对象摘要：展示业务类型、标题、状态、创建人、创建时间与来源快照 -->
-          <a-descriptions bordered size="small" :column="3" :label-style="{ width: '96px' }">
+          <a-descriptions bordered size="small" :column="isMobile ? 1 : 3" :label-style="{ width: '96px' }">
             <a-descriptions-item label="业务类型">
               <a-tag color="blue">{{ bizTypeLabel }}</a-tag>
             </a-descriptions-item>
-            <a-descriptions-item label="业务标题" :span="2">{{ data.title || '-' }}</a-descriptions-item>
+            <a-descriptions-item label="业务标题" :span="isMobile ? 1 : 2">{{ data.title || '-' }}</a-descriptions-item>
             <a-descriptions-item label="当前状态">
               <a-tag :color="statusColor">{{ data.statusText || '-' }}</a-tag>
             </a-descriptions-item>
@@ -159,6 +159,10 @@
 import { computed, ref, watch } from 'vue';
 import { getBizAssociation } from '../api/system';
 import { formatTime } from '../utils/format';
+import { useIsMobile } from '../composables/useResponsive';
+
+// 是否手机视口（≤768px）：业务关联弹窗的描述列表在手机端改为单列显示。
+const isMobile = useIsMobile();
 
 // 组件属性：open 控制弹窗显隐，bizType/bizId 指定要查询的业务对象
 const props = defineProps({

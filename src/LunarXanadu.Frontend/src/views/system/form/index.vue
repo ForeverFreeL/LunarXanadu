@@ -91,6 +91,14 @@
       @ok="handleSave"
       wrap-class-name="lx-form-modal lx-fc-designer-modal"
     >
+      <!-- 手机端设计器提示：设计器画布较宽，弹窗铺满屏幕并允许横向滑动查看 -->
+      <a-alert
+        v-if="isMobile"
+        class="mobile-designer-tip"
+        type="info"
+        show-icon
+        message="手机端可左右滑动查看完整设计画布，复杂表单设计建议使用电脑端编辑。"
+      />
       <a-spin :spinning="modal.loading">
         <a-form ref="formRef" :model="form" :rules="rules" layout="vertical" class="fc-basic-form">
           <a-row :gutter="[16, 0]">
@@ -266,6 +274,7 @@
 <script setup>
 // ===== 脚本逻辑区：列表查询、FormCreate 设计器存取、填写提交、数据管理与导出 =====
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { useIsMobile } from '../../../composables/useResponsive';
 import { message, Modal } from 'ant-design-vue';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
@@ -308,6 +317,8 @@ const can = (code) => userStore.hasPermission(code);
 
 // 表单列表加载中标志
 const loading = ref(false);
+// 是否手机视口（≤768px）：用于给宽画布设计器弹窗展示移动端提示并配合全屏适配样式。
+const isMobile = useIsMobile();
 // 当前页在线表单列表数据
 const rows = ref([]);
 // 表单列表筛选条件：keyword 匹配表单名称/编码，status 为启用状态

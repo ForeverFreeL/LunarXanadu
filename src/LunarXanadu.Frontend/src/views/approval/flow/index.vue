@@ -86,6 +86,14 @@
       destroy-on-close
       wrap-class-name="lx-flow-designer-modal"
     >
+      <!-- 手机端设计器提示：三栏设计器在手机端改为纵向布局，画布可正常触控操作 -->
+      <a-alert
+        v-if="isMobile"
+        class="mobile-designer-tip"
+        type="info"
+        show-icon
+        message="手机端设计器已切换为纵向布局，建议横屏或使用电脑进行复杂流程编排。"
+      />
       <a-spin :spinning="modal.loading">
         <div class="designer-root" data-testid="flow-designer">
           <!-- 流程基础信息区：名称、编码、状态与说明 -->
@@ -568,6 +576,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
+import { useIsMobile } from '../../../composables/useResponsive';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import { MarkerType, VueFlow, useVueFlow } from '@vue-flow/core';
@@ -598,6 +607,8 @@ const can = (code) => userStore.hasPermission(code);
 
 // 流程列表查询中的加载标记，控制表格 loading。
 const loading = ref(false);
+// 是否手机视口（≤768px）：用于手机端全屏展示设计器弹窗并切换为纵向布局提示。
+const isMobile = useIsMobile();
 // 当前页流程记录列表，nodesJson 字段保存节点定义 JSON 字符串，graphJson 保存图形化拓扑。
 const rows = ref([]);
 // 流程列表筛选条件：keyword 匹配流程名称/编码，status 为启用状态（1 启用/0 停用）。
@@ -1634,6 +1645,40 @@ onMounted(() => {
 .footer-tip {
   font-size: 12px;
   color: #8c8c8c;
+}
+/* 手机端流程设计器：三栏改为纵向堆叠，节点面板与属性面板内部滚动，画布保持可触控操作高度 */
+@media (max-width: 768px) {
+  .designer-body {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  .designer-palette {
+    max-height: 200px;
+    border-right: none;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .designer-canvas-wrap {
+    height: 420px;
+  }
+  .designer-canvas {
+    height: 420px;
+    min-height: 420px;
+  }
+  .designer-props {
+    max-height: 420px;
+    border-left: none;
+    border-top: 1px solid #e5e7eb;
+  }
+  .designer-footer {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+  .condition-row {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
 

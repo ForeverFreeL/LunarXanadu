@@ -2979,7 +2979,19 @@ async function clickRowAction(page, anchorRow, action) {
     await mobilePage.waitForTimeout(1000);
     const mobileText = await mobilePage.locator('body').innerText();
     check(mobileText.includes('用户总数'), 'mobile dashboard rendered');
-    check((await mobilePage.locator('.ant-layout-sider-collapsed').count()) > 0, 'mobile sider collapsed automatically');
+    check((await mobilePage.locator('.ant-layout-sider').filter({ visible: true }).count()) === 0, 'mobile sider hidden for drawer navigation');
+    check((await mobilePage.locator('[data-testid="layout-nav-trigger"]').filter({ visible: true }).count()) > 0, 'mobile nav trigger visible');
+    const mobileDashboardOverflow = await mobilePage.evaluate(() => {
+      const content = document.querySelector('.content');
+      return document.documentElement.scrollWidth <= window.innerWidth + 1 && (content?.scrollWidth || 0) <= (content?.clientWidth || 0) + 1;
+    });
+    check(mobileDashboardOverflow, 'mobile dashboard has no horizontal overflow');
+    await mobilePage.locator('[data-testid="layout-nav-trigger"]').click();
+    await mobilePage.waitForTimeout(450);
+    check((await mobilePage.locator('[data-testid="mobile-nav-content"]').filter({ visible: true }).count()) > 0, 'mobile drawer menu opens');
+    await mobilePage.locator('.mobile-nav-close').click();
+    await mobilePage.waitForTimeout(300);
+    check((await mobilePage.locator('[data-testid="mobile-nav-content"]').filter({ visible: true }).count()) === 0, 'mobile drawer menu closes');
     await mobileContext.close();
   } catch (error) {
     fail('mobile responsive UI scenario', error.message);

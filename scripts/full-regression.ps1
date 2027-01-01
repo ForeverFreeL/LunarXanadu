@@ -74,6 +74,7 @@ $solution = Join-Path $backendDir "LunarXanadu.sln"
 $frontendDir = Join-Path $Root "src\LunarXanadu.Frontend"
 $smokeScript = Join-Path $Root "scripts\smoke-test.ps1"
 $e2eScript = Join-Path $Root "scripts\e2e-regression.cjs"
+$mobileResponsiveScript = Join-Path $Root "scripts\mobile-responsive.cjs"
 $securityScript = Join-Path $Root "scripts\security-scan.ps1"
 $mockContactsScript = Join-Path $Root "scripts\mock-contacts-server.cjs"
 $mockContactsPort = 19091
@@ -238,6 +239,11 @@ try {
         & $nodeExe $e2eScript --url $frontendBase --api $apiBase
         if ($LASTEXITCODE -ne 0) {
             throw "Browser E2E regression failed."
+        }
+        Write-Step "Running mobile responsive regression"
+        & $nodeExe $mobileResponsiveScript --url $frontendBase --api $apiBase
+        if ($LASTEXITCODE -ne 0) {
+            throw "Mobile responsive regression failed."
         }
     } else {
         Write-Host "Skipping browser E2E regression (-SkipE2E)." -ForegroundColor Yellow

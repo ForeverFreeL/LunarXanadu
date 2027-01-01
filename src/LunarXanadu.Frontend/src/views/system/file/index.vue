@@ -750,13 +750,22 @@ onBeforeUnmount(releasePreviewUrl);
 @media (max-width: 768px) {
   .file-page {
     flex-direction: column;
+    align-items: stretch;
   }
   .directory-card {
     width: 100%;
     flex-basis: auto;
   }
+  /* 手机端文件列表容器撑满整行并允许内部表格横向滚动，避免最大内容宽度撑出页面 */
+  .file-main {
+    width: 100%;
+    min-width: 0;
+  }
   .directory-card :deep(.file-directory-tree) {
     max-height: 220px;
+  }
+  .directory-filter-tag {
+    max-width: 100%;
   }
 }
 /* 隐藏文件夹选择输入框：由「上传文件夹」按钮点击触发 */

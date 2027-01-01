@@ -8,7 +8,7 @@
   <div>
     <!-- 项目概况区：展示框架版本、前后端技术栈、认证与授权模型等基础信息 -->
     <a-card title="LunarXanadu 通用权限开发框架" class="page-card">
-      <a-descriptions :column="2" bordered>
+      <a-descriptions :column="isMobile ? 1 : 2" bordered>
         <a-descriptions-item label="项目名称">LunarXanadu</a-descriptions-item>
         <a-descriptions-item label="当前版本">5.6.0（V5 企业级：菜单按权限与组织/系统设置/消息与通知/业务模块/开发与扩展分组，LDAP、企业通讯录、数据库视图、APIJSON、PDF 与插件包）</a-descriptions-item>
         <a-descriptions-item label="后端技术栈">.NET 10 + ASP.NET Core + SignalR + SqlSugar + SQLite + MiniExcel + StackExchange.Redis</a-descriptions-item>
@@ -59,7 +59,11 @@
 </template>
 
 <script setup>
-// 本页不包含响应式状态和接口调用，仅维护三组静态说明文案供模板列表渲染。
+// 本页除手机端描述列表列数切换外不包含其他响应式逻辑，主要维护三组静态说明文案供模板列表渲染。
+import { useIsMobile } from '../../composables/useResponsive';
+
+// 是否手机视口（≤768px）：项目概况描述列表在手机端改为单列，避免两列文字挤在一起。
+const isMobile = useIsMobile();
 
 // V3 版本已交付能力清单：覆盖实时通知、定时任务、审批流、开放平台、多租户等企业级功能。
 const v3Features = [
@@ -96,7 +100,7 @@ const v3Features = [
   '开放平台：API Key 管理、HMAC-SHA256 签名鉴权、时间窗口与 Nonce 防重放、/api/open 开放接口',
   '插件市场：目录浏览、安装/升级/卸载、版本历史与内置插件版本同步',
   '安全与性能：CSV 公式注入防护、Swagger 生产环境默认关闭、安全响应头增强、安全基线扫描脚本与 HTTP 压测脚本',
-  '移动端适配：响应式断点自动折叠侧栏、窄屏布局优化与移动端 E2E 验证',
+  '移动端适配：手机端抽屉菜单、顶栏精简、弹窗/表格/筛选栏响应式布局与移动端 E2E 验证',
   '独立库多租户：按租户初始化独立 SQLite 数据库（完整迁移与种子）、独立登录/刷新与会话隔离，共享库与独立库双模式',
   '水平分表：领域事件按月分表 sys_domain_event_yyyyMM，自动建表与跨分表合并分页查询，RabbitMQ/MQTT 消费统一写入',
   '移动端：uni-app Vue3 工程 mobile/（登录、工作台、公告、个人中心），校验脚本纳入全量回归',

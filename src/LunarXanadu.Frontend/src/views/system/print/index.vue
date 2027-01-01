@@ -1182,4 +1182,44 @@ onMounted(() => {
   border-radius: 6px;
   background: #eef0f3;
 }
+/* 手机端打印模板设计器：字段/配置/预览三栏纵向堆叠并限制高度，避免弹窗内横向溢出 */
+@media (max-width: 768px) {
+  .designer-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .designer-head {
+    align-items: stretch;
+  }
+  .designer-head-item {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  /* 绑定菜单下拉与明细数据源下拉在桌面端为固定宽度，手机端改为铺满避免撑出弹窗 */
+  .designer-head-item :deep(.ant-select),
+  .designer-table-source :deep(.ant-select) {
+    width: 100% !important;
+    min-width: 0;
+  }
+  .designer-table-source {
+    align-items: stretch;
+  }
+  .designer-head-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  .field-list {
+    max-height: 220px;
+  }
+  .preview-panel {
+    height: auto;
+  }
+  .designer-preview-frame {
+    flex: none;
+    height: 320px;
+    min-height: 260px;
+  }
+  .print-frame {
+    height: 360px;
+  }
+}
 </style>

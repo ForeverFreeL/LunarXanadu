@@ -326,12 +326,12 @@
     </a-modal>
 
     <!-- 审批详情抽屉：异步加载实例详情，包含基础信息、审批记录时间线与审批任务明细 -->
-    <a-drawer v-model:open="detail.open" title="审批详情" width="640" destroy-on-close>
+    <a-drawer v-model:open="detail.open" title="审批详情" :width="isMobile ? '92%' : 640" destroy-on-close>
       <a-spin :spinning="detail.loading">
         <template v-if="detail.data">
           <!-- 申请基础信息：标题、流程、状态、申请人、时间、内容与申请变量 -->
-          <a-descriptions :column="2" size="small" bordered>
-            <a-descriptions-item label="申请标题" :span="2">{{ detail.data.instance.title }}</a-descriptions-item>
+          <a-descriptions :column="isMobile ? 1 : 2" size="small" bordered>
+            <a-descriptions-item label="申请标题" :span="isMobile ? 1 : 2">{{ detail.data.instance.title }}</a-descriptions-item>
             <a-descriptions-item label="流程">{{ detail.data.instance.flowName }}</a-descriptions-item>
             <a-descriptions-item label="状态">
               <a-tag :color="statusMap[detail.data.instance.status]?.color || 'default'">
@@ -340,9 +340,9 @@
             </a-descriptions-item>
             <a-descriptions-item label="申请人">{{ detail.data.instance.applicantName }}</a-descriptions-item>
             <a-descriptions-item label="发起时间">{{ formatTime(detail.data.instance.createTime) }}</a-descriptions-item>
-            <a-descriptions-item label="申请内容" :span="2">{{ detail.data.instance.content || '-' }}</a-descriptions-item>
+            <a-descriptions-item label="申请内容" :span="isMobile ? 1 : 2">{{ detail.data.instance.content || '-' }}</a-descriptions-item>
             <!-- 申请变量：按变量名与可读值逐行展示，原始内容折叠为只读查看，不再直接抛出 JSON 文本 -->
-            <a-descriptions-item v-if="detail.data.instance.variablesJson" label="申请变量" :span="2">
+            <a-descriptions-item v-if="detail.data.instance.variablesJson" label="申请变量" :span="isMobile ? 1 : 2">
               <div v-if="detailVariableEntries.length" class="variable-list" data-testid="approval-variable-list">
                 <div v-for="item in detailVariableEntries" :key="item.key" class="variable-row">
                   <span class="variable-key">{{ item.key }}</span>
@@ -426,11 +426,14 @@ import { formatReadableValue, safeParseObject } from '../../../utils/structuredJ
 import { useDictOptions } from '../../../composables/useDictOptions.js';
 
 import { useLocaleStore } from '../../../stores/locale';
+import { useIsMobile } from '../../../composables/useResponsive';
 const localeStore = useLocaleStore();
 // 通用翻译函数：核心页面按钮/列标题等共享文案随中英文切换
 const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, params);
 // 用户 store：用于校验发起申请、撤回审批与审批操作按钮的权限码。
 const userStore = useUserStore();
+// 是否手机视口（≤768px）：审批详情抽屉宽度与描述列表列数在手机端自适应。
+const isMobile = useIsMobile();
 // 权限判断辅助函数：传入权限码返回当前用户是否具备该操作权限。
 const can = (code) => userStore.hasPermission(code);
 
