@@ -3090,6 +3090,339 @@ async function clickRowAction(page, anchorRow, action) {
     fail('extension UI scenario', error.message);
   }
 
+  // V9：补齐此前只做路由渲染检查的页面交互、表单校验、异常提示与上下游联动
+  // 机构管理：接口异常提示、必填校验、新增根机构（选择租户）、用户页机构筛选树联动、编辑与删除全链路
+  const e2eOrgStamp = Date.now();
+  const e2eOrgCode = `e2e_org_${e2eOrgStamp}`;
+  const e2eOrgName = `E2E机构${e2eOrgStamp}`;
+  const e2eOrgEditedName = `${e2eOrgName}改`;
+  let e2eOrgId = null;
+  let e2eOrgTenantId = 1;
+  try {
+    // 接口故障注入：模拟机构树接口返回业务错误，页面保留主体并弹出错误提示，验证前端异常降解
+    await page.route('**/api/system/orgs/tree*', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 500, message: '模拟机构接口异常', data: null }),
+      }),
+    );
+    await page.goto(`${frontendUrl}/system/org`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const orgErrorToast = await page.locator('.ant-message').innerText().catch(() => '');
+    const orgErrorPageRendered = (await page.locator('.page-card').count()) > 0;
+    check(
+      orgErrorToast.includes('模拟机构接口异常') && orgErrorPageRendered,
+      'org page shows error toast and remains rendered on api failure',
+      `toast=${orgErrorToast.slice(0, 80)} card=${orgErrorPageRendered}`,
+    );
+    await page.unroute('**/api/system/orgs/tree*');
+  } catch (error) {
+    await page.unroute('**/api/system/orgs/tree*').catch(() => {});
+    fail('org api failure handling', error.message);
+  }
+  try {
+    await page.goto(`${frontendUrl}/system/org`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(900);
+    await page.getByRole('button', { name: /新增机构/ }).filter({ visible: true }).click();
+    await page.locator('.ant-modal:visible').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(300);
+    // 空表单直接提交：应停留在弹窗并展示租户、名称、编码三项必填校验错误
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    await page.waitForTimeout(400);
+    const orgValidationErrors = await page.locator('.ant-modal:visible .ant-form-item-explain-error').allInnerTexts();
+    check(
+      orgValidationErrors.length >= 3 &&
+        orgValidationErrors.some((text) => text.includes('所属租户')) &&
+        orgValidationErrors.some((text) => text.includes('机构名称')) &&
+        orgValidationErrors.some((text) => text.includes('机构编码')),
+      'org create form validates required fields',
+      JSON.stringify(orgValidationErrors),
+    );
+    await page.locator('[data-testid="org-tenant"]').click();
+    await page.waitForTimeout(300);
+    await page
+      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option', { hasText: '平台默认租户' })
+      .first()
+      .click();
+    await page.locator('.ant-modal:visible input[placeholder="请输入机构名称"]').fill(e2eOrgName);
+    await page.locator('.ant-modal:visible input[placeholder="例如 HQ"]').fill(e2eOrgCode);
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    const orgCreateRow = page.locator('tbody tr').filter({ hasText: e2eOrgName }).filter({ visible: true }).first();
+    await orgCreateRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    check((await orgCreateRow.count()) > 0, 'org created via UI and visible in tree');
+    // 通过接口查询新机构主键与租户，供下方编辑/删除与失败清理定位
+    const orgTreeRes = await page.request.get(`${apiUrl}/api/system/orgs/tree?allTenants=true`, { headers: apiHeaders() });
+    const orgTreeBody = await orgTreeRes.json();
+    const flattenOrgNodes = (nodes) =>
+      (nodes || []).flatMap((node) => [node, ...flattenOrgNodes(node.children)]);
+    const createdOrgNode = flattenOrgNodes(orgTreeBody?.data).find((node) => node.code === e2eOrgCode);
+    e2eOrgId = createdOrgNode?.id || null;
+    e2eOrgTenantId = createdOrgNode?.tenantId || 1;
+
+    // 上下游联动：机构树新增后，用户管理页“所属机构”筛选树可立即选到新机构
+    await page.goto(`${frontendUrl}/system/user`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(900);
+    await page
+      .locator('.toolbar .ant-select')
+      .filter({ hasText: '所属机构' })
+      .first()
+      .click();
+    await page.waitForTimeout(500);
+    const userOrgTreeText = await page
+      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')
+      .innerText()
+      .catch(() => '');
+    check(
+      userOrgTreeText.includes(e2eOrgName),
+      'new org appears in user page org filter tree',
+      userOrgTreeText.slice(0, 120),
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+
+    // 编辑机构名称：保存后列表展示新名称
+    await page.goto(`${frontendUrl}/system/org`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(900);
+    const orgEditAnchor = page.locator('tbody tr').filter({ hasText: e2eOrgName }).filter({ visible: true }).first();
+    await clickRowAction(page, orgEditAnchor, /编\s*辑/);
+    await page.locator('.ant-modal:visible').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(300);
+    await page.locator('.ant-modal:visible input[placeholder="请输入机构名称"]').fill(e2eOrgEditedName);
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    const orgEditedRow = page.locator('tbody tr').filter({ hasText: e2eOrgEditedName }).filter({ visible: true }).first();
+    await orgEditedRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    check((await orgEditedRow.count()) > 0, 'org updated via UI and renamed in tree');
+
+    // 删除机构：二次确认后行消失
+    await clickRowAction(page, orgEditedRow, /删\s*除/);
+    await page.locator('.ant-modal-confirm .ant-btn-dangerous').click();
+    await page.waitForTimeout(800);
+    const orgDeleted = (await page.locator('tbody tr').filter({ hasText: e2eOrgEditedName }).filter({ visible: true }).count()) === 0;
+    check(orgDeleted && (await waitToast('删除成功')), 'org deleted via UI and removed from tree');
+  } catch (error) {
+    fail('org UI scenario', error.message);
+  } finally {
+    if (e2eOrgId) {
+      await page.request
+        .delete(`${apiUrl}/api/system/orgs/${e2eOrgId}`, {
+          headers: { ...apiHeaders(), 'X-Tenant-Id': String(e2eOrgTenantId) },
+        })
+        .catch(() => {});
+    }
+  }
+
+  // 字典管理：类型必填校验与新增、点击类型联动右侧字典数据、数据校验/新增/删除、删除类型级联清理
+  const e2eDictStamp = Date.now();
+  const e2eDictCode = `e2e_dict_${e2eDictStamp}`;
+  const e2eDictName = `E2E字典${e2eDictStamp}`;
+  const e2eDictLabel = `E2E选项${e2eDictStamp}`;
+  let e2eDictTypeId = null;
+  try {
+    await page.goto(`${frontendUrl}/system/dict`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(900);
+    const dictLeftCard = page.locator('.ant-card').nth(0);
+    const dictRightCard = page.locator('.ant-card').nth(1);
+
+    await dictLeftCard.getByRole('button', { name: /新增类型/ }).filter({ visible: true }).click();
+    await page.locator('.ant-modal:visible').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(300);
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    await page.waitForTimeout(400);
+    const dictTypeErrors = await page.locator('.ant-modal:visible .ant-form-item-explain-error').allInnerTexts();
+    check(
+      dictTypeErrors.length >= 2 &&
+        dictTypeErrors.some((text) => text.includes('字典名称')) &&
+        dictTypeErrors.some((text) => text.includes('字典编码')),
+      'dict type form validates required fields',
+      JSON.stringify(dictTypeErrors),
+    );
+    await page.locator('.ant-modal:visible input[placeholder="例如 用户状态"]').fill(e2eDictName);
+    await page.locator('.ant-modal:visible input[placeholder="例如 user_status"]').fill(e2eDictCode);
+    await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+    await page.waitForTimeout(600);
+    await dictLeftCard.locator('input[placeholder="名称 / 编码"]').fill(e2eDictCode);
+    await dictLeftCard.getByRole('button', { name: /查\s*询/ }).click();
+    await page.waitForTimeout(700);
+    const dictTypeRow = dictLeftCard.locator('tbody tr').filter({ hasText: e2eDictCode }).filter({ visible: true }).first();
+    await dictTypeRow.waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
+    check((await dictTypeRow.count()) > 0, 'dict type created via UI and found by search');
+    if ((await dictTypeRow.count()) > 0) {
+      // 点击类型行联动右侧字典数据面板，标题应显示选中类型名称与编码
+      await dictTypeRow.locator('td').first().click();
+      await page.waitForTimeout(700);
+      const dictRightTitle = await dictRightCard.locator('.ant-card-head-title').innerText();
+      check(
+        dictRightTitle.includes(e2eDictName) && dictRightTitle.includes(e2eDictCode),
+        'selecting dict type loads its data panel',
+        dictRightTitle.slice(0, 120),
+      );
+      // 查询类型主键供失败清理使用
+      const dictTypeListRes = await page.request.get(
+        `${apiUrl}/api/system/dicts/types?pageIndex=1&pageSize=20&keyword=${encodeURIComponent(e2eDictCode)}`,
+        { headers: apiHeaders() },
+      );
+      const dictTypeListBody = await dictTypeListRes.json();
+      e2eDictTypeId = (dictTypeListBody?.data?.items || []).find((item) => item.code === e2eDictCode)?.id || null;
+
+      await dictRightCard.getByRole('button', { name: /新增数据/ }).filter({ visible: true }).click();
+      await page.locator('.ant-modal:visible').waitFor({ state: 'visible', timeout: 5000 });
+      await page.waitForTimeout(300);
+      await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+      await page.waitForTimeout(400);
+      const dictDataErrors = await page.locator('.ant-modal:visible .ant-form-item-explain-error').allInnerTexts();
+      check(
+        dictDataErrors.length >= 2 &&
+          dictDataErrors.some((text) => text.includes('标签')) &&
+          dictDataErrors.some((text) => text.includes('值')),
+        'dict data form validates required fields',
+        JSON.stringify(dictDataErrors),
+      );
+      await page.locator('.ant-modal:visible input[placeholder="展示名称"]').fill(e2eDictLabel);
+      await page.locator('.ant-modal:visible input[placeholder="实际存储值"]').fill('1');
+      await page.locator('.ant-modal:visible .ant-modal-footer .ant-btn-primary').click();
+      const dictDataRow = dictRightCard.locator('tbody tr').filter({ hasText: e2eDictLabel }).filter({ visible: true }).first();
+      await dictDataRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+      check((await dictDataRow.count()) > 0, 'dict data created and bound to selected type');
+      if ((await dictDataRow.count()) > 0) {
+        await clickRowAction(page, dictDataRow, /删\s*除/);
+        await page.locator('.ant-modal-confirm .ant-btn-dangerous').click();
+        await page.waitForTimeout(800);
+        const dataGone =
+          (await dictRightCard.locator('tbody tr').filter({ hasText: e2eDictLabel }).filter({ visible: true }).count()) === 0;
+        check(dataGone, 'dict data deleted via UI');
+      }
+      const dictTypeRowAfter = dictLeftCard.locator('tbody tr').filter({ hasText: e2eDictCode }).filter({ visible: true }).first();
+      if ((await dictTypeRowAfter.count()) > 0) {
+        await clickRowAction(page, dictTypeRowAfter, /删\s*除/);
+        await page.locator('.ant-modal-confirm .ant-btn-dangerous').click();
+        await page.waitForTimeout(900);
+      }
+      const typeGone =
+        (await dictLeftCard.locator('tbody tr').filter({ hasText: e2eDictCode }).filter({ visible: true }).count()) === 0;
+      check(typeGone, 'dict type deleted via UI');
+      e2eDictTypeId = null;
+    } else {
+      fail('dict data and type lifecycle', 'dict type row not found after creation');
+    }
+  } catch (error) {
+    fail('dict UI scenario', error.message);
+  } finally {
+    if (e2eDictTypeId) {
+      await page.request.delete(`${apiUrl}/api/system/dicts/types/${e2eDictTypeId}`, { headers: apiHeaders() }).catch(() => {});
+    }
+  }
+
+  // 登录日志/操作日志：关键字查询、结果展示、CSV 导出下载，以及操作日志覆盖刚执行的字典/机构业务动作
+  try {
+    await page.goto(`${frontendUrl}/log/login`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(800);
+    await page.locator('input[placeholder="账号 / 姓名 / IP"]').fill('admin');
+    await page.getByRole('button', { name: /查\s*询/ }).filter({ visible: true }).click();
+    await page.waitForTimeout(700);
+    const loginLogTableText = await page.locator('.app-data-table').innerText();
+    check(
+      loginLogTableText.includes('admin') && loginLogTableText.includes('成功'),
+      'login log query filters by keyword',
+      loginLogTableText.slice(0, 120),
+    );
+    try {
+      const [loginDownload] = await Promise.all([
+        page.waitForEvent('download', { timeout: 8000 }),
+        page.locator('[data-testid="login-log-export"]').filter({ visible: true }).click(),
+      ]);
+      const loginCsvName = loginDownload.suggestedFilename();
+      check(/^login_logs_\d+\.csv$/.test(loginCsvName), 'login log export downloads csv', loginCsvName);
+    } catch (error) {
+      fail('login log export downloads csv', error.message);
+    }
+
+    await page.goto(`${frontendUrl}/log/operation`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(800);
+    await page.locator('input[placeholder="账号 / 模块 / 动作 / 路径"]').fill('admin');
+    await page.getByRole('button', { name: /查\s*询/ }).filter({ visible: true }).click();
+    await page.waitForTimeout(900);
+    const opLogTableText = await page.locator('.app-data-table').innerText();
+    check(
+      opLogTableText.includes('admin') && opLogTableText.includes('字典管理'),
+      'operation log query shows recent business actions',
+      opLogTableText.slice(0, 140),
+    );
+    try {
+      const [opDownload] = await Promise.all([
+        page.waitForEvent('download', { timeout: 8000 }),
+        page.locator('[data-testid="operation-log-export"]').filter({ visible: true }).click(),
+      ]);
+      const opCsvName = opDownload.suggestedFilename();
+      check(/^operation_logs_\d+\.csv$/.test(opCsvName), 'operation log export downloads csv', opCsvName);
+    } catch (error) {
+      fail('operation log export downloads csv', error.message);
+    }
+  } catch (error) {
+    fail('log pages UI scenario', error.message);
+  }
+
+  // 企业通讯录：基于全量回归的本地钉钉/企业微信模拟服务验证加载、切换服务商、同步本地用户与用户管理列表联动
+  try {
+    const contactsStatusRes = await page.request.get(`${apiUrl}/api/system/contacts/status`, { headers: apiHeaders() });
+    const contactsStatusBody = await contactsStatusRes.json();
+    const contactsStatus = contactsStatusBody?.data || {};
+    if (contactsStatus.dingTalkConfigured && contactsStatus.weComConfigured) {
+      await page.goto(`${frontendUrl}/system/contacts`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(700);
+      await page.locator('[data-testid="contacts-load"]').filter({ visible: true }).click();
+      await page.getByText('钉钉张三').first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+      const dingText = await page.locator('[data-testid="contacts-page"]').innerText();
+      check(
+        dingText.includes('研发部') && dingText.includes('钉钉张三'),
+        'contacts page loads dingtalk departments and users',
+        dingText.slice(0, 120),
+      );
+
+      await page.locator('label.ant-radio-button-wrapper', { hasText: '企业微信' }).first().click();
+      await page.waitForTimeout(250);
+      await page.locator('[data-testid="contacts-load"]').filter({ visible: true }).click();
+      await page.getByText('企微李四').first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+      const wecomText = await page.locator('[data-testid="contacts-page"]').innerText();
+      check(
+        wecomText.includes('市场部') && wecomText.includes('企微李四'),
+        'contacts page switches provider to wecom and loads users',
+        wecomText.slice(0, 120),
+      );
+
+      await page.locator('[data-testid="contacts-sync"]').filter({ visible: true }).click();
+      await page.locator('.ant-alert-success').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+      const syncSummary = await page.locator('.ant-alert-success').innerText().catch(() => '');
+      check(syncSummary.includes('同步完成'), 'contacts sync completes and shows summary', syncSummary.slice(0, 120));
+
+      // 上下游联动：同步后的企业微信成员 wc_wc_u001 应出现在用户管理列表，可按账号搜索到
+      await page.goto(`${frontendUrl}/system/user`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(800);
+      await page.locator('input[placeholder="账号 / 姓名 / 手机号 / 邮箱"]').fill('wc_wc_u001');
+      await page.getByRole('button', { name: /查\s*询/ }).filter({ visible: true }).click();
+      const syncedUserRow = page.locator('tbody tr', { hasText: '企微李四' }).filter({ visible: true }).first();
+      await syncedUserRow.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+      check((await syncedUserRow.count()) > 0, 'synced wecom user visible in user management');
+    } else {
+      check(false, 'contacts mock providers configured for UI test', JSON.stringify(contactsStatus));
+    }
+  } catch (error) {
+    fail('contacts UI scenario', error.message);
+  }
+
+  // 关于项目：纯静态页面验证版本、许可证与能力分组内容完整渲染
+  try {
+    await page.goto(`${frontendUrl}/about`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    const aboutText = await page.locator('body').innerText();
+    check(
+      aboutText.includes('LunarXanadu 通用权限开发框架') && aboutText.includes('5.6.0') && aboutText.includes('MIT'),
+      'about page shows version license and capability sections',
+    );
+  } catch (error) {
+    fail('about page scenario', error.message);
+  }
+
   // 验证码 UI 场景
   let captchaConfig = null;
   try {
