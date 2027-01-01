@@ -156,17 +156,29 @@ public class DynamicFileStorageProvider : IFileStorageProvider
     private async Task<IFileStorageProvider> ResolveAsync()
     {
         var cfg = await _configService.GetActiveAsync("storage");
-        // 配置签名比较：ConfigJson 或 Provider 任一变化都会触发提供方重建，使后台修改集成配置后无需重启即可生效。
-        if (_current is not null && string.Equals(_signature, cfg?.ConfigJson + "|" + cfg?.Provider, StringComparison.Ordinal))
+        if (cfg is null)
         {
+            // 无任何启用的 storage 集成配置时回退到 FileStorageSettings 兜底配置：
+            // 兜底配置的 Provider、RootPath、MaxSizeMb 与 MinIO 参数均可通过运行配置中心热更新，
+            // 将其拼入签名后任一字段变化都会触发对应提供方重建（本地存储或 MinIO 对象存储）。
+            var fallbackSignature = string.Join('|', "fallback", _fallback.Provider, _fallback.RootPath, _fallback.MaxSizeMb,
+                _fallback.MinioEndpoint, _fallback.MinioAccessKey, _fallback.MinioSecretKey, _fallback.MinioBucket, _fallback.MinioUseSsl);
+            if (_current is not null && string.Equals(_signature, fallbackSignature, StringComparison.Ordinal))
+            {
+                return _current;
+            }
+
+            _current = string.Equals(_fallback.Provider, "local", StringComparison.OrdinalIgnoreCase)
+                ? new LocalStorageProvider(_fallback)
+                : new MinioStorageProvider(_fallback);
+            _signature = fallbackSignature;
+            _logger.LogInformation("文件存储 Provider 已按兜底配置初始化为 {Provider}", _current.Name);
             return _current;
         }
 
-        if (cfg is null)
+        // 配置签名比较：ConfigJson 或 Provider 任一变化都会触发提供方重建，使后台修改集成配置后无需重启即可生效。
+        if (_current is not null && string.Equals(_signature, cfg.ConfigJson + "|" + cfg.Provider, StringComparison.Ordinal))
         {
-            // 无任何启用的 storage 集成配置时，回退到本地文件存储，并使用固定签名 "|" 以便后续出现配置时触发切换。
-            _current = new LocalStorageProvider(_fallback);
-            _signature = "|";
             return _current;
         }
 

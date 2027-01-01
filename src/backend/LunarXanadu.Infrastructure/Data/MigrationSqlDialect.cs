@@ -2,8 +2,9 @@
 // 文件说明：src/backend/LunarXanadu.Infrastructure/Data/MigrationSqlDialect.cs
 // 主要职责：将内嵌的 SQLite 方言迁移脚本按目标数据库类型（PostgreSQL / MySQL / SQL Server）做静态方言适配，
 //           覆盖自增主键、数据类型、ADD COLUMN、条件建表/建索引/删索引、LIMIT 1 子查询、IFNULL 空值函数
-//           （PostgreSQL 改写为 COALESCE、SQL Server 改写为 ISNULL）以及 SQL Server 显式插入自增主键 id 时
-//           自动包裹 SET IDENTITY_INSERT <表> ON/OFF（V026 写入默认租户 id=1 需要）；
+//           （PostgreSQL 改写为 COALESCE、SQL Server 改写为 ISNULL）、MySQL CAST(... AS VARCHAR(n)) 改写为 CAST(... AS CHAR)
+//           与 DELETE 子查询自引用目标表的派生表改写，以及 SQL Server 显式插入自增主键 id 时自动包裹
+//           SET IDENTITY_INSERT <表> ON/OFF（V026 写入默认租户 id=1 需要）；
 //           同时提供创建迁移历史表的数据库方言版本与可忽略的索引冲突异常识别，供 DatabaseMigrationRunner 调用。
 //           注意：本适配层只保证迁移脚本静态可翻译，真实跨数据库部署仍需在目标数据库执行完整回归验证。
 // ------------------------------------------------------------
@@ -43,6 +44,14 @@ public static class MigrationSqlDialect
     private static readonly Regex LimitOneSubqueryRegex = new(
         @"\(\s*SELECT\s+(?<body>.+?)\s+LIMIT\s+1\s*\)",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+
+    /// <summary>
+    /// 匹配 MySQL 不支持 CAST(... AS VARCHAR(n)) 的表达式（如 V038 的 CAST(f.id AS VARCHAR(64))）；
+    /// MySQL 的 CAST 目标类型只能是 CHAR 等有限类型，需去掉长度并改用 CHAR。
+    /// </summary>
+    private static readonly Regex MySqlCastVarcharRegex = new(
+        @"\bCAST\s*\(\s*(?<expr>[^()]+?)\s+AS\s+VARCHAR\s*\(\s*\d+\s*\)\s*\)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
     /// 匹配显式向自增主键 id 列插入数据的 INSERT 语句（如 V026 写入平台默认租户 id=1）；
@@ -137,7 +146,7 @@ public static class MigrationSqlDialect
     /// <summary>
     /// 将单条 SQLite 方言迁移语句转换到目标数据库方言。SQLite 原样返回；
     /// PostgreSQL 仅替换自增主键、DATETIME 与 INTEGER 类型；
-    /// MySQL 处理自增主键、INTEGER 类型、去掉索引 IF NOT EXISTS 并补充 DROP INDEX 表名；
+    /// MySQL 处理自增主键、INTEGER 类型、去掉索引 IF NOT EXISTS、补充 DROP INDEX 表名，并把 DELETE 子查询中自引用目标表的 FROM 改写为派生表（绕过错误 1093）；
     /// SQL Server 额外重写条件建表/建索引/删索引、去掉 ADD COLUMN 中的 COLUMN、替换 TEXT/VARCHAR/DATETIME、
     /// 将 LIMIT 1 子查询改写为 TOP 1、将 IFNULL 改写为 ISNULL，并为显式插入自增主键 id 的 INSERT 语句包裹 IDENTITY_INSERT 开关。
     /// </summary>
@@ -233,6 +242,10 @@ public static class MigrationSqlDialect
                 break;
             case DbType.MySql:
                 sql = Regex.Replace(sql, @"\bINTEGER\b", "BIGINT", RegexOptions.IgnoreCase);
+                // MySQL 的 CAST 不支持 VARCHAR(n) 类型，统一改写为 CAST(... AS CHAR)
+                sql = MySqlCastVarcharRegex.Replace(sql, m => $"CAST({m.Groups["expr"].Value.Trim()} AS CHAR)");
+                // MySQL 不允许 DELETE 的 IN/EXISTS 子查询直接引用目标表（错误 1093），把子查询中的目标表改写为派生表绕过限制
+                sql = RewriteMySqlDeleteSelfReference(sql);
                 break;
             case DbType.SqlServer:
                 sql = Regex.Replace(sql, @"\bADD\s+COLUMN\b", "ADD", RegexOptions.IgnoreCase);
@@ -255,6 +268,43 @@ public static class MigrationSqlDialect
         }
 
         return new TranslatedStatement(sql, ignoreIndexConflict);
+    }
+
+    /// <summary>
+    /// 重写 MySQL 的 DELETE 自引用子查询：当语句形如 DELETE FROM t WHERE ... IN (SELECT ... FROM t ...) 时，
+    /// MySQL 会报“You can't specify target table 't' for update in FROM clause”（错误 1093）；
+    /// 这里把子查询中的 FROM t 包裹为 FROM (SELECT * FROM t) AS _lx_src_t 派生表，使 MySQL 物化临时结果后再删除。
+    /// 仅改写顶层的 IN 子查询中首次出现的自引用 FROM，不修改顶层 DELETE FROM 本身。
+    /// </summary>
+    /// <param name="sql">已完成自增主键与 INTEGER 类型转换的 MySQL 迁移语句。</param>
+    /// <returns>可安全执行的 DELETE 语句（非自引用 DELETE 原样返回）。</returns>
+    private static string RewriteMySqlDeleteSelfReference(string sql)
+    {
+        var deleteMatch = Regex.Match(
+            sql,
+            @"^DELETE\s+FROM\s+(?<table>[A-Za-z0-9_]+)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!deleteMatch.Success)
+        {
+            return sql;
+        }
+
+        var table = deleteMatch.Groups["table"].Value;
+        var restStart = deleteMatch.Length;
+        var rest = sql[restStart..];
+        if (!Regex.IsMatch(rest, @"\bIN\s*\(\s*SELECT\b", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+        {
+            return sql;
+        }
+
+        var fromPattern = new Regex($@"\bFROM\s+{Regex.Escape(table)}\b", RegexOptions.IgnoreCase);
+        if (!fromPattern.IsMatch(rest))
+        {
+            return sql;
+        }
+
+        var rewrittenRest = fromPattern.Replace(rest, $"FROM (SELECT * FROM {table}) AS _lx_src_{table}", 1);
+        return sql[..restStart] + rewrittenRest;
     }
 
     /// <summary>

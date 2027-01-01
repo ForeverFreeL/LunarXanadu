@@ -197,6 +197,8 @@ public static class DatabaseMigrationRunner
         {
             patterns.Add(new Regex(@"CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS", RegexOptions.IgnoreCase));
             patterns.Add(new Regex(@"DROP\s+INDEX\s+IF\s+EXISTS", RegexOptions.IgnoreCase));
+            // MySQL 的 CAST 不支持 VARCHAR(n) 目标类型，适配层需改写为 CHAR
+            patterns.Add(new Regex(@"\bAS\s+VARCHAR\s*\(", RegexOptions.IgnoreCase));
         }
         else if (dialect == DbType.SqlServer)
         {

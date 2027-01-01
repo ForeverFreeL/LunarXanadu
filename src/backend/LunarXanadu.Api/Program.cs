@@ -279,11 +279,16 @@ builder.Services.AddRateLimiter(options =>
     // PermitLimit 与窗口秒数至少为 1，防止配置为 0 导致所有登录请求被拒绝。
     options.AddPolicy("LoginRateLimit", context =>
     {
-        var partitionKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var remoteIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        // 每次请求都读取安全配置单例中的当前限流参数，并把阈值与窗口拼入分区键：
+        // 这样通过运行配置中心修改登录限流后，新分区立即按新参数生效且无需重启服务（旧分区随窗口过期自动清理）。
+        var permitLimit = Math.Max(1, securitySettings.RateLimit.LoginPermitLimit);
+        var windowSeconds = Math.Max(1, securitySettings.RateLimit.WindowSeconds);
+        var partitionKey = $"{remoteIp}|{permitLimit}|{windowSeconds}";
         return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = Math.Max(1, securitySettings.RateLimit.LoginPermitLimit),
-            Window = TimeSpan.FromSeconds(Math.Max(1, securitySettings.RateLimit.WindowSeconds)),
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromSeconds(windowSeconds),
             QueueLimit = 0,
             AutoReplenishment = true
         });

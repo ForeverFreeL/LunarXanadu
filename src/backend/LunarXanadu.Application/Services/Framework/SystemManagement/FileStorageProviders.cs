@@ -112,15 +112,33 @@ public class MinioStorageProvider : IFileStorageProvider
     private bool _bucketChecked;
 
     /// <summary>
-    /// 构造函数：保存配置并按 Endpoint、AccessKey/SecretKey、是否启用 SSL 构建 MinIO 客户端。
+    /// 构造函数：保存配置并构建 MinIO 客户端。
+    /// 兼容带协议头的服务地址（如 http://127.0.0.1:9000 或 https://minio.example.com），自动剥离协议与路径并
+    /// 按协议头决定是否启用 SSL（http 关闭、https 开启）；未带协议头时使用原地址并采用 MinioUseSsl 开关。
     /// </summary>
     public MinioStorageProvider(FileStorageSettings settings)
     {
         _settings = settings;
+        var endpoint = (settings.MinioEndpoint ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(endpoint))
+        {
+            throw new BusinessException("MinIO 服务地址不能为空");
+        }
+
+        var useSsl = settings.MinioUseSsl;
+        if (Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        {
+            // Minio SDK 的 WithEndpoint 只接受 host[:port]，带 http(s):// 会抛 InvalidEndpointException，
+            // 因此从 URL 中提取主机与端口，并由协议头决定 SSL 开关，避免与 MinioUseSsl 配置互相矛盾。
+            endpoint = uri.IsDefaultPort ? uri.Host : $"{uri.Host}:{uri.Port}";
+            useSsl = uri.Scheme == Uri.UriSchemeHttps;
+        }
+
         _client = new MinioClient()
-            .WithEndpoint(settings.MinioEndpoint)
+            .WithEndpoint(endpoint.TrimEnd('/'))
             .WithCredentials(settings.MinioAccessKey, settings.MinioSecretKey)
-            .WithSSL(settings.MinioUseSsl)
+            .WithSSL(useSsl)
             .Build();
     }
 

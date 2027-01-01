@@ -212,11 +212,11 @@ public class RuntimeConfigService
             ?? throw new BusinessException($"运行配置节不存在：{sectionKey}", 404);
         var settings = ResolveSettings(desc) ?? throw new BusinessException("运行配置未注册");
         var section = _configuration.GetSection(desc.Key);
-        if (section.Exists())
-        {
-            var baseline = section.Get(desc.SettingsType);
-            if (baseline is not null) CopyProperties(baseline, settings);
-        }
+        // 优先读取 appsettings/环境变量基线；若配置节不存在（或绑定结果为空），使用配置类型默认实例恢复代码默认值，
+        // 避免重置后内存中的配置单例仍保留旧覆盖值。
+        var baseline = section.Exists() ? section.Get(desc.SettingsType) : null;
+        baseline ??= Activator.CreateInstance(desc.SettingsType);
+        if (baseline is not null) CopyProperties(baseline, settings);
         await _db.Deleteable<SysRuntimeConfig>().Where(x => x.SectionKey == desc.Key).ExecuteCommandAsync();
         _logger.LogInformation("运行配置节 {Section} 已重置为部署默认值 Operator={Account}", desc.Key, account);
     }

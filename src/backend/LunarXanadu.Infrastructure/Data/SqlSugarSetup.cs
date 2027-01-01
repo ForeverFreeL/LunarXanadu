@@ -1,9 +1,11 @@
 // ------------------------------------------------------------
 // 文件说明：src/backend/LunarXanadu.Infrastructure/Data/SqlSugarSetup.cs
 // 主要职责：负责 SqlSugar 客户端创建与配置：解析数据库类型和连接字符串、将 SQLite 相对路径解析为内容根目录下的绝对路径、
-//           按当前租户解析独立（或默认）数据库连接串，并注册开发环境 SQL 日志、TenantId 自动填充与全局租户查询过滤等 AOP 设置。
+//           按当前租户解析独立（或默认）数据库连接串，并注册开发环境 SQL 日志、TenantId 自动填充、全局租户查询过滤、
+//           PostgreSQL 布尔参数按 BIGINT 0/1 适配等 AOP 设置。
 // ------------------------------------------------------------
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +25,14 @@ namespace LunarXanadu.Infrastructure.Data;
 /// </summary>
 public static class SqlSugarSetup
 {
+    /// <summary>
+    /// PostgreSQL 下匹配 SQL 中独立的布尔字面量 true/false（排除单引号字符串与双引号标识符内部），
+    /// 用于将 SqlSugar 生成的布尔比较条件（如 NOT("is_deleted"=true)）转换为 bigint 兼容的 1/0。
+    /// </summary>
+    private static readonly Regex PgBooleanLiteralRegex = new(
+        @"(?<![A-Za-z0-9_""'])\b(?<value>true|false)\b(?![A-Za-z0-9_""'])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     /// <summary>
     /// 从 DI 容器解析 IConfiguration、IWebHostEnvironment、ILoggerFactory 并创建 SqlSugarClient。
     /// 数据库类型取自 Database:DbType（默认 Sqlite，不支持的值抛出 InvalidOperationException）；
@@ -169,6 +179,45 @@ public static class SqlSugarSetup
                 logger.LogDebug("SQL: {Sql}", sql);
             }
         };
+        // PostgreSQL 布尔参数适配：所有实体布尔属性对应的迁移列统一按 BIGINT（0/1）存储，与 SQLite/MySQL 保持一致，
+        // 但 SqlSugar 默认把 C# bool 按 PostgreSQL boolean 参数传入，赋值给 BIGINT 列会报类型不匹配（42804）；
+        // 这里在 SQL 执行前把布尔参数转换为 1/0 的 Int64，并把批量插入内联的 'True'/'False' 字符字面量替换为 1/0，
+        // 覆盖单条/批量插入、更新与条件查询中的全部布尔值。
+        if (dbType == DbType.PostgreSQL)
+        {
+            db.Aop.OnExecutingChangeSql = (sql, pars) =>
+            {
+                if (pars is not null)
+                {
+                    foreach (var parameter in pars)
+                    {
+                        if (parameter.Value is bool boolean)
+                        {
+                            parameter.Value = boolean ? 1L : 0L;
+                            parameter.DbType = System.Data.DbType.Int64;
+                        }
+                    }
+                }
+
+                // SqlSugar 对批量 Insertable(List) 会把 C# bool 实体属性直接内联为 'True' / 'False' 字符串字面量，
+                // 而项目所有实体布尔列按 BIGINT(0/1) 存储；这里统一替换为 1/0 以避免 PostgreSQL 22P02 数值语法错误。
+                if (sql is not null && (sql.Contains("'True'") || sql.Contains("'False'")))
+                {
+                    sql = sql.Replace("'True'", "1").Replace("'False'", "0");
+                }
+
+                // SqlSugar 的 LINQ 否定布尔条件会生成 NOT ( "is_deleted"=true ) 等未加引号的布尔字面量，
+                // PostgreSQL 不允许 bigint 与 boolean 直接比较（42883），这里将独立的 true/false 转为 1/0。
+                if (sql is not null && (sql.Contains("true", StringComparison.OrdinalIgnoreCase) || sql.Contains("false", StringComparison.OrdinalIgnoreCase)))
+                {
+                    sql = PgBooleanLiteralRegex.Replace(
+                        sql,
+                        match => string.Equals(match.Groups["value"].Value, "true", StringComparison.OrdinalIgnoreCase) ? "1" : "0");
+                }
+
+                return new System.Collections.Generic.KeyValuePair<string, SugarParameter[]>(sql ?? string.Empty, pars ?? System.Array.Empty<SugarParameter>());
+            };
+        }
         db.Aop.DataExecuting = (_, entityInfo) =>
         {
             // 插入/更新实体时自动把当前请求租户写入 TenantId 字段，防止调用方漏填导致跨租户数据污染。
