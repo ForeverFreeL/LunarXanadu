@@ -81,7 +81,7 @@ npm run dev
 ## 已实现功能（V1 + V2 全部完成，V3 实时通信、运维与集成能力已交付）
 
 - 登录、刷新 Token、退出登录、个人资料
-- 登录页品牌流体动态特效背景（参考 GitHub 优秀项目 soybean-admin 流体色块、vue-pure-admin 波浪曲线、vue3-element-admin 品牌淡彩与点阵；纯 CSS/SVG + Canvas 实现旋转极光光幕、流体色块、丝带曲线、渐隐点阵、漂浮粒子星座连线、偶发流星与鼠标排斥/跟随光斑，亮暗主题自动切换配色，支持手机端与减弱动画，不改变登录卡片与输入框结构样式）
+- 登录页 WebGL 流动丝绸渐变背景（参考 GitHub 高质量动态渐变项目 ShaderGradient 的流体网格渐变与 WebGL Fluid Simulation 的指针流体扰动，并结合 soybean-admin / vue-pure-admin / vue3-element-admin 的清爽品牌登录页布局；WebGL 片元着色器实时绘制多层噪声域扭曲色带、丝绸高光、暗角与胶片颗粒，支持鼠标涡旋/涟漪交互、亮暗主题配色切换、手机端像素预算、减弱动画静态降级与 CSS 兜底渐变，不改变登录卡片与输入框结构样式）
 - JWT 认证 + 后端按钮权限校验
 - 动态菜单路由
 - 图形验证码（可配置开关）

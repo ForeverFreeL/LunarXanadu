@@ -5,80 +5,16 @@
   交互流程：账号密码表单校验后调用 userStore.login，若返回密码过期则写入本地强制改密标记并按 redirect 站内回跳；
   第三方登录获取授权地址后整页跳转；扫码登录创建票据生成二维码并每 2 秒轮询确认状态，确认后写入令牌关闭弹窗并跳转。
   页面右上角提供中英文切换与明暗主题切换，卸载时停止扫码轮询。
-  视觉背景：参考 GitHub 优秀后台项目（soybean-admin 流体色块、vue-pure-admin 波浪线、vue3-element-admin 品牌淡彩底与点阵）
-          采用纯 CSS/SVG 绘制旋转极光光幕、流动色块、丝带曲线与渐隐点阵，并用 Canvas 绘制漂浮粒子星座、连线、偶发流星与鼠标排斥/跟随光斑；
-          亮色与暗色主题自动切换配色，支持手机端轻量适配与 prefers-reduced-motion 降级，不引入外部图片，不改动登录卡片与输入框结构。
+  视觉背景：参考 GitHub 高质量动态渐变项目（ShaderGradient 的流动网格渐变、WebGL Fluid Simulation 的指针流体扰动、
+          soybean-admin / pure-admin 的清爽品牌登录页），使用 WebGL 片元着色器实时绘制多层噪声域扭曲的丝绸渐变、
+          光带高光、暗角、胶片颗粒以及鼠标涡旋/涟漪特效；亮暗主题自动切换配色，支持手机端像素预算与
+          prefers-reduced-motion 静态降级，WebGL 不可用时展示 CSS 兜底渐变，不引入外部图片，不改动登录卡片与输入框结构。
 -->
 <template>
   <div class="login-page">
-    <!-- 背景装饰层：仅负责视觉氛围，不承载交互，整体设置 aria-hidden 且 pointer-events:none 避免影响表单与无障碍阅读 -->
+    <!-- 背景特效层：WebGL 实时着色器绘制流动丝绸渐变与鼠标涟漪，仅负责视觉氛围，aria-hidden 且不拦截交互 -->
     <div class="login-bg" aria-hidden="true">
-      <!-- 极光旋转光幕：大尺寸锥形渐变配合高斯模糊缓慢旋转，让整体底色产生流动的光感 -->
-      <span class="login-bg-aurora"></span>
-      <svg class="login-bg-scene" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" fill="none">
-        <defs>
-          <!-- 顶部右侧流体色块渐变：品牌主色向天蓝过渡，边缘半透明融入底色 -->
-          <linearGradient id="lx-login-blob-a" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" class="login-stop-a-start" />
-            <stop offset="55%" class="login-stop-a-mid" />
-            <stop offset="100%" class="login-stop-a-end" />
-          </linearGradient>
-          <!-- 底部左侧流体色块渐变：靛蓝向紫罗兰过渡，与右上色块形成对角平衡 -->
-          <linearGradient id="lx-login-blob-b" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" class="login-stop-b-start" />
-            <stop offset="100%" class="login-stop-b-end" />
-          </linearGradient>
-          <!-- 右下辅助色块渐变：青蓝向薄雾紫过渡，增加画面纵深 -->
-          <linearGradient id="lx-login-blob-c" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" class="login-stop-c-start" />
-            <stop offset="100%" class="login-stop-c-end" />
-          </linearGradient>
-          <!-- 丝带线条渐变：贯穿画面的细曲线，颜色随品牌主色变化 -->
-          <linearGradient id="lx-login-silk" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0%" class="login-stop-silk-start" />
-            <stop offset="50%" class="login-stop-silk-mid" />
-            <stop offset="100%" class="login-stop-silk-end" />
-          </linearGradient>
-        </defs>
-        <!-- 流体色块 A：右上大色块，采用有机曲边轮廓（参考 soybean-admin 波浪色块思路自行绘制） -->
-        <g class="login-bg-blob login-bg-blob--a">
-          <path
-            d="M 668 0 C 1037 0 1337 299 1337 668 C 1337 1037 1037 1337 668 1337 C 523 1337 337 1236 371 1094 C 434 825 0 893 0 668 C 0 299 299 0 668 0 Z"
-            fill="url(#lx-login-blob-a)"
-            transform="translate(940 -480) scale(1.12)"
-          />
-        </g>
-        <!-- 流体色块 B：左下大色块，与右上色块对角呼应 -->
-        <g class="login-bg-blob login-bg-blob--b">
-          <path
-            d="M 668 0 C 1037 0 1337 299 1337 668 C 1337 1037 1037 1337 668 1337 C 523 1337 337 1236 371 1094 C 434 825 0 893 0 668 C 0 299 299 0 668 0 Z"
-            fill="url(#lx-login-blob-b)"
-            transform="translate(-620 520) rotate(-18 668 668) scale(1.04)"
-          />
-        </g>
-        <!-- 流体色块 C：右下小色块，半透明薄雾感 -->
-        <g class="login-bg-blob login-bg-blob--c">
-          <path
-            d="M 668 0 C 1037 0 1337 299 1337 668 C 1337 1037 1037 1337 668 1337 C 523 1337 337 1236 371 1094 C 434 825 0 893 0 668 C 0 299 299 0 668 0 Z"
-            fill="url(#lx-login-blob-c)"
-            transform="translate(1180 520) rotate(24 668 668) scale(0.58)"
-          />
-        </g>
-        <!-- 丝带曲线：三条贯穿画面的细曲线，模拟玻璃/丝绸流光，低透明度避免喧宾夺主 -->
-        <g class="login-bg-silk">
-          <path d="M -80 820 C 260 660 520 800 820 590 C 1080 408 1340 444 1700 236" stroke="url(#lx-login-silk)" stroke-width="2" stroke-linecap="round" />
-          <path d="M -80 884 C 280 724 556 860 862 654 C 1120 482 1390 520 1700 320" stroke="url(#lx-login-silk)" stroke-width="1.1" stroke-linecap="round" opacity="0.62" />
-          <path d="M -120 148 C 240 310 480 220 760 330 C 1010 428 1200 366 1440 470" stroke="url(#lx-login-silk)" stroke-width="1.2" stroke-linecap="round" opacity="0.45" />
-        </g>
-      </svg>
-      <!-- 粒子星座画布：由脚本绘制缓慢漂浮的彩色光点、邻近连线和偶发流星，支持鼠标轻微排斥交互与主题配色切换 -->
-      <canvas ref="particleCanvasRef" class="login-bg-particles"></canvas>
-      <!-- 点阵层：细密圆点在中心区域逐渐消退，增加质感同时不干扰中央登录卡片 -->
-      <span class="login-bg-dots"></span>
-      <!-- 鼠标跟随光斑：由脚本更新 --login-mx/--login-my 百分比坐标，悬停时形成柔和的品牌色聚光效果 -->
-      <span class="login-bg-spotlight"></span>
-      <!-- 柔光层：在登录卡片后方形成一圈柔和提亮，使白色卡片自然浮起 -->
-      <span class="login-bg-halo"></span>
+      <canvas ref="shaderCanvasRef" class="login-bg-canvas"></canvas>
     </div>
     <!-- 右上角工具区：语言切换与明暗主题切换，不参与登录表单提交 -->
     <div class="login-tools">
@@ -243,10 +179,10 @@ const t = (key, fallback = '', params = null) => localeStore.t(key, fallback, pa
 const noMenuNotice = computed(() => route.query.reason === 'no-menu');
 // 账号密码登录提交中的按钮加载状态，防止重复提交。
 const loading = ref(false);
-// 背景粒子星座画布引用：用于在登录背景层绘制漂浮粒子、连线与偶发流星特效。
-const particleCanvasRef = ref(null);
-// 粒子特效清理函数：保存取消动画帧、移除事件监听与断开主题监听的收尾逻辑，离开登录页时调用防止泄漏。
-let disposeParticleEffect = null;
+// 背景 WebGL 着色器画布引用：用于绘制流动丝绸渐变、光带高光、颗粒与鼠标涡旋涟漪特效。
+const shaderCanvasRef = ref(null);
+// 着色器特效清理函数：保存取消动画帧、移除事件监听、断开观察器与释放 WebGL 上下文的收尾逻辑，离开登录页时调用防止泄漏。
+let disposeShaderEffect = null;
 
 // 账号密码登录表单：默认账号 admin 方便演示；租户由后端根据账号自动解析，表单不再收集租户。
 const form = reactive({
@@ -531,252 +467,392 @@ function closeQrLogin() {
 }
 
 /**
- * 初始化登录页背景粒子星座与鼠标光斑特效。
- * 实现要点：
- * 1. canvas 按设备像素比放大绘制尺寸，保证高分屏粒子与连线清晰不模糊；
- * 2. 粒子缓慢漂浮并在画布四边循环，距离较近的粒子之间绘制低透明度连线形成星座网络；
- * 3. 鼠标移动时邻近粒子产生轻微排斥，并实时更新 --login-mx/--login-my 驱动跟随光斑；
- * 4. 监听 html[data-theme] 变化重新读取 CSS 变量配色，实现明暗主题切换时粒子颜色同步；
- * 5. 系统开启 prefers-reduced-motion 时仅绘制一帧静态粒子，不启动 requestAnimationFrame 循环。
- * @returns {() => void} 清理函数：取消动画帧、移除事件监听、停止尺寸与主题观察
+ * 初始化登录页 WebGL 实时着色器背景。
+ * 视觉参考 GitHub 高质量动态渐变项目（ShaderGradient 的流动网格渐变、WebGL Fluid Simulation 的指针扰动与流体感）：
+ * 1. 使用全屏三角形在片元着色器内叠加多层分形噪声 fbm 与域扭曲，形成持续流动的丝绸状品牌渐变色带；
+ * 2. 叠加细光带、亮部高光、暗角与胶片颗粒，避免大面积渐变出现色带且提升质感；
+ * 3. 鼠标移动时产生局部旋转流场扰动、聚光与扩散涟漪，离开后画面平滑回归自然流动；
+ * 4. 通过 html[data-theme] 监听亮暗主题变化并更新着色器颜色、颗粒与暗角强度；
+ * 5. 渲染分辨率按设备像素比与像素预算自适应降采样并在 CSS 层面平滑放大，帧率节流至约 30 帧降低 GPU 占用；
+ * 6. 系统开启 prefers-reduced-motion 时仅绘制静态一帧；WebGL 不可用或着色器编译失败时保留 CSS 兜底渐变不报错。
+ * @returns {() => void} 清理函数：取消动画帧、断开尺寸与主题监听、释放 WebGL 上下文
  */
-function setupParticleEffect() {
-  const canvas = particleCanvasRef.value;
+function setupShaderBackground() {
+  const canvas = shaderCanvasRef.value;
   if (!canvas || typeof window === 'undefined') return null;
   const pageEl = canvas.closest('.login-page');
-  const ctx = canvas.getContext && canvas.getContext('2d');
-  if (!pageEl || !ctx) return null;
+  if (!pageEl) return null;
 
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  // 粒子配色与透明度通过 CSS 变量读取，避免在脚本写死颜色导致暗色主题不协调
-  let palette = {
-    particleA: '37, 99, 235',
-    particleB: '99, 102, 241',
-    line: '59, 130, 246',
-    shooting: '59, 130, 246',
-    lineOpacity: 1,
-    particleOpacity: 1,
+  let gl = null;
+  try {
+    gl = canvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'high-performance',
+    });
+  } catch {
+    gl = null;
+  }
+  if (!gl) return null;
+
+  // 顶点着色器：直接输出覆盖整个视口的大三角形，省去额外顶点索引与缓冲管理
+  const vertexSource = `
+    attribute vec2 aPosition;
+    void main() {
+      gl_Position = vec4(aPosition, 0.0, 1.0);
+    }
+  `;
+
+  // 片元着色器：多层噪声域扭曲生成流动丝绸渐变，结合鼠标局部涡旋、涟漪、暗角与颗粒
+  const fragmentSource = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+      precision highp float;
+    #else
+      precision mediump float;
+    #endif
+
+    uniform vec2 uResolution;
+    uniform float uTime;
+    uniform vec2 uPointer;
+    uniform float uPointerActive;
+    uniform float uDark;
+    uniform float uGrain;
+    uniform float uVignette;
+    uniform vec3 uBase;
+    uniform vec3 uC1;
+    uniform vec3 uC2;
+    uniform vec3 uC3;
+    uniform vec3 uC4;
+
+    // 二维哈希函数：根据像素坐标生成稳定伪随机值，用于噪声与颗粒
+    float hash(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+
+    // 二维值噪声：在整数网格间做平滑插值，作为分形噪声的基础层
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    // 分形布朗运动：叠加 4 层旋转噪声，得到自然流畅的云雾状流场
+    float fbm(vec2 p) {
+      float value = 0.0;
+      float amplitude = 0.5;
+      mat2 rotate = mat2(0.8, 0.6, -0.6, 0.8);
+      for (int i = 0; i < 4; i++) {
+        value += amplitude * noise(p);
+        p = rotate * p * 2.03 + 11.7;
+        amplitude *= 0.5;
+      }
+      return value;
+    }
+
+    void main() {
+      vec2 uv = gl_FragCoord.xy / uResolution.xy;
+      vec2 p = (gl_FragCoord.xy - 0.5 * uResolution.xy) / min(uResolution.x, uResolution.y);
+      float aspect = uResolution.x / max(uResolution.y, 1.0);
+      float t = uTime;
+
+      // 鼠标归一化坐标映射到与画面等比的平面坐标，并计算指针影响力衰减
+      vec2 pointer = (uPointer - 0.5) * vec2(aspect, 1.0);
+      float pointerDistance = distance(p, pointer);
+      float influence = uPointerActive * exp(-pointerDistance * 2.6);
+
+      // 以画面中心建立缓慢流动的采样坐标，指针附近产生旋转涡旋与轻微收缩，形成流体被拨动的感觉
+      vec2 flowBase = p * vec2(1.25, 1.08);
+      vec2 relative = flowBase - pointer;
+      float swirlAngle = influence * 2.6;
+      mat2 swirl = mat2(cos(swirlAngle), -sin(swirlAngle), sin(swirlAngle), cos(swirlAngle));
+      vec2 flow = mix(flowBase, pointer + swirl * relative, influence * 0.75);
+      flow += vec2(t * 0.075, -t * 0.055);
+
+      // 三次域扭曲：让色带边界产生丝绸褶皱般的自然弯曲
+      float n1 = fbm(flow);
+      float n2 = fbm(flow * 1.35 + vec2(n1 * 1.7, 2.7) + vec2(t * 0.06, 0.0));
+      float n3 = fbm(flow * 0.86 + vec2(-n2 * 1.8, n1 * 1.45) - vec2(0.0, t * 0.05));
+      float n4 = fbm(flow * 1.85 + vec2(n2 * 0.8, n3 * 0.95) + vec2(t * 0.08, -t * 0.06));
+
+      // 四层品牌色按噪声权重平滑混合，形成蓝、紫、青、粉过渡的流动网格渐变
+      vec3 col = uBase;
+      col = mix(col, uC1, smoothstep(0.18, 0.85, n1) * 0.9);
+      col = mix(col, uC2, smoothstep(0.26, 0.9, n2) * 0.84);
+      col = mix(col, uC3, smoothstep(0.4, 0.95, n3) * 0.68);
+      col = mix(col, uC4, smoothstep(0.52, 0.97, n4) * 0.4);
+
+      // 丝绸高光带与细亮纹：沿扭曲坐标周期性起伏，模拟表面反光与玻璃质感
+      float ribbonPhase = (p.x * 1.25 + p.y * 0.9 + n2 * 2.3 + t * 0.16) * 3.14159;
+      float ribbon = smoothstep(0.35, 0.96, 0.5 + 0.5 * sin(ribbonPhase));
+      float finePhase = (p.x * 2.5 - p.y * 1.5 + n3 * 2.7 - t * 0.13) * 3.14159;
+      float fineRibbon = smoothstep(0.78, 1.0, 0.5 + 0.5 * sin(finePhase));
+      if (uDark > 0.5) {
+        // 暗色主题：叠加冷色丝绸光带与亮部细线，提升深空中的通透感
+        col += ribbon * uC3 * 0.18;
+        col += ribbon * vec3(0.10, 0.14, 0.22) * 0.42;
+        col += fineRibbon * vec3(0.62, 0.8, 1.0) * 0.12;
+      } else {
+        // 亮色主题：叠加柔和白色高光，让浅色渐变呈现珠光与丝绸层次
+        col += ribbon * vec3(0.98, 0.99, 1.0) * 0.13;
+        col += fineRibbon * vec3(1.0, 1.0, 1.0) * 0.1;
+      }
+
+      // 结构性明暗：轻微压暗流场低洼处，增强流动色带的体积感而非平面涂抹
+      col *= 0.9 + 0.1 * smoothstep(0.18, 0.82, n1 + n2 * 0.5);
+
+      // 鼠标聚光与扩散涟漪：指针中心提亮，外圈以衰减正弦波形成水波触感
+      col += uC3 * exp(-pointerDistance * 3.4) * uPointerActive * (uDark > 0.5 ? 0.24 : 0.16);
+      col += uC4 * exp(-pointerDistance * 6.0) * uPointerActive * 0.12;
+      float ripple = sin(pointerDistance * 44.0 - uTime * 2.2) * exp(-pointerDistance * 7.2) * uPointerActive;
+      col += vec3(ripple) * (uDark > 0.5 ? 0.05 : 0.03);
+
+      // 暗角：亮色轻微收边保持通透，暗色加深四角聚焦中央登录卡片
+      float radius = length(p);
+      float vignette = smoothstep(0.92, 0.28, radius);
+      col *= mix(1.0, 0.78 + 0.22 * vignette, uVignette);
+
+      // 胶片颗粒：打散大面积平滑渐变，降低色带断层并使画面更有摄影质感
+      float grain = hash(gl_FragCoord.xy * 0.78 + vec2(uTime * 13.0, uTime * 7.0));
+      col += (grain - 0.5) * uGrain;
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `;
+
+  /**
+   * 编译单个 WebGL 着色器并返回对象；编译失败时清理并返回 null 走 CSS 兜底。
+   * @param {number} type 着色器类型（gl.VERTEX_SHADER / gl.FRAGMENT_SHADER）
+   * @param {string} source 着色器源码
+   * @returns {WebGLShader|null} 编译后的着色器
+   */
+  function compileShader(type, source) {
+    const shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      gl.deleteShader(shader);
+      return null;
+    }
+    return shader;
+  }
+
+  const vertexShader = compileShader(gl.VERTEX_SHADER, vertexSource);
+  const fragmentShader = compileShader(gl.FRAGMENT_SHADER, fragmentSource);
+  if (!vertexShader || !fragmentShader) {
+    if (vertexShader) gl.deleteShader(vertexShader);
+    if (fragmentShader) gl.deleteShader(fragmentShader);
+    return null;
+  }
+
+  const program = gl.createProgram();
+  if (!program) return null;
+  gl.attachShader(program, vertexShader);
+  gl.attachShader(program, fragmentShader);
+  gl.linkProgram(program);
+  gl.deleteShader(vertexShader);
+  gl.deleteShader(fragmentShader);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.deleteProgram(program);
+    return null;
+  }
+  gl.useProgram(program);
+
+  // 全屏大三角形顶点缓冲：(-1,-1) (3,-1) (-1,3) 覆盖整个裁剪空间，性能优于四边形分解
+  const vertexBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const positionLocation = gl.getAttribLocation(program, 'aPosition');
+  gl.enableVertexAttribArray(positionLocation);
+  gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+
+  // 获取全部着色器 uniform 地址，绘制帧时直接复用避免重复查询
+  const uniforms = {
+    resolution: gl.getUniformLocation(program, 'uResolution'),
+    time: gl.getUniformLocation(program, 'uTime'),
+    pointer: gl.getUniformLocation(program, 'uPointer'),
+    pointerActive: gl.getUniformLocation(program, 'uPointerActive'),
+    dark: gl.getUniformLocation(program, 'uDark'),
+    grain: gl.getUniformLocation(program, 'uGrain'),
+    vignette: gl.getUniformLocation(program, 'uVignette'),
+    base: gl.getUniformLocation(program, 'uBase'),
+    c1: gl.getUniformLocation(program, 'uC1'),
+    c2: gl.getUniformLocation(program, 'uC2'),
+    c3: gl.getUniformLocation(program, 'uC3'),
+    c4: gl.getUniformLocation(program, 'uC4'),
+  };
+
+  /**
+   * 将 CSS 十六进制颜色（#rgb/#rrggbb）解析为 0~1 的归一化 RGB 数组，供着色器 uniform3f 使用。
+   * @param {string} raw 原始颜色字符串
+   * @param {number[]} fallback 解析失败时的兜底 RGB 数组
+   * @returns {number[]} 归一化 RGB 数组
+   */
+  function parseHexColor(raw, fallback) {
+    const hex = String(raw || '').trim().replace('#', '');
+    if (hex.length === 3) {
+      const r = parseInt(hex[0] + hex[0], 16);
+      const g = parseInt(hex[1] + hex[1], 16);
+      const b = parseInt(hex[2] + hex[2], 16);
+      if ([r, g, b].every((v) => Number.isFinite(v))) return [r / 255, g / 255, b / 255];
+      return fallback;
+    }
+    if (hex.length === 6) {
+      const value = parseInt(hex, 16);
+      if (Number.isFinite(value)) return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
+    }
+    return fallback;
+  }
+
+  // 主题配色与颗粒/暗角参数：从登录页 CSS 变量读取，便于文档与样式集中调整
+  let themeState = {
+    base: [0.956, 0.969, 1.0],
+    c1: [0.31, 0.486, 1.0],
+    c2: [0.545, 0.357, 0.965],
+    c3: [0.133, 0.827, 0.933],
+    c4: [0.957, 0.447, 0.714],
+    grain: 0.03,
+    vignette: 0.42,
+    dark: 0,
   };
   let width = 0;
   let height = 0;
-  let particles = [];
   let rafId = 0;
+  let lastDrawAt = 0;
+  let elapsed = 0;
+  let lastFrameAt = performance.now();
   let resizeObserver = null;
-  let nextShootingAt = 2600;
-  let shootingStar = null;
-  // 指针位置（相对登录页左上角），未移动时设为负值表示不做粒子排斥
-  const pointer = { x: -9999, y: -9999 };
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const pointerTarget = { x: 0.5, y: 0.5, active: 0 };
+  const pointer = { x: 0.5, y: 0.5, active: 0 };
 
   /**
-   * 从登录页根元素的 CSS 变量读取当前主题的粒子配色与透明度。
+   * 从登录页 CSS 变量读取当前主题的着色器配色、颗粒与暗角强度并写入 uniform。
    */
-  function readPalette() {
+  function updateTheme() {
     const styles = getComputedStyle(pageEl);
-    const read = (name, fallback) => (styles.getPropertyValue(name) || fallback).trim();
-    palette = {
-      particleA: read('--login-particle-a', '37, 99, 235'),
-      particleB: read('--login-particle-b', '99, 102, 241'),
-      line: read('--login-particles-line', '59, 130, 246'),
-      shooting: read('--login-shooting-rgb', '59, 130, 246'),
-      lineOpacity: Number(read('--login-particles-line-opacity', '1')) || 1,
-      particleOpacity: Number(read('--login-particles-opacity', '1')) || 1,
+    const read = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    themeState = {
+      base: parseHexColor(read('--login-shader-base', '#f4f7ff'), [0.956, 0.969, 1.0]),
+      c1: parseHexColor(read('--login-shader-c1', '#4f7cff'), [0.31, 0.486, 1.0]),
+      c2: parseHexColor(read('--login-shader-c2', '#8b5cf6'), [0.545, 0.357, 0.965]),
+      c3: parseHexColor(read('--login-shader-c3', '#22d3ee'), [0.133, 0.827, 0.933]),
+      c4: parseHexColor(read('--login-shader-c4', '#f472b6'), [0.957, 0.447, 0.714]),
+      grain: Number(read('--login-shader-grain', isDark ? '0.045' : '0.028')) || 0.028,
+      vignette: Number(read('--login-shader-vignette', isDark ? '0.7' : '0.42')) || 0.42,
+      dark: isDark ? 1 : 0,
     };
+    gl.uniform3fv(uniforms.base, themeState.base);
+    gl.uniform3fv(uniforms.c1, themeState.c1);
+    gl.uniform3fv(uniforms.c2, themeState.c2);
+    gl.uniform3fv(uniforms.c3, themeState.c3);
+    gl.uniform3fv(uniforms.c4, themeState.c4);
+    gl.uniform1f(uniforms.grain, themeState.grain);
+    gl.uniform1f(uniforms.vignette, themeState.vignette);
+    gl.uniform1f(uniforms.dark, themeState.dark);
   }
 
   /**
-   * 根据当前画布尺寸生成粒子集合：桌面端按面积生成 46~84 个，手机端固定 32 个保证轻量。
-   */
-  function createParticles() {
-    const isSmall = width < 768;
-    const count = isSmall ? 32 : Math.max(46, Math.min(84, Math.round((width * height) / 22000)));
-    particles = Array.from({ length: count }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      // 每个粒子初始速度保持在 ±0.17 像素/帧以内，形成缓慢漂浮的呼吸感
-      vx: (Math.random() - 0.5) * 0.34,
-      vy: (Math.random() - 0.5) * 0.34,
-      radius: 0.9 + Math.random() * 1.7,
-      colorMix: Math.random(),
-      twinklePhase: Math.random() * Math.PI * 2,
-      twinkleSpeed: 0.008 + Math.random() * 0.014,
-    }));
-  }
-
-  /**
-   * 调整 canvas 像素尺寸并重新生成粒子，监听窗口或登录页容器尺寸变化时调用。
+   * 根据登录页尺寸与像素预算调整 WebGL 画布分辨率：低分辨率渲染后由浏览器平滑放大，
+   * 在保持渐变与颗粒观感的同时把片元计算量限制在移动端与高分屏可承受范围内。
    */
   function handleResize() {
     const rect = pageEl.getBoundingClientRect();
-    width = Math.max(1, rect.width);
-    height = Math.max(1, rect.height);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    createParticles();
-    if (reduceMotion.matches) drawFrame(0, false);
+    const cssWidth = Math.max(1, rect.width);
+    const cssHeight = Math.max(1, rect.height);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    // 像素预算：桌面约 82 万像素、手机约 42 万像素，确保 4 层 fbm 仍有流畅帧率
+    const pixelBudget = cssWidth < 768 ? 420000 : 820000;
+    let scale = Math.min(dpr, 1.25);
+    const rawPixels = cssWidth * cssHeight * scale * scale;
+    if (rawPixels > pixelBudget) scale *= Math.sqrt(pixelBudget / rawPixels);
+    const renderWidth = Math.max(1, Math.round(cssWidth * scale));
+    const renderHeight = Math.max(1, Math.round(cssHeight * scale));
+    width = renderWidth;
+    height = renderHeight;
+    if (canvas.width !== renderWidth || canvas.height !== renderHeight) {
+      canvas.width = renderWidth;
+      canvas.height = renderHeight;
+      gl.viewport(0, 0, renderWidth, renderHeight);
+      gl.uniform2f(uniforms.resolution, renderWidth, renderHeight);
+    }
+    drawFrame(false);
   }
 
   /**
-   * 绘制一帧粒子星座画面。
-   * @param {number} time 当前帧时间戳（毫秒）
-   * @param {boolean} animate 是否执行位置更新与流星生成；减弱动态时传 false 只绘制静态一帧
+   * 绘制一帧着色器画面并同步当前时间、指针与配色 uniform。
+   * @param {boolean} advance 是否推进时间与指针平滑插值；减弱动态模式传 false 保持静态画面
    */
-  function drawFrame(time, animate) {
+  function drawFrame(advance) {
     if (!width || !height) return;
-    ctx.clearRect(0, 0, width, height);
-    const isSmall = width < 768;
-    const linkDistance = isSmall ? 96 : 138;
-
-    // 更新粒子位置并做四边回绕，避免粒子飞出屏幕后消失
-    if (animate) {
-      for (const particle of particles) {
-        particle.x += particle.vx;
-        particle.y += particle.vy;
-        particle.twinklePhase += particle.twinkleSpeed;
-        if (particle.x < -16) particle.x = width + 16;
-        if (particle.x > width + 16) particle.x = -16;
-        if (particle.y < -16) particle.y = height + 16;
-        if (particle.y > height + 16) particle.y = -16;
-      }
+    if (advance) {
+      elapsed += 0.016 * 1.25;
+      // 指针坐标与激活状态做指数平滑，避免鼠标快速移动时流场跳变
+      pointer.x += (pointerTarget.x - pointer.x) * 0.07;
+      pointer.y += (pointerTarget.y - pointer.y) * 0.07;
+      pointer.active += (pointerTarget.active - pointer.active) * 0.06;
     }
-
-    // 计算鼠标排斥后的绘制坐标，粒子本身坐标不改变，避免鼠标移开后网络形态被破坏
-    const points = particles.map((particle) => {
-      let offsetX = 0;
-      let offsetY = 0;
-      if (pointer.x > -9000) {
-        const dx = particle.x - pointer.x;
-        const dy = particle.y - pointer.y;
-        const distance = Math.hypot(dx, dy) || 1;
-        const repulseRadius = isSmall ? 88 : 142;
-        if (distance < repulseRadius) {
-          const force = (1 - distance / repulseRadius) * 18;
-          offsetX = (dx / distance) * force;
-          offsetY = (dy / distance) * force;
-        }
-      }
-      return { x: particle.x + offsetX, y: particle.y + offsetY, particle };
-    });
-
-    // 绘制邻近粒子连线：距离越近透明度越高，形成若隐若现的星座网格
-    ctx.lineWidth = 1;
-    for (let i = 0; i < points.length; i += 1) {
-      for (let j = i + 1; j < points.length; j += 1) {
-        const a = points[i];
-        const b = points[j];
-        const dx = a.x - b.x;
-        const dy = a.y - b.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance < linkDistance) {
-          const alpha = (1 - distance / linkDistance) * 0.24 * palette.lineOpacity;
-          ctx.strokeStyle = `rgba(${palette.line}, ${alpha.toFixed(3)})`;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
-        }
-      }
-    }
-
-    // 绘制粒子本体：通过正弦相位控制闪烁透明度，两种配色随机分布增强层次
-    for (const point of points) {
-      const particle = point.particle;
-      const twinkle = 0.55 + 0.45 * Math.sin(particle.twinklePhase);
-      const alpha = (0.34 + 0.44 * twinkle) * palette.particleOpacity;
-      const color = particle.colorMix > 0.5 ? palette.particleB : palette.particleA;
-      ctx.beginPath();
-      ctx.fillStyle = `rgba(${color}, ${alpha.toFixed(3)})`;
-      ctx.arc(point.x, point.y, particle.radius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 偶发流星：每 5.5~11 秒生成一颗斜向划过的光 streak，拖尾渐变至透明
-    if (animate) {
-      if (!shootingStar && time > nextShootingAt) {
-        shootingStar = {
-          x: width * (0.5 + Math.random() * 0.35),
-          y: height * (0.08 + Math.random() * 0.2),
-          vx: 8 + Math.random() * 4,
-          vy: 3 + Math.random() * 2,
-          life: 1,
-        };
-        nextShootingAt = time + 5500 + Math.random() * 5500;
-      }
-      if (shootingStar) {
-        const star = shootingStar;
-        const tailX = star.x - star.vx * 9;
-        const tailY = star.y - star.vy * 9;
-        const gradient = ctx.createLinearGradient(star.x, star.y, tailX, tailY);
-        gradient.addColorStop(0, `rgba(${palette.shooting}, ${(0.78 * star.life).toFixed(3)})`);
-        gradient.addColorStop(1, `rgba(${palette.shooting}, 0)`);
-        ctx.strokeStyle = gradient;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(star.x, star.y);
-        ctx.lineTo(tailX, tailY);
-        ctx.stroke();
-        star.x += star.vx;
-        star.y += star.vy;
-        star.life -= 0.012;
-        if (star.life <= 0 || star.x > width + 60 || star.y > height + 60) shootingStar = null;
-      }
-    }
+    gl.uniform1f(uniforms.time, elapsed);
+    gl.uniform2f(uniforms.pointer, pointer.x, pointer.y);
+    gl.uniform1f(uniforms.pointerActive, pointer.active);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   /**
-   * 动画循环：每帧绘制粒子并预约下一帧；减弱动态模式不会启动该循环。
-   * @param {number} time 当前帧时间戳
+   * 动画循环：约 30 帧节流绘制，减少高分屏下连续片元计算带来的 GPU 发热与耗电。
+   * @param {number} now 当前高精度时间戳
    */
-  function frame(time) {
-    drawFrame(time, true);
+  function frame(now) {
     rafId = window.requestAnimationFrame(frame);
+    if (now - lastDrawAt < 1000 / 30) return;
+    lastDrawAt = now;
+    drawFrame(true);
   }
 
   /**
-   * 指针移动时更新粒子排斥坐标与跟随光斑位置（百分比），卡片遮挡区域同样会触发但不会影响输入交互。
-   * @param {PointerEvent} event 指针事件对象
+   * 指针移动：将屏幕坐标转换为着色器左下角为原点的归一化坐标，并激活鼠标涡旋与涟漪。
+   * @param {PointerEvent} event 指针事件
    */
   function handlePointerMove(event) {
     const rect = pageEl.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
-    pointer.x = x;
-    pointer.y = y;
-    const xPercent = Math.max(0, Math.min(100, (x / rect.width) * 100));
-    const yPercent = Math.max(0, Math.min(100, (y / rect.height) * 100));
-    pageEl.style.setProperty('--login-mx', `${xPercent.toFixed(2)}%`);
-    pageEl.style.setProperty('--login-my', `${yPercent.toFixed(2)}%`);
+    pointerTarget.x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    pointerTarget.y = Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height));
+    pointerTarget.active = 1;
   }
-
   /**
-   * 指针离开登录页时停止粒子排斥，并隐藏跟随光斑。
+   * 指针离开：关闭鼠标涡旋与涟漪，让渐变回到自然流动状态。
    */
   function handlePointerLeave() {
-    pointer.x = -9999;
-    pointer.y = -9999;
-    pageEl.style.setProperty('--login-mx', '50%');
-    pageEl.style.setProperty('--login-my', '46%');
+    pointerTarget.active = 0;
   }
-
   /**
-   * 系统减弱动态偏好变化时切换动画循环：开启时取消动画并绘制静态一帧，关闭后重新启动循环。
+   * 系统减弱动态偏好变化：开启时停止动画帧并静态绘制一帧，关闭时重启循环并重置时间基准。
    * @param {MediaQueryListEvent} event 媒体查询变化事件
    */
   function handleMotionChange(event) {
     if (event.matches) {
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = 0;
-      shootingStar = null;
-      drawFrame(0, false);
+      drawFrame(false);
     } else if (!rafId) {
-      nextShootingAt = performance.now() + 2600;
+      lastFrameAt = performance.now();
+      lastDrawAt = 0;
       rafId = window.requestAnimationFrame(frame);
     }
   }
 
-  readPalette();
+  updateTheme();
   handleResize();
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(handleResize);
@@ -784,10 +860,10 @@ function setupParticleEffect() {
   } else {
     window.addEventListener('resize', handleResize);
   }
-  // 监听根元素 data-theme 切换后同步更新粒子配色
+  // 监听根元素 data-theme 切换：同步更新着色器配色并重绘当前帧
   const themeObserver = new MutationObserver(() => {
-    readPalette();
-    if (reduceMotion.matches) drawFrame(0, false);
+    updateTheme();
+    drawFrame(false);
   });
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   pageEl.addEventListener('pointermove', handlePointerMove, { passive: true });
@@ -796,13 +872,12 @@ function setupParticleEffect() {
     reduceMotion.addEventListener('change', handleMotionChange);
   }
   if (!reduceMotion.matches) {
-    nextShootingAt = performance.now() + 2600;
     rafId = window.requestAnimationFrame(frame);
   } else {
-    drawFrame(0, false);
+    drawFrame(false);
   }
 
-  // 返回统一清理函数，防止组件卸载后动画帧、观察器与事件监听继续占用资源
+  // 返回统一清理函数：停止动画、断开观察器、移除事件、释放 GL 程序与上下文
   return () => {
     if (rafId) window.cancelAnimationFrame(rafId);
     rafId = 0;
@@ -818,8 +893,10 @@ function setupParticleEffect() {
     if (typeof reduceMotion.removeEventListener === 'function') {
       reduceMotion.removeEventListener('change', handleMotionChange);
     }
-    pageEl.style.removeProperty('--login-mx');
-    pageEl.style.removeProperty('--login-my');
+    gl.deleteBuffer(vertexBuffer);
+    gl.deleteProgram(program);
+    const loseContext = gl.getExtension('WEBGL_lose_context');
+    if (loseContext) loseContext.loseContext();
     canvas.width = 0;
     canvas.height = 0;
   };
@@ -833,63 +910,31 @@ onMounted(() => {
   loadOAuthProviders();
   loadWechatConfig();
   loadLdapConfig();
-  // 启动登录背景粒子星座、流星与鼠标光斑特效，返回的清理函数在页面卸载时统一执行
-  disposeParticleEffect = setupParticleEffect();
+  // 启动登录背景 WebGL 流动丝绸渐变与鼠标涡旋涟漪特效，返回的清理函数在页面卸载时统一执行
+  disposeShaderEffect = setupShaderBackground();
 });
-// 离开登录页时停止扫码轮询并回收粒子特效资源，防止定时器、动画帧与事件监听泄漏。
+// 离开登录页时停止扫码轮询并回收着色器特效资源，防止定时器、动画帧、事件监听与 WebGL 上下文泄漏。
 onUnmounted(() => {
   stopQrPolling();
-  if (disposeParticleEffect) {
-    disposeParticleEffect();
-    disposeParticleEffect = null;
+  if (disposeShaderEffect) {
+    disposeShaderEffect();
+    disposeShaderEffect = null;
   }
 });
 </script>
 
 <style scoped>
-/* 登录页根容器：默认使用品牌淡彩底（参考 vue3-element-admin 清爽浅色品牌背景），通过 CSS 变量统一控制色块、丝带、点阵与主题切换 */
+/* 登录页根容器：默认使用品牌淡彩兜底渐变（WebGL 初始化前与不可用时展示），
+   通过 CSS 变量同时提供着色器配色与明暗主题覆盖，保持登录卡片与输入框样式不变 */
 .login-page {
-  /* 亮色背景基底：冷白到淡蓝紫渐变，避免大面积纯白显得单调 */
-  --login-base-start: #f9fbff;
-  --login-base-mid: #eef5ff;
-  --login-base-end: #f5f2ff;
-  --login-wash-a: rgba(59, 130, 246, 0.12);
-  --login-wash-b: rgba(129, 140, 248, 0.13);
-  /* 流体色块配色：天蓝/蓝/靛蓝、靛紫/紫罗兰、青/淡紫三组柔和渐变 */
-  --login-blob-a-start: #60a5fa;
-  --login-blob-a-mid: #3b82f6;
-  --login-blob-a-end: #6366f1;
-  --login-blob-b-start: #818cf8;
-  --login-blob-b-end: #c084fc;
-  --login-blob-c-start: #67e8f9;
-  --login-blob-c-end: #a78bfa;
-  --login-blob-a-opacity: 0.5;
-  --login-blob-b-opacity: 0.34;
-  --login-blob-c-opacity: 0.26;
-  --login-blob-blend: multiply;
-  /* 丝带曲线与点阵颜色 */
-  --login-silk-start: var(--lx-primary, #1677ff);
-  --login-silk-mid: #6366f1;
-  --login-silk-end: #22d3ee;
-  --login-silk-opacity: 0.5;
-  --login-dot-color: rgba(22, 119, 255, 0.18);
-  --login-halo-color: rgba(255, 255, 255, 0.78);
-  --login-mobile-glow-a: rgba(59, 130, 246, 0.22);
-  --login-mobile-glow-b: rgba(129, 140, 248, 0.2);
-  /* 极光光幕配色：三组低透明度品牌色绕中心缓慢旋转，营造呼吸式流光 */
-  --login-aurora-a: rgba(59, 130, 246, 0.16);
-  --login-aurora-b: rgba(139, 92, 246, 0.12);
-  --login-aurora-c: rgba(34, 211, 238, 0.1);
-  --login-aurora-opacity: 0.9;
-  /* 粒子星座配色（RGB 三元组，供 Canvas 拼接 rgba 使用）与连线/粒子透明度系数 */
-  --login-particle-a: 37, 99, 235;
-  --login-particle-b: 99, 102, 241;
-  --login-particles-line: 59, 130, 246;
-  --login-shooting-rgb: 59, 130, 246;
-  --login-particles-line-opacity: 0.9;
-  --login-particles-opacity: 1;
-  /* 鼠标跟随光斑品牌色 */
-  --login-spotlight-rgb: 59, 130, 246;
+  /* 着色器五色配色：基底 + 蓝/紫/青/粉四层流动色带（亮色主题为通透珠光色系） */
+  --login-shader-base: #f4f7ff;
+  --login-shader-c1: #4f7cff;
+  --login-shader-c2: #8b5cf6;
+  --login-shader-c3: #22d3ee;
+  --login-shader-c4: #f472b6;
+  --login-shader-grain: 0.028;
+  --login-shader-vignette: 0.42;
   /* 右上角工具按钮颜色与悬浮底色：亮色背景下用深色图标保证可读 */
   --login-tools-color: #334155;
   --login-tool-hover-bg: rgba(22, 119, 255, 0.08);
@@ -898,57 +943,38 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* 兜底静态渐变：与着色器主色调保持一致，WebGL 就绪后由画布覆盖 */
   background:
-    radial-gradient(60% 52% at 92% 6%, var(--login-wash-a), transparent 66%),
-    radial-gradient(56% 50% at 6% 94%, var(--login-wash-b), transparent 70%),
-    linear-gradient(135deg, var(--login-base-start) 0%, var(--login-base-mid) 48%, var(--login-base-end) 100%);
+    radial-gradient(70% 65% at 14% 18%, rgba(79, 124, 255, 0.55), transparent 66%),
+    radial-gradient(64% 62% at 86% 16%, rgba(139, 92, 246, 0.5), transparent 66%),
+    radial-gradient(72% 66% at 82% 88%, rgba(34, 211, 238, 0.45), transparent 68%),
+    radial-gradient(58% 58% at 16% 86%, rgba(244, 114, 182, 0.35), transparent 68%),
+    linear-gradient(135deg, #f4f7ff 0%, #e9f0ff 48%, #f1e9ff 100%);
   padding: 24px;
   box-sizing: border-box;
   overflow: hidden;
   isolation: isolate;
   transition: background 0.3s ease;
 }
-/* 暗色主题覆盖：同一套流体色块与丝带切换为深蓝紫底 + 明亮蓝紫青渐变，通过 screen 混合呈现柔光质感 */
+/* 暗色主题配色覆盖：深空蓝底 + 高饱和电光蓝/紫/青/玫红流动光带，颗粒与暗角略增强 */
 :global(html[data-theme='dark'] .login-page) {
-  --login-base-start: #050916;
-  --login-base-mid: #08122b;
-  --login-base-end: #0d1030;
-  --login-wash-a: rgba(37, 99, 235, 0.18);
-  --login-wash-b: rgba(99, 102, 241, 0.16);
-  --login-blob-a-start: #1d4ed8;
-  --login-blob-a-mid: #2563eb;
-  --login-blob-a-end: #38bdf8;
-  --login-blob-b-start: #4f46e5;
-  --login-blob-b-end: #a855f7;
-  --login-blob-c-start: #22d3ee;
-  --login-blob-c-end: #818cf8;
-  --login-blob-a-opacity: 0.42;
-  --login-blob-b-opacity: 0.34;
-  --login-blob-c-opacity: 0.24;
-  --login-blob-blend: screen;
-  --login-silk-start: #60a5fa;
-  --login-silk-mid: #818cf8;
-  --login-silk-end: #22d3ee;
-  --login-silk-opacity: 0.42;
-  --login-dot-color: rgba(148, 197, 255, 0.16);
-  --login-halo-color: rgba(59, 130, 246, 0.12);
-  --login-mobile-glow-a: rgba(37, 99, 235, 0.36);
-  --login-mobile-glow-b: rgba(99, 102, 241, 0.3);
-  --login-aurora-a: rgba(37, 99, 235, 0.3);
-  --login-aurora-b: rgba(124, 58, 237, 0.24);
-  --login-aurora-c: rgba(34, 211, 238, 0.16);
-  --login-aurora-opacity: 0.85;
-  --login-particle-a: 147, 197, 253;
-  --login-particle-b: 165, 180, 252;
-  --login-particles-line: 96, 165, 250;
-  --login-shooting-rgb: 147, 197, 253;
-  --login-particles-line-opacity: 0.95;
-  --login-particles-opacity: 0.95;
-  --login-spotlight-rgb: 96, 165, 250;
+  --login-shader-base: #070b1c;
+  --login-shader-c1: #2563eb;
+  --login-shader-c2: #7c3aed;
+  --login-shader-c3: #06b6d4;
+  --login-shader-c4: #db2777;
+  --login-shader-grain: 0.045;
+  --login-shader-vignette: 0.72;
   --login-tools-color: rgba(255, 255, 255, 0.88);
   --login-tool-hover-bg: rgba(255, 255, 255, 0.1);
+  background:
+    radial-gradient(70% 65% at 14% 18%, rgba(37, 99, 235, 0.55), transparent 66%),
+    radial-gradient(64% 62% at 86% 16%, rgba(124, 58, 237, 0.5), transparent 66%),
+    radial-gradient(72% 66% at 82% 88%, rgba(6, 182, 212, 0.38), transparent 68%),
+    radial-gradient(58% 58% at 16% 86%, rgba(219, 39, 119, 0.3), transparent 68%),
+    linear-gradient(135deg, #070b1c 0%, #0c1535 50%, #17113a 100%);
 }
-/* 背景装饰容器：固定在根容器内部最底层，不拦截鼠标事件，避免与登录表单/主题工具按钮抢层级 */
+/* 背景特效容器：固定在根容器内部最底层，不拦截鼠标事件，避免与登录表单/主题工具按钮抢层级 */
 .login-bg {
   position: absolute;
   inset: 0;
@@ -956,220 +982,11 @@ onUnmounted(() => {
   overflow: hidden;
   pointer-events: none;
 }
-/* 极光旋转光幕：超大锥形渐变经模糊后缓慢旋转，叠在基底之上、流体色块之下形成流动光感 */
-.login-bg-aurora {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 150vmax;
-  height: 150vmax;
-  margin-top: -75vmax;
-  margin-left: -75vmax;
-  z-index: 0;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg,
-    var(--login-aurora-a) 68deg,
-    transparent 138deg,
-    var(--login-aurora-b) 224deg,
-    transparent 286deg,
-    var(--login-aurora-c) 332deg,
-    transparent 360deg
-  );
-  filter: blur(72px);
-  opacity: var(--login-aurora-opacity);
-  animation: login-aurora-spin 48s linear infinite;
-  will-change: transform;
-}
-/* SVG 流体场景：铺满视口并裁切多余部分，色块与丝带由 SVG 路径与 CSS 变量渐变绘制 */
-.login-bg-scene {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-}
-/* 粒子星座画布：位于流体色块上方、点阵与光晕下方，绘制漂浮光点、连线与偶发流星 */
-.login-bg-particles {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
+/* WebGL 着色器画布：按设备像素比与像素预算降采样绘制，由浏览器平滑放大铺满视口 */
+.login-bg-canvas {
   display: block;
-}
-/* 渐变色标：通过 CSS 类绑定 stop-color 与 stop-opacity，便于暗色主题统一覆盖配色 */
-.login-stop-a-start {
-  stop-color: var(--login-blob-a-start);
-  stop-opacity: 0.95;
-}
-.login-stop-a-mid {
-  stop-color: var(--login-blob-a-mid);
-  stop-opacity: 0.85;
-}
-.login-stop-a-end {
-  stop-color: var(--login-blob-a-end);
-  stop-opacity: 0.65;
-}
-.login-stop-b-start {
-  stop-color: var(--login-blob-b-start);
-  stop-opacity: 0.9;
-}
-.login-stop-b-end {
-  stop-color: var(--login-blob-b-end);
-  stop-opacity: 0.55;
-}
-.login-stop-c-start {
-  stop-color: var(--login-blob-c-start);
-  stop-opacity: 0.85;
-}
-.login-stop-c-end {
-  stop-color: var(--login-blob-c-end);
-  stop-opacity: 0.45;
-}
-.login-stop-silk-start {
-  stop-color: var(--login-silk-start);
-}
-.login-stop-silk-mid {
-  stop-color: var(--login-silk-mid);
-}
-.login-stop-silk-end {
-  stop-color: var(--login-silk-end);
-}
-/* 流体色块：使用外层分组做缓慢漂移动画，内层 path 保留静态 SVG 定位变换，互不覆盖 */
-.login-bg-blob {
-  mix-blend-mode: var(--login-blob-blend);
-  will-change: transform;
-  animation: login-blob-a 26s ease-in-out infinite alternate;
-}
-.login-bg-blob--a {
-  opacity: var(--login-blob-a-opacity);
-}
-.login-bg-blob--b {
-  opacity: var(--login-blob-b-opacity);
-  animation: login-blob-b 32s ease-in-out infinite alternate;
-  animation-delay: -9s;
-}
-.login-bg-blob--c {
-  opacity: var(--login-blob-c-opacity);
-  animation: login-blob-c 22s ease-in-out infinite alternate;
-  animation-delay: -14s;
-}
-/* 丝带曲线组：整体极低透明度，叠加在流体色块之上形成丝绸般流动纹理 */
-.login-bg-silk {
-  opacity: var(--login-silk-opacity);
-  animation: login-silk-drift 28s ease-in-out infinite alternate;
-  will-change: transform;
-}
-/* 点阵层：细密圆点配合径向遮罩向四周渐隐，增加科技质感但不干扰中央登录表单 */
-.login-bg-dots {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  background-image: radial-gradient(var(--login-dot-color) 1.1px, transparent 1.1px);
-  background-size: 28px 28px;
-  -webkit-mask-image: radial-gradient(ellipse 64% 58% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.35) 54%, transparent 78%);
-  mask-image: radial-gradient(ellipse 64% 58% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.35) 54%, transparent 78%);
-}
-/* 鼠标跟随光斑：脚本更新坐标百分比，悬停登录页时在指针位置显现柔和品牌色光晕 */
-.login-bg-spotlight {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  background: radial-gradient(
-    circle 420px at var(--login-mx, 50%) var(--login-my, 46%),
-    rgba(var(--login-spotlight-rgb), 0.18),
-    rgba(var(--login-spotlight-rgb), 0.04) 42%,
-    transparent 72%
-  );
-  opacity: 0;
-  transition: opacity 0.35s ease;
-}
-.login-page:hover .login-bg-spotlight {
-  opacity: 1;
-}
-/* 柔光层：在登录卡片后方形成一圈柔和提亮，使卡片从流动背景中自然浮起 */
-.login-bg-halo {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  background: radial-gradient(ellipse 42% 52% at 50% 50%, var(--login-halo-color) 0%, transparent 68%);
-}
-/* 极光光幕匀速旋转关键帧：通过 transform 旋转触发合成层，避免重排 */
-@keyframes login-aurora-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-/* 流体色块 A：右上大色块缓慢向左下漂移，模拟云层流动 */
-@keyframes login-blob-a {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  100% {
-    transform: translate3d(-26px, 20px, 0) scale(1.025);
-  }
-}
-/* 流体色块 B：左下大色块缓慢反向漂移 */
-@keyframes login-blob-b {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  100% {
-    transform: translate3d(24px, -18px, 0) scale(1.03);
-  }
-}
-/* 流体色块 C：右下小色块轻微呼吸漂移 */
-@keyframes login-blob-c {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  100% {
-    transform: translate3d(-14px, -16px, 0) scale(1.04);
-  }
-}
-/* 丝带曲线轻微横向漂移 */
-@keyframes login-silk-drift {
-  0% {
-    transform: translate3d(-12px, 0, 0);
-  }
-  100% {
-    transform: translate3d(14px, -10px, 0);
-  }
-}
-/* 系统减弱动态效果时停止全部背景动画（含极光旋转与粒子动画由脚本降级为静态一帧），保持静态美感且不引起不适 */
-@media (prefers-reduced-motion: reduce) {
-  .login-bg-aurora,
-  .login-bg-blob,
-  .login-bg-silk {
-    animation: none;
-  }
-}
-/* 触屏设备无悬停状态时隐藏鼠标跟随光斑，避免残留固定光斑干扰视觉 */
-@media (hover: none) {
-  .login-bg-spotlight {
-    display: none;
-  }
-}
-/* 手机端背景适配：隐藏横向铺展的 SVG 场景与高 GPU 开销的旋转光幕，改用上下两处柔和品牌色光晕承托卡片，并缩小点阵间距 */
-@media (max-width: 768px) {
-  .login-bg-scene,
-  .login-bg-aurora {
-    display: none;
-  }
-  .login-bg {
-    background:
-      radial-gradient(74% 34% at 100% 0%, var(--login-mobile-glow-a), transparent 72%),
-      radial-gradient(76% 36% at 4% 100%, var(--login-mobile-glow-b), transparent 74%);
-  }
-  .login-bg-dots {
-    background-size: 22px 22px;
-    -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 50%, #000 8%, transparent 78%);
-    mask-image: radial-gradient(ellipse 88% 72% at 50% 50%, #000 8%, transparent 78%);
-  }
+  width: 100%;
+  height: 100%;
 }
 .login-tools {
   position: fixed;
