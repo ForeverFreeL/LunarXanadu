@@ -220,4 +220,200 @@ public class ApprovalController : ControllerBase
         await _approvalService.AddSignAsync(id, _currentUser.RequireUserId(), _currentUser.Account, _currentUser.Name, request);
         return ApiResult.Ok(null, "加签成功");
     }
+
+    /// <summary>
+    /// 发布审批流程当前工作副本：草稿首次发布生成 v1，已发布流程内容变化时追加新版本并设为当前版本；
+    /// 内容未变化时幂等返回当前版本。需要审批流程更新权限并记录“审批流程/发布流程”操作日志。
+    /// </summary>
+    /// <param name="id">审批流程主键。</param>
+    /// <param name="request">发布请求，包含可选变更说明。</param>
+    /// <returns>当前生效版本快照信息。</returns>
+    [HttpPost("flows/{id:long}/publish")]
+    [Permission(PermissionCodes.Approval.FlowUpdate)]
+    [OperationLog("审批流程", "发布流程")]
+    public async Task<ApiResult<ApprovalFlowVersionDto>> PublishFlow(long id, [FromBody] PublishApprovalFlowRequest? request)
+        => ApiResult<ApprovalFlowVersionDto>.Ok(await _approvalService.PublishFlowAsync(id, request, _currentUser.Account), "发布成功");
+
+    /// <summary>
+    /// 查询指定审批流程的发布版本历史，按版本号倒序返回，用于查看发布记录与历史版本内容。需要审批流程列表权限。
+    /// </summary>
+    /// <param name="id">审批流程主键。</param>
+    /// <returns>版本快照列表。</returns>
+    [HttpGet("flows/{id:long}/versions")]
+    [Permission(PermissionCodes.Approval.FlowList)]
+    public async Task<ApiResult<List<ApprovalFlowVersionDto>>> GetFlowVersions(long id)
+        => ApiResult<List<ApprovalFlowVersionDto>>.Ok(await _approvalService.GetFlowVersionsAsync(id));
+
+    /// <summary>
+    /// 查询指定审批流程某个历史版本的快照详情。需要审批流程列表权限。
+    /// </summary>
+    /// <param name="id">审批流程主键。</param>
+    /// <param name="versionNo">版本号。</param>
+    /// <returns>版本快照详情。</returns>
+    [HttpGet("flows/{id:long}/versions/{versionNo:int}")]
+    [Permission(PermissionCodes.Approval.FlowList)]
+    public async Task<ApiResult<ApprovalFlowVersionDto>> GetFlowVersion(long id, int versionNo)
+        => ApiResult<ApprovalFlowVersionDto>.Ok(await _approvalService.GetFlowVersionAsync(id, versionNo));
+
+    /// <summary>
+    /// 将审批流程回滚到指定历史版本：复制目标版本内容并追加生成新发布版本，不删除历史版本。
+    /// 需要审批流程更新权限并记录“审批流程/回滚流程”操作日志。
+    /// </summary>
+    /// <param name="id">审批流程主键。</param>
+    /// <param name="request">回滚请求，包含目标版本号与可选说明。</param>
+    /// <returns>回滚后生成的新版本快照。</returns>
+    [HttpPost("flows/{id:long}/rollback")]
+    [Permission(PermissionCodes.Approval.FlowUpdate)]
+    [OperationLog("审批流程", "回滚流程")]
+    public async Task<ApiResult<ApprovalFlowVersionDto>> RollbackFlow(long id, [FromBody] RollbackApprovalFlowRequest request)
+        => ApiResult<ApprovalFlowVersionDto>.Ok(await _approvalService.RollbackFlowAsync(id, request, _currentUser.Account), "回滚成功");
+
+    /// <summary>
+    /// 查询全部未删除的审批流程分类，按排序号升序返回。需要审批流程列表权限。
+    /// </summary>
+    /// <returns>流程分类列表。</returns>
+    [HttpGet("categories")]
+    [Permission(PermissionCodes.Approval.FlowList)]
+    public async Task<ApiResult<List<ApprovalCategoryDto>>> GetCategories()
+        => ApiResult<List<ApprovalCategoryDto>>.Ok(await _approvalService.GetCategoriesAsync());
+
+    /// <summary>
+    /// 新增审批流程分类：校验名称与编码唯一性，保存可见角色范围与排序。需要审批流程创建权限并记录操作日志。
+    /// </summary>
+    /// <param name="request">分类内容。</param>
+    /// <returns>新建分类主键。</returns>
+    [HttpPost("categories")]
+    [Permission(PermissionCodes.Approval.FlowCreate)]
+    [OperationLog("审批流程", "新增分类")]
+    public async Task<ApiResult<long>> CreateCategory([FromBody] SaveApprovalCategoryRequest request)
+        => ApiResult<long>.Ok(await _approvalService.CreateCategoryAsync(request, _currentUser.Account), "新增成功");
+
+    /// <summary>
+    /// 编辑审批流程分类名称、编码、排序、状态与可见角色范围。需要审批流程更新权限并记录操作日志。
+    /// </summary>
+    /// <param name="id">分类主键。</param>
+    /// <param name="request">分类内容。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpPut("categories/{id:long}")]
+    [Permission(PermissionCodes.Approval.FlowUpdate)]
+    [OperationLog("审批流程", "编辑分类")]
+    public async Task<ApiResult<object?>> UpdateCategory(long id, [FromBody] SaveApprovalCategoryRequest request)
+    {
+        await _approvalService.UpdateCategoryAsync(id, request, _currentUser.Account);
+        return ApiResult.Ok(null, "修改成功");
+    }
+
+    /// <summary>
+    /// 删除审批流程分类：分类被流程引用时拒绝删除，否则逻辑删除。需要审批流程删除权限并记录操作日志。
+    /// </summary>
+    /// <param name="id">分类主键。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpDelete("categories/{id:long}")]
+    [Permission(PermissionCodes.Approval.FlowDelete)]
+    [OperationLog("审批流程", "删除分类")]
+    public async Task<ApiResult<object?>> DeleteCategory(long id)
+    {
+        await _approvalService.DeleteCategoryAsync(id, _currentUser.Account);
+        return ApiResult.Ok(null, "删除成功");
+    }
+
+    /// <summary>
+    /// 暂停当前用户发起的审批中申请：暂停后审批任务不可处理，恢复后继续。需要审批实例创建权限并记录操作日志。
+    /// </summary>
+    /// <param name="id">审批实例主键。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpPost("instances/{id:long}/pause")]
+    [Permission(PermissionCodes.Approval.InstanceCreate)]
+    [OperationLog("审批中心", "暂停审批")]
+    public async Task<ApiResult<object?>> PauseInstance(long id)
+    {
+        await _approvalService.PauseInstanceAsync(id, _currentUser.RequireUserId(), _currentUser.Name, _currentUser.Account, _currentUser.IsSuperAdmin);
+        return ApiResult.Ok(null, "已暂停");
+    }
+
+    /// <summary>
+    /// 恢复当前用户已暂停的审批申请。需要审批实例创建权限并记录操作日志。
+    /// </summary>
+    /// <param name="id">审批实例主键。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpPost("instances/{id:long}/resume")]
+    [Permission(PermissionCodes.Approval.InstanceCreate)]
+    [OperationLog("审批中心", "恢复审批")]
+    public async Task<ApiResult<object?>> ResumeInstance(long id)
+    {
+        await _approvalService.ResumeInstanceAsync(id, _currentUser.RequireUserId(), _currentUser.Name, _currentUser.Account, _currentUser.IsSuperAdmin);
+        return ApiResult.Ok(null, "已恢复");
+    }
+
+    /// <summary>
+    /// 取消当前用户审批中或已暂停的申请：关闭待办并发布状态变更事件。需要审批实例创建权限并记录操作日志。
+    /// </summary>
+    /// <param name="id">审批实例主键。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpPost("instances/{id:long}/cancel")]
+    [Permission(PermissionCodes.Approval.InstanceCreate)]
+    [OperationLog("审批中心", "取消审批")]
+    public async Task<ApiResult<object?>> CancelInstance(long id)
+    {
+        await _approvalService.CancelInstanceAsync(id, _currentUser.RequireUserId(), _currentUser.Name, _currentUser.Account, _currentUser.IsSuperAdmin);
+        return ApiResult.Ok(null, "已取消");
+    }
+
+    /// <summary>
+    /// 删除当前用户的审批申请：运行中或暂停的申请会先自动取消并留痕，随后软删除隐藏；已结束申请直接软删除。
+    /// 需要审批实例创建权限并记录操作日志。
+    /// </summary>
+    /// <param name="id">审批实例主键。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpDelete("instances/{id:long}")]
+    [Permission(PermissionCodes.Approval.InstanceCreate)]
+    [OperationLog("审批中心", "删除审批申请")]
+    public async Task<ApiResult<object?>> DeleteInstance(long id)
+    {
+        await _approvalService.DeleteInstanceAsync(id, _currentUser.RequireUserId(), _currentUser.Name, _currentUser.Account, _currentUser.IsSuperAdmin);
+        return ApiResult.Ok(null, "删除成功");
+    }
+
+    /// <summary>
+    /// 催办当前用户发起的审批申请：向全部待办审批人发送催办消息，同一实例 5 分钟内仅可催办一次。
+    /// 需要审批实例创建权限并记录操作日志。
+    /// </summary>
+    /// <param name="id">审批实例主键。</param>
+    /// <returns>被催办的待办人数。</returns>
+    [HttpPost("instances/{id:long}/urge")]
+    [Permission(PermissionCodes.Approval.InstanceCreate)]
+    [OperationLog("审批中心", "催办审批")]
+    public async Task<ApiResult<int>> UrgeInstance(long id)
+        => ApiResult<int>.Ok(
+            await _approvalService.UrgeAsync(id, _currentUser.RequireUserId(), _currentUser.Name, _currentUser.Account, _currentUser.IsSuperAdmin),
+            "已发送催办");
+
+    /// <summary>
+    /// 新增审批评论：审批申请人、参与人或超级管理员可在审批实例下发表评论并附挂已上传文件。
+    /// 需要审批实例列表权限并记录操作日志。
+    /// </summary>
+    /// <param name="id">审批实例主键。</param>
+    /// <param name="request">评论内容与附件主键列表。</param>
+    /// <returns>新增的评论信息。</returns>
+    [HttpPost("instances/{id:long}/comments")]
+    [Permission(PermissionCodes.Approval.InstanceList)]
+    [OperationLog("审批中心", "新增评论")]
+    public async Task<ApiResult<ApprovalCommentDto>> AddComment(long id, [FromBody] AddApprovalCommentRequest request)
+        => ApiResult<ApprovalCommentDto>.Ok(
+            await _approvalService.AddCommentAsync(id, _currentUser.RequireUserId(), _currentUser.Name, _currentUser.Account, _currentUser.IsSuperAdmin, request),
+            "评论成功");
+
+    /// <summary>
+    /// 删除审批评论：仅评论作者本人或超级管理员可删除。需要审批实例列表权限并记录操作日志。
+    /// </summary>
+    /// <param name="commentId">评论主键。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpDelete("comments/{commentId:long}")]
+    [Permission(PermissionCodes.Approval.InstanceList)]
+    [OperationLog("审批中心", "删除评论")]
+    public async Task<ApiResult<object?>> DeleteComment(long commentId)
+    {
+        await _approvalService.DeleteCommentAsync(commentId, _currentUser.RequireUserId(), _currentUser.Account, _currentUser.IsSuperAdmin);
+        return ApiResult.Ok(null, "删除成功");
+    }
 }

@@ -126,3 +126,9 @@ export const httpGet = (url, data, options = {}) => request({ url, method: 'GET'
  * 返回 Promise，成功值为后端 ApiResult.data。
  */
 export const httpPost = (url, data, options = {}) => request({ url, method: 'POST', data, ...options });
+/**
+ * DELETE 请求快捷方法。
+ * 参数 data 作为 JSON 请求体发送；options 可覆盖默认鉴权或错误提示配置，用于删除评论、删除审批申请等操作。
+ * 返回 Promise，成功值为后端 ApiResult.data。
+ */
+export const httpDelete = (url, data, options = {}) => request({ url, method: 'DELETE', data, ...options });

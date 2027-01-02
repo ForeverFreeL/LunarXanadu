@@ -59,23 +59,29 @@ public partial class ApprovalService
     /// 日志记录器：审批通知发送失败或领域事件发布失败时记录告警，不阻断已提交的审批主流程。
     /// </summary>
     private readonly ILogger<ApprovalService> _logger;
+    /// <summary>
+    /// 当前登录用户上下文：用于启用流程列表按流程分类可见角色过滤，以及审批实例操作权限校验。
+    /// </summary>
+    private readonly ICurrentUser _currentUser;
 
     /// <summary>
-    /// 构造函数：注入数据库客户端、实时通知器、业务对象关联服务、领域事件总线与日志记录器，
-    /// 分别用于审批数据持久化、审批消息实时推送、来源业务对象访问校验、状态变更事件发布及失败告警记录。
+    /// 构造函数：注入数据库客户端、实时通知器、业务对象关联服务、领域事件总线、日志记录器与当前用户上下文，
+    /// 分别用于审批数据持久化、审批消息实时推送、来源业务对象访问校验、状态变更事件发布、失败告警记录及流程可见范围过滤。
     /// </summary>
     public ApprovalService(
         ISqlSugarClient db,
         IRealtimeNotifier notifier,
         BizAssociationService bizAssociationService,
         IEventBus eventBus,
-        ILogger<ApprovalService> logger)
+        ILogger<ApprovalService> logger,
+        ICurrentUser currentUser)
     {
         _db = db;
         _notifier = notifier;
         _bizAssociationService = bizAssociationService;
         _eventBus = eventBus;
         _logger = logger;
+        _currentUser = currentUser;
     }
 
     /// <summary>
@@ -141,6 +147,10 @@ public partial class ApprovalService
         var list = await _db.Queryable<SysApprovalFlow>()
             .Where(x => !x.IsDeleted)
             .WhereIF(query.Status.HasValue, x => x.Status == query.Status!.Value)
+            .WhereIF(query.CategoryId.HasValue, x => x.CategoryId == query.CategoryId!.Value)
+            .WhereIF(query.PublishState == 0, x => x.VersionNo == 0)
+            .WhereIF(query.PublishState == 1, x => x.VersionNo > 0 && x.HasUnpublishedChanges == 0)
+            .WhereIF(query.PublishState == 2, x => x.VersionNo > 0 && x.HasUnpublishedChanges == 1)
             .WhereIF(!string.IsNullOrWhiteSpace(keyword), x =>
                 x.Name.Contains(keyword!) || x.Code.Contains(keyword!) ||
                 (x.Description != null && x.Description.Contains(keyword!)))
@@ -161,9 +171,31 @@ public partial class ApprovalService
     public async Task<List<ApprovalFlowDto>> GetEnabledFlowsAsync()
     {
         var list = await _db.Queryable<SysApprovalFlow>()
-            .Where(x => !x.IsDeleted && x.Status == 1)
+            .Where(x => !x.IsDeleted && x.Status == 1 && x.VersionNo > 0)
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToListAsync();
+        // 非超级管理员按分类可见角色范围过滤：未分类、分类未限制角色或命中用户角色的流程可见；
+        // 分类停用或已删除时仅超级管理员可见，避免已下线业务继续在发起入口暴露。
+        if (!_currentUser.IsSuperAdmin)
+        {
+            var roleCodes = await GetCurrentUserRoleCodesAsync();
+            var categoryIds = list.Where(x => x.CategoryId.HasValue).Select(x => x.CategoryId!.Value).Distinct().ToList();
+            List<SysApprovalCategory> categories = categoryIds.Count == 0
+                ? []
+                : await _db.Queryable<SysApprovalCategory>()
+                    .Where(x => categoryIds.Contains(x.Id) && !x.IsDeleted)
+                    .ToListAsync();
+            var categoryMap = categories.ToDictionary(x => x.Id);
+            list = list.Where(flow =>
+            {
+                if (!flow.CategoryId.HasValue) return true;
+                if (!categoryMap.TryGetValue(flow.CategoryId.Value, out var category)) return false;
+                if (category.Status != 1) return false;
+                var scopedRoles = ParseRoleCodes(category.RoleCodesJson);
+                return scopedRoles.Count == 0 || scopedRoles.Any(role => roleCodes.Contains(role));
+            }).ToList();
+        }
+
         return list.Select(ToFlowDto).ToList();
     }
 
@@ -183,6 +215,8 @@ public partial class ApprovalService
         if (await _db.Queryable<SysApprovalFlow>().AnyAsync(x => x.Code == code && !x.IsDeleted))
             throw new BusinessException("流程编码已存在");
         var prepared = await PrepareFlowDefinitionAsync(request.NodesJson, request.GraphJson, request.VariableDefsJson, null, null, validateUsers: true);
+        var (categoryId, formType) = await NormalizeFlowMetaAsync(request.CategoryId, request.FormType);
+        var now = DateTime.Now;
         var entity = new SysApprovalFlow
         {
             Name = request.Name.Trim(),
@@ -192,10 +226,34 @@ public partial class ApprovalService
             GraphJson = prepared.GraphJson,
             VariableDefsJson = prepared.VariableDefsJson,
             Status = request.Status,
+            CategoryId = categoryId,
+            FormType = formType,
+            VersionNo = 0,
+            HasUnpublishedChanges = 0,
             CreateBy = account,
-            CreateTime = DateTime.Now
+            CreateTime = now
         };
-        entity.Id = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
+        // 显式保存草稿或停用状态仅保存工作副本；启用状态且未要求草稿时自动发布 v1，兼容原有“新建即启用流程”的调用方。
+        var autoPublish = !request.SaveAsDraft && request.Status == 1;
+        if (!autoPublish)
+        {
+            entity.Id = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
+            return entity.Id;
+        }
+
+        await _db.Ado.BeginTranAsync();
+        try
+        {
+            entity.Id = await _db.Insertable(entity).ExecuteReturnBigIdentityAsync();
+            await PublishNewVersionCoreAsync(entity, "新建流程自动发布", account, now);
+            await _db.Ado.CommitTranAsync();
+        }
+        catch
+        {
+            await _db.Ado.RollbackTranAsync();
+            throw;
+        }
+
         return entity.Id;
     }
 
@@ -210,6 +268,8 @@ public partial class ApprovalService
         if (await _db.Queryable<SysApprovalFlow>().AnyAsync(x => x.Code == code && x.Id != id && !x.IsDeleted))
             throw new BusinessException("流程编码已存在");
         var prepared = await PrepareFlowDefinitionAsync(request.NodesJson, request.GraphJson, request.VariableDefsJson, entity.GraphJson, entity.VariableDefsJson, validateUsers: true);
+        var (categoryId, formType) = await NormalizeFlowMetaAsync(request.CategoryId, request.FormType);
+        var now = DateTime.Now;
         entity.Name = request.Name.Trim();
         entity.Code = code;
         entity.Description = request.Description?.Trim();
@@ -217,8 +277,41 @@ public partial class ApprovalService
         entity.GraphJson = prepared.GraphJson;
         entity.VariableDefsJson = prepared.VariableDefsJson;
         entity.Status = request.Status;
+        entity.CategoryId = categoryId;
+        entity.FormType = formType;
         entity.UpdateBy = account;
-        entity.UpdateTime = DateTime.Now;
+        entity.UpdateTime = now;
+        // 草稿流程在更新为启用且未要求保存草稿时自动发布 v1；已发布流程仅更新工作副本并对比当前版本标记“有更新未发布”。
+        if (entity.VersionNo == 0)
+        {
+            if (!request.SaveAsDraft && request.Status == 1)
+            {
+                await _db.Ado.BeginTranAsync();
+                try
+                {
+                    await _db.Updateable(entity).ExecuteCommandAsync();
+                    await PublishNewVersionCoreAsync(entity, "草稿发布首个版本", account, now);
+                    await _db.Ado.CommitTranAsync();
+                }
+                catch
+                {
+                    await _db.Ado.RollbackTranAsync();
+                    throw;
+                }
+            }
+            else
+            {
+                entity.HasUnpublishedChanges = 0;
+                await _db.Updateable(entity).ExecuteCommandAsync();
+            }
+
+            return;
+        }
+
+        var currentVersion = await _db.Queryable<SysApprovalFlowVersion>()
+            .Where(x => x.FlowId == entity.Id && x.VersionNo == entity.VersionNo && !x.IsDeleted)
+            .FirstAsync();
+        entity.HasUnpublishedChanges = currentVersion is null || !IsFlowContentEqual(entity, currentVersion) ? 1 : 0;
         await _db.Updateable(entity).ExecuteCommandAsync();
     }
 
@@ -252,6 +345,9 @@ public partial class ApprovalService
     {
         var flow = await FindFlowAsync(request.FlowId);
         if (flow.Status != 1) throw new BusinessException("流程已停用，无法发起申请");
+        if (flow.VersionNo <= 0) throw new BusinessException("流程尚未发布，请先发布后再发起申请");
+        // 发起时固定读取当前已发布版本的快照，后续流程修改或发布不影响在途实例按固定版本执行。
+        flow = await LoadFlowSnapshotAsync(flow);
         // 图形化流程（存在 graph_json）交由图引擎按条件网关、并行网关与节点属性执行；历史线性流程继续使用原顺序节点逻辑。
         if (HasGraph(flow.GraphJson))
         {
@@ -272,6 +368,7 @@ public partial class ApprovalService
         {
             FlowId = flow.Id,
             FlowName = flow.Name,
+            FlowVersionNo = flow.VersionNo,
             Title = request.Title.Trim(),
             Content = request.Content?.Trim(),
             VariablesJson = variablesJson,
@@ -439,7 +536,8 @@ public partial class ApprovalService
         {
             Instance = ToInstanceDto(instance),
             Tasks = await ToTaskDtosAsync(tasks),
-            Records = records.Select(ToRecordDto).ToList()
+            Records = records.Select(ToRecordDto).ToList(),
+            Comments = await LoadCommentDtosAsync(id)
         };
     }
 
@@ -464,10 +562,10 @@ public partial class ApprovalService
         var instance = await _db.Queryable<SysApprovalInstance>()
             .Where(x => x.Id == task.InstanceId && !x.IsDeleted)
             .FirstAsync() ?? throw new BusinessException("审批申请不存在", 404);
+        if (instance.Status == 4) throw new BusinessException("审批申请已暂停，请恢复后再处理");
         if (instance.Status != 0) throw new BusinessException("审批申请已结束");
-        var flow = await _db.Queryable<SysApprovalFlow>()
-            .Where(x => x.Id == instance.FlowId && !x.IsDeleted)
-            .FirstAsync() ?? throw new BusinessException("审批流程不存在");
+        // 处理任务时按实例发起时固定的流程版本快照读取定义，避免流程发布新版本影响在途审批。
+        var flow = await FindFlowForInstanceAsync(instance);
         // 图形化流程按任务节点标识定位图节点并按节点审批模式推进；历史线性流程继续按 node_index 顺序推进。
         if (HasGraph(flow.GraphJson))
         {
@@ -688,6 +786,7 @@ public partial class ApprovalService
             .Where(x => x.Id == id && !x.IsDeleted)
             .FirstAsync() ?? throw new BusinessException("审批申请不存在", 404);
         if (instance.ApplicantId != userId) throw new BusinessException("只能撤回自己的申请", 403);
+        if (instance.Status == 4) throw new BusinessException("审批申请已暂停，请恢复后再撤回");
         if (instance.Status != 0) throw new BusinessException("当前状态不可撤回");
         var now = DateTime.Now;
         await _db.Ado.BeginTranAsync();
@@ -779,6 +878,7 @@ public partial class ApprovalService
         var instance = await _db.Queryable<SysApprovalInstance>()
             .Where(x => x.Id == instanceId && !x.IsDeleted)
             .FirstAsync() ?? throw new BusinessException("审批申请不存在", 404);
+        if (instance.Status == 4) throw new BusinessException("审批申请已暂停，请先恢复");
         if (instance.Status != 0) throw new BusinessException("审批申请已结束");
         return instance;
     }
@@ -1278,6 +1378,11 @@ public partial class ApprovalService
         GraphJson = string.IsNullOrWhiteSpace(x.GraphJson) ? "{}" : x.GraphJson!,
         VariableDefsJson = ResolveFlowVariableDefsJson(x),
         Status = x.Status,
+        CategoryId = x.CategoryId,
+        FormType = string.IsNullOrWhiteSpace(x.FormType) ? "blank" : x.FormType,
+        VersionNo = x.VersionNo,
+        HasUnpublishedChanges = x.HasUnpublishedChanges,
+        PublishState = x.VersionNo <= 0 ? 0 : (x.HasUnpublishedChanges == 1 ? 2 : 1),
         CreateBy = x.CreateBy,
         CreateTime = x.CreateTime,
         UpdateTime = x.UpdateTime
@@ -1296,6 +1401,7 @@ public partial class ApprovalService
         Content = x.Content,
         VariablesJson = x.VariablesJson,
         Status = x.Status,
+        FlowVersionNo = x.FlowVersionNo,
         CurrentNode = x.CurrentNode,
         ApplicantId = x.ApplicantId,
         ApplicantName = x.ApplicantName,

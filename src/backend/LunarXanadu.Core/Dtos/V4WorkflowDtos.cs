@@ -22,6 +22,16 @@ public class ApprovalFlowQuery : PagedQuery
     /// 按流程启用状态精确筛选：0 停用、1 启用；为空时不过滤。
     /// </summary>
     public int? Status { get; set; }
+
+    /// <summary>
+    /// 按流程分类主键精确筛选，为空时不过滤。
+    /// </summary>
+    public long? CategoryId { get; set; }
+
+    /// <summary>
+    /// 按发布状态筛选：0 草稿、1 已发布、2 有更新未发布；为空时不过滤。
+    /// </summary>
+    public int? PublishState { get; set; }
 }
 
 /// <summary>
@@ -61,6 +71,16 @@ public class ApprovalFlowDto
     /// 流程定义状态：0 停用（不可发起新申请）、1 启用。
     /// </summary>
     public int Status { get; set; }
+    /// <summary>流程所属分类主键，可为空表示未分类。</summary>
+    public long? CategoryId { get; set; }
+    /// <summary>流程表单类型：blank 空白流程、custom 自定义表单、business 业务表单。</summary>
+    public string FormType { get; set; } = "blank";
+    /// <summary>当前已发布版本号，0 表示草稿尚未发布。</summary>
+    public int VersionNo { get; set; }
+    /// <summary>是否存在未发布修改：0 否、1 是。</summary>
+    public int HasUnpublishedChanges { get; set; }
+    /// <summary>发布状态：0 草稿、1 已发布、2 有更新未发布。</summary>
+    public int PublishState { get; set; }
     /// <summary>
     /// 创建该流程的操作人账号，由服务端写入。
     /// </summary>
@@ -118,10 +138,22 @@ public class SaveApprovalFlowRequest
     public string? VariableDefsJson { get; set; }
 
     /// <summary>
-    /// 流程状态：0 停用、1 启用，取值范围 0-1，默认 1；停用流程不可发起申请。
+    /// 流程状态：0 停用、1 启用；停用流程不可发起申请。
     /// </summary>
     [Range(0, 1, ErrorMessage = "状态仅支持 0（停用）或 1（启用）")]
     public int Status { get; set; } = 1;
+
+    /// <summary>流程所属分类主键，可为空表示未分类；填写时需为当前租户下已存在且未删除的分类。</summary>
+    public long? CategoryId { get; set; }
+
+    /// <summary>流程表单类型：blank 空白流程、custom 自定义表单、business 业务表单；不传默认 blank。</summary>
+    [StringLength(32, ErrorMessage = "流程表单类型长度不能超过 32")]
+    public string? FormType { get; set; }
+
+    /// <summary>
+    /// 是否保存为草稿：true 时仅保存工作副本不生成发布版本；false 且状态为启用时自动发布首个版本，兼容原有新建即启用流程的调用方。
+    /// </summary>
+    public bool SaveAsDraft { get; set; }
 }
 
 /// <summary>
@@ -165,9 +197,11 @@ public class ApprovalInstanceDto
     /// </summary>
     public string? VariablesJson { get; set; }
     /// <summary>
-    /// 审批实例状态：0 审批中、1 已通过、2 已驳回、3 已撤回；审批中实例才可处理任务或撤回。
+    /// 审批实例状态：0 审批中、1 已通过、2 已驳回、3 已撤回、4 已暂停、5 已取消；仅审批中实例可处理任务、转交、加签或撤回。
     /// </summary>
     public int Status { get; set; }
+    /// <summary>发起时固定的流程发布版本号，用于追溯实例执行所依据的流程快照。</summary>
+    public int? FlowVersionNo { get; set; }
     /// <summary>
     /// 当前生效节点在流程节点数组中的 0 基索引，用于标识当前所处节点；无满足条件节点而自动通过时保持初始索引 0。
     /// </summary>
@@ -325,6 +359,10 @@ public class ApprovalDetailDto
     /// 该实例的全部审批操作记录时间线，按操作时间和编号升序排列。
     /// </summary>
     public List<ApprovalRecordDto> Records { get; set; } = [];
+    /// <summary>
+    /// 该实例下审批参与人发表的评论列表（含附件摘要），按创建时间与编号升序排列。
+    /// </summary>
+    public List<ApprovalCommentDto> Comments { get; set; } = [];
 }
 
 /// <summary>
@@ -403,6 +441,167 @@ public class TransferTaskRequest
     /// </summary>
     [StringLength(1000, ErrorMessage = "说明长度不能超过 1000")]
     public string? Comment { get; set; }
+}
+
+/// <summary>
+/// 审批流程发布版本快照响应模型，用于版本历史列表与历史版本详情查看。
+/// </summary>
+public class ApprovalFlowVersionDto
+{
+    /// <summary>版本快照主键。</summary>
+    public long Id { get; set; }
+    /// <summary>所属审批流程主键。</summary>
+    public long FlowId { get; set; }
+    /// <summary>版本号，从 1 开始递增。</summary>
+    public int VersionNo { get; set; }
+    /// <summary>发布时的流程名称。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>发布时的流程编码。</summary>
+    public string Code { get; set; } = string.Empty;
+    /// <summary>发布时的流程说明。</summary>
+    public string? Description { get; set; }
+    /// <summary>发布时的兼容节点 JSON 快照。</summary>
+    public string NodesJson { get; set; } = "[]";
+    /// <summary>发布时的图拓扑 JSON 快照。</summary>
+    public string GraphJson { get; set; } = "{}";
+    /// <summary>发布时的申请变量定义 JSON 快照。</summary>
+    public string VariableDefsJson { get; set; } = "[]";
+    /// <summary>发布或回滚说明。</summary>
+    public string? ChangeNote { get; set; }
+    /// <summary>发布人账号。</summary>
+    public string PublishBy { get; set; } = string.Empty;
+    /// <summary>发布时间。</summary>
+    public DateTime PublishTime { get; set; }
+    /// <summary>是否为当前生效版本：1 是、0 否。</summary>
+    public int IsCurrent { get; set; }
+}
+
+/// <summary>
+/// 发布审批流程请求体（POST api/approval/flows/{id}/publish）。
+/// </summary>
+public class PublishApprovalFlowRequest
+{
+    /// <summary>本次发布变更说明，可选，最长 500 字符。</summary>
+    [StringLength(500, ErrorMessage = "变更说明长度不能超过 500")]
+    public string? ChangeNote { get; set; }
+}
+
+/// <summary>
+/// 回滚审批流程到指定历史版本请求体（POST api/approval/flows/{id}/rollback）。
+/// 回滚会复制目标版本内容并追加生成新的发布版本，不覆盖历史版本。
+/// </summary>
+public class RollbackApprovalFlowRequest
+{
+    /// <summary>回滚目标历史版本号，必须大于 0 且对应版本存在。</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "回滚版本号必须大于 0")]
+    public int VersionNo { get; set; }
+
+    /// <summary>回滚说明，可选，最长 500 字符。</summary>
+    [StringLength(500, ErrorMessage = "回滚说明长度不能超过 500")]
+    public string? ChangeNote { get; set; }
+}
+
+/// <summary>
+/// 审批流程分类响应模型，包含分类名称、编码、排序、启用状态与可见角色范围。
+/// </summary>
+public class ApprovalCategoryDto
+{
+    /// <summary>分类主键。</summary>
+    public long Id { get; set; }
+    /// <summary>分类名称。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>分类编码。</summary>
+    public string Code { get; set; } = string.Empty;
+    /// <summary>排序号，越小越靠前。</summary>
+    public int SortNo { get; set; }
+    /// <summary>启用状态：1 启用、0 停用。</summary>
+    public int Status { get; set; }
+    /// <summary>可见角色编码列表；为空表示所有用户可见。</summary>
+    public List<string> RoleCodes { get; set; } = [];
+    /// <summary>分类说明。</summary>
+    public string? Remark { get; set; }
+    /// <summary>创建时间。</summary>
+    public DateTime CreateTime { get; set; }
+    /// <summary>更新时间。</summary>
+    public DateTime? UpdateTime { get; set; }
+}
+
+/// <summary>
+/// 新增或编辑审批流程分类请求体。
+/// </summary>
+public class SaveApprovalCategoryRequest
+{
+    /// <summary>分类名称，必填，最长 64 字符。</summary>
+    [Required(ErrorMessage = "分类名称不能为空")]
+    [StringLength(64, ErrorMessage = "分类名称长度不能超过 64")]
+    public string Name { get; set; } = string.Empty;
+    /// <summary>分类编码，必填，仅允许字母、数字、下划线与短横线，最长 64 字符。</summary>
+    [Required(ErrorMessage = "分类编码不能为空")]
+    [StringLength(64, ErrorMessage = "分类编码长度不能超过 64")]
+    [RegularExpression("^[a-zA-Z0-9_-]+$", ErrorMessage = "分类编码只能包含字母、数字、下划线和短横线")]
+    public string Code { get; set; } = string.Empty;
+    /// <summary>排序号，默认 0。</summary>
+    public int SortNo { get; set; }
+    /// <summary>启用状态：1 启用、0 停用，默认 1。</summary>
+    [Range(0, 1, ErrorMessage = "状态仅支持 0（停用）或 1（启用）")]
+    public int Status { get; set; } = 1;
+    /// <summary>可见角色编码列表，为空表示所有用户可见。</summary>
+    public List<string>? RoleCodes { get; set; }
+    /// <summary>分类说明，可选，最长 500 字符。</summary>
+    [StringLength(500, ErrorMessage = "分类说明长度不能超过 500")]
+    public string? Remark { get; set; }
+}
+
+/// <summary>
+/// 审批评论附件摘要，用于评论列表展示附件名称并触发下载。
+/// </summary>
+public class ApprovalCommentAttachmentDto
+{
+    /// <summary>文件主键（SysFile.Id）。</summary>
+    public long Id { get; set; }
+    /// <summary>文件原始名称。</summary>
+    public string Name { get; set; } = string.Empty;
+    /// <summary>文件大小（字节）。</summary>
+    public long Size { get; set; }
+}
+
+/// <summary>
+/// 审批评论响应模型，用于审批详情中的评论列表展示。
+/// </summary>
+public class ApprovalCommentDto
+{
+    /// <summary>评论主键。</summary>
+    public long Id { get; set; }
+    /// <summary>所属审批实例主键。</summary>
+    public long InstanceId { get; set; }
+    /// <summary>评论人用户主键。</summary>
+    public long UserId { get; set; }
+    /// <summary>评论人显示姓名。</summary>
+    public string UserName { get; set; } = string.Empty;
+    /// <summary>评论时所属节点名称。</summary>
+    public string? NodeName { get; set; }
+    /// <summary>评论正文。</summary>
+    public string Content { get; set; } = string.Empty;
+    /// <summary>附件文件主键列表。</summary>
+    public List<long> AttachmentIds { get; set; } = [];
+    /// <summary>附件摘要列表（名称与大小）。</summary>
+    public List<ApprovalCommentAttachmentDto> Attachments { get; set; } = [];
+    /// <summary>评论创建时间。</summary>
+    public DateTime CreateTime { get; set; }
+}
+
+/// <summary>
+/// 新增审批评论请求体（POST api/approval/instances/{id}/comments）。
+/// </summary>
+public class AddApprovalCommentRequest
+{
+    /// <summary>评论正文，必填，最长 2000 字符。</summary>
+    [Required(ErrorMessage = "评论内容不能为空")]
+    [StringLength(2000, ErrorMessage = "评论内容长度不能超过 2000")]
+    public string Content { get; set; } = string.Empty;
+
+    /// <summary>附件文件主键列表，最多 10 个；文件必须已上传且属于当前租户。</summary>
+    public List<long>? AttachmentIds { get; set; }
 }
 
 #endregion

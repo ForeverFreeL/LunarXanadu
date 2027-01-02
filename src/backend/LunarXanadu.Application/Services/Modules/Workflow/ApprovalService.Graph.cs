@@ -737,6 +737,7 @@ public partial class ApprovalService
         {
             FlowId = flow.Id,
             FlowName = flow.Name,
+            FlowVersionNo = flow.VersionNo,
             Title = request.Title.Trim(),
             Content = request.Content?.Trim(),
             VariablesJson = variablesJson,

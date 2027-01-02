@@ -78,10 +78,58 @@
                     v-if="record.status === 0 && can('approval:instance:create')"
                     type="link"
                     size="small"
+                    data-testid="approval-urge"
+                    @click="handleUrge(record)"
+                  >
+                    催办
+                  </a-button>
+                  <a-button
+                    v-if="record.status === 0 && can('approval:instance:create')"
+                    type="link"
+                    size="small"
+                    data-testid="approval-pause"
+                    @click="handlePause(record)"
+                  >
+                    暂停
+                  </a-button>
+                  <a-button
+                    v-if="record.status === 4 && can('approval:instance:create')"
+                    type="link"
+                    size="small"
+                    data-testid="approval-resume"
+                    @click="handleResume(record)"
+                  >
+                    恢复
+                  </a-button>
+                  <a-button
+                    v-if="record.status === 0 && can('approval:instance:create')"
+                    type="link"
+                    size="small"
                     danger
+                    data-testid="approval-withdraw"
                     @click="handleWithdraw(record)"
                   >
                     撤回
+                  </a-button>
+                  <a-button
+                    v-if="(record.status === 0 || record.status === 4) && can('approval:instance:create')"
+                    type="link"
+                    size="small"
+                    danger
+                    data-testid="approval-cancel"
+                    @click="handleCancel(record)"
+                  >
+                    取消
+                  </a-button>
+                  <a-button
+                    v-if="can('approval:instance:create')"
+                    type="link"
+                    size="small"
+                    danger
+                    data-testid="approval-delete"
+                    @click="handleDeleteInstance(record)"
+                  >
+                    删除
                   </a-button>
                 </div>
               </template>
@@ -333,6 +381,9 @@
           <a-descriptions :column="isMobile ? 1 : 2" size="small" bordered>
             <a-descriptions-item label="申请标题" :span="isMobile ? 1 : 2">{{ detail.data.instance.title }}</a-descriptions-item>
             <a-descriptions-item label="流程">{{ detail.data.instance.flowName }}</a-descriptions-item>
+            <a-descriptions-item label="流程版本">
+              {{ detail.data.instance.flowVersionNo ? `v${detail.data.instance.flowVersionNo}` : '-' }}
+            </a-descriptions-item>
             <a-descriptions-item label="状态">
               <a-tag :color="statusMap[detail.data.instance.status]?.color || 'default'">
                 {{ statusMap[detail.data.instance.status]?.label || '未知' }}
@@ -340,6 +391,7 @@
             </a-descriptions-item>
             <a-descriptions-item label="申请人">{{ detail.data.instance.applicantName }}</a-descriptions-item>
             <a-descriptions-item label="发起时间">{{ formatTime(detail.data.instance.createTime) }}</a-descriptions-item>
+            <a-descriptions-item label="实例编号">{{ detail.data.instance.id }}</a-descriptions-item>
             <a-descriptions-item label="申请内容" :span="isMobile ? 1 : 2">{{ detail.data.instance.content || '-' }}</a-descriptions-item>
             <!-- 申请变量：按变量名与可读值逐行展示，原始内容折叠为只读查看，不再直接抛出 JSON 文本 -->
             <a-descriptions-item v-if="detail.data.instance.variablesJson" label="申请变量" :span="isMobile ? 1 : 2">
@@ -390,6 +442,71 @@
               <template v-else-if="column.key === 'handleTime'">{{ formatTime(record.handleTime) }}</template>
             </template>
           </app-data-table>
+
+          <!-- 审批评论：参与人可发表评论并上传附件，作者或管理员可删除评论 -->
+          <h4 class="detail-title">审批评论</h4>
+          <div class="comment-list" data-testid="approval-comment-list">
+            <div v-if="!detail.data.comments?.length" class="comment-empty">暂无评论</div>
+            <div v-for="comment in detail.data.comments || []" :key="comment.id" class="comment-item">
+              <div class="comment-head">
+                <span>
+                  <strong>{{ comment.userName }}</strong>
+                  <a-tag v-if="comment.nodeName" size="small" style="margin-left: 6px">{{ comment.nodeName }}</a-tag>
+                </span>
+                <span class="comment-time">
+                  {{ formatTime(comment.createTime) }}
+                  <a-button
+                    v-if="canDeleteComment(comment)"
+                    type="link"
+                    size="small"
+                    danger
+                    @click="handleDeleteComment(comment)"
+                  >
+                    删除
+                  </a-button>
+                </span>
+              </div>
+              <div class="comment-content">{{ comment.content }}</div>
+              <div v-if="comment.attachments?.length" class="comment-attachments">
+                <a
+                  v-for="att in comment.attachments"
+                  :key="att.id"
+                  href="javascript:void(0)"
+                  class="comment-attachment"
+                  @click="handleDownloadAttachment(att)"
+                >
+                  {{ att.name }}
+                </a>
+              </div>
+            </div>
+          </div>
+          <div class="comment-editor" data-testid="approval-comment-editor">
+            <a-textarea
+              v-model:value="commentForm.content"
+              :rows="2"
+              :maxlength="2000"
+              placeholder="发表审批评论或补充说明"
+              data-testid="approval-comment-input"
+            />
+            <div class="comment-tools">
+              <a-upload
+                v-model:file-list="commentForm.files"
+                :max-count="10"
+                :custom-request="handleCommentUpload"
+              >
+                <a-button size="small">添加附件</a-button>
+              </a-upload>
+              <a-button
+                type="primary"
+                size="small"
+                :loading="commentForm.saving"
+                data-testid="approval-comment-submit"
+                @click="submitComment"
+              >
+                发表评论
+              </a-button>
+            </div>
+          </div>
         </template>
       </a-spin>
     </a-drawer>
@@ -408,17 +525,24 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { message, Modal } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import {
+  addApprovalComment,
   addSignApprovalTask,
+  cancelApproval,
+  deleteApprovalComment,
+  deleteApprovalInstance,
   getApprovalDetail,
   getEnabledApprovalFlows,
   getMyApprovals,
   getMyApprovalTasks,
   handleApprovalTask,
+  pauseApproval,
+  resumeApproval,
   startApproval,
   transferApprovalTask,
+  urgeApproval,
   withdrawApproval,
 } from '../../../api/approval';
-import { getUsers } from '../../../api/system';
+import { downloadFile, getUsers, uploadFile } from '../../../api/system';
 import BizAssociationModal from '../../../components/BizAssociationModal.vue';
 import { useUserStore } from '../../../stores/user';
 import { formatTime } from '../../../utils/format';
@@ -446,6 +570,8 @@ const statusOptions = useDictOptions('approval_instance_status', [
   { value: 1, label: '已通过' },
   { value: 2, label: '已驳回' },
   { value: 3, label: '已撤回' },
+  { value: 4, label: '已暂停' },
+  { value: 5, label: '已取消' },
 ], { valueType: 'number' });
 // 申请实例状态枚举到标签文本与颜色的映射，用于表格与详情抽屉的状态标签展示。
 const statusMap = {
@@ -453,6 +579,8 @@ const statusMap = {
   1: { label: '已通过', color: 'green' },
   2: { label: '已驳回', color: 'red' },
   3: { label: '已撤回', color: 'default' },
+  4: { label: '已暂停', color: 'orange' },
+  5: { label: '已取消', color: 'default' },
 };
 // 审批任务状态枚举映射：0 待处理、1 已通过、2 已驳回、3 已关闭。
 const taskStatusMap = {
@@ -471,6 +599,10 @@ const actionLabels = {
   transfer: '转交',
   add_sign: '加签',
   skip: '条件跳过',
+  urge: '催办',
+  pause: '暂停审批',
+  resume: '恢复审批',
+  cancel: '取消申请',
 };
 // 将审批动作编码转为中文标签，未知编码原样返回避免显示空白。
 function actionLabel(action) {
@@ -498,7 +630,7 @@ const mineColumns = [
   { title: t('common.status'), key: 'status', width: 100 },
   { title: '申请人', dataIndex: 'applicantName', key: 'applicantName', width: 120 },
   { title: '发起时间', key: 'createTime', width: 165 },
-  { title: t('common.actions'), key: 'actions', width: 150, fixed: 'right' },
+  { title: t('common.actions'), key: 'actions', width: 420, fixed: 'right' },
 ];
 
 // 待办任务列表请求中的加载标记。
@@ -944,6 +1076,8 @@ async function openDetail(id) {
   detail.open = true;
   detail.data = null;
   detail.loading = true;
+  commentForm.content = '';
+  commentForm.files = [];
   try {
     detail.data = await getApprovalDetail(id);
   } catch {
@@ -971,6 +1105,152 @@ function handleWithdraw(record) {
       }
     },
   });
+}
+
+// 实例运行控制操作：暂停、恢复、取消、删除、催办成功后统一刷新我的申请与待办列表。
+function handlePause(record) {
+  Modal.confirm({
+    title: `确认暂停申请「${record.title}」？`,
+    content: '暂停期间审批人无法处理该申请，可随时恢复。',
+    okText: '暂停',
+    cancelText: '取消',
+    async onOk() {
+      await pauseApproval(record.id);
+      message.success('已暂停');
+      loadMine();
+      loadTasks();
+    },
+  });
+}
+// 恢复已暂停的申请。
+async function handleResume(record) {
+  try {
+    await resumeApproval(record.id);
+    message.success('已恢复');
+    loadMine();
+    loadTasks();
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+// 取消审批中或已暂停的申请。
+function handleCancel(record) {
+  Modal.confirm({
+    title: `确认取消申请「${record.title}」？`,
+    content: '取消后流程终止，待办任务将自动关闭且不可恢复。',
+    okText: '取消申请',
+    okType: 'danger',
+    cancelText: '返回',
+    async onOk() {
+      await cancelApproval(record.id);
+      message.success('已取消');
+      loadMine();
+      loadTasks();
+    },
+  });
+}
+// 删除申请实例：运行中实例会先自动取消并保留留痕，随后从列表隐藏。
+function handleDeleteInstance(record) {
+  Modal.confirm({
+    title: `确认删除申请「${record.title}」？`,
+    content: '删除后该申请不再显示在列表中，运行中的申请会先自动取消。',
+    okText: '删除',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      await deleteApprovalInstance(record.id);
+      message.success('删除成功');
+      loadMine();
+      loadTasks();
+    },
+  });
+}
+// 催办当前申请的待办审批人：同一实例 5 分钟内仅可催办一次，由后端校验。
+async function handleUrge(record) {
+  try {
+    await urgeApproval(record.id);
+    message.success('已发送催办');
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+
+// 评论编辑状态：content 为评论正文，files 为已上传附件列表，saving 防重复提交。
+const commentForm = reactive({ content: '', files: [], saving: false });
+// 判断当前用户是否可删除评论：评论作者本人或超级管理员。
+function canDeleteComment(comment) {
+  return userStore.isSuperAdmin || String(userStore.userInfo?.id) === String(comment.userId);
+}
+// 评论附件自定义上传：上传成功后回写文件记录主键到上传列表项，供评论提交时携带。
+async function handleCommentUpload(options) {
+  try {
+    const result = await uploadFile(options.file);
+    const fileId = result?.id;
+    if (!fileId) throw new Error('文件上传未返回主键');
+    const item = commentForm.files.find((file) => file.uid === options.file.uid) || options.file;
+    item.fileId = fileId;
+    item.name = result.originalName || item.name;
+    item.status = 'done';
+    options.onSuccess?.(result, item);
+  } catch (error) {
+    options.onError?.(error);
+  }
+}
+// 提交评论：校验内容非空与附件上传完成，成功后清空编辑区并刷新详情评论列表。
+async function submitComment() {
+  const content = String(commentForm.content || '').trim();
+  if (!content) {
+    message.warning('请输入评论内容');
+    return;
+  }
+  const pendingUpload = commentForm.files.some((file) => file.status === 'uploading');
+  if (pendingUpload) {
+    message.warning('附件正在上传，请稍候');
+    return;
+  }
+  const attachmentIds = commentForm.files.map((file) => file.fileId).filter(Boolean);
+  commentForm.saving = true;
+  try {
+    await addApprovalComment(detail.data.instance.id, { content, attachmentIds });
+    message.success('评论成功');
+    commentForm.content = '';
+    commentForm.files = [];
+    const id = detail.data.instance.id;
+    detail.data = await getApprovalDetail(id);
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    commentForm.saving = false;
+  }
+}
+// 删除评论：二次确认后调用删除接口并刷新详情。
+function handleDeleteComment(comment) {
+  Modal.confirm({
+    title: '确认删除这条评论？',
+    okText: '删除',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      await deleteApprovalComment(comment.id);
+      message.success('删除成功');
+      const id = detail.data.instance.id;
+      detail.data = await getApprovalDetail(id);
+    },
+  });
+}
+// 下载评论附件：调用文件下载接口生成 Blob 并以原文件名触发浏览器下载。
+async function handleDownloadAttachment(att) {
+  try {
+    const blob = await downloadFile(att.id);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = att.name || `attachment-${att.id}`;
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch {
+    // 错误提示由拦截器处理。
+  }
 }
 
 // 业务关联详情弹窗状态：open 控制显隐，bizType/bizId 来自当前申请或任务所属实例关联的业务对象
@@ -1091,5 +1371,61 @@ onMounted(() => {
   word-break: break-all;
   font-size: 12px;
   line-height: 1.6;
+}
+/* 审批评论区：列表分隔、评论头与正文排版，附件展示为可点击下载链接 */
+.comment-list {
+  border: 1px solid var(--lx-border-color, #f0f0f0);
+  border-radius: 6px;
+  padding: 4px 12px;
+  margin-bottom: 12px;
+}
+.comment-empty {
+  color: #8c8c8c;
+  font-size: 12px;
+  padding: 8px 0;
+}
+.comment-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--lx-border-color, #f0f0f0);
+}
+.comment-item:last-child {
+  border-bottom: none;
+}
+.comment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.comment-time {
+  color: #8c8c8c;
+  font-size: 12px;
+}
+.comment-content {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+}
+.comment-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.comment-attachment {
+  font-size: 12px;
+}
+.comment-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.comment-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 </style>

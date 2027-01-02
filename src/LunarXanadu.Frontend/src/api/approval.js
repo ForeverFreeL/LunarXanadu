@@ -1,7 +1,8 @@
 /**
  * 文件说明：src/LunarXanadu.Frontend/src/api/approval.js
  * 模块职责：审批流模块后端接口封装（对应后端 Approval 相关控制器），服务于审批流程管理页与审批中心页。
- * 主要功能：审批流程定义的查询/启用列表/增删改查；审批实例的发起、我的申请分页、详情、撤回；
+ * 主要功能：审批流程定义的查询/启用列表/增删改查、发布/版本历史/回滚与流程分类维护；
+ * 审批实例的发起、我的申请分页、详情、撤回、暂停/恢复/取消/删除、催办与评论；
  * 以及我的待办审批任务查询、审批处理、转办与加签。
  */
 import http from './http';
@@ -79,6 +80,86 @@ export const transferApprovalTask = (id, data) => http.post(`/approval/tasks/${i
  * @param {object} data 加签人员与加签方式
  */
 export const addSignApprovalTask = (id, data) => http.post(`/approval/tasks/${id}/add-sign`, data);
+
+/**
+ * 发布指定审批流程当前工作副本（草稿首次发布或已发布流程追加新版本）。
+ * @param {string|number} id 审批流程 ID
+ * @param {object} [data] 发布说明 { changeNote }
+ */
+export const publishApprovalFlow = (id, data) => http.post(`/approval/flows/${id}/publish`, data || {});
+/**
+ * 查询指定审批流程的发布版本历史列表。
+ * @param {string|number} id 审批流程 ID
+ */
+export const getApprovalFlowVersions = (id) => http.get(`/approval/flows/${id}/versions`);
+/**
+ * 查询指定审批流程的某个历史版本快照详情。
+ * @param {string|number} id 审批流程 ID
+ * @param {number} versionNo 版本号
+ */
+export const getApprovalFlowVersion = (id, versionNo) => http.get(`/approval/flows/${id}/versions/${versionNo}`);
+/**
+ * 将审批流程回滚到指定历史版本（追加生成新版本，不覆盖历史版本）。
+ * @param {string|number} id 审批流程 ID
+ * @param {object} data 回滚参数 { versionNo, changeNote }
+ */
+export const rollbackApprovalFlow = (id, data) => http.post(`/approval/flows/${id}/rollback`, data);
+/**
+ * 查询审批流程分类列表。
+ */
+export const getApprovalCategories = () => http.get('/approval/categories');
+/**
+ * 新增审批流程分类。
+ * @param {object} data 分类配置
+ */
+export const createApprovalCategory = (data) => http.post('/approval/categories', data);
+/**
+ * 编辑审批流程分类。
+ * @param {string|number} id 分类 ID
+ * @param {object} data 分类配置
+ */
+export const updateApprovalCategory = (id, data) => http.put(`/approval/categories/${id}`, data);
+/**
+ * 删除审批流程分类。
+ * @param {string|number} id 分类 ID
+ */
+export const deleteApprovalCategory = (id) => http.delete(`/approval/categories/${id}`);
+/**
+ * 暂停审批中的申请实例。
+ * @param {string|number} id 审批实例 ID
+ */
+export const pauseApproval = (id) => http.post(`/approval/instances/${id}/pause`);
+/**
+ * 恢复已暂停的审批申请实例。
+ * @param {string|number} id 审批实例 ID
+ */
+export const resumeApproval = (id) => http.post(`/approval/instances/${id}/resume`);
+/**
+ * 取消审批中或已暂停的审批申请实例。
+ * @param {string|number} id 审批实例 ID
+ */
+export const cancelApproval = (id) => http.post(`/approval/instances/${id}/cancel`);
+/**
+ * 删除审批申请实例（运行中会先自动取消并保留留痕）。
+ * @param {string|number} id 审批实例 ID
+ */
+export const deleteApprovalInstance = (id) => http.delete(`/approval/instances/${id}`);
+/**
+ * 催办审批实例当前待办审批人。
+ * @param {string|number} id 审批实例 ID
+ */
+export const urgeApproval = (id) => http.post(`/approval/instances/${id}/urge`);
+/**
+ * 在审批实例下发表评论并附挂文件。
+ * @param {string|number} id 审批实例 ID
+ * @param {object} data 评论内容 { content, attachmentIds }
+ */
+export const addApprovalComment = (id, data) => http.post(`/approval/instances/${id}/comments`, data);
+/**
+ * 删除审批评论。
+ * @param {string|number} commentId 评论 ID
+ */
+export const deleteApprovalComment = (commentId) => http.delete(`/approval/comments/${commentId}`);
 
 /**
  * 查询租户单据流程配置分页列表。

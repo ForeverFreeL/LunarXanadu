@@ -2581,6 +2581,150 @@ async function clickRowAction(page, anchorRow, action) {
     fail('approval instance UI scenario', error.message);
   }
 
+  // V49 审批流产品化增强：流程发布状态、版本回滚、分类管理、审批评论与实例运行控制
+  try {
+    const versionFlowName = `E2E 版本流程 ${Date.now()}`;
+    const versionCategoryName = `E2E 分类 ${Date.now()}`;
+    const versionSetup = await page.evaluate(async ({ baseApi, flowName }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const code = `e2e_version_${Date.now()}`;
+      const create = await fetch(`${baseApi}/api/approval/flows`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: flowName,
+          code,
+          description: 'e2e version flow',
+          nodesJson: JSON.stringify([{ name: '版本审批', mode: 'any', approvers: [1], cc: [] }]),
+          status: 1,
+          formType: 'blank',
+        }),
+      }).then((res) => res.json());
+      const update = await fetch(`${baseApi}/api/approval/flows/${create.data}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          name: flowName,
+          code,
+          description: 'e2e version flow v2',
+          nodesJson: JSON.stringify([{ name: '版本审批二', mode: 'any', approvers: [1], cc: [] }]),
+          status: 1,
+          formType: 'blank',
+        }),
+      }).then((res) => res.json());
+      return { ok: !!create?.data && update?.code === 200, flowId: create?.data, name: flowName };
+    }, { baseApi: apiUrl, flowName: versionFlowName });
+    check(versionSetup.ok, 'approval version test flow prepared via API', JSON.stringify(versionSetup));
+    await page.goto(`${frontendUrl}/approval/flow`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const versionRow = page.locator('tbody tr', { hasText: versionFlowName }).first();
+    await versionRow.waitFor({ state: 'visible', timeout: 8000 });
+    const dirtyRowText = await versionRow.innerText();
+    check(dirtyRowText.includes('有更新未发布'), 'flow list shows unpublished changes state', dirtyRowText.slice(0, 120));
+    await clickRowAction(page, versionRow, '发布');
+    check(await waitToast('发布成功'), 'flow published from list action');
+    await page.waitForTimeout(700);
+    const publishedRowText = await page.locator('tbody tr', { hasText: versionFlowName }).first().innerText();
+    check(publishedRowText.includes('已发布 v2'), 'flow list shows published version after publish', publishedRowText.slice(0, 120));
+    await clickRowAction(page, page.locator('tbody tr', { hasText: versionFlowName }).first(), '版本');
+    const versionModal = page.locator('.ant-modal:visible', { hasText: '版本记录' }).last();
+    await versionModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(500);
+    const versionModalText = await versionModal.innerText();
+    check(versionModalText.includes('v2') && versionModalText.includes('v1'), 'version history modal lists published versions', versionModalText.slice(0, 120));
+    await versionModal.locator('[data-testid="flow-rollback"]').filter({ visible: true }).first().click();
+    await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').last().click();
+    check(await waitToast('回滚成功'), 'flow rollback creates new version via UI');
+    await page.waitForTimeout(700);
+    const rolledModalText = await versionModal.innerText();
+    check(rolledModalText.includes('v3'), 'version history modal shows rollback version v3', rolledModalText.slice(0, 120));
+    await versionModal.locator('.ant-modal-close').click();
+    await versionModal.waitFor({ state: 'hidden', timeout: 5000 });
+    await page.waitForTimeout(400);
+
+    await page.locator('[data-testid="flow-category-manage"]').click();
+    const categoryModal = page.locator('.ant-modal:visible', { hasText: '流程分类管理' }).last();
+    await categoryModal.waitFor({ state: 'visible', timeout: 5000 });
+    await categoryModal.locator('[data-testid="category-add"]').click();
+    await categoryModal.locator('[data-testid="category-name"]').fill(versionCategoryName);
+    await categoryModal.locator('[data-testid="category-code"]').fill(`e2e_cat_${Date.now()}`);
+    await categoryModal.locator('[data-testid="category-save"]').click();
+    check(await waitToast('新增成功'), 'approval category created via UI');
+    await page.waitForTimeout(500);
+    check((await categoryModal.innerText()).includes(versionCategoryName), 'approval category appears in management table');
+    await categoryModal.locator('.ant-modal-close').click();
+    await categoryModal.waitFor({ state: 'hidden', timeout: 5000 });
+    await page.waitForTimeout(400);
+  } catch (error) {
+    fail('approval version and category UI scenario', error.message);
+  }
+
+  // V49 审批中心：评论、暂停/恢复/取消与删除闭环
+  const runtimeApprovalTitle = `E2E 运行控制审批 ${Date.now()}`;
+  const runtimeCommentText = `E2E 评论 ${Date.now()}`;
+  try {
+    const runtimeSetup = await page.evaluate(async ({ baseApi, title }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const flow = await fetch(`${baseApi}/api/approval/flows`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: `E2E 运行流程 ${Date.now()}`,
+          code: `e2e_runtime_${Date.now()}`,
+          description: 'e2e runtime controls',
+          nodesJson: JSON.stringify([{ name: '运行审批', mode: 'any', approvers: [1], cc: [] }]),
+          status: 1,
+        }),
+      }).then((res) => res.json());
+      const started = await fetch(`${baseApi}/api/approval/instances`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ flowId: flow.data, title, content: 'runtime e2e' }),
+      }).then((res) => res.json());
+      return { ok: !!flow?.data && !!started?.data?.id, flowId: flow?.data, instanceId: started?.data?.id };
+    }, { baseApi: apiUrl, title: runtimeApprovalTitle });
+    check(runtimeSetup.ok, 'approval runtime test instance prepared via API', JSON.stringify(runtimeSetup));
+    await page.goto(`${frontendUrl}/approval/instance`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const runtimeRow = page.locator('tbody tr', { hasText: runtimeApprovalTitle }).first();
+    await runtimeRow.waitFor({ state: 'visible', timeout: 8000 });
+    await clickRowAction(page, runtimeRow, '详情');
+    const detailDrawer = page.locator('.ant-drawer:visible').last();
+    await detailDrawer.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="approval-comment-input"]').fill(runtimeCommentText);
+    await page.locator('[data-testid="approval-comment-submit"]').click();
+    check(await waitToast('评论成功'), 'approval comment submitted from detail drawer');
+    await page.waitForTimeout(600);
+    check((await detailDrawer.innerText()).includes(runtimeCommentText), 'approval comment rendered in detail drawer');
+    await detailDrawer.locator('.ant-drawer-close').click();
+    await page.waitForTimeout(500);
+
+    await clickRowAction(page, runtimeRow, '暂停');
+    await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary').last().click();
+    check(await waitToast('已暂停'), 'approval paused via UI');
+    await page.waitForTimeout(600);
+    const pausedRowText = await page.locator('tbody tr', { hasText: runtimeApprovalTitle }).first().innerText();
+    check(pausedRowText.includes('已暂停'), 'approval row shows paused status', pausedRowText.slice(0, 120));
+    await clickRowAction(page, page.locator('tbody tr', { hasText: runtimeApprovalTitle }).first(), '恢复');
+    check(await waitToast('已恢复'), 'approval resumed via UI');
+    await page.waitForTimeout(600);
+    await clickRowAction(page, page.locator('tbody tr', { hasText: runtimeApprovalTitle }).first(), '取消');
+    await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').last().click();
+    check(await waitToast('已取消'), 'approval cancelled via UI');
+    await page.waitForTimeout(600);
+    const cancelledRowText = await page.locator('tbody tr', { hasText: runtimeApprovalTitle }).first().innerText();
+    check(cancelledRowText.includes('已取消'), 'approval row shows cancelled status', cancelledRowText.slice(0, 120));
+    await clickRowAction(page, page.locator('tbody tr', { hasText: runtimeApprovalTitle }).first(), '删除');
+    await page.locator('.ant-modal-confirm .ant-modal-confirm-btns .ant-btn-dangerous').last().click();
+    check(await waitToast('删除成功'), 'approval deleted via UI');
+    await page.waitForTimeout(700);
+    check((await page.locator('tbody tr', { hasText: runtimeApprovalTitle }).count()) === 0, 'deleted approval removed from list');
+  } catch (error) {
+    fail('approval runtime controls and comment UI scenario', error.message);
+  }
+
   // 租户单据流程配置页：新增配置并验证条件字段来自菜单绑定表/视图字段
   const e2eDocFlowFormName = `E2E 单据流程表单 ${Date.now()}`;
   const e2eDocFlowName = `E2E 单据流程配置 ${Date.now()}`;

@@ -26,6 +26,14 @@
             style="width: 120px"
             :options="statusOptions"
           />
+          <a-select
+            v-model:value="query.categoryId"
+            placeholder="流程分类"
+            allow-clear
+            style="width: 140px"
+            :options="categoryFilterOptions"
+            data-testid="flow-category-filter"
+          />
           <a-button type="primary" @click="handleSearch">
             <template #icon><SearchOutlined /></template>
             {{ t('common.search') }}
@@ -33,6 +41,11 @@
           <a-button @click="handleReset">
             <template #icon><ReloadOutlined /></template>
             {{ t('common.reset') }}
+          </a-button>
+        </div>
+        <div class="toolbar-right">
+          <a-button v-if="can('approval:flow:update')" data-testid="flow-category-manage" @click="openCategoryManage">
+            分类管理
           </a-button>
         </div>
       </div>
@@ -62,13 +75,24 @@
               <a-tag v-if="isGraphFlow(record)" color="orange">图形流程</a-tag>
             </a-space>
           </template>
+          <template v-else-if="column.key === 'category'">
+            <a-tag v-if="record.categoryId" color="cyan">{{ categoryName(record.categoryId) }}</a-tag>
+            <span v-else class="muted-text">未分类</span>
+          </template>
           <template v-else-if="column.key === 'status'">
-            <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '停用' }}</a-tag>
+            <a-space :size="4" wrap>
+              <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '停用' }}</a-tag>
+              <a-tag v-if="record.publishState === 0" color="default" data-testid="flow-publish-state">草稿</a-tag>
+              <a-tag v-else-if="record.publishState === 2" color="orange" data-testid="flow-publish-state">有更新未发布</a-tag>
+              <a-tag v-else color="green" data-testid="flow-publish-state">已发布 v{{ record.versionNo }}</a-tag>
+            </a-space>
           </template>
           <template v-else-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
           <template v-else-if="column.key === 'actions'">
             <div class="table-actions">
               <a-button v-if="can('approval:flow:update')" type="link" size="small" @click="openEdit(record)">{{ t('common.edit') }}</a-button>
+              <a-button v-if="can('approval:flow:update')" type="link" size="small" data-testid="flow-publish" @click="handlePublish(record)">发布</a-button>
+              <a-button type="link" size="small" data-testid="flow-versions" @click="openVersions(record)">版本</a-button>
               <a-button v-if="can('approval:flow:delete')" type="link" size="small" danger @click="handleDelete(record)">{{ t('common.delete') }}</a-button>
             </div>
           </template>
@@ -96,7 +120,7 @@
       />
       <a-spin :spinning="modal.loading">
         <div class="designer-root" data-testid="flow-designer">
-          <!-- 流程基础信息区：名称、编码、状态与说明 -->
+          <!-- 流程基础信息区：名称、编码、状态、表单类型、分类与说明 -->
           <a-form ref="formRef" :model="form" layout="vertical" class="designer-basic-form">
             <a-row :gutter="12">
               <a-col :xs="24" :sm="12" :md="7">
@@ -104,19 +128,35 @@
                   <a-input v-model:value="form.name" :maxlength="128" placeholder="请输入流程名称" data-testid="flow-name" />
                 </a-form-item>
               </a-col>
-              <a-col :xs="24" :sm="12" :md="6">
+              <a-col :xs="24" :sm="12" :md="5">
                 <a-form-item label="流程编码" required>
                   <a-input v-model:value="form.code" :maxlength="64" placeholder="字母、数字、下划线和短横线" data-testid="flow-code" />
                 </a-form-item>
               </a-col>
-              <a-col :xs="24" :sm="12" :md="6">
-                <a-form-item label="流程说明">
-                  <a-input v-model:value="form.description" :maxlength="500" placeholder="可选" />
-                </a-form-item>
-              </a-col>
-              <a-col :xs="24" :sm="12" :md="5">
+              <a-col :xs="24" :sm="12" :md="4">
                 <a-form-item label="状态">
                   <a-radio-group v-model:value="form.status" :options="statusOptions" option-type="button" />
+                </a-form-item>
+              </a-col>
+              <a-col :xs="24" :sm="12" :md="4">
+                <a-form-item label="表单类型">
+                  <a-select v-model:value="form.formType" :options="formTypeOptions" data-testid="flow-form-type" />
+                </a-form-item>
+              </a-col>
+              <a-col :xs="24" :sm="12" :md="4">
+                <a-form-item label="流程分类">
+                  <a-select
+                    v-model:value="form.categoryId"
+                    allow-clear
+                    placeholder="未分类"
+                    :options="categoryOptions"
+                    data-testid="flow-category"
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :xs="24" :sm="24" :md="24">
+                <a-form-item label="流程说明">
+                  <a-input v-model:value="form.description" :maxlength="500" placeholder="可选" />
                 </a-form-item>
               </a-col>
             </a-row>
@@ -560,16 +600,169 @@
             </aside>
           </div>
 
-          <!-- 底部操作栏：取消与保存流程 -->
+          <!-- 底部操作栏：取消、保存草稿与保存并发布 -->
           <div class="designer-footer">
-            <span class="footer-tip">节点与连线改动会自动保留在当前弹窗，保存后生效；历史线性流程打开后按顺序转为流程图展示。</span>
+            <span class="footer-tip">保存草稿仅保存工作副本不发布；保存并发布后生效，在途审批仍按发起时固定的历史版本流转。</span>
             <a-space>
               <a-button @click="modal.open = false">{{ t('common.cancel') }}</a-button>
-              <a-button type="primary" :loading="modal.saving" data-testid="flow-save" @click="handleSave">保存流程</a-button>
+              <a-button :loading="modal.saving" data-testid="flow-save-draft" @click="handleSave(true)">保存草稿</a-button>
+              <a-button type="primary" :loading="modal.saving" data-testid="flow-save" @click="handleSave(false)">保存并发布</a-button>
             </a-space>
           </div>
         </div>
       </a-spin>
+    </a-modal>
+
+    <!-- 版本记录弹窗：展示流程发布历史并支持查看历史快照与回滚 -->
+    <a-modal
+      v-model:open="versions.open"
+      :title="`版本记录 - ${versions.flowName || ''}`"
+      :width="isMobile ? '94%' : 860"
+      :footer="null"
+      destroy-on-close
+    >
+      <app-data-table
+        row-key="versionNo"
+        :columns="versionColumns"
+        :data-source="versions.rows"
+        :loading="versions.loading"
+        :pagination="false"
+        data-testid="flow-version-table"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'versionNo'">
+            <a-tag color="blue">v{{ record.versionNo }}</a-tag>
+            <a-tag v-if="record.isCurrent === 1" color="green">当前</a-tag>
+          </template>
+          <template v-else-if="column.key === 'publishTime'">{{ formatTime(record.publishTime) }}</template>
+          <template v-else-if="column.key === 'actions'">
+            <div class="table-actions">
+              <a-button type="link" size="small" @click="viewVersion(record)">查看</a-button>
+              <a-button
+                v-if="can('approval:flow:update') && record.isCurrent !== 1"
+                type="link"
+                size="small"
+                danger
+                data-testid="flow-rollback"
+                @click="handleRollback(record)"
+              >
+                回滚
+              </a-button>
+            </div>
+          </template>
+        </template>
+      </app-data-table>
+    </a-modal>
+
+    <!-- 历史版本快照预览弹窗 -->
+    <a-modal
+      v-model:open="versionPreview.open"
+      :title="`版本快照 v${versionPreview.data?.versionNo || ''}`"
+      :width="isMobile ? '94%' : 760"
+      :footer="null"
+      destroy-on-close
+    >
+      <template v-if="versionPreview.data">
+        <a-descriptions :column="1" size="small" bordered>
+          <a-descriptions-item label="版本">v{{ versionPreview.data.versionNo }}</a-descriptions-item>
+          <a-descriptions-item label="名称">{{ versionPreview.data.name }}</a-descriptions-item>
+          <a-descriptions-item label="编码">{{ versionPreview.data.code }}</a-descriptions-item>
+          <a-descriptions-item label="发布人">{{ versionPreview.data.publishBy }}</a-descriptions-item>
+          <a-descriptions-item label="发布时间">{{ formatTime(versionPreview.data.publishTime) }}</a-descriptions-item>
+          <a-descriptions-item label="变更说明">{{ versionPreview.data.changeNote || '-' }}</a-descriptions-item>
+        </a-descriptions>
+        <h4 class="detail-title">图拓扑快照</h4>
+        <pre class="version-json">{{ versionPreview.data.graphJson }}</pre>
+        <h4 class="detail-title">申请变量定义</h4>
+        <pre class="version-json">{{ versionPreview.data.variableDefsJson }}</pre>
+      </template>
+    </a-modal>
+
+    <!-- 流程分类管理弹窗：维护分类名称、编码、排序、状态、可见角色范围与说明 -->
+    <a-modal
+      v-model:open="categoryManage.open"
+      title="流程分类管理"
+      :width="isMobile ? '94%' : 860"
+      :footer="null"
+      destroy-on-close
+    >
+      <div class="toolbar">
+        <a-button type="primary" data-testid="category-add" @click="editCategory(null)">新增分类</a-button>
+      </div>
+      <app-data-table
+        row-key="id"
+        :columns="categoryColumns"
+        :data-source="categoryManage.rows"
+        :loading="categoryManage.loading"
+        :pagination="false"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'status'">
+            <a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '停用' }}</a-tag>
+          </template>
+          <template v-else-if="column.key === 'roleCodes'">
+            <a-space :size="4" wrap>
+              <a-tag v-if="!record.roleCodes?.length" color="default">全部用户</a-tag>
+              <a-tag v-for="code in record.roleCodes || []" :key="code" color="blue">{{ code }}</a-tag>
+            </a-space>
+          </template>
+          <template v-else-if="column.key === 'actions'">
+            <div class="table-actions">
+              <a-button v-if="can('approval:flow:update')" type="link" size="small" @click="editCategory(record)">编辑</a-button>
+              <a-button v-if="can('approval:flow:delete')" type="link" size="small" danger @click="handleDeleteCategory(record)">删除</a-button>
+            </div>
+          </template>
+        </template>
+      </app-data-table>
+      <template v-if="categoryForm.open">
+        <a-divider orientation="left">{{ categoryForm.editingId ? '编辑分类' : '新增分类' }}</a-divider>
+        <a-form layout="vertical" class="category-form" data-testid="category-form">
+          <a-row :gutter="12">
+            <a-col :xs="24" :sm="12" :md="8">
+              <a-form-item label="分类名称" required>
+                <a-input v-model:value="categoryForm.name" :maxlength="64" data-testid="category-name" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="8">
+              <a-form-item label="分类编码" required>
+                <a-input v-model:value="categoryForm.code" :maxlength="64" data-testid="category-code" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="12" :sm="6" :md="4">
+              <a-form-item label="排序">
+                <a-input-number v-model:value="categoryForm.sortNo" style="width: 100%" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="12" :sm="6" :md="4">
+              <a-form-item label="状态">
+                <a-select v-model:value="categoryForm.status" :options="statusOptions" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="24" :md="24">
+              <a-form-item label="可见角色（留空表示全部用户可见）">
+                <a-select
+                  v-model:value="categoryForm.roleCodes"
+                  mode="multiple"
+                  option-filter-prop="label"
+                  show-search
+                  placeholder="选择允许看到该分类下流程的角色"
+                  :options="roleOptions"
+                  data-testid="category-roles"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :span="24">
+              <a-form-item label="分类说明">
+                <a-input v-model:value="categoryForm.remark" :maxlength="500" />
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-space>
+            <a-button type="primary" :loading="categoryForm.saving" data-testid="category-save" @click="saveCategory">保存分类</a-button>
+            <a-button @click="categoryForm.open = false">取消</a-button>
+          </a-space>
+        </a-form>
+      </template>
     </a-modal>
   </div>
 </template>
@@ -583,11 +776,18 @@ import { MarkerType, VueFlow, useVueFlow } from '@vue-flow/core';
 import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
 import {
+  createApprovalCategory,
   createApprovalFlow,
+  deleteApprovalCategory,
   deleteApprovalFlow,
-  getApprovalFlows,
+  getApprovalCategories,
   getApprovalFlow,
+  getApprovalFlowVersions,
+  getApprovalFlows,
   getDocApprovalFlowOptions,
+  publishApprovalFlow,
+  rollbackApprovalFlow,
+  updateApprovalCategory,
   updateApprovalFlow,
 } from '../../../api/approval';
 import { getForms, getForm } from '../../../api/forms';
@@ -611,8 +811,20 @@ const loading = ref(false);
 const isMobile = useIsMobile();
 // 当前页流程记录列表，nodesJson 字段保存节点定义 JSON 字符串，graphJson 保存图形化拓扑。
 const rows = ref([]);
-// 流程列表筛选条件：keyword 匹配流程名称/编码，status 为启用状态（1 启用/0 停用）。
-const query = reactive({ keyword: '', status: undefined });
+// 流程列表筛选条件：keyword 匹配流程名称/编码，status 为启用状态（1 启用/0 停用），categoryId 为流程分类筛选。
+const query = reactive({ keyword: '', status: undefined, categoryId: undefined });
+// 流程分类列表：用于列表筛选、设计器分类选择与分类管理弹窗。
+const categories = ref([]);
+// 分类下拉选项：分类主键映射为“名称（编码）”。
+const categoryOptions = computed(() => categories.value.map((item) => ({ value: item.id, label: `${item.name}（${item.code}）` })));
+// 列表筛选分类选项：仅显示名称，避免筛选框过宽。
+const categoryFilterOptions = computed(() => categories.value.map((item) => ({ value: item.id, label: item.name })));
+// 流程表单类型选项：空白流程/自定义表单/业务表单。
+const formTypeOptions = [
+  { value: 'blank', label: '空白流程' },
+  { value: 'custom', label: '自定义表单' },
+  { value: 'business', label: '业务表单' },
+];
 // 流程列表分页配置：维护当前页、每页条数与总条数，支持切换每页条数。
 const pagination = reactive({
   current: 1,
@@ -627,15 +839,34 @@ const statusOptions = useDictOptions('approval_flow_status', [
   { value: 0, label: '停用' },
 ], { valueType: 'number' });
 
-// 流程列表表格列定义：名称、编码、说明、节点标签、状态、创建时间与固定操作列。
+// 流程列表表格列定义：名称、编码、分类、说明、节点标签、发布与启停状态、创建时间与固定操作列。
 const columns = [
   { title: '流程名称', dataIndex: 'name', key: 'name', width: 170 },
   { title: '流程编码', dataIndex: 'code', key: 'code', width: 140 },
+  { title: '分类', key: 'category', width: 100 },
   { title: '说明', dataIndex: 'description', key: 'description', ellipsis: true },
-  { title: '节点', key: 'nodes', width: 300 },
-  { title: t('common.status'), key: 'status', width: 85 },
+  { title: '节点', key: 'nodes', width: 260 },
+  { title: t('common.status'), key: 'status', width: 170 },
   { title: '创建时间', key: 'createTime', width: 160 },
+  { title: t('common.actions'), key: 'actions', width: 250, fixed: 'right' },
+];
+// 版本记录表格列：版本号、名称、变更说明、发布人、发布时间与操作列。
+const versionColumns = [
+  { title: '版本', key: 'versionNo', width: 110 },
+  { title: '流程名称', dataIndex: 'name', key: 'name', width: 160, ellipsis: true },
+  { title: '变更说明', dataIndex: 'changeNote', key: 'changeNote', ellipsis: true },
+  { title: '发布人', dataIndex: 'publishBy', key: 'publishBy', width: 100 },
+  { title: '发布时间', key: 'publishTime', width: 160 },
   { title: t('common.actions'), key: 'actions', width: 130, fixed: 'right' },
+];
+// 分类管理表格列：名称、编码、排序、状态、可见角色与操作列。
+const categoryColumns = [
+  { title: '分类名称', dataIndex: 'name', key: 'name', width: 140 },
+  { title: '分类编码', dataIndex: 'code', key: 'code', width: 140 },
+  { title: '排序', dataIndex: 'sortNo', key: 'sortNo', width: 70 },
+  { title: t('common.status'), key: 'status', width: 80 },
+  { title: '可见角色', key: 'roleCodes' },
+  { title: t('common.actions'), key: 'actions', width: 120, fixed: 'right' },
 ];
 
 // 选项常量：变量类型、审批模式、审批人类型、驳回规则、提醒渠道、抄送类型、回调方法、并行/结束策略。
@@ -694,8 +925,16 @@ const nodeIcons = { start: '▶', approval: '👤', condition: '◇', parallel: 
 
 // 新增/编辑弹窗状态：open 控制显隐，loading 加载详情，saving 保存中，mode 区分 create/edit，editingId 记录编辑流程主键。
 const modal = reactive({ open: false, loading: false, saving: false, mode: 'create', editingId: null });
-// 流程基础信息表单数据。
-const form = reactive({ name: '', code: '', description: '', status: 1 });
+// 流程基础信息表单数据：新增分类、表单类型等产品化字段。
+const form = reactive({ name: '', code: '', description: '', status: 1, categoryId: undefined, formType: 'blank' });
+// 版本记录弹窗状态：open 控制显隐，flowId/flowName 标识当前流程，rows 为版本历史。
+const versions = reactive({ open: false, loading: false, flowId: null, flowName: '', rows: [] });
+// 历史版本快照预览弹窗状态。
+const versionPreview = reactive({ open: false, data: null });
+// 流程分类管理弹窗状态：列表数据与加载标记。
+const categoryManage = reactive({ open: false, loading: false, rows: [] });
+// 分类编辑表单状态：editingId 为空表示新增，否则为编辑分类主键。
+const categoryForm = reactive({ open: false, saving: false, editingId: null, name: '', code: '', sortNo: 0, status: 1, roleCodes: [], remark: '' });
 // 基础信息表单引用（预留校验入口）。
 const formRef = ref(null);
 // 设计器用户选项、角色选项、单据流程页面选项（租户/单据类型/在线表单/审批流程/菜单）。
@@ -767,6 +1006,7 @@ async function loadData() {
       pageSize: pagination.pageSize,
       keyword: query.keyword.trim() || undefined,
       status: query.status,
+      categoryId: query.categoryId,
     });
     rows.value = data.items || [];
     pagination.total = data.total || 0;
@@ -775,6 +1015,19 @@ async function loadData() {
   } finally {
     loading.value = false;
   }
+}
+// 加载流程分类列表：同时刷新分类筛选、设计器分类下拉与分类管理表格数据。
+async function loadCategories() {
+  try {
+    categories.value = (await getApprovalCategories()) || [];
+  } catch {
+    categories.value = [];
+  }
+  categoryManage.rows = categories.value;
+}
+// 将分类主键转换为分类名称，未命中时显示“未分类”。
+function categoryName(id) {
+  return categories.value.find((item) => item.id === id)?.name || '未分类';
 }
 // 查询按钮：回到第一页重新加载。
 function handleSearch() {
@@ -785,6 +1038,7 @@ function handleSearch() {
 function handleReset() {
   query.keyword = '';
   query.status = undefined;
+  query.categoryId = undefined;
   pagination.current = 1;
   loadData();
 }
@@ -1240,7 +1494,8 @@ async function openCreate() {
   modal.editingId = null;
   modal.loading = true;
   modal.open = true;
-  Object.assign(form, { name: '', code: '', description: '', status: 1 });
+  Object.assign(form, { name: '', code: '', description: '', status: 1, categoryId: undefined, formType: 'blank' });
+  loadCategories();
   graphNodes.value = [];
   graphEdges.value = [];
   variables.value = [];
@@ -1268,6 +1523,8 @@ async function openEdit(record) {
       code: flow.code || '',
       description: flow.description || '',
       status: flow.status ?? 1,
+      categoryId: flow.categoryId ?? undefined,
+      formType: flow.formType || 'blank',
     });
     loadVariablesToEditor(flow);
     loadGraphToCanvas(flow);
@@ -1384,11 +1641,14 @@ function buildSavePayload(defs) {
     graphJson: JSON.stringify({ nodes, edges }),
     variableDefsJson: JSON.stringify(defs),
     status: form.status,
+    categoryId: form.categoryId || undefined,
+    formType: form.formType || 'blank',
+    saveAsDraft: false,
   };
 }
 
-// 保存流程：校验变量与图结构，生成载荷后调用新增/编辑接口并刷新列表。
-async function handleSave() {
+// 保存流程：保存草稿仅写入工作副本；保存并发布在保存后调用发布接口生成版本并刷新列表。
+async function handleSave(saveAsDraft = false) {
   const variableResult = collectVariableDefs();
   if (variableResult.error) {
     message.warning(variableResult.error);
@@ -1399,14 +1659,16 @@ async function handleSave() {
     message.warning(graphError);
     return;
   }
-  const payload = buildSavePayload(variableResult.defs);
+  const payload = { ...buildSavePayload(variableResult.defs), saveAsDraft: !!saveAsDraft };
   modal.saving = true;
   try {
     if (modal.mode === 'create') {
-      await createApprovalFlow(payload);
+      const flowId = await createApprovalFlow(payload);
+      if (!saveAsDraft) await publishApprovalFlow(flowId, { changeNote: '新建流程' });
       message.success('新增成功');
     } else {
       await updateApprovalFlow(modal.editingId, payload);
+      if (!saveAsDraft) await publishApprovalFlow(modal.editingId, { changeNote: '编辑保存并发布' });
       message.success('修改成功');
     }
     modal.open = false;
@@ -1418,8 +1680,152 @@ async function handleSave() {
   }
 }
 
+// 直接发布列表中的流程工作副本并提示结果。
+async function handlePublish(record) {
+  try {
+    await publishApprovalFlow(record.id, { changeNote: '列表快捷发布' });
+    message.success('发布成功');
+    loadData();
+  } catch {
+    // 错误提示由拦截器处理。
+  }
+}
+
+// 打开版本记录弹窗并加载当前流程的发布历史。
+async function openVersions(record) {
+  versions.open = true;
+  versions.flowId = record.id;
+  versions.flowName = record.name;
+  versions.loading = true;
+  try {
+    versions.rows = (await getApprovalFlowVersions(record.id)) || [];
+  } catch {
+    versions.rows = [];
+  } finally {
+    versions.loading = false;
+  }
+}
+
+// 查看历史版本快照内容。
+function viewVersion(record) {
+  versionPreview.data = record;
+  versionPreview.open = true;
+}
+
+// 回滚到指定历史版本：二次确认后调用回滚接口并刷新版本记录与流程列表。
+function handleRollback(record) {
+  Modal.confirm({
+    title: `确认回滚到版本 v${record.versionNo}？`,
+    content: '回滚会复制该版本内容并生成一个新的发布版本，历史版本不会被删除。',
+    okText: '回滚',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      await rollbackApprovalFlow(versions.flowId, { versionNo: record.versionNo, changeNote: '手动回滚' });
+      message.success('回滚成功');
+      versionPreview.open = false;
+      const list = (await getApprovalFlowVersions(versions.flowId)) || [];
+      versions.rows = list;
+      loadData();
+    },
+  });
+}
+
+// 打开分类管理弹窗并加载最新分类列表。
+async function openCategoryManage() {
+  categoryForm.open = false;
+  categoryManage.open = true;
+  categoryManage.loading = true;
+  await loadCategories();
+  categoryManage.loading = false;
+}
+
+// 编辑或新增分类：传入记录回填表单，传 null 重置为新增状态。
+function editCategory(record) {
+  if (record) {
+    Object.assign(categoryForm, {
+      open: true,
+      editingId: record.id,
+      name: record.name || '',
+      code: record.code || '',
+      sortNo: record.sortNo ?? 0,
+      status: record.status ?? 1,
+      roleCodes: Array.isArray(record.roleCodes) ? [...record.roleCodes] : [],
+      remark: record.remark || '',
+    });
+  } else {
+    Object.assign(categoryForm, {
+      open: true,
+      editingId: null,
+      name: '',
+      code: '',
+      sortNo: 0,
+      status: 1,
+      roleCodes: [],
+      remark: '',
+    });
+  }
+}
+
+// 保存分类：校验必填与编码格式后调用新增或编辑接口，成功后刷新分类列表。
+async function saveCategory() {
+  if (!String(categoryForm.name || '').trim()) {
+    message.warning('请输入分类名称');
+    return;
+  }
+  if (!String(categoryForm.code || '').trim()) {
+    message.warning('请输入分类编码');
+    return;
+  }
+  if (!/^[a-zA-Z0-9_-]+$/.test(categoryForm.code.trim())) {
+    message.warning('分类编码只能包含字母、数字、下划线和短横线');
+    return;
+  }
+  const payload = {
+    name: categoryForm.name.trim(),
+    code: categoryForm.code.trim(),
+    sortNo: Number(categoryForm.sortNo) || 0,
+    status: categoryForm.status,
+    roleCodes: categoryForm.roleCodes || [],
+    remark: categoryForm.remark.trim() || undefined,
+  };
+  categoryForm.saving = true;
+  try {
+    if (categoryForm.editingId) {
+      await updateApprovalCategory(categoryForm.editingId, payload);
+      message.success('修改成功');
+    } else {
+      await createApprovalCategory(payload);
+      message.success('新增成功');
+    }
+    categoryForm.open = false;
+    await loadCategories();
+    loadData();
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    categoryForm.saving = false;
+  }
+}
+
+// 删除分类：二次确认后调用删除接口，分类被流程引用时由后端拒绝并提示。
+function handleDeleteCategory(record) {
+  Modal.confirm({
+    title: `确认删除分类「${record.name}」？`,
+    okText: '删除',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      await deleteApprovalCategory(record.id);
+      message.success('删除成功');
+      await loadCategories();
+    },
+  });
+}
+
 onMounted(() => {
   loadData();
+  loadCategories();
   loadDesignerOptions();
 });
 </script>
@@ -1645,6 +2051,32 @@ onMounted(() => {
 .footer-tip {
   font-size: 12px;
   color: #8c8c8c;
+}
+.toolbar-right {
+  margin-left: auto;
+}
+.muted-text {
+  color: #8c8c8c;
+  font-size: 12px;
+}
+.detail-title {
+  margin: 16px 0 8px;
+  font-weight: 600;
+}
+.version-json {
+  margin: 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: #fafafa;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.category-form {
+  margin-top: 4px;
 }
 /* 手机端流程设计器：三栏改为纵向堆叠，节点面板与属性面板内部滚动，画布保持可触控操作高度 */
 @media (max-width: 768px) {

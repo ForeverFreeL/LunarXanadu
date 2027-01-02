@@ -3582,6 +3582,201 @@ Assert-True ($parallelFirst.Status -eq 200 -and $parallelFirst.Json.data.instanc
 $parallelSecond = Invoke-Api -Method POST -Path "/api/approval/tasks/$($parallelPending[1].id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "B通过" }
 Assert-True ($parallelSecond.Status -eq 200 -and $parallelSecond.Json.data.instance.status -eq 1) "parallel gateway completes instance after merge" ("status=$($parallelSecond.Status) content=$($parallelSecond.Content)")
 
+# V49: 审批流产品化增强（流程版本发布回滚、分类可见范围、实例控制、催办、评论附件）
+$v49RoleResp = Invoke-Api -Method POST -Path "/api/system/roles" -Token $adminToken -Body @{
+    code = "smoke_approval_user_$suffix"; name = "Smoke Approval User Role"; orgId = [long]$hqOrgId
+    sort = 96; status = 1; dataScope = 1; dataScopeOrgIds = @(); remark = "v49 approval user role"
+}
+$v49RoleId = [long]$v49RoleResp.Json.data
+$v49PermCodes = @("approval:instance:create", "approval:instance:list", "approval:approve")
+$v49MenuIds = @()
+foreach ($v49PermCode in $v49PermCodes) {
+    $v49PermMenu = $allMenus | Where-Object { $_.permissionCode -eq $v49PermCode } | Select-Object -First 1
+    if ($null -ne $v49PermMenu) { $v49MenuIds += [long]$v49PermMenu.id }
+}
+$v49RoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$v49RoleId/menus" -Token $adminToken -Body @{ menuIds = $v49MenuIds }
+$v49UserAccount = "smoke_apv_$suffix"
+$v49UserResp = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $v49UserAccount; password = "V49a@123456"; name = "Smoke Approval User"; gender = 0; status = 1
+    orgId = [long]$hqOrgId; roleIds = @([long]$v49RoleId); positionIds = @(); remark = "v49 approval user"
+}
+$v49UserId = [long]$v49UserResp.Json.data
+$v49UserLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $v49UserAccount; password = "V49a@123456" }
+$v49UserToken = $v49UserLogin.Json.data.accessToken
+Assert-True ($v49RoleResp.Status -eq 200 -and $v49UserResp.Status -eq 200 -and $v49UserLogin.Status -eq 200 -and $v49MenuIds.Count -eq 3) "prepare approval runtime test user" ("role=$($v49RoleResp.Status) menus=$($v49MenuIds.Count) user=$($v49UserResp.Status) login=$($v49UserLogin.Status) userContent=$($v49UserResp.Content)")
+
+$v49CategoryCode = "smoke_cat_$suffix"
+$v49CategoryBad = Invoke-Api -Method POST -Path "/api/approval/categories" -Token $adminToken -Body @{
+    name = "Bad Cat"; code = "bad cat!"; sortNo = 1; status = 1; roleCodes = @()
+}
+Assert-True ($v49CategoryBad.Status -eq 400) "reject invalid approval category code" ("actual=$($v49CategoryBad.Status)")
+$v49CategoryCreate = Invoke-Api -Method POST -Path "/api/approval/categories" -Token $adminToken -Body @{
+    name = "Smoke 财务类 $suffix"; code = $v49CategoryCode; sortNo = 10; status = 1; roleCodes = @(); remark = "smoke category"
+}
+Assert-True ($v49CategoryCreate.Status -eq 200 -and $v49CategoryCreate.Json.data -gt 0) "create approval category" ("status=$($v49CategoryCreate.Status) content=$($v49CategoryCreate.Content)")
+$v49CategoryId = [long]$v49CategoryCreate.Json.data
+$v49CategoryDup = Invoke-Api -Method POST -Path "/api/approval/categories" -Token $adminToken -Body @{
+    name = "Duplicate Code $suffix"; code = $v49CategoryCode; sortNo = 1; status = 1; roleCodes = @()
+}
+Assert-True ($v49CategoryDup.Status -eq 400) "reject duplicate approval category code" ("actual=$($v49CategoryDup.Status)")
+$v49Categories = Invoke-Api -Method GET -Path "/api/approval/categories" -Token $adminToken
+Assert-True ($v49Categories.Status -eq 200 -and @($v49Categories.Json.data | Where-Object { $_.id -eq $v49CategoryId }).Count -eq 1) "list approval categories" ("status=$($v49Categories.Status)")
+
+$v49DraftNodes = '[{"name":"草稿审批","mode":"any","approvers":[1],"cc":[]}]'
+$v49FlowCreate = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 产品化流程 $suffix"; code = "smoke_prod_$suffix"; description = "v49 draft"
+    nodesJson = $v49DraftNodes; status = 1; categoryId = $v49CategoryId; formType = "custom"; saveAsDraft = $true
+}
+Assert-True ($v49FlowCreate.Status -eq 200 -and $v49FlowCreate.Json.data -gt 0) "create draft approval flow" ("status=$($v49FlowCreate.Status) content=$($v49FlowCreate.Content)")
+$v49FlowId = [long]$v49FlowCreate.Json.data
+$v49DraftDetail = Invoke-Api -Method GET -Path "/api/approval/flows/$v49FlowId" -Token $adminToken
+Assert-True ($v49DraftDetail.Status -eq 200 -and $v49DraftDetail.Json.data.publishState -eq 0 -and $v49DraftDetail.Json.data.versionNo -eq 0 -and $v49DraftDetail.Json.data.formType -eq "custom" -and [long]$v49DraftDetail.Json.data.categoryId -eq $v49CategoryId) "draft flow exposes unpublished state and metadata" ("content=$($v49DraftDetail.Content)")
+$v49StartDraft = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "Draft Cannot Start" }
+Assert-True ($v49StartDraft.Status -eq 400) "draft flow cannot start approval" ("actual=$($v49StartDraft.Status) content=$($v49StartDraft.Content)")
+$v49PublishV1 = Invoke-Api -Method POST -Path "/api/approval/flows/$v49FlowId/publish" -Token $adminToken -Body @{ changeNote = "首次发布" }
+Assert-True ($v49PublishV1.Status -eq 200 -and $v49PublishV1.Json.data.versionNo -eq 1 -and $v49PublishV1.Json.data.isCurrent -eq 1) "publish draft flow as v1" ("status=$($v49PublishV1.Status) content=$($v49PublishV1.Content)")
+$v49PublishedDetail = Invoke-Api -Method GET -Path "/api/approval/flows/$v49FlowId" -Token $adminToken
+Assert-True ($v49PublishedDetail.Status -eq 200 -and $v49PublishedDetail.Json.data.publishState -eq 1 -and $v49PublishedDetail.Json.data.versionNo -eq 1) "published flow state updated" ("content=$($v49PublishedDetail.Content)")
+$v49StartV1 = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "V1 实例 $suffix" }
+Assert-True ($v49StartV1.Status -eq 200 -and $v49StartV1.Json.data.flowVersionNo -eq 1) "start instance pinned to version 1" ("status=$($v49StartV1.Status) content=$($v49StartV1.Content)")
+$v49V1InstanceId = [long]$v49StartV1.Json.data.id
+
+$v49NodesV2 = '[{"name":"第二版审批","mode":"any","approvers":[1],"cc":[]}]'
+$v49UpdateV2 = Invoke-Api -Method PUT -Path "/api/approval/flows/$v49FlowId" -Token $adminToken -Body @{
+    name = "Smoke 产品化流程 $suffix"; code = "smoke_prod_$suffix"; description = "v49 v2"
+    nodesJson = $v49NodesV2; status = 1; categoryId = $v49CategoryId; formType = "custom"
+}
+Assert-True ($v49UpdateV2.Status -eq 200) "update published flow working copy" ("status=$($v49UpdateV2.Status) content=$($v49UpdateV2.Content)")
+$v49DirtyDetail = Invoke-Api -Method GET -Path "/api/approval/flows/$v49FlowId" -Token $adminToken
+Assert-True ($v49DirtyDetail.Status -eq 200 -and $v49DirtyDetail.Json.data.publishState -eq 2 -and $v49DirtyDetail.Json.data.hasUnpublishedChanges -eq 1 -and $v49DirtyDetail.Json.data.versionNo -eq 1) "published flow marks unpublished changes" ("content=$($v49DirtyDetail.Content)")
+$v49StartStillV1 = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "未发布修改仍走 V1 $suffix" }
+Assert-True ($v49StartStillV1.Status -eq 200 -and $v49StartStillV1.Json.data.flowVersionNo -eq 1) "new instance uses published v1 before republish" ("status=$($v49StartStillV1.Status) content=$($v49StartStillV1.Content)")
+$v49StillV1Detail = Invoke-Api -Method GET -Path "/api/approval/instances/$($v49StartStillV1.Json.data.id)" -Token $adminToken
+$v49StillV1Task = @($v49StillV1Detail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($null -ne $v49StillV1Task -and $v49StillV1Task.nodeName -eq "草稿审批") "unpublished changes do not affect running flow definition" ("content=$($v49StillV1Detail.Content)")
+$v49PublishV2 = Invoke-Api -Method POST -Path "/api/approval/flows/$v49FlowId/publish" -Token $adminToken -Body @{ changeNote = "升级第二版" }
+Assert-True ($v49PublishV2.Status -eq 200 -and $v49PublishV2.Json.data.versionNo -eq 2) "publish flow v2" ("status=$($v49PublishV2.Status) content=$($v49PublishV2.Content)")
+$v49StartV2 = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "V2 实例 $suffix" }
+$v49V2Detail = Invoke-Api -Method GET -Path "/api/approval/instances/$($v49StartV2.Json.data.id)" -Token $adminToken
+$v49V2Task = @($v49V2Detail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($v49StartV2.Status -eq 200 -and $v49StartV2.Json.data.flowVersionNo -eq 2 -and $null -ne $v49V2Task -and $v49V2Task.nodeName -eq "第二版审批") "new instance after publish uses v2 definition" ("status=$($v49StartV2.Status) content=$($v49V2Detail.Content)")
+$v49Versions = Invoke-Api -Method GET -Path "/api/approval/flows/$v49FlowId/versions" -Token $adminToken
+Assert-True ($v49Versions.Status -eq 200 -and @($v49Versions.Json.data).Count -eq 2 -and @($v49Versions.Json.data | Where-Object { $_.versionNo -eq 2 -and $_.isCurrent -eq 1 }).Count -eq 1) "list flow versions ordered with current flag" ("content=$($v49Versions.Content)")
+$v49VersionOne = Invoke-Api -Method GET -Path "/api/approval/flows/$v49FlowId/versions/1" -Token $adminToken
+$v49VersionOneNodes = @($v49VersionOne.Json.data.nodesJson | ConvertFrom-Json)
+Assert-True ($v49VersionOne.Status -eq 200 -and $v49VersionOneNodes.Count -eq 1 -and $v49VersionOneNodes[0].name -eq "草稿审批" -and $v49VersionOne.Json.data.changeNote -eq "首次发布") "view historical version snapshot" ("status=$($v49VersionOne.Status) content=$($v49VersionOne.Content)")
+$v49PendingTaskV2 = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $adminToken
+$v49V2Pending = $v49PendingTaskV2.Json.data.items | Where-Object { $_.instanceId -eq [long]$v49StartV2.Json.data.id -and $_.status -eq 0 } | Select-Object -First 1
+$v49HandleV2 = Invoke-Api -Method POST -Path "/api/approval/tasks/$($v49V2Pending.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "v2 通过" }
+Assert-True ($v49HandleV2.Status -eq 200 -and $v49HandleV2.Json.data.instance.status -eq 1) "v2 instance completes with v2 definition" ("status=$($v49HandleV2.Status) content=$($v49HandleV2.Content)")
+$v49BadRollback = Invoke-Api -Method POST -Path "/api/approval/flows/$v49FlowId/rollback" -Token $adminToken -Body @{ versionNo = 99 }
+Assert-True ($v49BadRollback.Status -eq 404) "rollback to missing version rejected" ("actual=$($v49BadRollback.Status)")
+$v49Rollback = Invoke-Api -Method POST -Path "/api/approval/flows/$v49FlowId/rollback" -Token $adminToken -Body @{ versionNo = 1; changeNote = "回退稳定版" }
+$v49RollbackNodes = @($v49Rollback.Json.data.nodesJson | ConvertFrom-Json)
+Assert-True ($v49Rollback.Status -eq 200 -and $v49Rollback.Json.data.versionNo -eq 3 -and $v49RollbackNodes.Count -eq 1 -and $v49RollbackNodes[0].name -eq "草稿审批") "rollback creates new version from history snapshot" ("status=$($v49Rollback.Status) content=$($v49Rollback.Content)")
+$v49AfterRollback = Invoke-Api -Method GET -Path "/api/approval/flows/$v49FlowId" -Token $adminToken
+$v49AfterRollbackNodes = @($v49AfterRollback.Json.data.nodesJson | ConvertFrom-Json)
+Assert-True ($v49AfterRollback.Status -eq 200 -and $v49AfterRollback.Json.data.versionNo -eq 3 -and $v49AfterRollback.Json.data.publishState -eq 1 -and $v49AfterRollbackNodes.Count -eq 1 -and $v49AfterRollbackNodes[0].name -eq "草稿审批") "rollback updates working copy and clears dirty flag" ("content=$($v49AfterRollback.Content)")
+
+# 流程分类可见角色范围：限制为不存在的角色后普通业务用户启用流程列表不可见，管理员仍可见；清空限制后恢复可见
+$v49CategoryRestrict = Invoke-Api -Method PUT -Path "/api/approval/categories/$v49CategoryId" -Token $adminToken -Body @{
+    name = "Smoke 财务类 $suffix"; code = $v49CategoryCode; sortNo = 10; status = 1; roleCodes = @("role_not_exists_$suffix")
+}
+Assert-True ($v49CategoryRestrict.Status -eq 200) "restrict approval category to role" ("status=$($v49CategoryRestrict.Status) content=$($v49CategoryRestrict.Content)")
+$v49AdminEnabled = Invoke-Api -Method GET -Path "/api/approval/flows/enabled" -Token $adminToken
+$v49UserEnabled = Invoke-Api -Method GET -Path "/api/approval/flows/enabled" -Token $v49UserToken
+Assert-True (@($v49AdminEnabled.Json.data | Where-Object { $_.id -eq $v49FlowId }).Count -eq 1 -and @($v49UserEnabled.Json.data | Where-Object { $_.id -eq $v49FlowId }).Count -eq 0) "category role scope filters enabled flows for regular user" ("admin=$($v49AdminEnabled.Status) user=$($v49UserEnabled.Status) content=$($v49UserEnabled.Content)")
+$v49CategoryOpen = Invoke-Api -Method PUT -Path "/api/approval/categories/$v49CategoryId" -Token $adminToken -Body @{
+    name = "Smoke 财务类 $suffix"; code = $v49CategoryCode; sortNo = 10; status = 1; roleCodes = @()
+}
+$v49UserEnabledOpen = Invoke-Api -Method GET -Path "/api/approval/flows/enabled" -Token $v49UserToken
+Assert-True ($v49CategoryOpen.Status -eq 200 -and @($v49UserEnabledOpen.Json.data | Where-Object { $_.id -eq $v49FlowId }).Count -eq 1) "unrestricted category visible to regular user" ("status=$($v49UserEnabledOpen.Status) content=$($v49UserEnabledOpen.Content)")
+$v49CategoryInUse = Invoke-Api -Method DELETE -Path "/api/approval/categories/$v49CategoryId" -Token $adminToken
+Assert-True ($v49CategoryInUse.Status -eq 400) "reject deleting category used by flow" ("actual=$($v49CategoryInUse.Status)")
+$v49FlowDetach = Invoke-Api -Method PUT -Path "/api/approval/flows/$v49FlowId" -Token $adminToken -Body @{
+    name = "Smoke 产品化流程 $suffix"; code = "smoke_prod_$suffix"; description = "v49 v2"
+    nodesJson = $v49DraftNodes; status = 1; formType = "custom"
+}
+Assert-True ($v49FlowDetach.Status -eq 200) "detach category from approval flow" ("status=$($v49FlowDetach.Status) content=$($v49FlowDetach.Content)")
+$v49CategoryDelete = Invoke-Api -Method DELETE -Path "/api/approval/categories/$v49CategoryId" -Token $adminToken
+Assert-True ($v49CategoryDelete.Status -eq 200) "delete unused approval category" ("status=$($v49CategoryDelete.Status) content=$($v49CategoryDelete.Content)")
+
+# 实例运行控制、催办与评论附件：以封板后的 v4 流程创建实例
+$v49PublishV4 = Invoke-Api -Method POST -Path "/api/approval/flows/$v49FlowId/publish" -Token $adminToken -Body @{ changeNote = "运行控制测试版本" }
+Assert-True ($v49PublishV4.Status -eq 200 -and $v49PublishV4.Json.data.versionNo -eq 4) "publish detached flow version for runtime control" ("status=$($v49PublishV4.Status) content=$($v49PublishV4.Content)")
+$v49RuntimeStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "运行控制实例 $suffix"; content = "runtime controls" }
+Assert-True ($v49RuntimeStart.Status -eq 200 -and $v49RuntimeStart.Json.data.status -eq 0) "start instance for runtime controls" ("status=$($v49RuntimeStart.Status) content=$($v49RuntimeStart.Content)")
+$v49RuntimeId = [long]$v49RuntimeStart.Json.data.id
+$v49Urge = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/urge" -Token $adminToken
+Assert-True ($v49Urge.Status -eq 200 -and $v49Urge.Json.data -ge 1) "urge pending approval assignees" ("status=$($v49Urge.Status) content=$($v49Urge.Content)")
+$v49UrgeAgain = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/urge" -Token $adminToken
+Assert-True ($v49UrgeAgain.Status -eq 400 -and $v49UrgeAgain.Json.message -match "5 分钟") "urge cooldown enforced" ("status=$($v49UrgeAgain.Status) content=$($v49UrgeAgain.Content)")
+$v49UrgeDenied = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/urge" -Token $v49UserToken
+Assert-True ($v49UrgeDenied.Status -eq 403) "non applicant cannot urge approval" ("actual=$($v49UrgeDenied.Status)")
+
+$v49CommentFile = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-approval-comment-$suffix.txt"
+Set-Content -Path $v49CommentFile -Value "smoke approval comment attachment" -Encoding UTF8
+$v49Upload = Invoke-UploadFile -FilePath $v49CommentFile -Token $adminToken
+$v49FileId = [long]$v49Upload.Json.data.id
+Assert-True ($v49Upload.Status -eq 200 -and $v49FileId -gt 0) "upload approval comment attachment" ("status=$($v49Upload.Status) content=$($v49Upload.Content)")
+$v49CommentAdd = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/comments" -Token $adminToken -Body @{
+    content = "审批评论 $suffix"; attachmentIds = @($v49FileId)
+}
+Assert-True ($v49CommentAdd.Status -eq 200 -and $v49CommentAdd.Json.data.content -eq "审批评论 $suffix" -and @($v49CommentAdd.Json.data.attachments).Count -eq 1 -and $v49CommentAdd.Json.data.attachments[0].id -eq $v49FileId) "add approval comment with attachment" ("status=$($v49CommentAdd.Status) content=$($v49CommentAdd.Content)")
+$v49CommentId = [long]$v49CommentAdd.Json.data.id
+$v49BadAttachment = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/comments" -Token $adminToken -Body @{
+    content = "非法附件"; attachmentIds = @(99999999)
+}
+Assert-True ($v49BadAttachment.Status -eq 400) "reject comment with invalid attachment" ("actual=$($v49BadAttachment.Status)")
+$v49EmptyComment = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/comments" -Token $adminToken -Body @{ content = "   " }
+Assert-True ($v49EmptyComment.Status -eq 400) "reject blank approval comment" ("actual=$($v49EmptyComment.Status)")
+$v49CommentOutsider = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/comments" -Token $v49UserToken -Body @{ content = "越权评论" }
+Assert-True ($v49CommentOutsider.Status -eq 403) "outsider cannot comment approval instance" ("actual=$($v49CommentOutsider.Status)")
+$v49CommentDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v49RuntimeId" -Token $adminToken
+Assert-True ($v49CommentDetail.Status -eq 200 -and @($v49CommentDetail.Json.data.comments).Count -eq 1 -and $v49CommentDetail.Json.data.comments[0].attachments[0].name -eq "smoke-approval-comment-$suffix.txt") "approval detail includes comments and attachment names" ("content=$($v49CommentDetail.Content)")
+$v49CommentDelete = Invoke-Api -Method DELETE -Path "/api/approval/comments/$v49CommentId" -Token $adminToken
+$v49DetailAfterCommentDelete = Invoke-Api -Method GET -Path "/api/approval/instances/$v49RuntimeId" -Token $adminToken
+Assert-True ($v49CommentDelete.Status -eq 200 -and @($v49DetailAfterCommentDelete.Json.data.comments).Count -eq 0) "delete approval comment" ("status=$($v49CommentDelete.Status) content=$($v49DetailAfterCommentDelete.Content)")
+Remove-Item -Path $v49CommentFile -Force -ErrorAction SilentlyContinue
+
+$v49Pause = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/pause" -Token $adminToken
+$v49PauseDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v49RuntimeId" -Token $adminToken
+Assert-True ($v49Pause.Status -eq 200 -and $v49PauseDetail.Json.data.instance.status -eq 4) "pause running approval instance" ("status=$($v49Pause.Status) content=$($v49PauseDetail.Content)")
+$v49PauseAgain = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/pause" -Token $adminToken
+Assert-True ($v49PauseAgain.Status -eq 400) "cannot pause non running instance" ("actual=$($v49PauseAgain.Status)")
+$v49PausedTask = @($v49PauseDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+$v49PausedHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($v49PausedTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "暂停中处理" }
+Assert-True ($v49PausedHandle.Status -eq 400 -and $v49PausedHandle.Json.message -match "暂停") "cannot handle task of paused instance" ("status=$($v49PausedHandle.Status) content=$($v49PausedHandle.Content)")
+$v49PausedUrge = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/urge" -Token $adminToken
+Assert-True ($v49PausedUrge.Status -eq 400) "cannot urge paused instance" ("actual=$($v49PausedUrge.Status)")
+$v49Resume = Invoke-Api -Method POST -Path "/api/approval/instances/$v49RuntimeId/resume" -Token $adminToken
+$v49ResumeDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v49RuntimeId" -Token $adminToken
+Assert-True ($v49Resume.Status -eq 200 -and $v49ResumeDetail.Json.data.instance.status -eq 0) "resume paused approval instance" ("status=$($v49Resume.Status) content=$($v49ResumeDetail.Content)")
+$v49ResumedHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($v49PausedTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "恢复后通过" }
+Assert-True ($v49ResumedHandle.Status -eq 200 -and $v49ResumedHandle.Json.data.instance.status -eq 1) "resumed instance task can be handled" ("status=$($v49ResumedHandle.Status) content=$($v49ResumedHandle.Content)")
+
+$v49CancelStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "取消实例 $suffix" }
+$v49CancelId = [long]$v49CancelStart.Json.data.id
+$v49PauseForCancel = Invoke-Api -Method POST -Path "/api/approval/instances/$v49CancelId/pause" -Token $adminToken
+$v49Cancel = Invoke-Api -Method POST -Path "/api/approval/instances/$v49CancelId/cancel" -Token $adminToken
+$v49CancelDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v49CancelId" -Token $adminToken
+$v49CancelPending = @($v49CancelDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }).Count
+Assert-True ($v49PauseForCancel.Status -eq 200 -and $v49Cancel.Status -eq 200 -and $v49CancelDetail.Json.data.instance.status -eq 5 -and $v49CancelPending -eq 0) "cancel paused approval closes pending tasks" ("pause=$($v49PauseForCancel.Status) cancel=$($v49Cancel.Status) content=$($v49CancelDetail.Content)")
+$v49CancelAgain = Invoke-Api -Method POST -Path "/api/approval/instances/$v49CancelId/cancel" -Token $adminToken
+Assert-True ($v49CancelAgain.Status -eq 400) "cannot cancel finished instance" ("actual=$($v49CancelAgain.Status)")
+$v49DeleteCancelled = Invoke-Api -Method DELETE -Path "/api/approval/instances/$v49CancelId" -Token $adminToken
+$v49DeletedDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v49CancelId" -Token $adminToken
+Assert-True ($v49DeleteCancelled.Status -eq 200 -and $v49DeletedDetail.Status -eq 404) "delete cancelled approval instance hides detail" ("delete=$($v49DeleteCancelled.Status) detail=$($v49DeletedDetail.Status)")
+$v49DeleteRunningStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "删除运行中实例 $suffix" }
+$v49DeleteRunningId = [long]$v49DeleteRunningStart.Json.data.id
+$v49DeleteRunning = Invoke-Api -Method DELETE -Path "/api/approval/instances/$v49DeleteRunningId" -Token $adminToken
+$v49DeleteRunningDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v49DeleteRunningId" -Token $adminToken
+$v49TodoAfterDelete = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $adminToken
+$v49RemainingTasks = @($v49TodoAfterDelete.Json.data.items | Where-Object { $_.instanceId -eq $v49DeleteRunningId -and $_.status -eq 0 }).Count
+Assert-True ($v49DeleteRunning.Status -eq 200 -and $v49DeleteRunningDetail.Status -eq 404 -and $v49RemainingTasks -eq 0) "delete running approval auto cancels and hides tasks" ("delete=$($v49DeleteRunning.Status) detail=$($v49DeleteRunningDetail.Status) tasks=$v49RemainingTasks")
+Invoke-Api -Method DELETE -Path "/api/system/users/$v49UserId" -Token $adminToken | Out-Null
+Invoke-Api -Method DELETE -Path "/api/system/roles/$v49RoleId" -Token $adminToken | Out-Null
+
 # V38: 租户单据流程配置、字段来源与自动触发
 $docFormSchema = (@(
     @{ key = "applyReason"; label = "申请事由"; type = "text"; required = $true; options = @() },

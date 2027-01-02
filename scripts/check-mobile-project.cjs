@@ -56,6 +56,26 @@ try {
   check(read('pages/index/index.vue').includes('/api/dashboard/summary'), 'mobile home loads dashboard summary');
   check(read('pages/notices/index.vue').includes('/api/system/notices'), 'mobile notices page loads notices');
   check(read('pages/profile/index.vue').includes('/api/auth/profile'), 'mobile profile page loads profile');
+  const mobileApprovalSource = read('pages/approvals/index.vue');
+  check(
+    mobileApprovalSource.includes('/api/approval/tasks/mine') &&
+      mobileApprovalSource.includes('/api/approval/tasks/') &&
+      mobileApprovalSource.includes('/api/approval/instances/mine'),
+    'mobile approvals page loads todo and my instances',
+  );
+  check(
+    mobileApprovalSource.includes('/api/approval/instances/') &&
+      mobileApprovalSource.includes('/comments') &&
+      mobileApprovalSource.includes('/urge') &&
+      mobileApprovalSource.includes('/withdraw') &&
+      mobileApprovalSource.includes('/resume') &&
+      mobileApprovalSource.includes('/cancel'),
+    'mobile approvals page supports detail comment urge and instance controls',
+  );
+  check(
+    mobileApprovalSource.includes('审批详情') && mobileApprovalSource.includes('发表评论') && mobileApprovalSource.includes('已暂停'),
+    'mobile approvals page renders detail panel comment editor and paused state',
+  );
 } catch (error) {
   console.log(`[FAIL] mobile check error: ${error.message}`);
   failed++;

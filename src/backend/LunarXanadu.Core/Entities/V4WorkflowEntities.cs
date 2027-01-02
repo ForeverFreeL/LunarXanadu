@@ -49,10 +49,34 @@ public class SysApprovalFlow : EntityBase
     public string? VariableDefsJson { get; set; }
 
     /// <summary>
-    /// 流程启用状态：1 启用、0 停用；仅未删除且启用的流程允许发起审批申请。
+    /// 流程启用状态：1 启用、0 停用；仅未删除、已发布且启用的流程允许发起审批申请。
     /// </summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]
     public int Status { get; set; } = 1;
+
+    /// <summary>
+    /// 流程所属分类主键（SysApprovalCategory.Id），为空表示未分类；分类可配置角色可见范围。
+    /// </summary>
+    [SugarColumn(ColumnName = "category_id", IsNullable = true)]
+    public long? CategoryId { get; set; }
+
+    /// <summary>
+    /// 流程表单类型标识：blank 空白流程、custom 自定义表单、business 业务表单；默认 blank。
+    /// </summary>
+    [SugarColumn(ColumnName = "form_type", Length = 32, IsNullable = false)]
+    public string FormType { get; set; } = "blank";
+
+    /// <summary>
+    /// 当前已发布的最新版本号；0 表示草稿尚未发布，草稿与未发布修改不可发起新审批。
+    /// </summary>
+    [SugarColumn(ColumnName = "version_no", IsNullable = false)]
+    public int VersionNo { get; set; }
+
+    /// <summary>
+    /// 已发布流程是否存在未发布修改：1 表示工作副本与当前发布版本不一致，0 表示一致。
+    /// </summary>
+    [SugarColumn(ColumnName = "has_unpublished_changes", IsNullable = false)]
+    public int HasUnpublishedChanges { get; set; }
 }
 
 /// <summary>
@@ -92,10 +116,16 @@ public class SysApprovalInstance : BusinessEntityBase
     public string? VariablesJson { get; set; }
 
     /// <summary>
-    /// 审批实例状态：0 进行中、1 已通过（所有应走节点通过或无满足条件节点自动通过）、2 已驳回、3 已撤回。
+    /// 审批实例状态：0 进行中、1 已通过（所有应走节点通过或无满足条件节点自动通过）、2 已驳回、3 已撤回、4 已暂停、5 已取消。
     /// </summary>
     [SugarColumn(ColumnName = "status", IsNullable = false)]
     public int Status { get; set; }
+
+    /// <summary>
+    /// 发起时固定的流程发布版本号（对应 sys_approval_flow_version.version_no）；历史实例为空时回退读取流程当前定义。
+    /// </summary>
+    [SugarColumn(ColumnName = "flow_version_no", IsNullable = true)]
+    public int? FlowVersionNo { get; set; }
 
     /// <summary>
     /// 当前审批节点在流程 NodesJson 数组中的下标（从 0 开始）；发起后若存在可执行节点则指向首个待办节点，流程结束（通过、驳回或撤回）后保留最后处理的节点下标，不再推进。

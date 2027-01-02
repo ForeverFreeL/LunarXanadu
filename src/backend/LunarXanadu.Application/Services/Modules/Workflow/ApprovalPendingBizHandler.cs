@@ -93,11 +93,16 @@ public class ApprovalPendingBizHandler : IEventHandler<ApprovalStatusChangedEven
                 return;
             }
         }
-        else if (@event.Status is 2 or 3)
+        else if (@event.Status is 2 or 3 or 5)
         {
             if (pending.Status != 0) return;
             pending.Status = 2;
-            pending.ResultMessage = @event.Status == 2 ? "审批驳回，未生效" : "审批撤回，未生效";
+            pending.ResultMessage = @event.Status switch
+            {
+                2 => "审批驳回，未生效",
+                5 => "审批取消，未生效",
+                _ => "审批撤回，未生效"
+            };
         }
         else
         {
