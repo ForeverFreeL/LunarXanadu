@@ -438,7 +438,54 @@
                         <a-form-item label="待办提醒">
                           <a-checkbox-group v-model:value="selectedNode.data.notifyChannels" :options="notifyChannelOptions" />
                         </a-form-item>
+                        <a-form-item label="超时处理">
+                          <a-select v-model:value="selectedNode.data.timeoutAction" :options="timeoutActionOptions" data-testid="flow-node-timeout-action" />
+                        </a-form-item>
+                        <a-form-item v-if="selectedNode.data.timeoutAction && selectedNode.data.timeoutAction !== 'none'" label="超时时间（小时）" required>
+                          <a-input-number
+                            v-model:value="selectedNode.data.timeoutHours"
+                            :min="0.01"
+                            :max="720"
+                            :step="1"
+                            placeholder="超过该时长触发超时处理"
+                            style="width: 100%"
+                            data-testid="flow-node-timeout-hours"
+                          />
+                        </a-form-item>
                       </a-form>
+                    </a-tab-pane>
+                    <a-tab-pane key="fields" tab="字段权限">
+                      <a-alert
+                        type="info"
+                        show-icon
+                        class="tab-alert"
+                        message="配置当前节点审批人查看申请变量时的字段权限：隐藏字段不返回给该节点审批人，只读字段展示只读标记；申请人、超级管理员不受限制。"
+                      />
+                      <div v-if="!(selectedNode.data.fieldPermissions || []).length" class="props-empty">暂未配置字段权限，审批人可查看全部申请变量</div>
+                      <div v-for="(perm, permIndex) in selectedNode.data.fieldPermissions || []" :key="permIndex" class="condition-row perm-row">
+                        <a-select
+                          v-model:value="perm.field"
+                          placeholder="选择变量字段"
+                          :options="conditionFieldOptions"
+                          :data-testid="`flow-field-perm-field-${permIndex}`"
+                        />
+                        <a-select
+                          v-model:value="perm.access"
+                          :options="fieldPermissionOptions"
+                          :data-testid="`flow-field-perm-access-${permIndex}`"
+                        />
+                        <a-button type="link" size="small" danger @click="selectedNode.data.fieldPermissions.splice(permIndex, 1)">删除</a-button>
+                      </div>
+                      <a-button
+                        type="dashed"
+                        block
+                        size="small"
+                        data-testid="flow-add-field-permission"
+                        @click="addFieldPermission"
+                      >
+                        <template #icon><PlusOutlined /></template>
+                        添加字段权限
+                      </a-button>
                     </a-tab-pane>
                     <a-tab-pane key="cc" tab="抄送配置">
                       <a-alert type="info" show-icon class="tab-alert" message="当前审批节点通过后，按下面配置给指定人员生成抄送消息，不生成审批任务，不影响流程流转。" />
@@ -888,6 +935,18 @@ const assigneeTypeOptions = [
   { value: 'initiator', label: '发起人本人' },
 ];
 const rejectRuleOptions = [{ value: 'terminate', label: '终止流程' }];
+// 审批节点超时处理动作选项：不处理/仅提醒/自动通过/自动驳回。
+const timeoutActionOptions = [
+  { value: 'none', label: '不处理' },
+  { value: 'remind', label: '仅提醒' },
+  { value: 'auto_approve', label: '自动通过' },
+  { value: 'auto_reject', label: '自动驳回' },
+];
+// 审批节点字段级权限选项：隐藏字段值或只读展示。
+const fieldPermissionOptions = [
+  { value: 'readonly', label: '只读' },
+  { value: 'hidden', label: '隐藏' },
+];
 const notifyChannelOptions = [
   { value: 'site', label: '站内信' },
   { value: 'sms', label: '短信' },
@@ -1104,6 +1163,9 @@ function createNodeData(nodeType, name) {
     roleCodes: [],
     rejectRule: 'terminate',
     notifyChannels: ['site'],
+    timeoutAction: 'none',
+    timeoutHours: undefined,
+    fieldPermissions: [],
     ccType: 'member',
     ccIds: [],
     ccRoles: [],
@@ -1385,6 +1447,12 @@ function addConditionRule() {
 function removeConditionRule(index) {
   selectedEdge.value?.data.condition.conditions.splice(index, 1);
 }
+// 为当前选中审批节点添加一条字段级权限配置。
+function addFieldPermission() {
+  if (!selectedNode.value) return;
+  if (!Array.isArray(selectedNode.value.data.fieldPermissions)) selectedNode.value.data.fieldPermissions = [];
+  selectedNode.value.data.fieldPermissions.push({ field: '', access: 'readonly' });
+}
 // 开始节点单据类型切换：切换后清空不匹配的具体单据选择（表单或菜单）。
 function handleStartBizTypeChange() {
   if (!selectedNode.value) return;
@@ -1415,6 +1483,9 @@ function loadGraphToCanvas(flow) {
         roleCodes: Array.isArray(props.roleCodes) ? [...props.roleCodes] : [],
         rejectRule: props.rejectRule || 'terminate',
         notifyChannels: Array.isArray(props.notifyChannels) && props.notifyChannels.length ? [...props.notifyChannels] : ['site'],
+        timeoutAction: props.timeoutAction || 'none',
+        timeoutHours: props.timeoutHours ?? undefined,
+        fieldPermissions: Array.isArray(props.fieldPermissions) ? props.fieldPermissions.map((item) => ({ field: item.field, access: item.access || 'readonly' })) : [],
         ccType: props.ccType || 'member',
         ccIds: Array.isArray(props.ccIds) ? [...props.ccIds] : [],
         ccRoles: Array.isArray(props.ccRoles) ? [...props.ccRoles] : [],
@@ -1555,6 +1626,18 @@ function validateGraphForSave(defs) {
       if (data.assigneeType === 'role' && !(data.roleCodes || []).length) return `审批节点「${data.name}」至少需要选择一个审批角色`;
       if (data.approveMode === 'ratio' && !(Number(data.approveRatio) > 0 && Number(data.approveRatio) <= 1)) return `审批节点「${data.name}」的通过比例必须在 0 到 1 之间`;
       if (data.callback?.enabled && !String(data.callback.url || '').trim()) return `审批节点「${data.name}」启用回调时接口地址不能为空`;
+      if (data.timeoutAction && data.timeoutAction !== 'none') {
+        const hours = Number(data.timeoutHours);
+        if (!(hours > 0 && hours <= 720)) return `审批节点「${data.name}」启用超时处理时，超时小时数必须大于 0 且不超过 720`;
+      }
+      const permFields = new Set();
+      for (const perm of data.fieldPermissions || []) {
+        const field = String(perm.field || '').trim();
+        if (!field) return `审批节点「${data.name}」的字段权限字段不能为空`;
+        if (!defs.some((item) => item.key.toLowerCase() === field.toLowerCase())) return `审批节点「${data.name}」的字段权限字段「${field}」未在申请变量中定义`;
+        if (permFields.has(field.toLowerCase())) return `审批节点「${data.name}」的字段权限字段「${field}」重复`;
+        permFields.add(field.toLowerCase());
+      }
     }
   }
   for (const node of nodes) {
@@ -1602,6 +1685,11 @@ function buildSavePayload(defs) {
       props.roleCodes = data.roleCodes || [];
       props.rejectRule = 'terminate';
       props.notifyChannels = data.notifyChannels?.length ? data.notifyChannels : ['site'];
+      props.timeoutAction = data.timeoutAction || 'none';
+      props.timeoutHours = data.timeoutAction && data.timeoutAction !== 'none' ? data.timeoutHours : null;
+      props.fieldPermissions = (data.fieldPermissions || [])
+        .filter((item) => String(item.field || '').trim())
+        .map((item) => ({ field: String(item.field).trim(), access: item.access || 'readonly' }));
       props.ccType = data.ccType || 'member';
       props.ccIds = data.ccIds || [];
       props.ccRoles = data.ccRoles || [];
@@ -2041,6 +2129,9 @@ onMounted(() => {
   gap: 4px;
   align-items: center;
   margin-bottom: 8px;
+}
+.perm-row {
+  grid-template-columns: 1fr 1fr auto;
 }
 .designer-footer {
   display: flex;

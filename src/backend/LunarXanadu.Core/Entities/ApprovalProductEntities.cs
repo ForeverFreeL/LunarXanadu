@@ -136,3 +136,46 @@ public class SysApprovalComment : EntityBase
     [SugarColumn(ColumnName = "attachment_ids_json", ColumnDataType = "TEXT", IsNullable = true)]
     public string? AttachmentIdsJson { get; set; }
 }
+
+/// <summary>
+/// 审批委托代理（sys_approval_delegation）。
+/// 委托人可在有效时间段内将分配给自己的审批任务转由代理人处理；任务生成时记录委托来源，
+/// 代理人在有效期内可直接处理、转交或加签，委托到期后新任务恢复由委托人本人处理。
+/// </summary>
+[SugarTable("sys_approval_delegation")]
+[SugarIndex("ix_sys_approval_delegation_delegator", nameof(DelegatorId), OrderByType.Asc, nameof(Status), OrderByType.Asc, nameof(StartTime), OrderByType.Asc, nameof(EndTime), OrderByType.Asc)]
+[SugarIndex("ix_sys_approval_delegation_delegatee", nameof(DelegateeId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
+public class SysApprovalDelegation : EntityBase
+{
+    /// <summary>委托人用户主键（原审批人）。</summary>
+    [SugarColumn(ColumnName = "delegator_id", IsNullable = false)]
+    public long DelegatorId { get; set; }
+
+    /// <summary>委托人显示姓名快照。</summary>
+    [SugarColumn(ColumnName = "delegator_name", Length = 64, IsNullable = false)]
+    public string DelegatorName { get; set; } = string.Empty;
+
+    /// <summary>代理人（受托审批人）用户主键。</summary>
+    [SugarColumn(ColumnName = "delegatee_id", IsNullable = false)]
+    public long DelegateeId { get; set; }
+
+    /// <summary>代理人显示姓名快照。</summary>
+    [SugarColumn(ColumnName = "delegatee_name", Length = 64, IsNullable = false)]
+    public string DelegateeName { get; set; } = string.Empty;
+
+    /// <summary>委托生效开始时间。</summary>
+    [SugarColumn(ColumnName = "start_time", IsNullable = false)]
+    public DateTime StartTime { get; set; }
+
+    /// <summary>委托生效结束时间。</summary>
+    [SugarColumn(ColumnName = "end_time", IsNullable = false)]
+    public DateTime EndTime { get; set; }
+
+    /// <summary>委托原因或说明，最多 500 字符。</summary>
+    [SugarColumn(ColumnName = "reason", Length = 500, IsNullable = true)]
+    public string? Reason { get; set; }
+
+    /// <summary>委托启用状态：1 启用、0 停用；停用或删除后不影响已生成任务，仅影响后续新任务分配。</summary>
+    [SugarColumn(ColumnName = "status", IsNullable = false)]
+    public int Status { get; set; } = 1;
+}

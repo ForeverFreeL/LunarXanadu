@@ -31,6 +31,9 @@
                 <template #icon><ReloadOutlined /></template>
                 {{ t('common.refresh') }}
               </a-button>
+              <a-button v-if="can('approval:approve')" data-testid="approval-delegation" @click="openDelegations">
+                委托代理
+              </a-button>
             </div>
           </div>
           <!-- 我的申请表格：展示状态标签，进行中的申请且具备权限时显示撤回按钮 -->
@@ -170,7 +173,11 @@
             @change="handleTaskTableChange"
           >
             <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'mode'">
+              <template v-if="column.key === 'nodeName'">
+                <span>{{ record.nodeName }}</span>
+                <a-tag v-if="record.delegateFromName" color="orange" style="margin-left: 4px">代 {{ record.delegateFromName }}</a-tag>
+              </template>
+              <template v-else-if="column.key === 'mode'">
                 <a-tag :color="record.mode === 'all' ? 'purple' : record.mode === 'ratio' ? 'orange' : 'blue'">
                   {{ record.mode === 'all' ? '会签' : record.mode === 'ratio' ? '比例通过' : '或签' }}
                 </a-tag>
@@ -397,11 +404,17 @@
             <a-descriptions-item v-if="detail.data.instance.variablesJson" label="申请变量" :span="isMobile ? 1 : 2">
               <div v-if="detailVariableEntries.length" class="variable-list" data-testid="approval-variable-list">
                 <div v-for="item in detailVariableEntries" :key="item.key" class="variable-row">
-                  <span class="variable-key">{{ item.key }}</span>
+                  <span class="variable-key">
+                    {{ item.key }}
+                    <a-tag v-if="readonlyFieldSet.has(String(item.key).toLowerCase())" color="default" style="margin-left: 4px">只读</a-tag>
+                  </span>
                   <span class="variable-value">{{ item.value }}</span>
                 </div>
               </div>
               <div v-else class="variable-invalid">变量数据格式异常，请展开下方内容查看原始记录</div>
+              <div v-if="detailHiddenFieldCount > 0" class="field-hidden-hint" data-testid="approval-hidden-field-hint">
+                当前审批节点按字段权限隐藏了 {{ detailHiddenFieldCount }} 个字段
+              </div>
               <a-collapse ghost size="small" class="variable-raw-collapse">
                 <a-collapse-panel key="raw" header="查看原始记录（只读）">
                   <pre class="variable-raw" data-testid="approval-variables-raw">{{ detailVariablesRaw }}</pre>
@@ -438,6 +451,10 @@
                 <a-tag :color="taskStatusMap[record.status]?.color || 'default'">
                   {{ taskStatusMap[record.status]?.label || '未知' }}
                 </a-tag>
+              </template>
+              <template v-else-if="column.key === 'assigneeName'">
+                <span>{{ record.assigneeName }}</span>
+                <a-tag v-if="record.delegateFromName" color="orange" style="margin-left: 4px">代 {{ record.delegateFromName }}</a-tag>
               </template>
               <template v-else-if="column.key === 'handleTime'">{{ formatTime(record.handleTime) }}</template>
             </template>
@@ -517,6 +534,107 @@
       :biz-type="assoc.bizType"
       :biz-id="assoc.bizId"
     />
+
+    <!-- 委托代理弹窗：维护有效期内由代理人代为处理本人审批任务的规则 -->
+    <a-modal
+      v-model:open="delegation.open"
+      title="审批委托代理"
+      :width="isMobile ? '94%' : 860"
+      :footer="null"
+      destroy-on-close
+    >
+      <div class="toolbar">
+        <a-button type="primary" data-testid="delegation-add" @click="editDelegation(null)">新增委托</a-button>
+      </div>
+      <app-data-table
+        row-key="id"
+        :columns="delegationColumns"
+        :data-source="delegation.rows"
+        :loading="delegation.loading"
+        :pagination="false"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'delegateeName'">
+            {{ record.delegateeName }}
+            <a-tag v-if="record.delegatorId === currentUserId" color="blue" style="margin-left: 4px">我委托</a-tag>
+            <a-tag v-else color="green" style="margin-left: 4px">委托给我</a-tag>
+          </template>
+          <template v-else-if="column.key === 'period'">
+            {{ formatTime(record.startTime) }} ~ {{ formatTime(record.endTime) }}
+          </template>
+          <template v-else-if="column.key === 'status'">
+            <a-tag v-if="record.isEffective" color="green">生效中</a-tag>
+            <a-tag v-else-if="record.status === 1" color="default">未生效</a-tag>
+            <a-tag v-else color="red">已停用</a-tag>
+          </template>
+          <template v-else-if="column.key === 'actions'">
+            <div class="table-actions">
+              <template v-if="record.delegatorId === currentUserId">
+                <a-button type="link" size="small" @click="editDelegation(record)">编辑</a-button>
+                <a-button type="link" size="small" danger @click="handleDeleteDelegation(record)">删除</a-button>
+              </template>
+            </div>
+          </template>
+        </template>
+      </app-data-table>
+      <template v-if="delegation.formOpen">
+        <a-divider orientation="left">{{ delegation.editingId ? '编辑委托' : '新增委托' }}</a-divider>
+        <a-form layout="vertical" data-testid="delegation-form">
+          <a-row :gutter="12">
+            <a-col :xs="24" :sm="12" :md="10">
+              <a-form-item label="代理人" required>
+                <a-select
+                  v-model:value="delegationForm.delegateeId"
+                  show-search
+                  option-filter-prop="label"
+                  placeholder="选择代理人"
+                  :options="taskUserOptions"
+                  data-testid="delegation-delegatee"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="7">
+              <a-form-item label="开始时间" required>
+                <a-date-picker
+                  v-model:value="delegationForm.startTime"
+                  show-time
+                  value-format="YYYY-MM-DDTHH:mm:ss"
+                  placeholder="开始时间"
+                  style="width: 100%"
+                  data-testid="delegation-start"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="7">
+              <a-form-item label="结束时间" required>
+                <a-date-picker
+                  v-model:value="delegationForm.endTime"
+                  show-time
+                  value-format="YYYY-MM-DDTHH:mm:ss"
+                  placeholder="结束时间"
+                  style="width: 100%"
+                  data-testid="delegation-end"
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="10">
+              <a-form-item label="状态">
+                <a-select v-model:value="delegationForm.status" :options="delegationStatusOptions" />
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :sm="24" :md="14">
+              <a-form-item label="委托说明">
+                <a-input v-model:value="delegationForm.reason" :maxlength="500" placeholder="可选" />
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-space>
+            <a-button type="primary" :loading="delegation.saving" data-testid="delegation-save" @click="saveDelegation">保存委托</a-button>
+            <a-button @click="delegation.formOpen = false">取消</a-button>
+          </a-space>
+        </a-form>
+      </template>
+    </a-modal>
   </div>
 </template>
 
@@ -528,17 +646,21 @@ import {
   addApprovalComment,
   addSignApprovalTask,
   cancelApproval,
+  createApprovalDelegation,
   deleteApprovalComment,
+  deleteApprovalDelegation,
   deleteApprovalInstance,
   getApprovalDetail,
   getEnabledApprovalFlows,
   getMyApprovals,
   getMyApprovalTasks,
+  getMyDelegations,
   handleApprovalTask,
   pauseApproval,
   resumeApproval,
   startApproval,
   transferApprovalTask,
+  updateApprovalDelegation,
   urgeApproval,
   withdrawApproval,
 } from '../../../api/approval';
@@ -560,6 +682,8 @@ const userStore = useUserStore();
 const isMobile = useIsMobile();
 // 权限判断辅助函数：传入权限码返回当前用户是否具备该操作权限。
 const can = (code) => userStore.hasPermission(code);
+// 当前登录用户主键：用于识别委托记录中“我委托”与“委托给我”的方向以及评论删除权限。
+const currentUserId = computed(() => userStore.userInfo?.id);
 
 // 当前激活的标签页：mine 我的申请（默认）或 todo 待办审批。
 const activeTab = ref('mine');
@@ -660,9 +784,22 @@ const taskColumns = [
 // 详情抽屉内的审批任务明细表列：节点、审批人、任务状态与处理时间。
 const detailTaskColumns = [
   { title: '节点', dataIndex: 'nodeName', key: 'nodeName', width: 120 },
-  { title: '审批人', dataIndex: 'assigneeName', key: 'assigneeName', width: 110 },
+  { title: '审批人', key: 'assigneeName', width: 150 },
   { title: t('common.status'), key: 'status', width: 90 },
   { title: '处理时间', key: 'handleTime', width: 150 },
+];
+// 委托代理列表列定义：代理人、委托时间段、状态、说明与操作。
+const delegationColumns = [
+  { title: '代理人', key: 'delegateeName', width: 150 },
+  { title: '委托时间段', key: 'period', width: 230 },
+  { title: t('common.status'), key: 'status', width: 80 },
+  { title: '委托说明', dataIndex: 'reason', key: 'reason', ellipsis: true },
+  { title: t('common.actions'), key: 'actions', width: 110, fixed: 'right' },
+];
+// 委托状态选项：启用/停用。
+const delegationStatusOptions = [
+  { value: 1, label: '启用' },
+  { value: 0, label: '停用' },
 ];
 
 // 加载“我的申请”列表：按状态筛选与分页参数查询，并同步当前页数据和总条数。
@@ -989,6 +1126,14 @@ const detailVariablesRaw = computed(() => {
   if (detailVariablesParsed.value) return JSON.stringify(detailVariablesParsed.value, null, 2);
   return raw;
 });
+// 当前查看人节点只读字段集合（小写键）：用于变量行展示“只读”标记。
+const readonlyFieldSet = computed(() => new Set(
+  (detail.data?.fieldPermissions || [])
+    .filter((item) => item.access === 'readonly')
+    .map((item) => String(item.field || '').toLowerCase()),
+));
+// 当前查看人节点隐藏字段数量：用于提示部分申请变量已按权限隐藏。
+const detailHiddenFieldCount = computed(() => (detail.data?.fieldPermissions || []).filter((item) => item.access === 'hidden').length);
 
 // 通过/驳回弹窗状态：approved 区分通过与驳回，task 保存当前操作任务，comment 为审批意见。
 const handleModal = reactive({ open: false, saving: false, approved: true, task: null, comment: '' });
@@ -1253,6 +1398,111 @@ async function handleDownloadAttachment(att) {
   }
 }
 
+// 委托代理弹窗状态：列表加载、打开、表单显隐与编辑主键。
+const delegation = reactive({ open: false, loading: false, rows: [], formOpen: false, editingId: null, saving: false });
+// 委托编辑表单：代理人、起止时间字符串、委托说明与启用状态。
+const delegationForm = reactive({ delegateeId: undefined, startTime: '', endTime: '', reason: '', status: 1 });
+// 将 Date 格式化为后端可解析的本地时间字符串 YYYY-MM-DDTHH:mm:ss。
+function formatLocalDateTime(date) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+// 加载当前用户相关的审批委托列表。
+async function loadDelegations() {
+  delegation.loading = true;
+  try {
+    delegation.rows = (await getMyDelegations()) || [];
+  } catch {
+    delegation.rows = [];
+  } finally {
+    delegation.loading = false;
+  }
+}
+// 打开委托代理弹窗：加载可选用户（代理人）与本人相关委托记录。
+async function openDelegations() {
+  delegation.open = true;
+  delegation.formOpen = false;
+  await loadTaskUsers();
+  await loadDelegations();
+}
+// 打开委托新增或编辑表单：传入记录回填表单，传 null 重置并默认时间为当前到次日。
+function editDelegation(record) {
+  if (record) {
+    Object.assign(delegationForm, {
+      delegateeId: record.delegateeId,
+      startTime: String(record.startTime || '').replace(' ', 'T').slice(0, 19),
+      endTime: String(record.endTime || '').replace(' ', 'T').slice(0, 19),
+      reason: record.reason || '',
+      status: record.status ?? 1,
+    });
+    delegation.editingId = record.id;
+  } else {
+    const start = new Date();
+    const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+    Object.assign(delegationForm, {
+      delegateeId: undefined,
+      startTime: formatLocalDateTime(start),
+      endTime: formatLocalDateTime(end),
+      reason: '',
+      status: 1,
+    });
+    delegation.editingId = null;
+  }
+  delegation.formOpen = true;
+}
+// 保存委托：校验代理人、起止时间后调用新增或编辑接口，并刷新委托列表。
+async function saveDelegation() {
+  if (!delegationForm.delegateeId) {
+    message.warning('请选择代理人');
+    return;
+  }
+  if (!delegationForm.startTime || !delegationForm.endTime) {
+    message.warning('请选择委托开始与结束时间');
+    return;
+  }
+  if (new Date(delegationForm.startTime) >= new Date(delegationForm.endTime)) {
+    message.warning('委托结束时间必须晚于开始时间');
+    return;
+  }
+  const payload = {
+    delegateeId: delegationForm.delegateeId,
+    startTime: delegationForm.startTime,
+    endTime: delegationForm.endTime,
+    reason: delegationForm.reason.trim() || undefined,
+    status: delegationForm.status,
+  };
+  delegation.saving = true;
+  try {
+    if (delegation.editingId) {
+      await updateApprovalDelegation(delegation.editingId, payload);
+      message.success('修改成功');
+    } else {
+      await createApprovalDelegation(payload);
+      message.success('新增成功');
+    }
+    delegation.formOpen = false;
+    await loadDelegations();
+  } catch {
+    // 错误提示由拦截器处理。
+  } finally {
+    delegation.saving = false;
+  }
+}
+// 删除本人设置的委托：二次确认后调用删除接口并刷新列表。
+function handleDeleteDelegation(record) {
+  Modal.confirm({
+    title: `确认删除委托给「${record.delegateeName}」的委托？`,
+    okText: '删除',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      await deleteApprovalDelegation(record.id);
+      message.success('删除成功');
+      await loadDelegations();
+    },
+  });
+}
+
 // 业务关联详情弹窗状态：open 控制显隐，bizType/bizId 来自当前申请或任务所属实例关联的业务对象
 const assoc = reactive({ open: false, bizType: '', bizId: null });
 // 打开审批记录关联的来源业务对象详情：要求记录已携带 bizType/bizId，未关联时忽略
@@ -1427,5 +1677,11 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+/* 节点字段权限隐藏提示：在申请变量区下方以弱化文字提示已按权限隐藏部分字段 */
+.field-hidden-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #8c8c8c;
 }
 </style>

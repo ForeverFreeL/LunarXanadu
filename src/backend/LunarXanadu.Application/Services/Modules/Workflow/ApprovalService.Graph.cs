@@ -424,7 +424,7 @@ public partial class ApprovalService
                     if (node.Props.GroupNo is < 0) node.Props.GroupNo = null;
                     break;
                 case "approval":
-                    NormalizeGraphApprovalProps(node, allUserIds);
+                    NormalizeGraphApprovalProps(node, allUserIds, defs);
                     break;
             }
         }
@@ -514,7 +514,8 @@ public partial class ApprovalService
     /// </summary>
     /// <param name="node">审批节点模型。</param>
     /// <param name="allUserIds">收集节点涉及的成员用户主键，供统一有效性校验。</param>
-    private static void NormalizeGraphApprovalProps(GraphNodeModel node, HashSet<long> allUserIds)
+    /// <param name="defs">流程申请变量定义，用于校验字段级权限字段是否存在。</param>
+    private static void NormalizeGraphApprovalProps(GraphNodeModel node, HashSet<long> allUserIds, List<ApprovalVariableDefModel> defs)
     {
         var props = node.Props;
         props.ApproveMode = string.IsNullOrWhiteSpace(props.ApproveMode) ? "single" : props.ApproveMode.Trim().ToLowerInvariant();
@@ -557,6 +558,45 @@ public partial class ApprovalService
         props.CcRoles = (props.CcRoles ?? []).Select(x => (x ?? string.Empty).Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         foreach (var id in props.AssigneeIds.Concat(props.CcIds)) allUserIds.Add(id);
+
+        // 超时处理配置：未启用动作时清空小时数；启用动作必须配置 0 到 720 之间的超时小时数。
+        props.TimeoutAction = string.IsNullOrWhiteSpace(props.TimeoutAction) ? "none" : props.TimeoutAction.Trim().ToLowerInvariant();
+        if (props.TimeoutAction is not ("none" or "remind" or "auto_approve" or "auto_reject"))
+            throw new BusinessException($"审批节点 {node.Name} 的超时处理动作仅支持 none、remind、auto_approve 或 auto_reject");
+        if (props.TimeoutAction == "none")
+        {
+            props.TimeoutHours = null;
+        }
+        else
+        {
+            if (props.TimeoutHours is null || props.TimeoutHours <= 0 || props.TimeoutHours > 720)
+                throw new BusinessException($"审批节点 {node.Name} 启用超时处理时，超时小时数必须大于 0 且不超过 720");
+            props.TimeoutHours = Math.Round(props.TimeoutHours.Value, 4);
+        }
+
+        // 字段级权限：字段必须在流程申请变量中定义且同一节点不重复配置，级别仅支持 hidden 与 readonly。
+        var normalizedPermissions = new List<GraphFieldPermissionModel>();
+        var seenPermissionFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in props.FieldPermissions ?? [])
+        {
+            var field = (item.Field ?? string.Empty).Trim();
+            if (field.Length == 0) continue;
+            var access = string.IsNullOrWhiteSpace(item.Access) ? "readonly" : item.Access.Trim().ToLowerInvariant();
+            if (access is not ("hidden" or "readonly"))
+                throw new BusinessException($"审批节点 {node.Name} 的字段权限级别仅支持 hidden 或 readonly");
+            if (defs.Count > 0)
+            {
+                var def = defs.FirstOrDefault(x => string.Equals(x.Key, field, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new BusinessException($"审批节点 {node.Name} 的字段权限字段「{field}」未在申请变量中定义");
+                field = def.Key;
+            }
+
+            if (!seenPermissionFields.Add(field))
+                throw new BusinessException($"审批节点 {node.Name} 的字段权限字段「{field}」重复");
+            normalizedPermissions.Add(new GraphFieldPermissionModel { Field = field, Access = access });
+        }
+
+        props.FieldPermissions = normalizedPermissions;
 
         if (props.Callback is not null)
         {
@@ -1042,7 +1082,7 @@ public partial class ApprovalService
                     var mode = MapGraphApproveMode(node.Props.ApproveMode);
                     foreach (var assignee in assignees)
                     {
-                        await _db.Insertable(new SysApprovalTask
+                        var task = new SysApprovalTask
                         {
                             InstanceId = instance.Id,
                             NodeIndex = legacyIndex,
@@ -1054,7 +1094,11 @@ public partial class ApprovalService
                             Mode = mode,
                             CreateBy = account,
                             CreateTime = now
-                        }).ExecuteCommandAsync();
+                        };
+                        // 命中生效委托时改派代理人并记录委托来源；按节点配置写入超时截止时间与超时动作。
+                        await ApplyTaskAssignmentAsync(task, assignee.Id, assignee.Name, now);
+                        ApplyTaskTimeout(task, node.Props.TimeoutHours, node.Props.TimeoutAction, now);
+                        await _db.Insertable(task).ExecuteCommandAsync();
                     }
 
                     await _db.Insertable(new SysApprovalToken

@@ -3774,6 +3774,197 @@ $v49DeleteRunningDetail = Invoke-Api -Method GET -Path "/api/approval/instances/
 $v49TodoAfterDelete = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $adminToken
 $v49RemainingTasks = @($v49TodoAfterDelete.Json.data.items | Where-Object { $_.instanceId -eq $v49DeleteRunningId -and $_.status -eq 0 }).Count
 Assert-True ($v49DeleteRunning.Status -eq 200 -and $v49DeleteRunningDetail.Status -eq 404 -and $v49RemainingTasks -eq 0) "delete running approval auto cancels and hides tasks" ("delete=$($v49DeleteRunning.Status) detail=$($v49DeleteRunningDetail.Status) tasks=$v49RemainingTasks")
+# V50: 审批超时提醒/自动处理、委托代理与节点字段级权限
+$v50DelegationStart = (Get-Date).AddMinutes(-1).ToString("yyyy-MM-ddTHH:mm:ss")
+$v50DelegationEnd = (Get-Date).AddHours(1).ToString("yyyy-MM-ddTHH:mm:ss")
+$v50DelegationSelf = Invoke-Api -Method POST -Path "/api/approval/delegations" -Token $adminToken -Body @{
+    delegateeId = 1; startTime = $v50DelegationStart; endTime = $v50DelegationEnd; reason = "self"; status = 1
+}
+Assert-True ($v50DelegationSelf.Status -eq 400) "reject delegation to self" ("actual=$($v50DelegationSelf.Status)")
+$v50DelegationBadRange = Invoke-Api -Method POST -Path "/api/approval/delegations" -Token $adminToken -Body @{
+    delegateeId = [long]$v49UserId; startTime = $v50DelegationEnd; endTime = $v50DelegationStart; reason = "bad range"; status = 1
+}
+Assert-True ($v50DelegationBadRange.Status -eq 400) "reject delegation with inverted time range" ("actual=$($v50DelegationBadRange.Status)")
+$v50DelegationCreate = Invoke-Api -Method POST -Path "/api/approval/delegations" -Token $adminToken -Body @{
+    delegateeId = [long]$v49UserId; startTime = $v50DelegationStart; endTime = $v50DelegationEnd
+    reason = "V50 委托代理测试"; status = 1
+}
+Assert-True ($v50DelegationCreate.Status -eq 200 -and $v50DelegationCreate.Json.data -gt 0) "create approval delegation" ("status=$($v50DelegationCreate.Status) content=$($v50DelegationCreate.Content)")
+$v50DelegationId = [long]$v50DelegationCreate.Json.data
+$v50DelegationOverlap = Invoke-Api -Method POST -Path "/api/approval/delegations" -Token $adminToken -Body @{
+    delegateeId = [long]$v49UserId; startTime = $v50DelegationStart; endTime = $v50DelegationEnd; reason = "overlap"; status = 1
+}
+Assert-True ($v50DelegationOverlap.Status -eq 400 -and $v50DelegationOverlap.Json.message -match "已存在启用") "reject overlapping approval delegation" ("status=$($v50DelegationOverlap.Status) content=$($v50DelegationOverlap.Content)")
+$v50DelegationList = Invoke-Api -Method GET -Path "/api/approval/delegations" -Token $adminToken
+$v50DelegationRow = @($v50DelegationList.Json.data | Where-Object { $_.id -eq $v50DelegationId }) | Select-Object -First 1
+Assert-True ($v50DelegationList.Status -eq 200 -and $null -ne $v50DelegationRow -and $v50DelegationRow.isEffective -eq $true -and [long]$v50DelegationRow.delegateeId -eq [long]$v49UserId) "list my approval delegations with effective state" ("status=$($v50DelegationList.Status) content=$($v50DelegationList.Content)")
+$v50DelegationUpdateDenied = Invoke-Api -Method PUT -Path "/api/approval/delegations/$v50DelegationId" -Token $v49UserToken -Body @{
+    delegateeId = [long]$v49UserId; startTime = $v50DelegationStart; endTime = $v50DelegationEnd; reason = "denied"; status = 1
+}
+Assert-True ($v50DelegationUpdateDenied.Status -eq 403) "non owner cannot edit delegation" ("actual=$($v50DelegationUpdateDenied.Status)")
+
+$v50DelegatedStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "委托代理实例 $suffix" }
+$v50DelegatedInstanceId = [long]$v50DelegatedStart.Json.data.id
+$v50DelegateeTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $v49UserToken
+$v50DelegatedTask = @($v50DelegateeTasks.Json.data.items | Where-Object { $_.instanceId -eq $v50DelegatedInstanceId -and $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($v50DelegatedStart.Status -eq 200 -and $null -ne $v50DelegatedTask -and [long]$v50DelegatedTask.delegateFromId -eq 1 -and $v50DelegatedTask.delegateFromName -eq "超级管理员") "active delegation routes task to delegatee with source" ("status=$($v50DelegatedStart.Status) content=$($v50DelegateeTasks.Content)")
+$v50AdminTasksDuringDelegation = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $adminToken
+$v50AdminDelegatedPending = @($v50AdminTasksDuringDelegation.Json.data.items | Where-Object { $_.instanceId -eq $v50DelegatedInstanceId -and $_.status -eq 0 }).Count
+Assert-True ($v50AdminDelegatedPending -eq 0) "delegated task hidden from delegator pending list" ("count=$v50AdminDelegatedPending")
+$v50DelegateeHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($v50DelegatedTask.id)/handle" -Token $v49UserToken -Body @{ approved = $true; comment = "代理人通过" }
+Assert-True ($v50DelegateeHandle.Status -eq 200 -and $v50DelegateeHandle.Json.data.instance.status -eq 1) "delegatee can handle delegated task" ("status=$($v50DelegateeHandle.Status) content=$($v50DelegateeHandle.Content)")
+$v50DelegationDelete = Invoke-Api -Method DELETE -Path "/api/approval/delegations/$v50DelegationId" -Token $adminToken
+Assert-True ($v50DelegationDelete.Status -eq 200) "delete approval delegation" ("status=$($v50DelegationDelete.Status) content=$($v50DelegationDelete.Content)")
+$v50AfterDeleteStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v49FlowId; title = "委托删除后实例 $suffix" }
+$v50AfterDeleteTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $adminToken
+$v50AfterDeletePending = @($v50AfterDeleteTasks.Json.data.items | Where-Object { $_.instanceId -eq [long]$v50AfterDeleteStart.Json.data.id -and $_.status -eq 0 -and $null -eq $_.delegateFromId }) | Select-Object -First 1
+Assert-True ($null -ne $v50AfterDeletePending) "task returns to delegator after delegation deleted" ("content=$($v50AfterDeleteTasks.Content)")
+$v50AfterDeleteInstanceId = [long]$v50AfterDeleteStart.Json.data.id
+$v50AfterDeleteWithdraw = Invoke-Api -Method POST -Path "/api/approval/instances/$v50AfterDeleteInstanceId/withdraw" -Token $adminToken
+Assert-True ($v50AfterDeleteWithdraw.Status -eq 200) "withdraw after delegation deletion instance" ("status=$($v50AfterDeleteWithdraw.Status)")
+
+# 超时提醒流程：节点配置极短超时时间，扫描后写入 timeout_remind 记录并只提醒一次
+$v50RemindGraph = @{
+    nodes = @(
+        @{ id = "start_1"; type = "start"; name = "开始"; x = 160; y = 40; props = @{} },
+        @{ id = "approval_1"; type = "approval"; name = "超时提醒审批"; x = 160; y = 150; props = @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site"); timeoutAction = "remind"; timeoutHours = 0.0005 } },
+        @{ id = "end_1"; type = "end"; name = "结束"; x = 160; y = 280; props = @{} }
+    )
+    edges = @(
+        @{ id = "edge_1"; source = "start_1"; target = "approval_1"; name = ""; condition = $null },
+        @{ id = "edge_2"; source = "approval_1"; target = "end_1"; name = ""; condition = $null }
+    )
+}
+$v50RemindFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 超时提醒流程 $suffix"; code = "smoke_timeout_remind_$suffix"; nodesJson = "[]"
+    graphJson = ($v50RemindGraph | ConvertTo-Json -Depth 10 -Compress); variableDefsJson = "[]"; status = 1
+}
+Assert-True ($v50RemindFlow.Status -eq 200 -and $v50RemindFlow.Json.data -gt 0) "create timeout remind flow" ("status=$($v50RemindFlow.Status) content=$($v50RemindFlow.Content)")
+$v50RemindFlowId = [long]$v50RemindFlow.Json.data
+$v50RemindStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v50RemindFlowId; title = "超时提醒实例 $suffix" }
+$v50RemindInstanceId = [long]$v50RemindStart.Json.data.id
+Start-Sleep -Milliseconds 2300
+$v50RemindScan = Invoke-Api -Method POST -Path "/api/approval/timeout/scan" -Token $adminToken
+Assert-True ($v50RemindScan.Status -eq 200) "timeout scan endpoint succeeds" ("status=$($v50RemindScan.Status) content=$($v50RemindScan.Content)")
+$v50RemindDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v50RemindInstanceId" -Token $adminToken
+$v50RemindRecords = @($v50RemindDetail.Json.data.records | Where-Object { $_.action -eq "timeout_remind" }).Count
+Assert-True ($v50RemindDetail.Status -eq 200 -and $v50RemindDetail.Json.data.instance.status -eq 0 -and $v50RemindRecords -eq 1) "timeout remind logs single reminder and keeps task pending" ("status=$($v50RemindDetail.Status) records=$v50RemindRecords content=$($v50RemindDetail.Content)")
+$v50RemindScanAgain = Invoke-Api -Method POST -Path "/api/approval/timeout/scan" -Token $adminToken
+$v50RemindDetailAgain = Invoke-Api -Method GET -Path "/api/approval/instances/$v50RemindInstanceId" -Token $adminToken
+$v50RemindRecordsAgain = @($v50RemindDetailAgain.Json.data.records | Where-Object { $_.action -eq "timeout_remind" }).Count
+Assert-True ($v50RemindScanAgain.Status -eq 200 -and $v50RemindRecordsAgain -eq 1) "timeout remind not duplicated on rescan" ("records=$v50RemindRecordsAgain")
+$v50RemindWithdraw = Invoke-Api -Method POST -Path "/api/approval/instances/$v50RemindInstanceId/withdraw" -Token $adminToken
+Assert-True ($v50RemindWithdraw.Status -eq 200) "withdraw timeout remind instance" ("status=$($v50RemindWithdraw.Status)")
+
+# 超时自动通过/自动驳回流程
+$v50AutoApproveGraph = @{
+    nodes = @(
+        @{ id = "start_1"; type = "start"; name = "开始"; x = 160; y = 40; props = @{} },
+        @{ id = "approval_1"; type = "approval"; name = "超时自动通过"; x = 160; y = 150; props = @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site"); timeoutAction = "auto_approve"; timeoutHours = 0.0005 } },
+        @{ id = "end_1"; type = "end"; name = "结束"; x = 160; y = 280; props = @{} }
+    )
+    edges = @(
+        @{ id = "edge_1"; source = "start_1"; target = "approval_1"; name = ""; condition = $null },
+        @{ id = "edge_2"; source = "approval_1"; target = "end_1"; name = ""; condition = $null }
+    )
+}
+$v50AutoApproveFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 超时自动通过流程 $suffix"; code = "smoke_timeout_approve_$suffix"; nodesJson = "[]"
+    graphJson = ($v50AutoApproveGraph | ConvertTo-Json -Depth 10 -Compress); variableDefsJson = "[]"; status = 1
+}
+Assert-True ($v50AutoApproveFlow.Status -eq 200 -and $v50AutoApproveFlow.Json.data -gt 0) "create timeout auto approve flow" ("status=$($v50AutoApproveFlow.Status) content=$($v50AutoApproveFlow.Content)")
+$v50AutoApproveStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = [long]$v50AutoApproveFlow.Json.data; title = "超时自动通过实例 $suffix" }
+$v50AutoApproveId = [long]$v50AutoApproveStart.Json.data.id
+Start-Sleep -Milliseconds 2300
+$v50AutoApproveScan = Invoke-Api -Method POST -Path "/api/approval/timeout/scan" -Token $adminToken
+$v50AutoApproveDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v50AutoApproveId" -Token $adminToken
+$v50AutoApproveRecords = @($v50AutoApproveDetail.Json.data.records | Where-Object { $_.action -eq "approve" -and $_.operatorId -eq 0 }).Count
+Assert-True ($v50AutoApproveScan.Status -eq 200 -and $v50AutoApproveDetail.Json.data.instance.status -eq 1 -and $v50AutoApproveRecords -eq 1) "timeout auto approve completes instance with system operator" ("status=$($v50AutoApproveDetail.Status) content=$($v50AutoApproveDetail.Content)")
+
+$v50AutoRejectGraph = @{
+    nodes = @(
+        @{ id = "start_1"; type = "start"; name = "开始"; x = 160; y = 40; props = @{} },
+        @{ id = "approval_1"; type = "approval"; name = "超时自动驳回"; x = 160; y = 150; props = @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site"); timeoutAction = "auto_reject"; timeoutHours = 0.0005 } },
+        @{ id = "end_1"; type = "end"; name = "结束"; x = 160; y = 280; props = @{} }
+    )
+    edges = @(
+        @{ id = "edge_1"; source = "start_1"; target = "approval_1"; name = ""; condition = $null },
+        @{ id = "edge_2"; source = "approval_1"; target = "end_1"; name = ""; condition = $null }
+    )
+}
+$v50AutoRejectFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 超时自动驳回流程 $suffix"; code = "smoke_timeout_reject_$suffix"; nodesJson = "[]"
+    graphJson = ($v50AutoRejectGraph | ConvertTo-Json -Depth 10 -Compress); variableDefsJson = "[]"; status = 1
+}
+Assert-True ($v50AutoRejectFlow.Status -eq 200 -and $v50AutoRejectFlow.Json.data -gt 0) "create timeout auto reject flow" ("status=$($v50AutoRejectFlow.Status) content=$($v50AutoRejectFlow.Content)")
+$v50AutoRejectStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = [long]$v50AutoRejectFlow.Json.data; title = "超时自动驳回实例 $suffix" }
+$v50AutoRejectId = [long]$v50AutoRejectStart.Json.data.id
+Start-Sleep -Milliseconds 2300
+$v50AutoRejectScan = Invoke-Api -Method POST -Path "/api/approval/timeout/scan" -Token $adminToken
+$v50AutoRejectDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v50AutoRejectId" -Token $adminToken
+$v50AutoRejectRecords = @($v50AutoRejectDetail.Json.data.records | Where-Object { $_.action -eq "reject" -and $_.operatorId -eq 0 }).Count
+Assert-True ($v50AutoRejectScan.Status -eq 200 -and $v50AutoRejectDetail.Json.data.instance.status -eq 2 -and $v50AutoRejectRecords -eq 1) "timeout auto reject completes instance with system operator" ("status=$($v50AutoRejectDetail.Status) content=$($v50AutoRejectDetail.Content)")
+
+$v50BadTimeoutFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 非法超时 $suffix"; code = "smoke_timeout_bad_$suffix"; nodesJson = "[]"
+    graphJson = ($v50RemindGraph | ConvertTo-Json -Depth 10 -Compress).Replace('"timeoutAction":"remind"', '"timeoutAction":"unknown"'); variableDefsJson = "[]"; status = 1
+}
+Assert-True ($v50BadTimeoutFlow.Status -eq 400) "reject invalid timeout action" ("actual=$($v50BadTimeoutFlow.Status)")
+
+# 节点字段级权限：审批人查看详情时隐藏 hidden 字段并返回只读标记，申请人仍可查看完整内容
+$v50FieldVars = (@(
+    @{ key = "days"; label = "天数"; type = "number"; required = $true; defaultValue = $null; options = @() },
+    @{ key = "secret"; label = "密级"; type = "string"; required = $false; defaultValue = $null; options = @() },
+    @{ key = "reason"; label = "事由"; type = "string"; required = $false; defaultValue = $null; options = @() }
+) | ConvertTo-Json -Depth 5 -Compress)
+$v50FieldGraph = @{
+    nodes = @(
+        @{ id = "start_1"; type = "start"; name = "开始"; x = 160; y = 40; props = @{} },
+        @{ id = "approval_1"; type = "approval"; name = "字段权限审批"; x = 160; y = 150; props = @{
+            approveMode = "single"; assigneeType = "member"; assigneeIds = @([long]$v49UserId); rejectRule = "terminate"; notifyChannels = @("site")
+            fieldPermissions = @(
+                @{ field = "secret"; access = "hidden" },
+                @{ field = "days"; access = "readonly" }
+            )
+        } },
+        @{ id = "end_1"; type = "end"; name = "结束"; x = 160; y = 280; props = @{} }
+    )
+    edges = @(
+        @{ id = "edge_1"; source = "start_1"; target = "approval_1"; name = ""; condition = $null },
+        @{ id = "edge_2"; source = "approval_1"; target = "end_1"; name = ""; condition = $null }
+    )
+}
+$v50FieldFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 字段权限流程 $suffix"; code = "smoke_field_perm_$suffix"; nodesJson = "[]"
+    graphJson = ($v50FieldGraph | ConvertTo-Json -Depth 12 -Compress); variableDefsJson = $v50FieldVars; status = 1
+}
+Assert-True ($v50FieldFlow.Status -eq 200 -and $v50FieldFlow.Json.data -gt 0) "create field permission approval flow" ("status=$($v50FieldFlow.Status) content=$($v50FieldFlow.Content)")
+$v50FieldFlowId = [long]$v50FieldFlow.Json.data
+$v50FieldStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{
+    flowId = $v50FieldFlowId; title = "字段权限实例 $suffix"; variablesJson = '{"days":3,"secret":"TOP-SECRET-VALUE","reason":"business"}'
+}
+$v50FieldInstanceId = [long]$v50FieldStart.Json.data.id
+Assert-True ($v50FieldStart.Status -eq 200 -and $v50FieldStart.Json.data.status -eq 0) "start field permission instance" ("status=$($v50FieldStart.Status) content=$($v50FieldStart.Content)")
+$v50ApproverDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v50FieldInstanceId" -Token $v49UserToken
+$v50ApproverVars = [string]$v50ApproverDetail.Json.data.instance.variablesJson
+$v50ApproverPerms = @($v50ApproverDetail.Json.data.fieldPermissions)
+$v50HiddenPerm = @($v50ApproverPerms | Where-Object { $_.field -eq "secret" -and $_.access -eq "hidden" }).Count
+$v50ReadonlyPerm = @($v50ApproverPerms | Where-Object { $_.field -eq "days" -and $_.access -eq "readonly" }).Count
+Assert-True ($v50ApproverDetail.Status -eq 200 -and $v50ApproverVars -notmatch "TOP-SECRET-VALUE" -and $v50ApproverVars -match "business" -and $v50HiddenPerm -eq 1 -and $v50ReadonlyPerm -eq 1) "approver detail hides hidden field and marks readonly field" ("status=$($v50ApproverDetail.Status) vars=$v50ApproverVars perms=$($v50ApproverDetail.Content)")
+$v50ApplicantDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v50FieldInstanceId" -Token $adminToken
+Assert-True ($v50ApplicantDetail.Status -eq 200 -and $v50ApplicantDetail.Json.data.instance.variablesJson -match "TOP-SECRET-VALUE" -and @($v50ApplicantDetail.Json.data.fieldPermissions).Count -eq 0) "applicant sees full variables without field restriction" ("status=$($v50ApplicantDetail.Status) content=$($v50ApplicantDetail.Content)")
+$v50FieldTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $v49UserToken
+$v50FieldTask = @($v50FieldTasks.Json.data.items | Where-Object { $_.instanceId -eq $v50FieldInstanceId -and $_.status -eq 0 }) | Select-Object -First 1
+$v50FieldHandle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($v50FieldTask.id)/handle" -Token $v49UserToken -Body @{ approved = $true; comment = "字段权限审批通过" }
+Assert-True ($v50FieldHandle.Status -eq 200 -and $v50FieldHandle.Json.data.instance.status -eq 1) "approver handles field permission task" ("status=$($v50FieldHandle.Status) content=$($v50FieldHandle.Content)")
+$v50BadFieldGraph = $v50FieldGraph | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+$v50BadFieldGraph.nodes[1].props.fieldPermissions[0].field = "notDefined"
+$v50BadFieldFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 非法字段权限 $suffix"; code = "smoke_field_bad_$suffix"; nodesJson = "[]"
+    graphJson = ($v50BadFieldGraph | ConvertTo-Json -Depth 12 -Compress); variableDefsJson = $v50FieldVars; status = 1
+}
+Assert-True ($v50BadFieldFlow.Status -eq 400) "reject field permission not defined in variables" ("actual=$($v50BadFieldFlow.Status)")
+
 Invoke-Api -Method DELETE -Path "/api/system/users/$v49UserId" -Token $adminToken | Out-Null
 Invoke-Api -Method DELETE -Path "/api/system/roles/$v49RoleId" -Token $adminToken | Out-Null
 

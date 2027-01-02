@@ -258,6 +258,7 @@ builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>();
 // 托管后台服务随应用宿主启动/优雅停止：任务队列消费者、定时任务调度、RabbitMQ 与 MQTT 消费者。
 builder.Services.AddHostedService<BackgroundTaskWorker>();
 builder.Services.AddHostedService<JobSchedulerHostedService>();
+builder.Services.AddHostedService<ApprovalTimeoutHostedService>();
 builder.Services.AddHostedService<RabbitMqConsumerHostedService>();
 builder.Services.AddHostedService<MqttConsumerHostedService>();
 // SignalR 用户标识映射与实时通知器，使推送消息可定向到具体登录用户。

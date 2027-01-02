@@ -2725,6 +2725,94 @@ async function clickRowAction(page, anchorRow, action) {
     fail('approval runtime controls and comment UI scenario', error.message);
   }
 
+  // V50 审批进阶：设计器超时处理与字段权限配置、审批中心委托代理弹窗
+  try {
+    const advancedFlowName = `E2E 超时权限流程 ${Date.now()}`;
+    const advancedSetup = await page.evaluate(async ({ baseApi, flowName }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const vars = [
+        { key: 'days', label: '请假天数', type: 'number', required: false, defaultValue: null, options: [] },
+      ];
+      const graph = {
+        nodes: [
+          { id: 'start_1', type: 'start', name: '开始', x: 200, y: 40, props: {} },
+          {
+            id: 'approval_1',
+            type: 'approval',
+            name: '超时权限审批',
+            x: 200,
+            y: 150,
+            props: {
+              approveMode: 'single',
+              assigneeType: 'member',
+              assigneeIds: [1],
+              rejectRule: 'terminate',
+              notifyChannels: ['site'],
+              timeoutAction: 'remind',
+              timeoutHours: 24,
+              fieldPermissions: [{ field: 'days', access: 'readonly' }],
+            },
+          },
+          { id: 'end_1', type: 'end', name: '结束', x: 200, y: 280, props: {} },
+        ],
+        edges: [
+          { id: 'edge_1', source: 'start_1', target: 'approval_1', name: '', condition: null },
+          { id: 'edge_2', source: 'approval_1', target: 'end_1', name: '', condition: null },
+        ],
+      };
+      const created = await fetch(`${baseApi}/api/approval/flows`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: flowName,
+          code: `e2e_advanced_${Date.now()}`,
+          description: 'e2e timeout and field permissions',
+          nodesJson: '[]',
+          graphJson: JSON.stringify(graph),
+          variableDefsJson: JSON.stringify(vars),
+          status: 1,
+        }),
+      }).then((res) => res.json());
+      return { ok: !!created?.data, flowId: created?.data };
+    }, { baseApi: apiUrl, flowName: advancedFlowName });
+    check(advancedSetup.ok, 'advanced approval flow prepared via API', JSON.stringify(advancedSetup));
+    await page.goto(`${frontendUrl}/approval/flow`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const advancedRow = page.locator('tbody tr', { hasText: advancedFlowName }).first();
+    await advancedRow.waitFor({ state: 'visible', timeout: 8000 });
+    await clickRowAction(page, advancedRow, '编辑');
+    await page.locator('[data-testid="flow-designer"]').waitFor({ state: 'visible', timeout: 8000 });
+    await page.waitForTimeout(600);
+    await page.locator('.vue-flow__node').filter({ hasText: '超时权限审批' }).first().click();
+    await page.waitForTimeout(300);
+    check((await page.locator('[data-testid="flow-node-timeout-action"]').count()) === 1, 'designer approval node shows timeout action control');
+    await page.locator('.props-tabs .ant-tabs-tab').filter({ hasText: '字段权限' }).first().click();
+    await page.waitForTimeout(300);
+    check(
+      (await page.locator('[data-testid="flow-add-field-permission"]').count()) === 1 &&
+        (await page.locator('.props-tabs').innerText()).includes('只读'),
+      'designer approval node field permission tab loads configured row',
+    );
+    await page.locator('.designer-footer .ant-btn').first().click();
+    await page.waitForTimeout(400);
+
+    await page.goto(`${frontendUrl}/approval/instance`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.locator('[data-testid="approval-delegation"]').click();
+    const delegationModal = page.locator('.ant-modal:visible', { hasText: '审批委托代理' }).last();
+    await delegationModal.waitFor({ state: 'visible', timeout: 5000 });
+    await delegationModal.locator('[data-testid="delegation-add"]').click();
+    await delegationModal.locator('[data-testid="delegation-form"]').waitFor({ state: 'visible', timeout: 5000 });
+    await delegationModal.locator('[data-testid="delegation-save"]').click();
+    check(await waitToast('请选择代理人'), 'delegation form validates required delegatee');
+    check((await delegationModal.locator('[data-testid="delegation-form"]').count()) === 1, 'delegation modal opens and renders form');
+    await delegationModal.locator('.ant-modal-close').click();
+    await delegationModal.waitFor({ state: 'hidden', timeout: 5000 });
+  } catch (error) {
+    fail('approval timeout field permission and delegation UI scenario', error.message);
+  }
+
   // 租户单据流程配置页：新增配置并验证条件字段来自菜单绑定表/视图字段
   const e2eDocFlowFormName = `E2E 单据流程表单 ${Date.now()}`;
   const e2eDocFlowName = `E2E 单据流程配置 ${Date.now()}`;

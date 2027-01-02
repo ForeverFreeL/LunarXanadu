@@ -416,4 +416,68 @@ public class ApprovalController : ControllerBase
         await _approvalService.DeleteCommentAsync(commentId, _currentUser.RequireUserId(), _currentUser.Account, _currentUser.IsSuperAdmin);
         return ApiResult.Ok(null, "删除成功");
     }
+
+    /// <summary>
+    /// 查询当前用户相关的审批委托代理列表（本人设置的委托与委托给本人的记录），返回生效状态与时间段。
+    /// 需要审批处理权限。
+    /// </summary>
+    /// <returns>委托代理列表。</returns>
+    [HttpGet("delegations")]
+    [Permission(PermissionCodes.Approval.Approve)]
+    public async Task<ApiResult<List<ApprovalDelegationDto>>> GetMyDelegations()
+        => ApiResult<List<ApprovalDelegationDto>>.Ok(await _approvalService.GetMyDelegationsAsync(_currentUser.RequireUserId()));
+
+    /// <summary>
+    /// 新增审批委托代理：委托人在有效时间段内将分配给自己的审批任务转由代理人处理。
+    /// 需要审批处理权限并记录“审批中心/新增委托”操作日志。
+    /// </summary>
+    /// <param name="request">委托配置。</param>
+    /// <returns>新建委托主键。</returns>
+    [HttpPost("delegations")]
+    [Permission(PermissionCodes.Approval.Approve)]
+    [OperationLog("审批中心", "新增委托")]
+    public async Task<ApiResult<long>> CreateDelegation([FromBody] SaveApprovalDelegationRequest request)
+        => ApiResult<long>.Ok(
+            await _approvalService.CreateDelegationAsync(request, _currentUser.RequireUserId(), _currentUser.Account, _currentUser.Name),
+            "新增成功");
+
+    /// <summary>
+    /// 编辑当前用户本人设置的审批委托代理。需要审批处理权限并记录“审批中心/编辑委托”操作日志。
+    /// </summary>
+    /// <param name="id">委托主键。</param>
+    /// <param name="request">委托配置。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpPut("delegations/{id:long}")]
+    [Permission(PermissionCodes.Approval.Approve)]
+    [OperationLog("审批中心", "编辑委托")]
+    public async Task<ApiResult<object?>> UpdateDelegation(long id, [FromBody] SaveApprovalDelegationRequest request)
+    {
+        await _approvalService.UpdateDelegationAsync(id, request, _currentUser.RequireUserId(), _currentUser.Account);
+        return ApiResult.Ok(null, "修改成功");
+    }
+
+    /// <summary>
+    /// 删除当前用户本人设置的审批委托代理。需要审批处理权限并记录“审批中心/删除委托”操作日志。
+    /// </summary>
+    /// <param name="id">委托主键。</param>
+    /// <returns>统一成功响应。</returns>
+    [HttpDelete("delegations/{id:long}")]
+    [Permission(PermissionCodes.Approval.Approve)]
+    [OperationLog("审批中心", "删除委托")]
+    public async Task<ApiResult<object?>> DeleteDelegation(long id)
+    {
+        await _approvalService.DeleteDelegationAsync(id, _currentUser.RequireUserId(), _currentUser.Account);
+        return ApiResult.Ok(null, "删除成功");
+    }
+
+    /// <summary>
+    /// 手动触发一次审批超时任务扫描：处理已到截止时间的待办任务（超时提醒一次或按节点配置自动通过/驳回），
+    /// 供运维排查与自动化回归验证使用；后台定时扫描服务使用同一处理逻辑。需要审批流程更新权限并记录操作日志。
+    /// </summary>
+    /// <returns>本次处理的任务数量。</returns>
+    [HttpPost("timeout/scan")]
+    [Permission(PermissionCodes.Approval.FlowUpdate)]
+    [OperationLog("审批中心", "扫描超时任务")]
+    public async Task<ApiResult<int>> ScanTimeoutTasks()
+        => ApiResult<int>.Ok(await _approvalService.ScanTimeoutTasksAsync(), "扫描完成");
 }

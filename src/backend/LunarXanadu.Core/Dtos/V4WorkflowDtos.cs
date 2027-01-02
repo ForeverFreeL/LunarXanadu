@@ -297,6 +297,14 @@ public class ApprovalTaskDto
     public string? BizType { get; set; }
     /// <summary>所属审批实例关联的业务对象主键，独立审批任务为 null。</summary>
     public long? BizId { get; set; }
+    /// <summary>超时截止时间（节点配置超时处理时生成），未配置为 null。</summary>
+    public DateTime? Deadline { get; set; }
+    /// <summary>超时处理动作：remind 提醒、auto_approve 自动通过、auto_reject 自动驳回；未配置为 null。</summary>
+    public string? TimeoutAction { get; set; }
+    /// <summary>委托来源原审批人主键，任务由委托代理生成时不为空。</summary>
+    public long? DelegateFromId { get; set; }
+    /// <summary>委托来源原审批人姓名（代某人审批展示）。</summary>
+    public string? DelegateFromName { get; set; }
 }
 
 /// <summary>
@@ -363,6 +371,11 @@ public class ApprovalDetailDto
     /// 该实例下审批参与人发表的评论列表（含附件摘要），按创建时间与编号升序排列。
     /// </summary>
     public List<ApprovalCommentDto> Comments { get; set; } = [];
+    /// <summary>
+    /// 当前查看人对应审批节点的字段级权限列表；申请人、超级管理员或未配置权限时为空。
+    /// 标记为 hidden 的变量已从实例 VariablesJson 中移除，readonly 的变量仅作只读提示。
+    /// </summary>
+    public List<ApprovalFieldPermissionDto> FieldPermissions { get; set; } = [];
 }
 
 /// <summary>
@@ -602,6 +615,71 @@ public class AddApprovalCommentRequest
 
     /// <summary>附件文件主键列表，最多 10 个；文件必须已上传且属于当前租户。</summary>
     public List<long>? AttachmentIds { get; set; }
+}
+
+/// <summary>
+/// 审批节点字段级权限项：控制当前审批节点查看申请变量时的字段可见性。
+/// access 支持 hidden（隐藏字段值，不返回给审批人）与 readonly（只读展示并标记）。
+/// </summary>
+public class ApprovalFieldPermissionDto
+{
+    /// <summary>申请变量标识（流程申请变量 key）。</summary>
+    public string Field { get; set; } = string.Empty;
+    /// <summary>权限级别：hidden 隐藏、readonly 只读。</summary>
+    public string Access { get; set; } = "readonly";
+}
+
+/// <summary>
+/// 审批委托代理响应模型，记录委托人与代理人、生效时间段、启用状态与当前是否生效。
+/// </summary>
+public class ApprovalDelegationDto
+{
+    /// <summary>委托记录主键。</summary>
+    public long Id { get; set; }
+    /// <summary>委托人用户主键。</summary>
+    public long DelegatorId { get; set; }
+    /// <summary>委托人显示姓名。</summary>
+    public string DelegatorName { get; set; } = string.Empty;
+    /// <summary>代理人用户主键。</summary>
+    public long DelegateeId { get; set; }
+    /// <summary>代理人显示姓名。</summary>
+    public string DelegateeName { get; set; } = string.Empty;
+    /// <summary>生效开始时间。</summary>
+    public DateTime StartTime { get; set; }
+    /// <summary>生效结束时间。</summary>
+    public DateTime EndTime { get; set; }
+    /// <summary>委托说明。</summary>
+    public string? Reason { get; set; }
+    /// <summary>启用状态：1 启用、0 停用。</summary>
+    public int Status { get; set; }
+    /// <summary>当前时间是否处于启用且有效时间段内。</summary>
+    public bool IsEffective { get; set; }
+    /// <summary>创建时间。</summary>
+    public DateTime CreateTime { get; set; }
+}
+
+/// <summary>
+/// 新增或编辑审批委托代理请求体（POST/PUT api/approval/delegations）。
+/// </summary>
+public class SaveApprovalDelegationRequest
+{
+    /// <summary>代理人用户主键，必填，不能为当前委托人本人。</summary>
+    [Range(1, long.MaxValue, ErrorMessage = "代理人不能为空")]
+    public long DelegateeId { get; set; }
+
+    /// <summary>委托生效开始时间，必填。</summary>
+    public DateTime StartTime { get; set; }
+
+    /// <summary>委托生效结束时间，必填，必须晚于开始时间。</summary>
+    public DateTime EndTime { get; set; }
+
+    /// <summary>委托原因说明，可选，最长 500 字符。</summary>
+    [StringLength(500, ErrorMessage = "委托说明长度不能超过 500")]
+    public string? Reason { get; set; }
+
+    /// <summary>启用状态：1 启用、0 停用，默认 1。</summary>
+    [Range(0, 1, ErrorMessage = "状态仅支持 0（停用）或 1（启用）")]
+    public int Status { get; set; } = 1;
 }
 
 #endregion

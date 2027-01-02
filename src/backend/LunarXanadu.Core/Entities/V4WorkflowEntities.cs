@@ -223,6 +223,26 @@ public class SysApprovalTask : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "handle_time", IsNullable = true)]
     public DateTime? HandleTime { get; set; }
+
+    /// <summary>超时截止时间（V050），等于任务创建时间加节点配置的超时小时数；未配置超时时为 null。</summary>
+    [SugarColumn(ColumnName = "deadline", IsNullable = true)]
+    public DateTime? Deadline { get; set; }
+
+    /// <summary>超时处理动作（V050）：remind 仅提醒、auto_approve 自动通过、auto_reject 自动驳回；未配置时为 null。</summary>
+    [SugarColumn(ColumnName = "timeout_action", Length = 32, IsNullable = true)]
+    public string? TimeoutAction { get; set; }
+
+    /// <summary>超时提醒已发送时间（V050），避免定时扫描重复发送提醒；未提醒时为 null。</summary>
+    [SugarColumn(ColumnName = "timeout_reminded_at", IsNullable = true)]
+    public DateTime? TimeoutRemindedAt { get; set; }
+
+    /// <summary>委托来源用户主键（V050）：任务由委托代理生成时记录原审批人主键，普通任务为 null。</summary>
+    [SugarColumn(ColumnName = "delegate_from_id", IsNullable = true)]
+    public long? DelegateFromId { get; set; }
+
+    /// <summary>委托来源用户姓名快照（V050），用于审批任务与详情展示“代某人审批”。</summary>
+    [SugarColumn(ColumnName = "delegate_from_name", Length = 64, IsNullable = true)]
+    public string? DelegateFromName { get; set; }
 }
 
 /// <summary>

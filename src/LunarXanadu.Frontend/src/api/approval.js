@@ -162,6 +162,27 @@ export const addApprovalComment = (id, data) => http.post(`/approval/instances/$
 export const deleteApprovalComment = (commentId) => http.delete(`/approval/comments/${commentId}`);
 
 /**
+ * 查询当前用户相关的审批委托代理列表（本人设置的委托与委托给本人的记录）。
+ */
+export const getMyDelegations = () => http.get('/approval/delegations');
+/**
+ * 新增审批委托代理。
+ * @param {object} data 委托配置 { delegateeId, startTime, endTime, reason, status }
+ */
+export const createApprovalDelegation = (data) => http.post('/approval/delegations', data);
+/**
+ * 编辑本人设置的审批委托代理。
+ * @param {string|number} id 委托 ID
+ * @param {object} data 委托配置
+ */
+export const updateApprovalDelegation = (id, data) => http.put(`/approval/delegations/${id}`, data);
+/**
+ * 删除本人设置的审批委托代理。
+ * @param {string|number} id 委托 ID
+ */
+export const deleteApprovalDelegation = (id) => http.delete(`/approval/delegations/${id}`);
+
+/**
  * 查询租户单据流程配置分页列表。
  * @param {object} [params] 分页与筛选条件（tenantId、docType、enabled、keyword 等）
  */

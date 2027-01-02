@@ -115,6 +115,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysApprovalFlowVersion>();
             db.CodeFirst.InitTables<SysApprovalCategory>();
             db.CodeFirst.InitTables<SysApprovalComment>();
+            db.CodeFirst.InitTables<SysApprovalDelegation>();
             db.CodeFirst.InitTables<SysFormDef>();
             db.CodeFirst.InitTables<SysFormData>();
             db.CodeFirst.InitTables<SysPayOrder>();

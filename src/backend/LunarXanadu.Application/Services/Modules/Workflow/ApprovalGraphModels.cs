@@ -79,6 +79,24 @@ internal sealed class GraphNodePropsModel
     public int? GroupNo { get; set; }
     /// <summary>并行策略（并行网关）：all 全部完成汇聚，默认 all。</summary>
     public string? ParallelStrategy { get; set; }
+    /// <summary>审批节点超时小时数（0 到 720，可小数），与 TimeoutAction 配合生效；未配置时为 null。</summary>
+    public double? TimeoutHours { get; set; }
+    /// <summary>审批节点超时处理动作：none 不处理、remind 仅提醒、auto_approve 自动通过、auto_reject 自动驳回；默认 none。</summary>
+    public string? TimeoutAction { get; set; }
+    /// <summary>审批节点字段级权限列表：限制当前节点审批人查看申请变量时的字段可见性。</summary>
+    public List<GraphFieldPermissionModel>? FieldPermissions { get; set; }
+}
+
+/// <summary>
+/// 审批节点字段级权限模型：指定申请变量字段对当前节点审批人的访问级别。
+/// Access 为 hidden 时详情接口不返回该字段值，为 readonly 时只读展示并提示。
+/// </summary>
+internal sealed class GraphFieldPermissionModel
+{
+    /// <summary>申请变量标识（流程变量定义中的 key）。</summary>
+    public string Field { get; set; } = string.Empty;
+    /// <summary>访问级别：hidden 隐藏、readonly 只读；默认 readonly。</summary>
+    public string Access { get; set; } = "readonly";
 }
 
 /// <summary>

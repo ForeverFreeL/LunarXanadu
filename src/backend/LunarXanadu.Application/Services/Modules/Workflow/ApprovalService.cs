@@ -114,6 +114,12 @@ public partial class ApprovalService
         /// 可选的节点进入条件：满足条件才会创建该节点任务，否则在审批记录中写入跳过记录并继续后续节点。
         /// </summary>
         public ApprovalCondition? Condition { get; set; }
+        /// <summary>节点超时小时数（历史线性流程兼容），与 TimeoutAction 配合生效。</summary>
+        public double? TimeoutHours { get; set; }
+        /// <summary>节点超时处理动作：none/remind/auto_approve/auto_reject。</summary>
+        public string? TimeoutAction { get; set; }
+        /// <summary>节点字段级权限列表（历史线性流程兼容）。</summary>
+        public List<GraphFieldPermissionModel>? FieldPermissions { get; set; }
     }
 
     /// <summary>
@@ -532,12 +538,17 @@ public partial class ApprovalService
             .OrderBy(x => x.ActionTime)
             .OrderBy(x => x.Id)
             .ToListAsync();
+        // 非申请人/超管的审批参与人按当前节点字段级权限脱敏申请变量，隐藏字段不返回、只读字段附带权限标记。
+        var instanceDto = ToInstanceDto(instance);
+        var fieldPermissions = await ResolveViewerFieldPermissionsAsync(instance, userId, isSuperAdmin, tasks);
+        instanceDto.VariablesJson = fieldPermissions.VariablesJson;
         return new ApprovalDetailDto
         {
-            Instance = ToInstanceDto(instance),
+            Instance = instanceDto,
             Tasks = await ToTaskDtosAsync(tasks),
             Records = records.Select(ToRecordDto).ToList(),
-            Comments = await LoadCommentDtosAsync(id)
+            Comments = await LoadCommentDtosAsync(id),
+            FieldPermissions = fieldPermissions.Permissions
         };
     }
 
@@ -552,12 +563,37 @@ public partial class ApprovalService
     /// 事务提交后按最终结果向申请人发送通过/驳回通知，或向新节点审批人发送待办通知并抄送新节点抄送人；
     /// 最后以超级管理员视角返回最新审批详情。事务中异常会整体回滚任务、记录与实例状态变更。
     /// </summary>
-    public async Task<ApprovalDetailDto> HandleAsync(long taskId, long userId, string account, string userName, HandleApprovalRequest request)
+    public Task<ApprovalDetailDto> HandleAsync(long taskId, long userId, string account, string userName, HandleApprovalRequest request)
+        => HandleInternalAsync(taskId, userId, account, userName, request, systemActor: false);
+
+    /// <summary>
+    /// 系统超时自动处理入口：由定时扫描器在任务超过截止时间且节点配置自动通过/自动驳回时调用，
+    /// 跳过任务归属当前用户校验，以系统操作人（OperatorId=0）写入审批记录并推进流程。
+    /// </summary>
+    /// <param name="taskId">超时待处理任务主键。</param>
+    /// <param name="approved">是否自动通过（true 通过，false 驳回）。</param>
+    /// <param name="comment">系统自动处理说明。</param>
+    /// <returns>最新审批详情。</returns>
+    public Task<ApprovalDetailDto> HandleTimeoutAsync(long taskId, bool approved, string comment)
+        => HandleInternalAsync(taskId, 0, "system", "系统超时处理", new HandleApprovalRequest { Approved = approved, Comment = comment }, systemActor: true);
+
+    /// <summary>
+    /// 审批任务处理核心实现：统一承载人工审批与系统超时自动处理；人工处理校验任务归属，
+    /// 系统处理允许越过分属校验并以操作人 0 记录留痕，其余实例状态、版本快照与流转规则完全一致。
+    /// </summary>
+    /// <param name="taskId">审批任务主键。</param>
+    /// <param name="userId">操作人用户主键；系统处理时为 0。</param>
+    /// <param name="account">操作账号；系统处理时为 system。</param>
+    /// <param name="userName">操作人显示姓名。</param>
+    /// <param name="request">处理结果。</param>
+    /// <param name="systemActor">是否系统超时自动处理。</param>
+    /// <returns>最新审批详情。</returns>
+    private async Task<ApprovalDetailDto> HandleInternalAsync(long taskId, long userId, string account, string userName, HandleApprovalRequest request, bool systemActor)
     {
         var task = await _db.Queryable<SysApprovalTask>()
             .Where(x => x.Id == taskId && !x.IsDeleted)
             .FirstAsync() ?? throw new BusinessException("审批任务不存在", 404);
-        if (task.AssigneeId != userId) throw new BusinessException("只能处理自己的审批任务", 403);
+        if (!systemActor && task.AssigneeId != userId) throw new BusinessException("只能处理自己的审批任务", 403);
         if (task.Status != 0) throw new BusinessException("审批任务已处理");
         var instance = await _db.Queryable<SysApprovalInstance>()
             .Where(x => x.Id == task.InstanceId && !x.IsDeleted)
@@ -566,16 +602,17 @@ public partial class ApprovalService
         if (instance.Status != 0) throw new BusinessException("审批申请已结束");
         // 处理任务时按实例发起时固定的流程版本快照读取定义，避免流程发布新版本影响在途审批。
         var flow = await FindFlowForInstanceAsync(instance);
+        var operatorId = systemActor ? 0L : userId;
+        var operatorName = systemActor ? "系统超时处理" : (string.IsNullOrWhiteSpace(userName) ? account : userName);
         // 图形化流程按任务节点标识定位图节点并按节点审批模式推进；历史线性流程继续按 node_index 顺序推进。
         if (HasGraph(flow.GraphJson))
         {
-            return await HandleGraphTaskAsync(task, instance, flow, userId, account, userName, request);
+            return await HandleGraphTaskAsync(task, instance, flow, operatorId, account, operatorName, request);
         }
         var nodes = await ParseAndValidateNodesAsync(flow.NodesJson, validateUsers: false);
         if (task.NodeIndex < 0 || task.NodeIndex >= nodes.Count) throw new BusinessException("审批流程节点配置异常");
         var node = nodes[task.NodeIndex];
         var now = DateTime.Now;
-        var operatorName = string.IsNullOrWhiteSpace(userName) ? account : userName;
         var comment = request.Comment?.Trim();
         var nextNodeIndex = -1;
         var finalStatus = 0;
@@ -594,7 +631,7 @@ public partial class ApprovalService
                 InstanceId = instance.Id,
                 NodeIndex = task.NodeIndex,
                 NodeName = task.NodeName,
-                OperatorId = userId,
+                OperatorId = operatorId,
                 OperatorName = operatorName,
                 Action = request.Approved ? "approve" : "reject",
                 Comment = comment,
@@ -682,10 +719,10 @@ public partial class ApprovalService
         if (finalStatus is 1 or 2)
         {
             // 审批通过或驳回已提交后发布状态变更领域事件，发布失败仅告警不影响审批结果返回。
-            await TryPublishStatusChangedAsync(instance, userId, operatorName, now);
+            await TryPublishStatusChangedAsync(instance, operatorId, operatorName, now);
         }
 
-        return await GetDetailAsync(instance.Id, userId, true);
+        return await GetDetailAsync(instance.Id, userId == 0 ? instance.ApplicantId : userId, true);
     }
 
     /// <summary>
@@ -980,18 +1017,23 @@ public partial class ApprovalService
         foreach (var approverId in node.Approvers.Distinct())
         {
             if (!userMap.TryGetValue(approverId, out var user)) continue;
-            tasks.Add(new SysApprovalTask
+            var approverName = string.IsNullOrWhiteSpace(user.Name) ? user.Account : user.Name;
+            var task = new SysApprovalTask
             {
                 InstanceId = instance.Id,
                 NodeIndex = nodeIndex,
                 NodeName = node.Name,
                 AssigneeId = approverId,
-                AssigneeName = string.IsNullOrWhiteSpace(user.Name) ? user.Account : user.Name,
+                AssigneeName = approverName,
                 Status = 0,
                 Mode = node.Mode,
                 CreateBy = account,
                 CreateTime = now
-            });
+            };
+            // 命中生效委托时改派代理人并记录委托来源；按节点配置写入超时截止时间与超时动作。
+            await ApplyTaskAssignmentAsync(task, approverId, approverName, now);
+            ApplyTaskTimeout(task, node.TimeoutHours, node.TimeoutAction, now);
+            tasks.Add(task);
         }
 
         if (tasks.Count == 0) throw new BusinessException($"审批节点 {node.Name} 没有有效的审批人");
@@ -1162,6 +1204,34 @@ public partial class ApprovalService
             node.Approvers = (node.Approvers ?? []).Where(x => x > 0).Distinct().ToList();
             node.Cc = (node.Cc ?? []).Where(x => x > 0).Distinct().ToList();
             if (node.Approvers.Count == 0) throw new BusinessException($"审批节点 {node.Name} 至少需要一名审批人");
+            node.TimeoutAction = string.IsNullOrWhiteSpace(node.TimeoutAction) ? "none" : node.TimeoutAction.Trim().ToLowerInvariant();
+            if (node.TimeoutAction is not ("none" or "remind" or "auto_approve" or "auto_reject"))
+                throw new BusinessException($"审批节点 {node.Name} 的超时处理动作仅支持 none、remind、auto_approve 或 auto_reject");
+            if (node.TimeoutAction == "none")
+            {
+                node.TimeoutHours = null;
+            }
+            else
+            {
+                if (node.TimeoutHours is null || node.TimeoutHours <= 0 || node.TimeoutHours > 720)
+                    throw new BusinessException($"审批节点 {node.Name} 启用超时处理时，超时小时数必须大于 0 且不超过 720");
+                node.TimeoutHours = Math.Round(node.TimeoutHours.Value, 4);
+            }
+
+            var seenFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var normalizedPermissions = new List<GraphFieldPermissionModel>();
+            foreach (var item in node.FieldPermissions ?? [])
+            {
+                var field = (item.Field ?? string.Empty).Trim();
+                if (field.Length == 0) continue;
+                var access = string.IsNullOrWhiteSpace(item.Access) ? "readonly" : item.Access.Trim().ToLowerInvariant();
+                if (access is not ("hidden" or "readonly"))
+                    throw new BusinessException($"审批节点 {node.Name} 的字段权限级别仅支持 hidden 或 readonly");
+                if (!seenFields.Add(field)) throw new BusinessException($"审批节点 {node.Name} 的字段权限字段「{field}」重复");
+                normalizedPermissions.Add(new GraphFieldPermissionModel { Field = field, Access = access });
+            }
+
+            node.FieldPermissions = normalizedPermissions;
             if (node.Condition is not null)
             {
                 node.Condition.Field = (node.Condition.Field ?? string.Empty).Trim();
@@ -1360,7 +1430,11 @@ public partial class ApprovalService
                 ApplicantName = ins?.ApplicantName ?? string.Empty,
                 InstanceStatus = ins?.Status ?? 0,
                 BizType = ins?.BizType,
-                BizId = ins?.BizId
+                BizId = ins?.BizId,
+                Deadline = t.Deadline,
+                TimeoutAction = t.TimeoutAction,
+                DelegateFromId = t.DelegateFromId,
+                DelegateFromName = t.DelegateFromName
             };
         }).ToList();
     }
