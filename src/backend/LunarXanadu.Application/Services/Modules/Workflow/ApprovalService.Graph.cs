@@ -41,7 +41,7 @@ public partial class ApprovalService
     private static readonly HashSet<string> GraphNodeTypes = ["start", "approval", "condition", "parallel", "end"];
 
     /// <summary>允许的审批人类型：指定成员、指定角色、发起人本人。</summary>
-    private static readonly HashSet<string> GraphAssigneeTypes = ["member", "role", "initiator"];
+    private static readonly HashSet<string> GraphAssigneeTypes = ["member", "role", "initiator", "dept_leader", "initiator_superior", "form_variable", "initiator_select"];
 
     /// <summary>允许的待办提醒渠道：站内信、短信、邮件。</summary>
     private static readonly HashSet<string> GraphNotifyChannels = ["site", "sms", "email"];
@@ -543,6 +543,34 @@ public partial class ApprovalService
             throw new BusinessException($"审批节点 {node.Name} 至少需要选择一名审批成员");
         if (props.AssigneeType == "role" && props.RoleCodes.Count == 0)
             throw new BusinessException($"审批节点 {node.Name} 至少需要选择一个审批角色");
+        if (props.AssigneeType == "form_variable")
+        {
+            props.AssigneeVariable = (props.AssigneeVariable ?? string.Empty).Trim();
+            if (props.AssigneeVariable.Length == 0)
+                throw new BusinessException($"审批节点 {node.Name} 的审批人类型为表单变量时必须选择审批人变量");
+            if (defs.Count > 0 && !defs.Any(x => string.Equals(x.Key, props.AssigneeVariable, StringComparison.OrdinalIgnoreCase)))
+                throw new BusinessException($"审批节点 {node.Name} 的审批人变量「{props.AssigneeVariable}」未在申请变量中定义");
+        }
+        else
+        {
+            props.AssigneeVariable = null;
+        }
+
+        // 依次审批与无审批人策略：默认自动通过，指定人处理时必须配置有效兜底审批人并纳入用户有效性校验。
+        props.Sequential = props.Sequential == true;
+        props.NoApproverPolicy = string.IsNullOrWhiteSpace(props.NoApproverPolicy) ? "auto_approve" : props.NoApproverPolicy.Trim().ToLowerInvariant();
+        if (props.NoApproverPolicy is not ("auto_approve" or "assign_user"))
+            throw new BusinessException($"审批节点 {node.Name} 的无审批人策略仅支持 auto_approve 或 assign_user");
+        if (props.NoApproverPolicy == "assign_user")
+        {
+            if (props.NoApproverUserId is null || props.NoApproverUserId <= 0)
+                throw new BusinessException($"审批节点 {node.Name} 的无审批人策略为指定人处理时必须选择兜底审批人");
+            allUserIds.Add(props.NoApproverUserId.Value);
+        }
+        else
+        {
+            props.NoApproverUserId = null;
+        }
 
         props.RejectRule = string.IsNullOrWhiteSpace(props.RejectRule) ? "terminate" : props.RejectRule.Trim().ToLowerInvariant();
         if (props.RejectRule != "terminate") throw new BusinessException($"审批节点 {node.Name} 的驳回规则仅支持终止流程");
@@ -763,6 +791,8 @@ public partial class ApprovalService
     {
         var defs = ParseStoredVariableDefsOrThrow(flow.VariableDefsJson);
         var graph = await ParseAndValidateGraphAsync(flow.GraphJson!, defs, validateUsers: false);
+        // 发起人自选审批人：校验自选节点均已选择且所选用户为当前租户有效启用用户。
+        var selectedApproversJson = await ValidateInitiatorSelectedApproversAsync(graph, request.SelectedApprovers);
         var (bizType, bizId) = _bizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
         if (bizType is not null && bizId.HasValue)
         {
@@ -781,6 +811,7 @@ public partial class ApprovalService
             Title = request.Title.Trim(),
             Content = request.Content?.Trim(),
             VariablesJson = variablesJson,
+            SelectedApproversJson = selectedApproversJson,
             Status = 0,
             Priority = request.Priority,
             CurrentNode = 0,
@@ -870,6 +901,7 @@ public partial class ApprovalService
         var comment = request.Comment?.Trim();
         var ctx = new GraphRunContext();
         var finalStatus = 0;
+        var sequentialWaiting = false;
         await _db.Ado.BeginTranAsync();
         try
         {
@@ -894,6 +926,37 @@ public partial class ApprovalService
                 CreateTime = now
             }).ExecuteCommandAsync();
 
+            if (request.Approved && node.Props.Sequential)
+            {
+                // 依次审批：当前审批人通过后，按审批人顺序取出下一位生成待办，不关闭节点也不推进图。
+                var sequentialAssignees = await ResolveGraphAssigneesAsync(node, instance);
+                var approvedCount = await _db.Queryable<SysApprovalTask>()
+                    .Where(x => x.InstanceId == instance.Id && x.NodeId == node.Id && x.Status == 1 && !x.IsDeleted)
+                    .CountAsync();
+                if (approvedCount < sequentialAssignees.Count)
+                {
+                    var nextAssignee = sequentialAssignees[approvedCount];
+                    var nextSequentialTask = new SysApprovalTask
+                    {
+                        InstanceId = instance.Id,
+                        NodeIndex = task.NodeIndex,
+                        NodeId = node.Id,
+                        NodeName = node.Name,
+                        AssigneeId = nextAssignee.Id,
+                        AssigneeName = nextAssignee.Name,
+                        Status = 0,
+                        Mode = MapGraphApproveMode(node.Props.ApproveMode),
+                        CreateBy = account,
+                        CreateTime = now
+                    };
+                    await ApplyTaskAssignmentAsync(nextSequentialTask, nextAssignee.Id, nextAssignee.Name, now);
+                    ApplyTaskTimeout(nextSequentialTask, node.Props.TimeoutHours, node.Props.TimeoutAction, now);
+                    await _db.Insertable(nextSequentialTask).ExecuteCommandAsync();
+                    ctx.ActivatedNodes.Add(node);
+                    sequentialWaiting = true;
+                }
+            }
+
             if (!request.Approved)
             {
                 // 驳回规则为终止流程：关闭所有待办任务与执行令牌并整单驳回。
@@ -904,7 +967,7 @@ public partial class ApprovalService
                     .ExecuteCommandAsync();
                 instance.Status = 2;
             }
-            else
+            else if (!sequentialWaiting)
             {
                 var progress = await GetGraphNodeProgressAsync(instance.Id, node.Id, node);
                 var mode = MapGraphApproveMode(node.Props.ApproveMode);
@@ -1075,13 +1138,26 @@ public partial class ApprovalService
                     var assignees = await ResolveGraphAssigneesAsync(node, instance);
                     if (assignees.Count == 0)
                     {
-                        await InsertGraphSkipRecordAsync(instance, node, legacyIndex, "未解析到有效审批人，自动通过", account, now);
-                        foreach (var edge in EvaluateGraphEdges(outs, variables)) queue.Enqueue((edge.Target, edge.Id));
-                        break;
+                        // 无审批人全局策略：assign_user 使用配置兜底审批人，否则自动通过并记录跳过轨迹。
+                        var policy = string.IsNullOrWhiteSpace(node.Props.NoApproverPolicy) ? "auto_approve" : node.Props.NoApproverPolicy.Trim().ToLowerInvariant();
+                        if (policy == "assign_user" && node.Props.NoApproverUserId is > 0)
+                        {
+                            var fallback = await FindValidUserOptionAsync(node.Props.NoApproverUserId.Value);
+                            if (fallback.HasValue) assignees = [fallback.Value];
+                        }
+
+                        if (assignees.Count == 0)
+                        {
+                            await InsertGraphSkipRecordAsync(instance, node, legacyIndex, "未解析到有效审批人，自动通过", account, now);
+                            foreach (var edge in EvaluateGraphEdges(outs, variables)) queue.Enqueue((edge.Target, edge.Id));
+                            break;
+                        }
                     }
 
                     var mode = MapGraphApproveMode(node.Props.ApproveMode);
-                    foreach (var assignee in assignees)
+                    // 依次审批节点首次仅生成首位审批人的待办，后续由处理逻辑逐人推进。
+                    var activeAssignees = node.Props.Sequential ? assignees.Take(1).ToList() : assignees;
+                    foreach (var assignee in activeAssignees)
                     {
                         var task = new SysApprovalTask
                         {
@@ -1198,7 +1274,7 @@ public partial class ApprovalService
     /// <returns>有效审批人列表。</returns>
     private async Task<List<(long Id, string Name)>> ResolveGraphAssigneesAsync(GraphNodeModel node, SysApprovalInstance instance)
     {
-        var ids = await ResolveGraphUserIdsAsync(node.Props.AssigneeType, node.Props.AssigneeIds, node.Props.RoleCodes, instance);
+        var ids = await ResolveGraphAssigneeIdsAsync(node, instance);
         if (ids.Count == 0) return [];
         // 清除租户过滤以兼容超级管理员跨租户发起审批时“发起人本人”审批人解析，仅允许当前租户用户与超级管理员。
         var users = await _db.Queryable<SysUser>()
@@ -1207,9 +1283,15 @@ public partial class ApprovalService
                 && (x.TenantId == TenantContext.CurrentTenantId || x.IsSuperAdmin))
             .Select(x => new { x.Id, x.Name, x.Account })
             .ToListAsync();
-        return users.OrderBy(x => x.Id)
-            .Select(x => (x.Id, string.IsNullOrWhiteSpace(x.Name) ? x.Account : x.Name))
-            .ToList();
+        var userMap = users.ToDictionary(x => x.Id);
+        var ordered = new List<(long Id, string Name)>();
+        foreach (var id in ids)
+        {
+            if (!userMap.TryGetValue(id, out var user)) continue;
+            ordered.Add((user.Id, string.IsNullOrWhiteSpace(user.Name) ? user.Account : user.Name));
+        }
+
+        return ordered;
     }
 
     /// <summary>

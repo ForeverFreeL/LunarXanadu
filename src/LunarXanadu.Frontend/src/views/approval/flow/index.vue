@@ -444,7 +444,40 @@
                             data-testid="flow-node-role-codes"
                           />
                         </a-form-item>
-                        <div v-else class="props-hint">由发起人本人审批（自审），无需选择成员或角色。</div>
+                        <a-form-item v-else-if="selectedNode.data.assigneeType === 'form_variable'" label="审批人变量" required>
+                          <a-select
+                            v-model:value="selectedNode.data.assigneeVariable"
+                            placeholder="选择申请变量（值为用户主键/账号/姓名）"
+                            :options="conditionFieldOptions"
+                            allow-clear
+                            data-testid="flow-node-assignee-variable"
+                          />
+                        </a-form-item>
+                        <div v-else-if="selectedNode.data.assigneeType === 'initiator'" class="props-hint">由发起人本人审批（自审），无需选择成员或角色。</div>
+                        <div v-else-if="selectedNode.data.assigneeType === 'dept_leader'" class="props-hint">按发起人所属机构的负责人（负责人字段匹配用户主键、账号或姓名）解析审批人。</div>
+                        <div v-else-if="selectedNode.data.assigneeType === 'initiator_superior'" class="props-hint">从发起人所属机构开始沿父机构向上查找负责人，并跳过发起人本人。</div>
+                        <div v-else-if="selectedNode.data.assigneeType === 'initiator_select'" class="props-hint">由发起人在发起申请时从有效用户中选择本节点的审批人。</div>
+                        <a-form-item label="依次审批">
+                          <a-switch v-model:checked="selectedNode.data.sequential" data-testid="flow-node-sequential" />
+                          <span class="props-inline-hint">开启后多人审批按顺序逐个生成待办</span>
+                        </a-form-item>
+                        <a-form-item label="无审批人策略">
+                          <a-select
+                            v-model:value="selectedNode.data.noApproverPolicy"
+                            :options="noApproverPolicyOptions"
+                            data-testid="flow-node-no-approver-policy"
+                          />
+                        </a-form-item>
+                        <a-form-item v-if="selectedNode.data.noApproverPolicy === 'assign_user'" label="兜底审批人" required>
+                          <a-select
+                            v-model:value="selectedNode.data.noApproverUserId"
+                            show-search
+                            option-filter-prop="label"
+                            placeholder="选择无审批人时的兜底审批人"
+                            :options="userOptions"
+                            data-testid="flow-node-no-approver-user"
+                          />
+                        </a-form-item>
                         <a-form-item label="驳回规则">
                           <a-select v-model:value="selectedNode.data.rejectRule" :options="rejectRuleOptions" />
                         </a-form-item>
@@ -946,6 +979,15 @@ const assigneeTypeOptions = [
   { value: 'member', label: '指定成员' },
   { value: 'role', label: '指定角色' },
   { value: 'initiator', label: '发起人本人' },
+  { value: 'dept_leader', label: '部门主管' },
+  { value: 'initiator_superior', label: '发起人上级' },
+  { value: 'form_variable', label: '表单变量' },
+  { value: 'initiator_select', label: '发起人自选' },
+];
+// 无审批人全局策略选项：自动通过或指定兜底审批人处理。
+const noApproverPolicyOptions = [
+  { value: 'auto_approve', label: '自动通过' },
+  { value: 'assign_user', label: '指定人处理' },
 ];
 const rejectRuleOptions = [{ value: 'terminate', label: '终止流程' }];
 // 审批节点超时处理动作选项：不处理/仅提醒/自动通过/自动驳回。
@@ -1174,6 +1216,10 @@ function createNodeData(nodeType, name) {
     assigneeType: 'member',
     assigneeIds: [],
     roleCodes: [],
+    assigneeVariable: undefined,
+    sequential: false,
+    noApproverPolicy: 'auto_approve',
+    noApproverUserId: undefined,
     rejectRule: 'terminate',
     notifyChannels: ['site'],
     timeoutAction: 'none',
@@ -1206,8 +1252,16 @@ function formatNodeLabel(node) {
   let suffix = '';
   if (data.nodeType === 'approval') {
     const modeLabel = data.approveMode === 'all' ? '会签' : data.approveMode === 'ratio' ? `比例${Math.round((data.approveRatio || 0.6) * 100)}%` : data.approveMode === 'any' ? '或签' : '单人审批';
-    const assigneeLabel = data.assigneeType === 'role' ? '指定角色' : data.assigneeType === 'initiator' ? '发起人' : `成员${data.assigneeIds?.length ? ' ' + data.assigneeIds.length + ' 人' : '未配置'}`;
-    suffix = `\n${modeLabel} · ${assigneeLabel}`;
+    const assigneeLabelMap = {
+      role: '指定角色',
+      initiator: '发起人',
+      dept_leader: '部门主管',
+      initiator_superior: '发起人上级',
+      form_variable: data.assigneeVariable ? `变量：${data.assigneeVariable}` : '表单变量',
+      initiator_select: '发起人自选',
+    };
+    const assigneeLabel = assigneeLabelMap[data.assigneeType] || `成员${data.assigneeIds?.length ? ' ' + data.assigneeIds.length + ' 人' : '未配置'}`;
+    suffix = `\n${modeLabel}${data.sequential ? ' · 依次' : ''} · ${assigneeLabel}`;
   } else if (data.nodeType === 'start' && data.bizType) {
     const docLabel = designerOptions.docTypes?.find((item) => item.bizType === data.bizType)?.label || data.bizType;
     const formLabel = data.bizType === 'form_data' ? (designerOptions.forms?.find((item) => item.id === data.formId)?.name || '未选表单') : '';
@@ -1494,6 +1548,10 @@ function loadGraphToCanvas(flow) {
         assigneeType: props.assigneeType || 'member',
         assigneeIds: Array.isArray(props.assigneeIds) ? [...props.assigneeIds] : [],
         roleCodes: Array.isArray(props.roleCodes) ? [...props.roleCodes] : [],
+        assigneeVariable: props.assigneeVariable || undefined,
+        sequential: !!props.sequential,
+        noApproverPolicy: props.noApproverPolicy || 'auto_approve',
+        noApproverUserId: props.noApproverUserId ?? undefined,
         rejectRule: props.rejectRule || 'terminate',
         notifyChannels: Array.isArray(props.notifyChannels) && props.notifyChannels.length ? [...props.notifyChannels] : ['site'],
         timeoutAction: props.timeoutAction || 'none',
@@ -1638,6 +1696,8 @@ function validateGraphForSave(defs) {
       const data = node.data;
       if (data.assigneeType === 'member' && !(data.assigneeIds || []).length) return `审批节点「${data.name}」至少需要选择一名审批成员`;
       if (data.assigneeType === 'role' && !(data.roleCodes || []).length) return `审批节点「${data.name}」至少需要选择一个审批角色`;
+      if (data.assigneeType === 'form_variable' && !String(data.assigneeVariable || '').trim()) return `审批节点「${data.name}」选择表单变量审批人时必须选择审批人变量`;
+      if (data.noApproverPolicy === 'assign_user' && !data.noApproverUserId) return `审批节点「${data.name}」无审批人策略为指定人处理时必须选择兜底审批人`;
       if (data.approveMode === 'ratio' && !(Number(data.approveRatio) > 0 && Number(data.approveRatio) <= 1)) return `审批节点「${data.name}」的通过比例必须在 0 到 1 之间`;
       if (data.callback?.enabled && !String(data.callback.url || '').trim()) return `审批节点「${data.name}」启用回调时接口地址不能为空`;
       if (data.timeoutAction && data.timeoutAction !== 'none') {
@@ -1697,6 +1757,10 @@ function buildSavePayload(defs) {
       props.assigneeType = data.assigneeType;
       props.assigneeIds = data.assigneeIds || [];
       props.roleCodes = data.roleCodes || [];
+      props.assigneeVariable = data.assigneeType === 'form_variable' ? String(data.assigneeVariable || '').trim() : null;
+      props.sequential = !!data.sequential;
+      props.noApproverPolicy = data.noApproverPolicy || 'auto_approve';
+      props.noApproverUserId = data.noApproverPolicy === 'assign_user' ? data.noApproverUserId || null : null;
       props.rejectRule = 'terminate';
       props.notifyChannels = data.notifyChannels?.length ? data.notifyChannels : ['site'];
       props.timeoutAction = data.timeoutAction || 'none';
@@ -2102,6 +2166,11 @@ onMounted(() => {
   border-radius: 6px;
   padding: 8px;
   margin-bottom: 8px;
+}
+.props-inline-hint {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #8c8c8c;
 }
 .props-empty {
   font-size: 12px;

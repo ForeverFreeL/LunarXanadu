@@ -133,6 +133,22 @@
             </a-form-item>
           </a-col>
         </a-row>
+        <div v-if="initiatorNodes.length" class="initiator-selectors" data-testid="start-center-initiator-selectors">
+          <div v-for="node in initiatorNodes" :key="node.nodeId" class="dynamic-field">
+            <div class="field-label">
+              选择审批人（{{ node.name }}）<span class="required-mark">*</span>
+            </div>
+            <a-select
+              v-model:value="startForm.selectedApprovers[node.nodeId]"
+              mode="multiple"
+              show-search
+              option-filter-prop="label"
+              :placeholder="`请选择「${node.name}」审批人`"
+              :options="userOptions"
+              :data-testid="`start-center-initiator-${node.nodeId}`"
+            />
+          </div>
+        </div>
         <div v-if="renderFields.length" class="dynamic-fields" data-testid="start-center-fields">
           <div v-for="field in renderFields" :key="field.key" class="dynamic-field" :data-testid="`start-center-field-${field.key}`">
             <div class="field-label">
@@ -204,6 +220,7 @@ import { message } from 'ant-design-vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import { getApprovalCategories, getApprovalStartCenter, startApproval } from '../../../api/approval';
 import { getForm } from '../../../api/forms';
+import { getUsers } from '../../../api/system';
 import { useUserStore } from '../../../stores/user';
 import { useLocaleStore } from '../../../stores/locale';
 import { useIsMobile } from '../../../composables/useResponsive';
@@ -300,8 +317,37 @@ function handleReset() {
 
 // 发起弹窗状态：flow 为当前流程，boundFields 为绑定在线表单字段
 const startModal = reactive({ open: false, saving: false, flow: null, boundFields: [] });
-// 发起表单数据：标题、说明、优先级与动态字段值
-const startForm = reactive({ title: '', content: '', priority: 0, values: {} });
+// 发起表单数据：标题、说明、优先级、动态字段值与发起人自选审批人映射
+const startForm = reactive({ title: '', content: '', priority: 0, values: {}, selectedApprovers: {} });
+// 用户下拉选项：供发起人自选审批人节点选择审批人，首次打开弹窗时加载并缓存
+const userOptions = ref([]);
+// 加载有效用户下拉选项（最多 500 个）
+async function loadUserOptions() {
+  if (userOptions.value.length) return;
+  try {
+    const data = await getUsers({ pageIndex: 1, pageSize: 500 });
+    userOptions.value = (data?.items || []).map((item) => ({
+      value: item.id,
+      label: `${item.name || item.account}（${item.account}）`,
+    }));
+  } catch {
+    userOptions.value = [];
+  }
+}
+// 解析流程中需要发起人自选审批人的审批节点列表：仅图流程支持，读取 graphJson 中 assigneeType=initiator_select 的节点
+const initiatorNodes = computed(() => {
+  const flow = startModal.flow;
+  if (!flow?.graphJson) return [];
+  try {
+    const graph = JSON.parse(flow.graphJson);
+    const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
+    return nodes
+      .filter((node) => node?.type === 'approval' && node?.props?.assigneeType === 'initiator_select')
+      .map((node) => ({ nodeId: String(node.id), name: String(node.name || node.id) }));
+  } catch {
+    return [];
+  }
+});
 
 // 解析流程申请变量定义 JSON，得到可渲染字段数组
 function parseFlowVariables(flow) {
@@ -342,7 +388,8 @@ const renderFields = computed(() => {
 async function openStart(flow) {
   startModal.flow = flow;
   startModal.boundFields = [];
-  Object.assign(startForm, { title: '', content: '', priority: 0, values: {} });
+  Object.assign(startForm, { title: '', content: '', priority: 0, values: {}, selectedApprovers: {} });
+  await loadUserOptions();
   if (flow.formType === 'custom' && flow.formId) {
     try {
       const form = await getForm(flow.formId);
@@ -401,6 +448,15 @@ async function handleStart() {
     message.warning('请输入申请标题');
     return;
   }
+  const selectedApprovers = {};
+  for (const node of initiatorNodes.value) {
+    const ids = (startForm.selectedApprovers?.[node.nodeId] || []).filter((id) => Number(id) > 0);
+    if (!ids.length) {
+      message.warning(`请选择「${node.name}」的审批人`);
+      return;
+    }
+    selectedApprovers[node.nodeId] = ids;
+  }
   const collected = collectFieldValues();
   if (collected.error) {
     message.warning(collected.error);
@@ -416,6 +472,7 @@ async function handleStart() {
       content: startForm.content.trim() || undefined,
       variablesJson,
       priority: startForm.priority,
+      selectedApprovers: Object.keys(selectedApprovers).length ? selectedApprovers : undefined,
     });
     message.success('发起成功');
     startModal.open = false;
@@ -509,10 +566,14 @@ onMounted(() => {
   font-size: 12px;
   color: #8c8c8c;
 }
-.dynamic-fields {
+.dynamic-fields,
+.initiator-selectors {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 14px;
+}
+.initiator-selectors {
+  margin-bottom: 10px;
 }
 .dynamic-field {
   display: flex;
@@ -534,7 +595,8 @@ onMounted(() => {
   color: #ff4d4f;
 }
 @media (max-width: 768px) {
-  .dynamic-fields {
+  .dynamic-fields,
+  .initiator-selectors {
     grid-template-columns: minmax(0, 1fr);
   }
 }

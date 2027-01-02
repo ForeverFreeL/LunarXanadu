@@ -4054,6 +4054,154 @@ $v51MineRow = @($v51MineList.Json.data.items | Where-Object { $_.id -eq $v51Inst
 Assert-True ($v51MineList.Status -eq 200 -and $null -ne $v51MineRow -and $v51MineRow.status -eq 1 -and $v51MineRow.priority -eq 2 -and $v51MineRow.categoryName -eq "Smoke 发起中心分类 $suffix") "my instances list enriches extra fields" ("content=$($v51MineList.Content)")
 Invoke-Api -Method DELETE -Path "/api/system/users/$v51CcUserId" -Token $adminToken | Out-Null
 
+# V52: 审批节点审批人解析扩展（部门主管、发起人上级、表单变量、发起人自选、依次审批、无审批人策略）
+function New-V52Graph {
+    param([string]$NodeName, [hashtable]$Props)
+    return @{
+        nodes = @(
+            @{ id = "start_1"; type = "start"; name = "开始"; x = 160; y = 40; props = @{} },
+            @{ id = "approval_1"; type = "approval"; name = $NodeName; x = 160; y = 150; props = $Props },
+            @{ id = "end_1"; type = "end"; name = "结束"; x = 160; y = 280; props = @{} }
+        )
+        edges = @(
+            @{ id = "edge_1"; source = "start_1"; target = "approval_1"; name = ""; condition = $null },
+            @{ id = "edge_2"; source = "approval_1"; target = "end_1"; name = ""; condition = $null }
+        )
+    } | ConvertTo-Json -Depth 12 -Compress
+}
+$v52ApplicantAccount = "smoke_v52_$suffix"
+$v52Org1Create = Invoke-Api -Method POST -Path "/api/system/orgs" -Token $adminToken -Body @{
+    parentId = [long]$hqOrgId; name = "V52 Org Leader $suffix"; code = "v52_org1_$suffix"; sort = 93; status = 1; leader = "admin"; remark = "v52 leader org"
+}
+$v52Org1Id = [long]$v52Org1Create.Json.data
+$v52Org2Create = Invoke-Api -Method POST -Path "/api/system/orgs" -Token $adminToken -Body @{
+    parentId = $v52Org1Id; name = "V52 Org Applicant $suffix"; code = "v52_org2_$suffix"; sort = 94; status = 1; leader = $v52ApplicantAccount; remark = "v52 applicant org"
+}
+$v52Org2Id = [long]$v52Org2Create.Json.data
+$v52ApplicantCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $v52ApplicantAccount; password = "V52a@123456"; name = "Smoke V52 Applicant"; gender = 0; status = 1
+    orgId = $v52Org2Id; roleIds = @([long]$v49RoleId); positionIds = @(); remark = "v52 applicant"
+}
+$v52ApplicantId = [long]$v52ApplicantCreate.Json.data
+$v52ApplicantLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $v52ApplicantAccount; password = "V52a@123456" }
+$v52ApplicantToken = $v52ApplicantLogin.Json.data.accessToken
+Assert-True ($v52Org1Create.Status -eq 200 -and $v52Org2Create.Status -eq 200 -and $v52ApplicantCreate.Status -eq 200 -and $v52ApplicantLogin.Status -eq 200) "prepare org chain and applicant user for advanced assignees" ("org1=$($v52Org1Create.Status) org2=$($v52Org2Create.Status) user=$($v52ApplicantCreate.Status) login=$($v52ApplicantLogin.Status)")
+
+$v52DeptLeaderFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 部门主管 $suffix"; code = "smoke_v52_leader_$suffix"; nodesJson = "[]"; variableDefsJson = "[]"; status = 1
+    graphJson = (New-V52Graph -NodeName "部门主管审批" -Props @{ approveMode = "single"; assigneeType = "dept_leader"; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+$v52DeptLeaderFlowId = [long]$v52DeptLeaderFlow.Json.data
+$v52DeptStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $v52ApplicantToken -Body @{ flowId = $v52DeptLeaderFlowId; title = "部门主管审批实例 $suffix" }
+$v52DeptDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($v52DeptStart.Json.data.id)" -Token $v52ApplicantToken
+$v52DeptTask = @($v52DeptDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($v52DeptStart.Status -eq 200 -and $null -ne $v52DeptTask -and [long]$v52DeptTask.assigneeId -eq $v52ApplicantId) "dept leader resolves applicant org leader" ("status=$($v52DeptStart.Status) content=$($v52DeptDetail.Content)")
+Invoke-Api -Method POST -Path "/api/approval/instances/$($v52DeptStart.Json.data.id)/withdraw" -Token $v52ApplicantToken | Out-Null
+
+$v52SuperiorFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 发起人上级 $suffix"; code = "smoke_v52_superior_$suffix"; nodesJson = "[]"; variableDefsJson = "[]"; status = 1
+    graphJson = (New-V52Graph -NodeName "上级审批" -Props @{ approveMode = "single"; assigneeType = "initiator_superior"; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+$v52SuperiorStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $v52ApplicantToken -Body @{ flowId = [long]$v52SuperiorFlow.Json.data; title = "发起人上级审批实例 $suffix" }
+$v52SuperiorDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($v52SuperiorStart.Json.data.id)" -Token $v52ApplicantToken
+$v52SuperiorTask = @($v52SuperiorDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($v52SuperiorStart.Status -eq 200 -and $null -ne $v52SuperiorTask -and [long]$v52SuperiorTask.assigneeId -eq 1) "initiator superior walks parent org leader excluding self" ("status=$($v52SuperiorStart.Status) content=$($v52SuperiorDetail.Content)")
+Invoke-Api -Method POST -Path "/api/approval/instances/$($v52SuperiorStart.Json.data.id)/withdraw" -Token $v52ApplicantToken | Out-Null
+
+$v52VarDefs = '[{"key":"approverId","label":"审批人","type":"string","required":false,"defaultValue":null,"options":[]}]'
+$v52FormVarFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 表单变量审批人 $suffix"; code = "smoke_v52_formvar_$suffix"; nodesJson = "[]"; variableDefsJson = $v52VarDefs; status = 1
+    graphJson = (New-V52Graph -NodeName "变量审批" -Props @{ approveMode = "single"; assigneeType = "form_variable"; assigneeVariable = "approverId"; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+$v52FormVarFlowId = [long]$v52FormVarFlow.Json.data
+$v52FormVarStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{
+    flowId = $v52FormVarFlowId; title = "表单变量审批实例 $suffix"; variablesJson = '{"approverId":"1"}'
+}
+$v52FormVarDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($v52FormVarStart.Json.data.id)" -Token $adminToken
+$v52FormVarTask = @($v52FormVarDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($v52FormVarStart.Status -eq 200 -and $null -ne $v52FormVarTask -and [long]$v52FormVarTask.assigneeId -eq 1) "form variable resolves approver user" ("status=$($v52FormVarStart.Status) content=$($v52FormVarDetail.Content)")
+Invoke-Api -Method POST -Path "/api/approval/instances/$($v52FormVarStart.Json.data.id)/withdraw" -Token $adminToken | Out-Null
+
+$v52SelectFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 发起人自选 $suffix"; code = "smoke_v52_select_$suffix"; nodesJson = "[]"; variableDefsJson = "[]"; status = 1
+    graphJson = (New-V52Graph -NodeName "自选审批" -Props @{ approveMode = "single"; assigneeType = "initiator_select"; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+$v52SelectFlowId = [long]$v52SelectFlow.Json.data
+$v52SelectMissing = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = $v52SelectFlowId; title = "缺少自选审批人 $suffix" }
+Assert-True ($v52SelectMissing.Status -eq 400 -and $v52SelectMissing.Json.message -match "发起人选择审批人") "initiator select requires selection on start" ("status=$($v52SelectMissing.Status) content=$($v52SelectMissing.Content)")
+$v52SelectBadUser = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{
+    flowId = $v52SelectFlowId; title = "非法自选审批人 $suffix"; selectedApprovers = @{ approval_1 = @(99999999) }
+}
+Assert-True ($v52SelectBadUser.Status -eq 400) "initiator select rejects invalid user" ("actual=$($v52SelectBadUser.Status)")
+$v52SelectStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{
+    flowId = $v52SelectFlowId; title = "自选审批实例 $suffix"; selectedApprovers = @{ approval_1 = @([long]$v52ApplicantId) }
+}
+$v52SelectDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($v52SelectStart.Json.data.id)" -Token $adminToken
+$v52SelectTask = @($v52SelectDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($v52SelectStart.Status -eq 200 -and $null -ne $v52SelectTask -and [long]$v52SelectTask.assigneeId -eq $v52ApplicantId) "initiator selected approver assigned to task" ("status=$($v52SelectStart.Status) content=$($v52SelectDetail.Content)")
+Invoke-Api -Method POST -Path "/api/approval/instances/$($v52SelectStart.Json.data.id)/withdraw" -Token $adminToken | Out-Null
+
+$v52SequentialFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 依次审批 $suffix"; code = "smoke_v52_seq_$suffix"; nodesJson = "[]"; variableDefsJson = "[]"; status = 1
+    graphJson = (New-V52Graph -NodeName "依次审批" -Props @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1, [long]$v49UserId); sequential = $true; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+$v52SeqStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = [long]$v52SequentialFlow.Json.data; title = "依次审批实例 $suffix" }
+$v52SeqId = [long]$v52SeqStart.Json.data.id
+$v52SeqDetail1 = Invoke-Api -Method GET -Path "/api/approval/instances/$v52SeqId" -Token $adminToken
+$v52SeqPending1 = @($v52SeqDetail1.Json.data.tasks | Where-Object { $_.status -eq 0 })
+Assert-True ($v52SeqStart.Status -eq 200 -and $v52SeqPending1.Count -eq 1 -and [long]$v52SeqPending1[0].assigneeId -eq 1) "sequential approval creates only first approver task" ("content=$($v52SeqDetail1.Content)")
+$v52SeqHandle1 = Invoke-Api -Method POST -Path "/api/approval/tasks/$($v52SeqPending1[0].id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "依次第一步" }
+$v52SeqDetail2 = Invoke-Api -Method GET -Path "/api/approval/instances/$v52SeqId" -Token $adminToken
+$v52SeqPending2 = @($v52SeqDetail2.Json.data.tasks | Where-Object { $_.status -eq 0 })
+Assert-True ($v52SeqHandle1.Status -eq 200 -and $v52SeqDetail2.Json.data.instance.status -eq 0 -and $v52SeqPending2.Count -eq 1 -and [long]$v52SeqPending2[0].assigneeId -eq [long]$v49UserId) "sequential approval creates next approver task after approval" ("status=$($v52SeqHandle1.Status) content=$($v52SeqDetail2.Content)")
+$v52SeqHandle2 = Invoke-Api -Method POST -Path "/api/approval/tasks/$($v52SeqPending2[0].id)/handle" -Token $v49UserToken -Body @{ approved = $true; comment = "依次第二步" }
+Assert-True ($v52SeqHandle2.Status -eq 200 -and $v52SeqHandle2.Json.data.instance.status -eq 1) "sequential approval completes after last approver" ("status=$($v52SeqHandle2.Status) content=$($v52SeqHandle2.Content)")
+
+$v52FallbackFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 无审批人兜底 $suffix"; code = "smoke_v52_fallback_$suffix"; nodesJson = "[]"; variableDefsJson = "[]"; status = 1
+    graphJson = (New-V52Graph -NodeName "兜底审批" -Props @{ approveMode = "single"; assigneeType = "role"; roleCodes = @("nonexistent_v52_$suffix"); noApproverPolicy = "assign_user"; noApproverUserId = 1; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+$v52FallbackStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = [long]$v52FallbackFlow.Json.data; title = "无审批人兜底实例 $suffix" }
+$v52FallbackDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($v52FallbackStart.Json.data.id)" -Token $adminToken
+$v52FallbackTask = @($v52FallbackDetail.Json.data.tasks | Where-Object { $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($v52FallbackStart.Status -eq 200 -and $null -ne $v52FallbackTask -and [long]$v52FallbackTask.assigneeId -eq 1) "no approver policy assigns fallback user" ("status=$($v52FallbackStart.Status) content=$($v52FallbackDetail.Content)")
+Invoke-Api -Method POST -Path "/api/approval/instances/$($v52FallbackStart.Json.data.id)/withdraw" -Token $adminToken | Out-Null
+
+$v52AutoPassFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 无审批人自动通过 $suffix"; code = "smoke_v52_autopass_$suffix"; nodesJson = "[]"; variableDefsJson = "[]"; status = 1
+    graphJson = (New-V52Graph -NodeName "自动通过审批" -Props @{ approveMode = "single"; assigneeType = "role"; roleCodes = @("nonexistent_v52_$suffix"); noApproverPolicy = "auto_approve"; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+$v52AutoPassStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{ flowId = [long]$v52AutoPassFlow.Json.data; title = "无审批人自动通过实例 $suffix" }
+$v52AutoPassDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$($v52AutoPassStart.Json.data.id)" -Token $adminToken
+$v52AutoPassSkip = @($v52AutoPassDetail.Json.data.records | Where-Object { $_.action -eq "skip" -and $_.comment -match "未解析到有效审批人" }).Count
+Assert-True ($v52AutoPassStart.Status -eq 200 -and $v52AutoPassDetail.Json.data.instance.status -eq 1 -and $v52AutoPassSkip -eq 1) "no approver auto pass completes instance with skip record" ("status=$($v52AutoPassStart.Status) content=$($v52AutoPassDetail.Content)")
+
+$v52BadVarFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 缺审批人变量 $suffix"; code = "smoke_v52_badvar_$suffix"; nodesJson = "[]"; variableDefsJson = $v52VarDefs; status = 1
+    graphJson = (New-V52Graph -NodeName "非法变量审批" -Props @{ approveMode = "single"; assigneeType = "form_variable"; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+Assert-True ($v52BadVarFlow.Status -eq 400) "reject form variable approver without variable key" ("actual=$($v52BadVarFlow.Status)")
+$v52BadFallbackFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 缺兜底审批人 $suffix"; code = "smoke_v52_badfallback_$suffix"; nodesJson = "[]"; variableDefsJson = "[]"; status = 1
+    graphJson = (New-V52Graph -NodeName "非法兜底审批" -Props @{ approveMode = "single"; assigneeType = "role"; roleCodes = @("nonexistent_v52_$suffix"); noApproverPolicy = "assign_user"; rejectRule = "terminate"; notifyChannels = @("site") })
+}
+Assert-True ($v52BadFallbackFlow.Status -eq 400) "reject assign_user policy without fallback user" ("actual=$($v52BadFallbackFlow.Status)")
+
+$v52BoundGraphFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 图流程绑定表单 $suffix"; code = "smoke_v52_boundgraph_$suffix"; nodesJson = "[]"; variableDefsJson = "[]"; status = 1
+    formType = "custom"; formId = $v51FormId
+    graphJson = (New-V52Graph -NodeName "图绑定审批" -Props @{ approveMode = "single"; assigneeType = "member"; assigneeIds = @(1); rejectRule = "terminate"; notifyChannels = @("site") })
+}
+$v52BoundGraphStart = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $adminToken -Body @{
+    flowId = [long]$v52BoundGraphFlow.Json.data; title = "图流程绑定表单实例 $suffix"; variablesJson = '{"days":2,"reason":"dynamic form field"}'
+}
+Assert-True ($v52BoundGraphFlow.Status -eq 200 -and $v52BoundGraphStart.Status -eq 200 -and $v52BoundGraphStart.Json.data.status -eq 0) "bound form dynamic fields accepted by graph flow start" ("flow=$($v52BoundGraphFlow.Status) start=$($v52BoundGraphStart.Status) content=$($v52BoundGraphStart.Content)")
+Invoke-Api -Method POST -Path "/api/approval/instances/$($v52BoundGraphStart.Json.data.id)/withdraw" -Token $adminToken | Out-Null
+
+Invoke-Api -Method DELETE -Path "/api/system/users/$v52ApplicantId" -Token $adminToken | Out-Null
+Invoke-Api -Method DELETE -Path "/api/system/orgs/$v52Org2Id" -Token $adminToken | Out-Null
+Invoke-Api -Method DELETE -Path "/api/system/orgs/$v52Org1Id" -Token $adminToken | Out-Null
+
 Invoke-Api -Method DELETE -Path "/api/system/users/$v49UserId" -Token $adminToken | Out-Null
 Invoke-Api -Method DELETE -Path "/api/system/roles/$v49RoleId" -Token $adminToken | Out-Null
 

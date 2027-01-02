@@ -85,6 +85,14 @@ internal sealed class GraphNodePropsModel
     public string? TimeoutAction { get; set; }
     /// <summary>审批节点字段级权限列表：限制当前节点审批人查看申请变量时的字段可见性。</summary>
     public List<GraphFieldPermissionModel>? FieldPermissions { get; set; }
+    /// <summary>审批人类型为 form_variable 时引用的申请变量标识，变量值可为用户主键、账号或名称。</summary>
+    public string? AssigneeVariable { get; set; }
+    /// <summary>是否依次审批：多人审批时按顺序逐个生成待办，前一人通过后才生成下一人任务。</summary>
+    public bool Sequential { get; set; }
+    /// <summary>无审批人全局策略：auto_approve 自动通过（默认）、assign_user 指定兜底审批人处理。</summary>
+    public string? NoApproverPolicy { get; set; }
+    /// <summary>无审批人策略为 assign_user 时指定的兜底审批人用户主键。</summary>
+    public long? NoApproverUserId { get; set; }
 }
 
 /// <summary>

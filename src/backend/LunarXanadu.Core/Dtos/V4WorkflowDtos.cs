@@ -446,6 +446,12 @@ public class StartApprovalRequest
     /// <summary>申请优先级：0 普通、1 紧急、2 特急，默认 0。</summary>
     [Range(0, 2, ErrorMessage = "申请优先级仅支持 0（普通）、1（紧急）或 2（特急）")]
     public int Priority { get; set; }
+
+    /// <summary>
+    /// 发起人自选审批人映射：键为审批节点标识（或节点名称），值为所选审批人用户主键数组；
+    /// 流程中存在审批人类型为 initiator_select 的节点时必填对应节点选择。
+    /// </summary>
+    public Dictionary<string, List<long>>? SelectedApprovers { get; set; }
 }
 
 /// <summary>

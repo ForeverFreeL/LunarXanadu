@@ -120,6 +120,12 @@ public partial class ApprovalService
         public string? TimeoutAction { get; set; }
         /// <summary>节点字段级权限列表（历史线性流程兼容）。</summary>
         public List<GraphFieldPermissionModel>? FieldPermissions { get; set; }
+        /// <summary>是否依次审批：按 Approvers 顺序逐个生成待办任务。</summary>
+        public bool Sequential { get; set; }
+        /// <summary>无审批人全局策略：auto_approve 自动通过、assign_user 指定兜底审批人。</summary>
+        public string? NoApproverPolicy { get; set; }
+        /// <summary>无审批人策略为 assign_user 时指定的兜底审批人用户主键。</summary>
+        public long? NoApproverUserId { get; set; }
     }
 
     /// <summary>
@@ -368,10 +374,12 @@ public partial class ApprovalService
         // 图形化流程（存在 graph_json）交由图引擎按条件网关、并行网关与节点属性执行；历史线性流程继续使用原顺序节点逻辑。
         if (HasGraph(flow.GraphJson))
         {
-            return await StartGraphAsync(flow, request, userId, account, userName, allowExtraVariables);
+            // 绑定在线表单的流程允许表单动态字段作为扩展变量参与条件判断，不要求预先全部定义为固定变量。
+            return await StartGraphAsync(flow, request, userId, account, userName, allowExtraVariables || flow.FormId.HasValue);
         }
         var nodes = await ParseAndValidateNodesAsync(flow.NodesJson);
         var variablesJson = NormalizeVariablesJson(request.VariablesJson);
+        var selectedApproversJson = NormalizeSelectedApprovers(request.SelectedApprovers);
         // 规范化多态业务关联字段：bizType 与 bizId 必须同时提供，并对来源业务单据执行数据权限访问校验，
         // 避免把审批实例挂接到当前用户无权访问的业务数据上形成越权引用。
         var (bizType, bizId) = _bizAssociationService.NormalizeOptionalLink(request.BizType, request.BizId);
@@ -389,6 +397,7 @@ public partial class ApprovalService
             Title = request.Title.Trim(),
             Content = request.Content?.Trim(),
             VariablesJson = variablesJson,
+            SelectedApproversJson = selectedApproversJson,
             Status = 0,
             Priority = request.Priority,
             CurrentNode = 0,
@@ -637,6 +646,7 @@ public partial class ApprovalService
         var comment = request.Comment?.Trim();
         var nextNodeIndex = -1;
         var finalStatus = 0;
+        var sequentialWaiting = false;
 
         await _db.Ado.BeginTranAsync();
         try
@@ -661,6 +671,38 @@ public partial class ApprovalService
                 CreateTime = now
             }).ExecuteCommandAsync();
 
+            if (request.Approved && node.Sequential)
+            {
+                // 依次审批：当前审批人通过后按顺序为下一位审批人生成待办，保持节点等待。
+                var approvedCount = await _db.Queryable<SysApprovalTask>()
+                    .Where(x => x.InstanceId == instance.Id && x.NodeIndex == task.NodeIndex && x.Status == 1 && !x.IsDeleted)
+                    .CountAsync();
+                if (approvedCount < node.Approvers.Count)
+                {
+                    var nextApproverId = node.Approvers[approvedCount];
+                    var nextUser = await FindValidUserOptionAsync(nextApproverId);
+                    if (nextUser.HasValue)
+                    {
+                        var nextSequentialTask = new SysApprovalTask
+                        {
+                            InstanceId = instance.Id,
+                            NodeIndex = task.NodeIndex,
+                            NodeName = task.NodeName,
+                            AssigneeId = nextUser.Value.Id,
+                            AssigneeName = nextUser.Value.Name,
+                            Status = 0,
+                            Mode = node.Mode,
+                            CreateBy = account,
+                            CreateTime = now
+                        };
+                        await ApplyTaskAssignmentAsync(nextSequentialTask, nextUser.Value.Id, nextUser.Value.Name, now);
+                        ApplyTaskTimeout(nextSequentialTask, node.TimeoutHours, node.TimeoutAction, now);
+                        await _db.Insertable(nextSequentialTask).ExecuteCommandAsync();
+                        sequentialWaiting = true;
+                    }
+                }
+            }
+
             var nodeProgress = await GetNodeProgressAsync(instance.Id, task.NodeIndex, node);
             if (!request.Approved)
             {
@@ -681,7 +723,7 @@ public partial class ApprovalService
                     finalStatus = 2;
                 }
             }
-            else
+            else if (!sequentialWaiting)
             {
                 // 签核推进策略：any 一票通过，ratio 达到所需票数，all（默认分支）需全部待办处理完毕。
                 var advance = node.Mode switch
@@ -735,6 +777,10 @@ public partial class ApprovalService
             var nextNode = nodes[nextNodeIndex];
             await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，当前节点：{nextNode.Name}", instance.BizType, instance.BizId);
             await NotifyCcAsync(instance, nextNode, nextNodeIndex, account, now);
+        }
+        else if (sequentialWaiting)
+        {
+            await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，当前节点：{task.NodeName}", instance.BizType, instance.BizId);
         }
 
         if (finalStatus is 1 or 2)
@@ -996,8 +1042,26 @@ public partial class ApprovalService
             var node = nodes[index];
             if (IsConditionSatisfied(node.Condition, variables))
             {
-                await CreateNodeWorkAsync(instance, index, node, account, now);
-                return index;
+                if (await CreateNodeWorkAsync(instance, index, node, account, now))
+                {
+                    return index;
+                }
+
+                // 无审批人且策略为自动通过：记录跳过轨迹后继续查找下一可执行节点。
+                await _db.Insertable(new SysApprovalRecord
+                {
+                    InstanceId = instance.Id,
+                    NodeIndex = index,
+                    NodeName = node.Name,
+                    OperatorId = 0,
+                    OperatorName = "系统",
+                    Action = "skip",
+                    Comment = "未解析到有效审批人，自动通过",
+                    ActionTime = now,
+                    CreateBy = account,
+                    CreateTime = now
+                }).ExecuteCommandAsync();
+                continue;
             }
 
             // 条件不满足也记录跳过轨迹，便于审批详情中追溯分支路由过程。
@@ -1024,7 +1088,7 @@ public partial class ApprovalService
     /// 为每个去重后的有效审批人生成 Status = 0、沿用节点 Mode 的 SysApprovalTask（审批人显示名优先取姓名，
     /// 缺省回退账号）；抄送人只参与通知不生成任务；若没有任何有效审批人则抛出业务异常并触发外层事务回滚。
     /// </summary>
-    private async Task CreateNodeWorkAsync(SysApprovalInstance instance, int nodeIndex, ApprovalNode node, string account, DateTime now)
+    private async Task<bool> CreateNodeWorkAsync(SysApprovalInstance instance, int nodeIndex, ApprovalNode node, string account, DateTime now)
     {
         var userIds = node.Approvers.Concat(node.Cc).Distinct().ToList();
         var users = await _db.Queryable<SysUser>()
@@ -1035,7 +1099,9 @@ public partial class ApprovalService
             .ToListAsync();
         var userMap = users.ToDictionary(x => x.Id);
         var tasks = new List<SysApprovalTask>();
-        foreach (var approverId in node.Approvers.Distinct())
+        // 依次审批首次仅生成首位审批人的待办，后续由审批通过时逐个生成下一位任务。
+        var activeApproverIds = node.Sequential ? node.Approvers.Distinct().Take(1).ToList() : node.Approvers.Distinct().ToList();
+        foreach (var approverId in activeApproverIds)
         {
             if (!userMap.TryGetValue(approverId, out var user)) continue;
             var approverName = string.IsNullOrWhiteSpace(user.Name) ? user.Account : user.Name;
@@ -1057,8 +1123,38 @@ public partial class ApprovalService
             tasks.Add(task);
         }
 
-        if (tasks.Count == 0) throw new BusinessException($"审批节点 {node.Name} 没有有效的审批人");
+        if (tasks.Count == 0)
+        {
+            // 无审批人策略：指定人处理时生成兜底审批人任务，否则返回 false 由调用方记录跳过并自动通过。
+            var policy = string.IsNullOrWhiteSpace(node.NoApproverPolicy) ? "auto_approve" : node.NoApproverPolicy.Trim().ToLowerInvariant();
+            if (policy == "assign_user" && node.NoApproverUserId is > 0)
+            {
+                var fallback = await FindValidUserOptionAsync(node.NoApproverUserId.Value);
+                if (fallback.HasValue)
+                {
+                    var fallbackTask = new SysApprovalTask
+                    {
+                        InstanceId = instance.Id,
+                        NodeIndex = nodeIndex,
+                        NodeName = node.Name,
+                        AssigneeId = fallback.Value.Id,
+                        AssigneeName = fallback.Value.Name,
+                        Status = 0,
+                        Mode = node.Mode,
+                        CreateBy = account,
+                        CreateTime = now
+                    };
+                    await ApplyTaskAssignmentAsync(fallbackTask, fallback.Value.Id, fallback.Value.Name, now);
+                    ApplyTaskTimeout(fallbackTask, node.TimeoutHours, node.TimeoutAction, now);
+                    tasks.Add(fallbackTask);
+                }
+            }
+
+            if (tasks.Count == 0) return false;
+        }
+
         await _db.Insertable(tasks).ExecuteCommandAsync();
+        return true;
     }
 
     /// <summary>
@@ -1267,7 +1363,22 @@ public partial class ApprovalService
                     throw new BusinessException($"审批节点 {node.Name} 的 in 条件比较值必须是数组");
             }
 
+            node.NoApproverPolicy = string.IsNullOrWhiteSpace(node.NoApproverPolicy) ? "auto_approve" : node.NoApproverPolicy.Trim().ToLowerInvariant();
+            if (node.NoApproverPolicy is not ("auto_approve" or "assign_user"))
+                throw new BusinessException($"审批节点 {node.Name} 的无审批人策略仅支持 auto_approve 或 assign_user");
+            if (node.NoApproverPolicy == "assign_user")
+            {
+                if (node.NoApproverUserId is null || node.NoApproverUserId <= 0)
+                    throw new BusinessException($"审批节点 {node.Name} 的无审批人策略为指定人处理时必须选择兜底审批人");
+                allUserIds.Add(node.NoApproverUserId.Value);
+            }
+            else
+            {
+                node.NoApproverUserId = null;
+            }
+
             foreach (var id in node.Approvers.Concat(node.Cc)) allUserIds.Add(id);
+            if (node.NoApproverUserId.HasValue) allUserIds.Add(node.NoApproverUserId.Value);
         }
 
         // 流程保存时严格校验所有审批人/抄送人有效；审批处理时允许跳过该检查，避免历史用户禁用后阻断在途流程。

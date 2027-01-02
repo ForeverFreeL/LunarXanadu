@@ -2906,6 +2906,77 @@ async function clickRowAction(page, anchorRow, action) {
     fail('approval start center and standalone task pages UI scenario', error.message);
   }
 
+  // V52 审批人解析扩展：发起人自选审批人在发起中心渲染选择控件并提交
+  try {
+    const initiatorSelectTitle = `E2E 自选审批人 ${Date.now()}`;
+    const initiatorSetup = await page.evaluate(async ({ baseApi }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const graph = {
+        nodes: [
+          { id: 'start_1', type: 'start', name: '开始', x: 200, y: 40, props: {} },
+          {
+            id: 'approval_1',
+            type: 'approval',
+            name: '自选审批',
+            x: 200,
+            y: 150,
+            props: {
+              approveMode: 'single',
+              assigneeType: 'initiator_select',
+              rejectRule: 'terminate',
+              notifyChannels: ['site'],
+              sequential: false,
+              noApproverPolicy: 'auto_approve',
+            },
+          },
+          { id: 'end_1', type: 'end', name: '结束', x: 200, y: 280, props: {} },
+        ],
+        edges: [
+          { id: 'edge_1', source: 'start_1', target: 'approval_1', name: '', condition: null },
+          { id: 'edge_2', source: 'approval_1', target: 'end_1', name: '', condition: null },
+        ],
+      };
+      const created = await fetch(`${baseApi}/api/approval/flows`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: `E2E 自选流程 ${Date.now()}`,
+          code: `e2e_select_${Date.now()}`,
+          description: 'e2e initiator select',
+          nodesJson: '[]',
+          graphJson: JSON.stringify(graph),
+          variableDefsJson: '[]',
+          status: 1,
+        }),
+      }).then((res) => res.json());
+      return { ok: !!created?.data, flowId: created?.data };
+    }, { baseApi: apiUrl });
+    check(initiatorSetup.ok, 'initiator select flow prepared via API', JSON.stringify(initiatorSetup));
+    await page.goto(`${frontendUrl}/approval/start`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    await page.locator(`[data-testid="start-center-start-${initiatorSetup.flowId}"]`).click();
+    const selectModal = page.locator('.ant-modal:visible', { hasText: '发起流程' }).last();
+    await selectModal.waitFor({ state: 'visible', timeout: 5000 });
+    const selector = page.locator('[data-testid="start-center-initiator-approval_1"]');
+    await selector.waitFor({ state: 'visible', timeout: 5000 });
+    check((await page.locator('[data-testid="start-center-initiator-selectors"]').count()) === 1, 'start center renders initiator select approver control');
+    await selector.click();
+    await page.waitForTimeout(300);
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'admin' }).first().click();
+    await page.locator('[data-testid="start-center-title"]').fill(initiatorSelectTitle);
+    await selectModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('发起成功'), 'start approval with initiator selected approver succeeds');
+    await page.waitForTimeout(600);
+    await page.goto(`${frontendUrl}/approval/mine`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(900);
+    const initiatorRow = page.locator('tbody tr', { hasText: initiatorSelectTitle }).first();
+    await initiatorRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await page.locator('tbody tr', { hasText: initiatorSelectTitle }).count()) >= 1, 'initiator selected approval appears in my started list');
+  } catch (error) {
+    fail('approval initiator select UI scenario', error.message);
+  }
+
   // 租户单据流程配置页：新增配置并验证条件字段来自菜单绑定表/视图字段
   const e2eDocFlowFormName = `E2E 单据流程表单 ${Date.now()}`;
   const e2eDocFlowName = `E2E 单据流程配置 ${Date.now()}`;

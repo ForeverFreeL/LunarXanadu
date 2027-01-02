@@ -140,6 +140,13 @@ public class SysApprovalInstance : BusinessEntityBase
     public int Priority { get; set; }
 
     /// <summary>
+    /// 发起人自选审批人映射 JSON（V052）：键为节点标识或节点名称，值为用户主键数组，
+    /// 仅对审批人类型为 initiator_select 的节点生效。
+    /// </summary>
+    [SugarColumn(ColumnName = "selected_approvers_json", ColumnDataType = "TEXT", IsNullable = true)]
+    public string? SelectedApproversJson { get; set; }
+
+    /// <summary>
     /// 当前审批节点在流程 NodesJson 数组中的下标（从 0 开始）；发起后若存在可执行节点则指向首个待办节点，流程结束（通过、驳回或撤回）后保留最后处理的节点下标，不再推进。
     /// </summary>
     [SugarColumn(ColumnName = "current_node", IsNullable = false)]
