@@ -115,6 +115,7 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysApprovalFlowVersion>();
             db.CodeFirst.InitTables<SysApprovalCategory>();
             db.CodeFirst.InitTables<SysApprovalComment>();
+            db.CodeFirst.InitTables<SysApprovalCc>();
             db.CodeFirst.InitTables<SysApprovalDelegation>();
             db.CodeFirst.InitTables<SysFormDef>();
             db.CodeFirst.InitTables<SysFormData>();
@@ -531,7 +532,8 @@ public static class DbInitializer
                     }),
                     ("业务模块", "/system/business", "AppstoreOutlined", 4, new[]
                     {
-                        "/approval/flow", "/approval/instance", "/approval/doc-flow", "/system/form", "/system/pay", "/system/print"
+                        "/approval/flow", "/approval/instance", "/approval/doc-flow", "/approval/start", "/approval/mine",
+                        "/approval/todo", "/approval/done", "/approval/cc", "/system/form", "/system/pay", "/system/print"
                     }),
                     ("开发与扩展", "/system/develop", "CodeOutlined", 5, new[]
                     {
@@ -991,6 +993,32 @@ public static class DbInitializer
                 var instanceMenu = await AddMenuAsync("审批中心", "/approval/instance", "approval/instance/index", PermissionCodes.Approval.InstanceList, "AuditOutlined", 19);
                 await AddButtonAsync(instanceMenu, "发起申请", PermissionCodes.Approval.InstanceCreate, 1);
                 await AddButtonAsync(instanceMenu, "审批处理", PermissionCodes.Approval.Approve, 2);
+            }
+
+            // V051 审批独立入口菜单：发起流程中心、我发起的、待办任务、已办任务与抄送我的，按各自菜单权限码幂等补齐。
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.StartCenter && !x.IsDeleted))
+            {
+                await AddMenuAsync("发起流程", "/approval/start", "approval/start-center/index", PermissionCodes.Approval.StartCenter, "RocketOutlined", 22);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.MineList && !x.IsDeleted))
+            {
+                await AddMenuAsync("我发起的", "/approval/mine", "approval/task-center/index", PermissionCodes.Approval.MineList, "FileTextOutlined", 23);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.TodoList && !x.IsDeleted))
+            {
+                await AddMenuAsync("待办任务", "/approval/todo", "approval/task-center/index", PermissionCodes.Approval.TodoList, "ClockCircleOutlined", 24);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.DoneList && !x.IsDeleted))
+            {
+                await AddMenuAsync("已办任务", "/approval/done", "approval/task-center/index", PermissionCodes.Approval.DoneList, "CheckCircleOutlined", 25);
+            }
+
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Approval.CcList && !x.IsDeleted))
+            {
+                await AddMenuAsync("抄送我的", "/approval/cc", "approval/task-center/index", PermissionCodes.Approval.CcList, "MailOutlined", 26);
             }
 
             // 租户单据流程配置菜单：按当前租户配置“单据 → 审批流程”映射与发起条件，超管可为任意租户配置。

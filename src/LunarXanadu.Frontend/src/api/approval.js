@@ -183,6 +183,26 @@ export const updateApprovalDelegation = (id, data) => http.put(`/approval/delega
 export const deleteApprovalDelegation = (id) => http.delete(`/approval/delegations/${id}`);
 
 /**
+ * 查询发起流程中心聚合数据（流程总数、已发布数、表单类型统计与流程卡片列表）。
+ * @param {object} [params] 筛选条件 { keyword, categoryId, formType }
+ */
+export const getApprovalStartCenter = (params) => http.get('/approval/start-center', { params });
+/**
+ * 查询当前用户审批中心统计卡片数据（我发起的、待办、超时、已办、抄送数量）。
+ */
+export const getApprovalOverviewStats = () => http.get('/approval/stats/overview');
+/**
+ * 分页查询当前用户已办任务。
+ * @param {object} [params] 分页与筛选参数
+ */
+export const getMyDoneApprovalTasks = (params) => http.get('/approval/tasks/done', { params });
+/**
+ * 分页查询抄送我的审批记录。
+ * @param {object} [params] 分页与筛选参数
+ */
+export const getMyApprovalCc = (params) => http.get('/approval/cc/mine', { params });
+
+/**
  * 查询租户单据流程配置分页列表。
  * @param {object} [params] 分页与筛选条件（tenantId、docType、enabled、keyword 等）
  */

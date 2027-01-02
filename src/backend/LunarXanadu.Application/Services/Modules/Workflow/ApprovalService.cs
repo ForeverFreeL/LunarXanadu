@@ -162,9 +162,11 @@ public partial class ApprovalService
                 (x.Description != null && x.Description.Contains(keyword!)))
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
+        var items = list.Select(ToFlowDto).ToList();
+        await EnrichFlowDtosAsync(items);
         return new PageResult<ApprovalFlowDto>
         {
-            Items = list.Select(ToFlowDto).ToList(),
+            Items = items,
             Total = total,
             PageIndex = query.NormalizedPageIndex,
             PageSize = query.NormalizedPageSize
@@ -202,13 +204,20 @@ public partial class ApprovalService
             }).ToList();
         }
 
-        return list.Select(ToFlowDto).ToList();
+        var dtos = list.Select(ToFlowDto).ToList();
+        await EnrichFlowDtosAsync(dtos);
+        return dtos;
     }
 
     /// <summary>
     /// 按主键查询未删除的审批流程定义并映射为 DTO；流程不存在或已逻辑删除时抛出 404 业务异常。
     /// </summary>
-    public async Task<ApprovalFlowDto> GetFlowAsync(long id) => ToFlowDto(await FindFlowAsync(id));
+    public async Task<ApprovalFlowDto> GetFlowAsync(long id)
+    {
+        var dto = ToFlowDto(await FindFlowAsync(id));
+        await EnrichFlowDtosAsync([dto]);
+        return dto;
+    }
 
     /// <summary>
     /// 新建审批流程定义：编码去除首尾空白并校验未删除流程中的唯一性；
@@ -221,7 +230,7 @@ public partial class ApprovalService
         if (await _db.Queryable<SysApprovalFlow>().AnyAsync(x => x.Code == code && !x.IsDeleted))
             throw new BusinessException("流程编码已存在");
         var prepared = await PrepareFlowDefinitionAsync(request.NodesJson, request.GraphJson, request.VariableDefsJson, null, null, validateUsers: true);
-        var (categoryId, formType) = await NormalizeFlowMetaAsync(request.CategoryId, request.FormType);
+        var (categoryId, formType, formId) = await NormalizeFlowMetaAsync(request.CategoryId, request.FormType, request.FormId);
         var now = DateTime.Now;
         var entity = new SysApprovalFlow
         {
@@ -234,6 +243,7 @@ public partial class ApprovalService
             Status = request.Status,
             CategoryId = categoryId,
             FormType = formType,
+            FormId = formId,
             VersionNo = 0,
             HasUnpublishedChanges = 0,
             CreateBy = account,
@@ -274,7 +284,7 @@ public partial class ApprovalService
         if (await _db.Queryable<SysApprovalFlow>().AnyAsync(x => x.Code == code && x.Id != id && !x.IsDeleted))
             throw new BusinessException("流程编码已存在");
         var prepared = await PrepareFlowDefinitionAsync(request.NodesJson, request.GraphJson, request.VariableDefsJson, entity.GraphJson, entity.VariableDefsJson, validateUsers: true);
-        var (categoryId, formType) = await NormalizeFlowMetaAsync(request.CategoryId, request.FormType);
+        var (categoryId, formType, formId) = await NormalizeFlowMetaAsync(request.CategoryId, request.FormType, request.FormId);
         var now = DateTime.Now;
         entity.Name = request.Name.Trim();
         entity.Code = code;
@@ -285,6 +295,7 @@ public partial class ApprovalService
         entity.Status = request.Status;
         entity.CategoryId = categoryId;
         entity.FormType = formType;
+        entity.FormId = formId;
         entity.UpdateBy = account;
         entity.UpdateTime = now;
         // 草稿流程在更新为启用且未要求保存草稿时自动发布 v1；已发布流程仅更新工作副本并对比当前版本标记“有更新未发布”。
@@ -379,6 +390,7 @@ public partial class ApprovalService
             Content = request.Content?.Trim(),
             VariablesJson = variablesJson,
             Status = 0,
+            Priority = request.Priority,
             CurrentNode = 0,
             ApplicantId = userId,
             ApplicantName = string.IsNullOrWhiteSpace(userName) ? account : userName,
@@ -435,7 +447,7 @@ public partial class ApprovalService
         if (pendingNodeIndex >= 0)
         {
             await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{flow.Name}，申请人：{instance.ApplicantName}", instance.BizType, instance.BizId);
-            await NotifyCcAsync(instance, nodes[pendingNodeIndex], account, now);
+            await NotifyCcAsync(instance, nodes[pendingNodeIndex], pendingNodeIndex, account, now);
         }
         else
         {
@@ -462,9 +474,11 @@ public partial class ApprovalService
                 x.Title.Contains(keyword!) || x.FlowName.Contains(keyword!))
             .OrderBy(x => x.Id, OrderByType.Desc)
             .ToPageListAsync(query.NormalizedPageIndex, query.NormalizedPageSize, total);
+        var items = list.Select(ToInstanceDto).ToList();
+        await FillInstanceExtrasAsync(items);
         return new PageResult<ApprovalInstanceDto>
         {
-            Items = list.Select(ToInstanceDto).ToList(),
+            Items = items,
             Total = total,
             PageIndex = query.NormalizedPageIndex,
             PageSize = query.NormalizedPageSize
@@ -525,7 +539,13 @@ public partial class ApprovalService
         {
             var hasTask = await _db.Queryable<SysApprovalTask>()
                 .AnyAsync(x => x.InstanceId == id && x.AssigneeId == userId && !x.IsDeleted);
-            if (!hasTask) throw new BusinessException("无权查看该审批申请", 403);
+            if (!hasTask)
+            {
+                // 抄送接收人同样可查看被抄送实例详情，便于从“抄送我的”进入追溯。
+                var hasCc = await _db.Queryable<SysApprovalCc>()
+                    .AnyAsync(x => x.InstanceId == id && x.CcUserId == userId && !x.IsDeleted);
+                if (!hasCc) throw new BusinessException("无权查看该审批申请", 403);
+            }
         }
 
         var tasks = await _db.Queryable<SysApprovalTask>()
@@ -542,6 +562,7 @@ public partial class ApprovalService
         var instanceDto = ToInstanceDto(instance);
         var fieldPermissions = await ResolveViewerFieldPermissionsAsync(instance, userId, isSuperAdmin, tasks);
         instanceDto.VariablesJson = fieldPermissions.VariablesJson;
+        await FillInstanceExtrasAsync([instanceDto]);
         return new ApprovalDetailDto
         {
             Instance = instanceDto,
@@ -713,7 +734,7 @@ public partial class ApprovalService
         {
             var nextNode = nodes[nextNodeIndex];
             await NotifyPendingAsync(instance.Id, "approval-todo", $"[审批待办] {instance.Title}", $"流程：{instance.FlowName}，当前节点：{nextNode.Name}", instance.BizType, instance.BizId);
-            await NotifyCcAsync(instance, nextNode, account, now);
+            await NotifyCcAsync(instance, nextNode, nextNodeIndex, account, now);
         }
 
         if (finalStatus is 1 or 2)
@@ -1044,11 +1065,12 @@ public partial class ApprovalService
     /// 向进入节点的抄送人发送审批抄送消息：遍历去重后的抄送人列表，跳过申请人本人，
     /// 通过站内消息与实时通知推送包含流程名、节点名和申请人姓名的抄送提醒。
     /// </summary>
-    private async Task NotifyCcAsync(SysApprovalInstance instance, ApprovalNode node, string account, DateTime now)
+    private async Task NotifyCcAsync(SysApprovalInstance instance, ApprovalNode node, int nodeIndex, string account, DateTime now)
     {
         foreach (var ccId in node.Cc.Distinct())
         {
             if (ccId == instance.ApplicantId) continue;
+            await RecordCcAsync(instance, nodeIndex, node.Name, ccId, account, now);
             await NotifyUserAsync(ccId, $"[审批抄送] {instance.Title}", $"流程：{instance.FlowName}，节点：{node.Name}，申请人：{instance.ApplicantName}", instance.Id, account, now, "approval", instance.BizType, instance.BizId);
         }
     }
@@ -1409,7 +1431,7 @@ public partial class ApprovalService
             .Where(x => instanceIds.Contains(x.Id))
             .ToListAsync();
         var map = instances.ToDictionary(x => x.Id);
-        return tasks.Select(t =>
+        var dtos = tasks.Select(t =>
         {
             map.TryGetValue(t.InstanceId, out var ins);
             return new ApprovalTaskDto
@@ -1434,9 +1456,12 @@ public partial class ApprovalService
                 Deadline = t.Deadline,
                 TimeoutAction = t.TimeoutAction,
                 DelegateFromId = t.DelegateFromId,
-                DelegateFromName = t.DelegateFromName
+                DelegateFromName = t.DelegateFromName,
+                Priority = ins?.Priority ?? 0
             };
         }).ToList();
+        await FillTaskExtrasAsync(dtos, map);
+        return dtos;
     }
 
     /// <summary>
@@ -1454,6 +1479,7 @@ public partial class ApprovalService
         Status = x.Status,
         CategoryId = x.CategoryId,
         FormType = string.IsNullOrWhiteSpace(x.FormType) ? "blank" : x.FormType,
+        FormId = x.FormId,
         VersionNo = x.VersionNo,
         HasUnpublishedChanges = x.HasUnpublishedChanges,
         PublishState = x.VersionNo <= 0 ? 0 : (x.HasUnpublishedChanges == 1 ? 2 : 1),
@@ -1482,7 +1508,8 @@ public partial class ApprovalService
         CreateTime = x.CreateTime,
         UpdateTime = x.UpdateTime,
         BizType = x.BizType,
-        BizId = x.BizId
+        BizId = x.BizId,
+        Priority = x.Priority
     };
 
     /// <summary>

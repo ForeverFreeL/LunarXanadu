@@ -782,6 +782,7 @@ public partial class ApprovalService
             Content = request.Content?.Trim(),
             VariablesJson = variablesJson,
             Status = 0,
+            Priority = request.Priority,
             CurrentNode = 0,
             ApplicantId = userId,
             ApplicantName = string.IsNullOrWhiteSpace(userName) ? account : userName,
@@ -1340,6 +1341,7 @@ public partial class ApprovalService
             foreach (var ccId in userIds.Distinct())
             {
                 if (ccId == instance.ApplicantId) continue;
+                await RecordCcAsync(instance, instance.CurrentNode, node.Name, ccId, account, now);
                 await NotifyUserAsync(ccId, $"[审批抄送] {instance.Title}", $"流程：{instance.FlowName}，节点：{node.Name}，申请人：{instance.ApplicantName}", instance.Id, account, now, "approval", instance.BizType, instance.BizId);
             }
         }

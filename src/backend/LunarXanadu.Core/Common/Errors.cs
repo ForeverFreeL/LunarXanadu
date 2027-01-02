@@ -497,6 +497,26 @@ public static class PermissionCodes
         /// 删除租户单据流程配置的权限码。
         /// </summary>
         public const string DocFlowDelete = "approval:docflow:delete";
+        /// <summary>
+        /// 访问“发起流程”中心（流程目录、统计与表单绑定发起）的权限码。
+        /// </summary>
+        public const string StartCenter = "approval:start:center";
+        /// <summary>
+        /// 访问“我发起的”流程实例独立列表页的权限码。
+        /// </summary>
+        public const string MineList = "approval:mine:list";
+        /// <summary>
+        /// 访问“待办任务”独立列表页的权限码。
+        /// </summary>
+        public const string TodoList = "approval:todo:list";
+        /// <summary>
+        /// 访问“已办任务”独立列表页的权限码。
+        /// </summary>
+        public const string DoneList = "approval:done:list";
+        /// <summary>
+        /// 访问“抄送我的”独立列表页的权限码。
+        /// </summary>
+        public const string CcList = "approval:cc:list";
     }
 
     // 在线表单权限组：用于控制表单设计、填报与数据查看。

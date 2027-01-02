@@ -75,6 +75,12 @@ public class ApprovalFlowDto
     public long? CategoryId { get; set; }
     /// <summary>流程表单类型：blank 空白流程、custom 自定义表单、business 业务表单。</summary>
     public string FormType { get; set; } = "blank";
+    /// <summary>流程分类名称（列表与发起中心补充展示，未分类为空）。</summary>
+    public string? CategoryName { get; set; }
+    /// <summary>流程绑定的在线表单主键（仅 formType=custom 时有效）。</summary>
+    public long? FormId { get; set; }
+    /// <summary>流程绑定的在线表单名称（补充展示）。</summary>
+    public string? FormName { get; set; }
     /// <summary>当前已发布版本号，0 表示草稿尚未发布。</summary>
     public int VersionNo { get; set; }
     /// <summary>是否存在未发布修改：0 否、1 是。</summary>
@@ -149,6 +155,9 @@ public class SaveApprovalFlowRequest
     /// <summary>流程表单类型：blank 空白流程、custom 自定义表单、business 业务表单；不传默认 blank。</summary>
     [StringLength(32, ErrorMessage = "流程表单类型长度不能超过 32")]
     public string? FormType { get; set; }
+
+    /// <summary>流程绑定的在线表单主键（仅自定义表单类型生效）：填写时需为当前租户下未删除的在线表单。</summary>
+    public long? FormId { get; set; }
 
     /// <summary>
     /// 是否保存为草稿：true 时仅保存工作副本不生成发布版本；false 且状态为启用时自动发布首个版本，兼容原有新建即启用流程的调用方。
@@ -226,6 +235,14 @@ public class ApprovalInstanceDto
     public string? BizType { get; set; }
     /// <summary>关联业务对象主键，独立审批申请时为 null。</summary>
     public long? BizId { get; set; }
+    /// <summary>申请优先级：0 普通、1 紧急、2 特急。</summary>
+    public int Priority { get; set; }
+    /// <summary>流程分类名称（列表/详情补充展示，未分类为空）。</summary>
+    public string? CategoryName { get; set; }
+    /// <summary>发起人所属机构名称（发起部门，补充展示）。</summary>
+    public string? ApplicantOrgName { get; set; }
+    /// <summary>当前步骤：当前待办任务节点名称（多个以顿号连接）；无待办或已结束时为空。</summary>
+    public string? CurrentStep { get; set; }
 }
 
 /// <summary>
@@ -305,6 +322,12 @@ public class ApprovalTaskDto
     public long? DelegateFromId { get; set; }
     /// <summary>委托来源原审批人姓名（代某人审批展示）。</summary>
     public string? DelegateFromName { get; set; }
+    /// <summary>所属流程分类名称（补充展示）。</summary>
+    public string? CategoryName { get; set; }
+    /// <summary>申请人所属机构名称（发起部门，补充展示）。</summary>
+    public string? ApplicantOrgName { get; set; }
+    /// <summary>所属审批实例申请优先级：0 普通、1 紧急、2 特急。</summary>
+    public int Priority { get; set; }
 }
 
 /// <summary>
@@ -419,6 +442,10 @@ public class StartApprovalRequest
     /// </summary>
     [Range(1, long.MaxValue, ErrorMessage = "业务对象主键必须大于 0")]
     public long? BizId { get; set; }
+
+    /// <summary>申请优先级：0 普通、1 紧急、2 特急，默认 0。</summary>
+    [Range(0, 2, ErrorMessage = "申请优先级仅支持 0（普通）、1（紧急）或 2（特急）")]
+    public int Priority { get; set; }
 }
 
 /// <summary>
@@ -656,6 +683,91 @@ public class ApprovalDelegationDto
     public bool IsEffective { get; set; }
     /// <summary>创建时间。</summary>
     public DateTime CreateTime { get; set; }
+}
+
+/// <summary>
+/// 发起流程中心查询条件：按流程名称/编码关键字、分类与表单类型筛选可见的已发布启用流程。
+/// </summary>
+public class ApprovalStartCenterQuery
+{
+    /// <summary>关键字，模糊匹配流程名称、编码或说明。</summary>
+    public string? Keyword { get; set; }
+    /// <summary>流程分类主键，为空不过滤。</summary>
+    public long? CategoryId { get; set; }
+    /// <summary>表单类型：blank/custom/business，为空不过滤。</summary>
+    public string? FormType { get; set; }
+}
+
+/// <summary>
+/// 发起流程中心表单类型统计项。
+/// </summary>
+public class ApprovalFormTypeStatDto
+{
+    /// <summary>表单类型标识：blank/custom/business。</summary>
+    public string FormType { get; set; } = "blank";
+    /// <summary>该类型下可见的已发布流程数量。</summary>
+    public int Count { get; set; }
+}
+
+/// <summary>
+/// 发起流程中心响应模型：包含流程总数、已发布数、表单类型统计与可见流程卡片列表。
+/// </summary>
+public class ApprovalStartCenterDto
+{
+    /// <summary>可见已发布流程总数。</summary>
+    public int Total { get; set; }
+    /// <summary>可见已发布流程数（与 Total 口径一致，便于展示“已发布”统计卡片）。</summary>
+    public int PublishedCount { get; set; }
+    /// <summary>按表单类型分组统计。</summary>
+    public List<ApprovalFormTypeStatDto> FormTypeStats { get; set; } = [];
+    /// <summary>可见的已发布启用流程卡片数据。</summary>
+    public List<ApprovalFlowDto> Flows { get; set; } = [];
+}
+
+/// <summary>
+/// 抄送我的记录响应模型，用于独立“抄送我的”列表展示。
+/// </summary>
+public class ApprovalCcDto
+{
+    /// <summary>抄送记录主键。</summary>
+    public long Id { get; set; }
+    /// <summary>所属审批实例主键。</summary>
+    public long InstanceId { get; set; }
+    /// <summary>审批申请标题。</summary>
+    public string InstanceTitle { get; set; } = string.Empty;
+    /// <summary>流程名称。</summary>
+    public string FlowName { get; set; } = string.Empty;
+    /// <summary>抄送来源节点名称。</summary>
+    public string NodeName { get; set; } = string.Empty;
+    /// <summary>申请人姓名。</summary>
+    public string ApplicantName { get; set; } = string.Empty;
+    /// <summary>审批实例当前状态。</summary>
+    public int InstanceStatus { get; set; }
+    /// <summary>申请优先级。</summary>
+    public int Priority { get; set; }
+    /// <summary>抄送时间。</summary>
+    public DateTime CreateTime { get; set; }
+}
+
+/// <summary>
+/// 审批中心统计卡片数据：聚合当前用户发起的申请、待办、已办与抄送数量。
+/// </summary>
+public class ApprovalOverviewStatsDto
+{
+    /// <summary>我发起的申请总数。</summary>
+    public int StartedTotal { get; set; }
+    /// <summary>我发起的进行中申请数（审批中与已暂停）。</summary>
+    public int StartedInProgress { get; set; }
+    /// <summary>我发起的已结束申请数（通过/驳回/撤回/取消）。</summary>
+    public int StartedEnded { get; set; }
+    /// <summary>我的待办任务数。</summary>
+    public int TodoPending { get; set; }
+    /// <summary>我的已超时待办任务数（截止时间早于当前时间）。</summary>
+    public int OverdueTodo { get; set; }
+    /// <summary>我的已办任务数（已通过/已驳回）。</summary>
+    public int DoneHandled { get; set; }
+    /// <summary>抄送我的记录数（按去重实例统计）。</summary>
+    public int CcTotal { get; set; }
 }
 
 /// <summary>

@@ -480,4 +480,46 @@ public class ApprovalController : ControllerBase
     [OperationLog("审批中心", "扫描超时任务")]
     public async Task<ApiResult<int>> ScanTimeoutTasks()
         => ApiResult<int>.Ok(await _approvalService.ScanTimeoutTasksAsync(), "扫描完成");
+
+    /// <summary>
+    /// 查询发起流程中心数据：按关键字、分类与表单类型筛选当前用户可见的已发布启用流程，
+    /// 返回流程总数、已发布数、表单类型统计与流程卡片列表（含分类与绑定表单名称）。需要发起流程中心权限。
+    /// </summary>
+    /// <param name="query">筛选条件。</param>
+    /// <returns>发起流程中心聚合数据。</returns>
+    [HttpGet("start-center")]
+    [Permission(PermissionCodes.Approval.StartCenter)]
+    public async Task<ApiResult<ApprovalStartCenterDto>> GetStartCenter([FromQuery] ApprovalStartCenterQuery query)
+        => ApiResult<ApprovalStartCenterDto>.Ok(await _approvalService.GetStartCenterAsync(query));
+
+    /// <summary>
+    /// 分页查询当前用户已办任务（已通过或已驳回的任务），支持关键字与状态筛选，返回任务及实例扩展字段。
+    /// 需要已办任务菜单权限。
+    /// </summary>
+    /// <param name="query">分页与筛选条件。</param>
+    /// <returns>已办任务分页结果。</returns>
+    [HttpGet("tasks/done")]
+    [Permission(PermissionCodes.Approval.DoneList)]
+    public async Task<ApiResult<PageResult<ApprovalTaskDto>>> GetMyDoneTasks([FromQuery] ApprovalInstanceQuery query)
+        => ApiResult<PageResult<ApprovalTaskDto>>.Ok(await _approvalService.GetMyDoneTasksAsync(_currentUser.RequireUserId(), query));
+
+    /// <summary>
+    /// 分页查询抄送我的审批记录，支持按实例标题或流程名称关键字筛选，返回抄送节点与实例当前状态等信息。
+    /// 需要抄送我的菜单权限。
+    /// </summary>
+    /// <param name="query">分页与筛选条件。</param>
+    /// <returns>抄送记录分页结果。</returns>
+    [HttpGet("cc/mine")]
+    [Permission(PermissionCodes.Approval.CcList)]
+    public async Task<ApiResult<PageResult<ApprovalCcDto>>> GetMyCc([FromQuery] ApprovalInstanceQuery query)
+        => ApiResult<PageResult<ApprovalCcDto>>.Ok(await _approvalService.GetMyCcAsync(_currentUser.RequireUserId(), query));
+
+    /// <summary>
+    /// 查询当前登录用户的审批中心统计卡片数据（我发起的、待办、超时待办、已办与抄送数量），
+    /// 仅返回本人统计数据，供独立审批列表页面顶部统计卡片展示。
+    /// </summary>
+    /// <returns>审批统计聚合数据。</returns>
+    [HttpGet("stats/overview")]
+    public async Task<ApiResult<ApprovalOverviewStatsDto>> GetOverviewStats()
+        => ApiResult<ApprovalOverviewStatsDto>.Ok(await _approvalService.GetOverviewStatsAsync(_currentUser.RequireUserId()));
 }

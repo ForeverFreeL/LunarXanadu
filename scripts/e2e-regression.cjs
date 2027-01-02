@@ -249,6 +249,11 @@ async function clickRowAction(page, anchorRow, action) {
     ['/system/contacts', '企业通讯录'],
     ['/approval/flow', '审批流程'],
     ['/approval/instance', '审批中心'],
+    ['/approval/start', '发起流程'],
+    ['/approval/mine', '我发起的'],
+    ['/approval/todo', '待办任务'],
+    ['/approval/done', '已办任务'],
+    ['/approval/cc', '抄送我的'],
     ['/screen', '数据大屏'],
     ['/system/ip-location', 'IP归属地'],
     ['/system/extension', '平台扩展'],
@@ -2811,6 +2816,94 @@ async function clickRowAction(page, anchorRow, action) {
     await delegationModal.waitFor({ state: 'hidden', timeout: 5000 });
   } catch (error) {
     fail('approval timeout field permission and delegation UI scenario', error.message);
+  }
+
+  // V51 发起流程中心与独立任务页：绑定表单渲染发起、我发起的、待办任务、已办任务与抄送我的
+  try {
+    const startCenterTitle = `E2E 绑定表单发起 ${Date.now()}`;
+    const startCenterSetup = await page.evaluate(async ({ baseApi }) => {
+      const token = localStorage.getItem('lunarxanadu_access_token');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const schema = [
+        { key: 'days', label: '请假天数', type: 'number', required: true, options: [] },
+        { key: 'reason', label: '请假事由', type: 'text', required: false, options: [] },
+      ];
+      const form = await fetch(`${baseApi}/api/system/forms`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: `E2E 绑定表单 ${Date.now()}`,
+          code: `e2e_bound_form_${Date.now()}`,
+          schemaJson: JSON.stringify(schema),
+          status: 1,
+        }),
+      }).then((res) => res.json());
+      const flow = await fetch(`${baseApi}/api/approval/flows`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: `E2E 发起中心流程 ${Date.now()}`,
+          code: `e2e_start_flow_${Date.now()}`,
+          description: 'e2e start center bound form',
+          nodesJson: JSON.stringify([{ name: '绑定审批', mode: 'any', approvers: [1], cc: [] }]),
+          status: 1,
+          formType: 'custom',
+          formId: form?.data,
+        }),
+      }).then((res) => res.json());
+      return { ok: !!form?.data && !!flow?.data, formId: form?.data, flowId: flow?.data };
+    }, { baseApi: apiUrl });
+    check(startCenterSetup.ok, 'start center bound form flow prepared via API', JSON.stringify(startCenterSetup));
+    await page.goto(`${frontendUrl}/approval/start`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const startFlowCard = page.locator(`[data-testid="start-center-flow-${startCenterSetup.flowId}"]`);
+    await startFlowCard.waitFor({ state: 'visible', timeout: 8000 });
+    check(
+      (await page.locator('[data-testid="start-center-total"]').count()) === 1 &&
+        (await page.locator('[data-testid="start-center-published"]').count()) === 1,
+      'start center renders summary cards',
+    );
+    await page.locator(`[data-testid="start-center-start-${startCenterSetup.flowId}"]`).click();
+    const startModal = page.locator('.ant-modal:visible', { hasText: '发起流程' }).last();
+    await startModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="start-center-field-days"]').waitFor({ state: 'visible', timeout: 5000 });
+    check((await startModal.innerText()).includes('请假天数'), 'start center renders bound form fields in start modal');
+    await page.locator('[data-testid="start-center-title"]').fill(startCenterTitle);
+    const daysInput = page.locator('[data-testid="start-center-field-days"] input').first();
+    await daysInput.fill('2');
+    await startModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('发起成功'), 'start approval from start center bound form');
+    await page.waitForTimeout(900);
+    await page.goto(`${frontendUrl}/approval/mine`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const mineRow = page.locator('tbody tr', { hasText: startCenterTitle }).first();
+    await mineRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await page.locator('[data-testid="task-center-mine"]').count()) === 1, 'my started page lists new instance with stats');
+    await page.goto(`${frontendUrl}/approval/todo`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const todoRow = page.locator('tbody tr', { hasText: startCenterTitle }).first();
+    await todoRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await todoRow.innerText()).includes('绑定审批'), 'todo task page shows pending approval task');
+    await clickRowAction(page, todoRow, '通过');
+    const approveModal = page.locator('.ant-modal:visible', { hasText: '通过审批' }).last();
+    await approveModal.waitFor({ state: 'visible', timeout: 5000 });
+    await approveModal.locator('textarea').fill('E2E 独立待办通过');
+    await approveModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('已通过'), 'approval handled from standalone todo page');
+    await page.goto(`${frontendUrl}/approval/done`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    const doneRow = page.locator('tbody tr', { hasText: startCenterTitle }).first();
+    await doneRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await doneRow.innerText()).includes('已通过'), 'done task page lists handled task result');
+    await page.goto(`${frontendUrl}/approval/cc`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(700);
+    check(
+      (await page.locator('[data-testid="task-center-cc"]').count()) === 1 &&
+        (await page.locator('[data-testid="task-center-stats"]').innerText()).includes('抄送我的'),
+      'cc page renders stats and list container',
+    );
+  } catch (error) {
+    fail('approval start center and standalone task pages UI scenario', error.message);
   }
 
   // 租户单据流程配置页：新增配置并验证条件字段来自菜单绑定表/视图字段

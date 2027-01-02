@@ -3965,6 +3965,95 @@ $v50BadFieldFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $a
 }
 Assert-True ($v50BadFieldFlow.Status -eq 400) "reject field permission not defined in variables" ("actual=$($v50BadFieldFlow.Status)")
 
+# V51: 流程绑定表单、发起流程中心、抄送我的、已办任务与统计卡片
+$v51PermCodes = @(
+    "approval:instance:create", "approval:instance:list", "approval:approve",
+    "approval:start:center", "approval:mine:list", "approval:todo:list", "approval:done:list", "approval:cc:list"
+)
+$v51MenuIds = @()
+foreach ($v51Code in $v51PermCodes) {
+    $v51Menu = $allMenus | Where-Object { $_.permissionCode -eq $v51Code } | Select-Object -First 1
+    if ($null -ne $v51Menu) { $v51MenuIds += [long]$v51Menu.id }
+}
+$v51RoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$v49RoleId/menus" -Token $adminToken -Body @{ menuIds = $v51MenuIds }
+Assert-True ($v51RoleMenus.Status -eq 200 -and $v51MenuIds.Count -eq 8) "grant standalone approval page permissions to test role" ("status=$($v51RoleMenus.Status) menus=$($v51MenuIds.Count)")
+$v51CcAccount = "smoke_cc_$suffix"
+$v51CcCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $v51CcAccount; password = "V51a@123456"; name = "Smoke Cc User"; gender = 0; status = 1
+    orgId = [long]$hqOrgId; roleIds = @([long]$v49RoleId); positionIds = @(); remark = "v51 cc user"
+}
+$v51CcUserId = [long]$v51CcCreate.Json.data
+$v51CcLogin = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $v51CcAccount; password = "V51a@123456" }
+$v51CcToken = $v51CcLogin.Json.data.accessToken
+Assert-True ($v51CcCreate.Status -eq 200 -and $v51CcLogin.Status -eq 200 -and $v51CcUserId -gt 0) "prepare v51 cc user" ("create=$($v51CcCreate.Status) login=$($v51CcLogin.Status) content=$($v51CcCreate.Content)")
+
+$v51Schema = '[{"key":"days","label":"天数","type":"number","required":true,"options":[]},{"key":"reason","label":"事由","type":"text","required":false,"options":[]}]'
+$v51FormCreate = Invoke-Api -Method POST -Path "/api/system/forms" -Token $adminToken -Body @{
+    name = "Smoke 绑定表单 $suffix"; code = "smoke_bound_form_$suffix"; description = "v51 bound form"; schemaJson = $v51Schema; status = 1
+}
+Assert-True ($v51FormCreate.Status -eq 200 -and $v51FormCreate.Json.data -gt 0) "create online form for flow binding" ("status=$($v51FormCreate.Status) content=$($v51FormCreate.Content)")
+$v51FormId = [long]$v51FormCreate.Json.data
+$v51CategoryCreate = Invoke-Api -Method POST -Path "/api/approval/categories" -Token $adminToken -Body @{
+    name = "Smoke 发起中心分类 $suffix"; code = "smoke_start_cat_$suffix"; sortNo = 5; status = 1; roleCodes = @()
+}
+$v51CategoryId = [long]$v51CategoryCreate.Json.data
+Assert-True ($v51CategoryCreate.Status -eq 200 -and $v51CategoryId -gt 0) "create category for start center flow" ("status=$($v51CategoryCreate.Status) content=$($v51CategoryCreate.Content)")
+
+$v51BadBoundFlow = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 非法绑定表单 $suffix"; code = "smoke_bound_bad_$suffix"
+    nodesJson = '[{"name":"审批","mode":"any","approvers":[1],"cc":[]}]'; status = 1; formType = "custom"; formId = 99999999
+}
+Assert-True ($v51BadBoundFlow.Status -eq 400) "reject flow binding nonexistent form" ("actual=$($v51BadBoundFlow.Status)")
+$v51FlowNodes = '[{"name":"绑定表单审批","mode":"any","approvers":[1],"cc":[' + $v51CcUserId + ']}]'
+$v51FlowCreate = Invoke-Api -Method POST -Path "/api/approval/flows" -Token $adminToken -Body @{
+    name = "Smoke 绑定表单流程 $suffix"; code = "smoke_bound_$suffix"; description = "bound form flow"
+    nodesJson = $v51FlowNodes; status = 1; formType = "custom"; formId = $v51FormId; categoryId = $v51CategoryId
+}
+Assert-True ($v51FlowCreate.Status -eq 200 -and $v51FlowCreate.Json.data -gt 0) "create flow bound to online form" ("status=$($v51FlowCreate.Status) content=$($v51FlowCreate.Content)")
+$v51FlowId = [long]$v51FlowCreate.Json.data
+$v51FlowDetail = Invoke-Api -Method GET -Path "/api/approval/flows/$v51FlowId" -Token $adminToken
+Assert-True ($v51FlowDetail.Status -eq 200 -and [long]$v51FlowDetail.Json.data.formId -eq $v51FormId -and $v51FlowDetail.Json.data.formName -eq "Smoke 绑定表单 $suffix" -and $v51FlowDetail.Json.data.categoryName -eq "Smoke 发起中心分类 $suffix") "flow detail returns bound form and category names" ("content=$($v51FlowDetail.Content)")
+
+$v51StartCenter = Invoke-Api -Method GET -Path "/api/approval/start-center?formType=custom&keyword=smoke_bound_$suffix" -Token $adminToken
+$v51CenterFlow = @($v51StartCenter.Json.data.flows | Where-Object { $_.id -eq $v51FlowId }) | Select-Object -First 1
+$v51CustomStat = @($v51StartCenter.Json.data.formTypeStats | Where-Object { $_.formType -eq "custom" }) | Select-Object -First 1
+Assert-True ($v51StartCenter.Status -eq 200 -and $null -ne $v51CenterFlow -and [long]$v51CenterFlow.formId -eq $v51FormId -and $v51CenterFlow.formName -eq "Smoke 绑定表单 $suffix" -and $v51StartCenter.Json.data.total -ge 1 -and $null -ne $v51CustomStat -and $v51CustomStat.count -ge 1) "start center filters visible published flows with form info and stats" ("status=$($v51StartCenter.Status) content=$($v51StartCenter.Content)")
+
+$v51StartTitle = "绑定表单申请 $suffix"
+$v51Start = Invoke-Api -Method POST -Path "/api/approval/instances" -Token $v49UserToken -Body @{
+    flowId = $v51FlowId; title = $v51StartTitle; content = "bound form submit"; variablesJson = '{"days":2,"reason":"annual leave"}'; priority = 2
+}
+Assert-True ($v51Start.Status -eq 200 -and $v51Start.Json.data.priority -eq 2 -and $v51Start.Json.data.flowVersionNo -eq 1) "start approval with bound form values and priority" ("status=$($v51Start.Status) content=$($v51Start.Content)")
+$v51InstanceId = [long]$v51Start.Json.data.id
+$v51ApplicantDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v51InstanceId" -Token $v49UserToken
+$v51OrgName = $v51ApplicantDetail.Json.data.instance.applicantOrgName
+Assert-True ($v51ApplicantDetail.Status -eq 200 -and $v51ApplicantDetail.Json.data.instance.priority -eq 2 -and $v51ApplicantDetail.Json.data.instance.currentStep -eq "绑定表单审批" -and $v51ApplicantDetail.Json.data.instance.categoryName -eq "Smoke 发起中心分类 $suffix" -and -not [string]::IsNullOrWhiteSpace($v51OrgName)) "instance detail enriches category current step and applicant org" ("content=$($v51ApplicantDetail.Content)")
+
+$v51CcList = Invoke-Api -Method GET -Path "/api/approval/cc/mine?pageIndex=1&pageSize=20&keyword=绑定表单申请" -Token $v51CcToken
+$v51CcRow = @($v51CcList.Json.data.items | Where-Object { $_.instanceId -eq $v51InstanceId }) | Select-Object -First 1
+Assert-True ($v51CcList.Status -eq 200 -and $null -ne $v51CcRow -and $v51CcRow.nodeName -eq "绑定表单审批" -and $v51CcRow.instanceTitle -eq $v51StartTitle -and $v51CcRow.instanceStatus -eq 0) "cc mine lists approval copied to current user" ("status=$($v51CcList.Status) content=$($v51CcList.Content)")
+$v51CcDetail = Invoke-Api -Method GET -Path "/api/approval/instances/$v51InstanceId" -Token $v51CcToken
+Assert-True ($v51CcDetail.Status -eq 200 -and $v51CcDetail.Json.data.instance.id -eq $v51InstanceId) "cc recipient can view approval detail" ("status=$($v51CcDetail.Status) content=$($v51CcDetail.Content)")
+$v51CcStats = Invoke-Api -Method GET -Path "/api/approval/stats/overview" -Token $v51CcToken
+Assert-True ($v51CcStats.Status -eq 200 -and $v51CcStats.Json.data.ccTotal -ge 1) "overview stats count cc records" ("content=$($v51CcStats.Content)")
+
+$v51AdminTasks = Invoke-Api -Method GET -Path "/api/approval/tasks/mine?pageIndex=1&pageSize=100" -Token $adminToken
+$v51AdminTask = @($v51AdminTasks.Json.data.items | Where-Object { $_.instanceId -eq $v51InstanceId -and $_.status -eq 0 }) | Select-Object -First 1
+Assert-True ($null -ne $v51AdminTask -and $v51AdminTask.categoryName -eq "Smoke 发起中心分类 $suffix" -and -not [string]::IsNullOrWhiteSpace($v51AdminTask.applicantOrgName) -and $v51AdminTask.priority -eq 2) "pending task enriches category applicant org and priority" ("content=$($v51AdminTasks.Content)")
+$v51AdminStats = Invoke-Api -Method GET -Path "/api/approval/stats/overview" -Token $adminToken
+Assert-True ($v51AdminStats.Status -eq 200 -and $v51AdminStats.Json.data.todoPending -ge 1) "overview stats count pending todo" ("content=$($v51AdminStats.Content)")
+$v51Handle = Invoke-Api -Method POST -Path "/api/approval/tasks/$($v51AdminTask.id)/handle" -Token $adminToken -Body @{ approved = $true; comment = "同意绑定表单" }
+Assert-True ($v51Handle.Status -eq 200 -and $v51Handle.Json.data.instance.status -eq 1) "approve bound form instance task" ("status=$($v51Handle.Status) content=$($v51Handle.Content)")
+$v51DoneList = Invoke-Api -Method GET -Path "/api/approval/tasks/done?pageIndex=1&pageSize=20&keyword=绑定表单申请" -Token $adminToken
+$v51DoneRow = @($v51DoneList.Json.data.items | Where-Object { $_.instanceId -eq $v51InstanceId }) | Select-Object -First 1
+Assert-True ($v51DoneList.Status -eq 200 -and $null -ne $v51DoneRow -and $v51DoneRow.status -eq 1 -and $v51DoneRow.comment -eq "同意绑定表单" -and $v51DoneRow.categoryName -eq "Smoke 发起中心分类 $suffix") "done tasks list handled task with result and extras" ("status=$($v51DoneList.Status) content=$($v51DoneList.Content)")
+$v51DoneFiltered = Invoke-Api -Method GET -Path "/api/approval/tasks/done?pageIndex=1&pageSize=20&status=2&keyword=绑定表单申请" -Token $adminToken
+Assert-True ($v51DoneFiltered.Status -eq 200 -and $v51DoneFiltered.Json.data.total -eq 0) "done tasks status filter excludes approved tasks" ("content=$($v51DoneFiltered.Content)")
+$v51MineList = Invoke-Api -Method GET -Path "/api/approval/instances/mine?pageIndex=1&pageSize=10&keyword=绑定表单申请" -Token $v49UserToken
+$v51MineRow = @($v51MineList.Json.data.items | Where-Object { $_.id -eq $v51InstanceId }) | Select-Object -First 1
+Assert-True ($v51MineList.Status -eq 200 -and $null -ne $v51MineRow -and $v51MineRow.status -eq 1 -and $v51MineRow.priority -eq 2 -and $v51MineRow.categoryName -eq "Smoke 发起中心分类 $suffix") "my instances list enriches extra fields" ("content=$($v51MineList.Content)")
+Invoke-Api -Method DELETE -Path "/api/system/users/$v51CcUserId" -Token $adminToken | Out-Null
+
 Invoke-Api -Method DELETE -Path "/api/system/users/$v49UserId" -Token $adminToken | Out-Null
 Invoke-Api -Method DELETE -Path "/api/system/roles/$v49RoleId" -Token $adminToken | Out-Null
 

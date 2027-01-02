@@ -67,6 +67,12 @@ public class SysApprovalFlow : EntityBase
     public string FormType { get; set; } = "blank";
 
     /// <summary>
+    /// 流程绑定的在线表单主键（V051，SysFormDef.Id）：仅 form_type 为 custom 时生效，发起流程中心按该表单字段渲染填写。
+    /// </summary>
+    [SugarColumn(ColumnName = "form_id", IsNullable = true)]
+    public long? FormId { get; set; }
+
+    /// <summary>
     /// 当前已发布的最新版本号；0 表示草稿尚未发布，草稿与未发布修改不可发起新审批。
     /// </summary>
     [SugarColumn(ColumnName = "version_no", IsNullable = false)]
@@ -126,6 +132,12 @@ public class SysApprovalInstance : BusinessEntityBase
     /// </summary>
     [SugarColumn(ColumnName = "flow_version_no", IsNullable = true)]
     public int? FlowVersionNo { get; set; }
+
+    /// <summary>
+    /// 申请优先级（V051）：0 普通、1 紧急、2 特急；默认 0，用于列表展示与催办优先级参考。
+    /// </summary>
+    [SugarColumn(ColumnName = "priority", IsNullable = false)]
+    public int Priority { get; set; }
 
     /// <summary>
     /// 当前审批节点在流程 NodesJson 数组中的下标（从 0 开始）；发起后若存在可执行节点则指向首个待办节点，流程结束（通过、驳回或撤回）后保留最后处理的节点下标，不再推进。

@@ -20,8 +20,9 @@ public partial class ApprovalService
     /// </summary>
     /// <param name="categoryId">请求中的分类主键。</param>
     /// <param name="formType">请求中的表单类型文本。</param>
-    /// <returns>规范化后的分类主键与表单类型。</returns>
-    private async Task<(long? CategoryId, string FormType)> NormalizeFlowMetaAsync(long? categoryId, string? formType)
+    /// <param name="formId">请求中绑定的在线表单主键。</param>
+    /// <returns>规范化后的分类主键、表单类型与绑定表单主键。</returns>
+    private async Task<(long? CategoryId, string FormType, long? FormId)> NormalizeFlowMetaAsync(long? categoryId, string? formType, long? formId)
     {
         var normalizedFormType = string.IsNullOrWhiteSpace(formType) ? "blank" : formType.Trim().ToLowerInvariant();
         if (normalizedFormType is not ("blank" or "custom" or "business"))
@@ -34,7 +35,18 @@ public partial class ApprovalService
             if (!exists) throw new BusinessException("所选流程分类不存在或已删除");
         }
 
-        return (categoryId, normalizedFormType);
+        // 流程绑定表单仅对自定义表单类型生效；绑定时校验在线表单存在且未删除，其他表单类型清空绑定。
+        long? normalizedFormId = null;
+        if (normalizedFormType == "custom" && formId.HasValue)
+        {
+            if (formId.Value <= 0) throw new BusinessException("绑定表单主键不合法");
+            var formExists = await _db.Queryable<SysFormDef>()
+                .AnyAsync(x => x.Id == formId.Value && !x.IsDeleted);
+            if (!formExists) throw new BusinessException("所选绑定表单不存在或已删除");
+            normalizedFormId = formId.Value;
+        }
+
+        return (categoryId, normalizedFormType, normalizedFormId);
     }
 
     /// <summary>
@@ -543,7 +555,13 @@ public partial class ApprovalService
         if (isSuperAdmin || instance.ApplicantId == userId) return instance;
         var hasTask = await _db.Queryable<SysApprovalTask>()
             .AnyAsync(x => x.InstanceId == id && x.AssigneeId == userId && !x.IsDeleted);
-        if (!hasTask) throw new BusinessException("无权查看该审批申请", 403);
+        if (!hasTask)
+        {
+            // 抄送接收人同样具备评论与读取权限，保证从“抄送我的”列表可参与沟通。
+            var hasCc = await _db.Queryable<SysApprovalCc>()
+                .AnyAsync(x => x.InstanceId == id && x.CcUserId == userId && !x.IsDeleted);
+            if (!hasCc) throw new BusinessException("无权查看该审批申请", 403);
+        }
         return instance;
     }
 

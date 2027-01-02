@@ -138,6 +138,37 @@ public class SysApprovalComment : EntityBase
 }
 
 /// <summary>
+/// 审批抄送记录（sys_approval_cc）。
+/// 节点通过或进入时向抄送人发送消息的同时落库，记录所属实例、节点与抄送用户快照，
+/// 用于“抄送我的”独立列表查询与抄送参与人查看审批详情权限判断。
+/// </summary>
+[SugarTable("sys_approval_cc")]
+[SugarIndex("ix_sys_approval_cc_user", nameof(CcUserId), OrderByType.Asc, nameof(CreateTime), OrderByType.Asc)]
+[SugarIndex("ix_sys_approval_cc_instance", nameof(InstanceId), OrderByType.Asc, nameof(CcUserId), OrderByType.Asc)]
+public class SysApprovalCc : EntityBase
+{
+    /// <summary>所属审批实例主键（SysApprovalInstance.Id）。</summary>
+    [SugarColumn(ColumnName = "instance_id", IsNullable = false)]
+    public long InstanceId { get; set; }
+
+    /// <summary>抄送来源节点下标，历史线性流程为节点索引。</summary>
+    [SugarColumn(ColumnName = "node_index", IsNullable = false)]
+    public int NodeIndex { get; set; }
+
+    /// <summary>抄送来源节点名称快照。</summary>
+    [SugarColumn(ColumnName = "node_name", Length = 128, IsNullable = false)]
+    public string NodeName { get; set; } = string.Empty;
+
+    /// <summary>抄送接收人用户主键。</summary>
+    [SugarColumn(ColumnName = "cc_user_id", IsNullable = false)]
+    public long CcUserId { get; set; }
+
+    /// <summary>抄送接收人显示姓名快照。</summary>
+    [SugarColumn(ColumnName = "cc_user_name", Length = 64, IsNullable = false)]
+    public string CcUserName { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// 审批委托代理（sys_approval_delegation）。
 /// 委托人可在有效时间段内将分配给自己的审批任务转由代理人处理；任务生成时记录委托来源，
 /// 代理人在有效期内可直接处理、转交或加签，委托到期后新任务恢复由委托人本人处理。

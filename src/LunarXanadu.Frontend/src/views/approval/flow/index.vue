@@ -154,7 +154,20 @@
                   />
                 </a-form-item>
               </a-col>
-              <a-col :xs="24" :sm="24" :md="24">
+              <a-col v-if="form.formType === 'custom'" :xs="24" :sm="12" :md="6">
+                <a-form-item label="绑定表单">
+                  <a-select
+                    v-model:value="form.formId"
+                    allow-clear
+                    show-search
+                    option-filter-prop="label"
+                    placeholder="选择在线表单"
+                    :options="formOptions"
+                    data-testid="flow-bound-form"
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :xs="24" :sm="24" :md="form.formType === 'custom' ? 18 : 24">
                 <a-form-item label="流程说明">
                   <a-input v-model:value="form.description" :maxlength="500" placeholder="可选" />
                 </a-form-item>
@@ -985,7 +998,7 @@ const nodeIcons = { start: '▶', approval: '👤', condition: '◇', parallel: 
 // 新增/编辑弹窗状态：open 控制显隐，loading 加载详情，saving 保存中，mode 区分 create/edit，editingId 记录编辑流程主键。
 const modal = reactive({ open: false, loading: false, saving: false, mode: 'create', editingId: null });
 // 流程基础信息表单数据：新增分类、表单类型等产品化字段。
-const form = reactive({ name: '', code: '', description: '', status: 1, categoryId: undefined, formType: 'blank' });
+const form = reactive({ name: '', code: '', description: '', status: 1, categoryId: undefined, formType: 'blank', formId: undefined });
 // 版本记录弹窗状态：open 控制显隐，flowId/flowName 标识当前流程，rows 为版本历史。
 const versions = reactive({ open: false, loading: false, flowId: null, flowName: '', rows: [] });
 // 历史版本快照预览弹窗状态。
@@ -1565,7 +1578,7 @@ async function openCreate() {
   modal.editingId = null;
   modal.loading = true;
   modal.open = true;
-  Object.assign(form, { name: '', code: '', description: '', status: 1, categoryId: undefined, formType: 'blank' });
+  Object.assign(form, { name: '', code: '', description: '', status: 1, categoryId: undefined, formType: 'blank', formId: undefined });
   loadCategories();
   graphNodes.value = [];
   graphEdges.value = [];
@@ -1596,6 +1609,7 @@ async function openEdit(record) {
       status: flow.status ?? 1,
       categoryId: flow.categoryId ?? undefined,
       formType: flow.formType || 'blank',
+      formId: flow.formId ?? undefined,
     });
     loadVariablesToEditor(flow);
     loadGraphToCanvas(flow);
@@ -1731,6 +1745,7 @@ function buildSavePayload(defs) {
     status: form.status,
     categoryId: form.categoryId || undefined,
     formType: form.formType || 'blank',
+    formId: form.formType === 'custom' ? form.formId || undefined : undefined,
     saveAsDraft: false,
   };
 }
