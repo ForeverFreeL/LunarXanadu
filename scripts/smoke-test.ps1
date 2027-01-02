@@ -3968,7 +3968,8 @@ Assert-True ($v50BadFieldFlow.Status -eq 400) "reject field permission not defin
 # V51: 流程绑定表单、发起流程中心、抄送我的、已办任务与统计卡片
 $v51PermCodes = @(
     "approval:instance:create", "approval:instance:list", "approval:approve",
-    "approval:start:center", "approval:mine:list", "approval:todo:list", "approval:done:list", "approval:cc:list"
+    "approval:start:center", "approval:mine:list", "approval:todo:list", "approval:done:list", "approval:cc:list",
+    "system:doc:list"
 )
 $v51MenuIds = @()
 foreach ($v51Code in $v51PermCodes) {
@@ -3976,7 +3977,7 @@ foreach ($v51Code in $v51PermCodes) {
     if ($null -ne $v51Menu) { $v51MenuIds += [long]$v51Menu.id }
 }
 $v51RoleMenus = Invoke-Api -Method PUT -Path "/api/system/roles/$v49RoleId/menus" -Token $adminToken -Body @{ menuIds = $v51MenuIds }
-Assert-True ($v51RoleMenus.Status -eq 200 -and $v51MenuIds.Count -eq 8) "grant standalone approval page permissions to test role" ("status=$($v51RoleMenus.Status) menus=$($v51MenuIds.Count)")
+Assert-True ($v51RoleMenus.Status -eq 200 -and $v51MenuIds.Count -eq 9) "grant standalone approval page permissions to test role" ("status=$($v51RoleMenus.Status) menus=$($v51MenuIds.Count)")
 $v51CcAccount = "smoke_cc_$suffix"
 $v51CcCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
     account = $v51CcAccount; password = "V51a@123456"; name = "Smoke Cc User"; gender = 0; status = 1
@@ -4201,6 +4202,104 @@ Invoke-Api -Method POST -Path "/api/approval/instances/$($v52BoundGraphStart.Jso
 Invoke-Api -Method DELETE -Path "/api/system/users/$v52ApplicantId" -Token $adminToken | Out-Null
 Invoke-Api -Method DELETE -Path "/api/system/orgs/$v52Org2Id" -Token $adminToken | Out-Null
 Invoke-Api -Method DELETE -Path "/api/system/orgs/$v52Org1Id" -Token $adminToken | Out-Null
+
+# V53: 文档中心（分类树与修改记录、标签、文档上传/回收站、权限、分享、批量操作与统计）
+$v53Categories = Invoke-Api -Method GET -Path "/api/doc/categories" -Token $adminToken
+$v53OfficeCat = @($v53Categories.Json.data | Where-Object { $_.code -eq "office" }) | Select-Object -First 1
+Assert-True ($v53Categories.Status -eq 200 -and @($v53Categories.Json.data).Count -ge 7 -and $null -ne $v53OfficeCat) "document center seeds default categories" ("status=$($v53Categories.Status) content=$($v53Categories.Content)")
+$v53CategoryCreate = Invoke-Api -Method POST -Path "/api/doc/categories" -Token $adminToken -Body @{
+    parentId = [long]$v53OfficeCat.id; name = "Smoke 制度文档 $suffix"; code = "smoke_doc_cat_$suffix"; color = "#1677ff"; sortNo = 5; description = "v53 test category"
+}
+Assert-True ($v53CategoryCreate.Status -eq 200 -and $v53CategoryCreate.Json.data -gt 0) "create document category" ("status=$($v53CategoryCreate.Status) content=$($v53CategoryCreate.Content)")
+$v53CategoryId = [long]$v53CategoryCreate.Json.data
+$v53CategoryDup = Invoke-Api -Method POST -Path "/api/doc/categories" -Token $adminToken -Body @{ parentId = 0; name = "Duplicated"; code = "smoke_doc_cat_$suffix"; sortNo = 1 }
+Assert-True ($v53CategoryDup.Status -eq 400) "reject duplicate document category code" ("actual=$($v53CategoryDup.Status)")
+$v53Tag1 = Invoke-Api -Method POST -Path "/api/doc/tags" -Token $adminToken -Body @{ name = "Smoke 标签A $suffix"; color = "#1677ff" }
+$v53Tag2 = Invoke-Api -Method POST -Path "/api/doc/tags" -Token $adminToken -Body @{ name = "Smoke 标签B $suffix"; color = "#52c41a" }
+$v53Tag1Id = [long]$v53Tag1.Json.data
+$v53Tag2Id = [long]$v53Tag2.Json.data
+$v53TagDup = Invoke-Api -Method POST -Path "/api/doc/tags" -Token $adminToken -Body @{ name = "Smoke 标签A $suffix"; color = "#000" }
+Assert-True ($v53Tag1.Status -eq 200 -and $v53Tag2.Status -eq 200 -and $v53TagDup.Status -eq 400) "create document tags and reject duplicate name" ("tag1=$($v53Tag1.Status) tag2=$($v53Tag2.Status) dup=$($v53TagDup.Status)")
+
+$v53FilePath = Join-Path ([System.IO.Path]::GetTempPath()) "smoke-doc-$suffix.txt"
+Set-Content -Path $v53FilePath -Value "LunarXanadu document center content $suffix" -Encoding UTF8
+$v53Upload = Invoke-UploadFile -FilePath $v53FilePath -Token $adminToken
+$v53FileId = [long]$v53Upload.Json.data.id
+Assert-True ($v53Upload.Status -eq 200 -and $v53FileId -gt 0) "upload file for document center" ("status=$($v53Upload.Status) content=$($v53Upload.Content)")
+$v53DocCreate = Invoke-Api -Method POST -Path "/api/doc/documents" -Token $adminToken -Body @{
+    title = "Smoke 制度文档 $suffix"; description = "v53 document"; categoryId = $v53CategoryId; fileId = $v53FileId
+    status = 1; tagIds = @($v53Tag1Id, $v53Tag2Id); remark = "v53"
+}
+Assert-True ($v53DocCreate.Status -eq 200 -and $v53DocCreate.Json.data -gt 0) "create document with tags and file" ("status=$($v53DocCreate.Status) content=$($v53DocCreate.Content)")
+$v53DocId = [long]$v53DocCreate.Json.data
+$v53DocDetail = Invoke-Api -Method GET -Path "/api/doc/documents/$v53DocId" -Token $adminToken
+Assert-True ($v53DocDetail.Status -eq 200 -and $v53DocDetail.Json.data.docNo -match "^DOC-\d{8}-\d{4}$" -and $v53DocDetail.Json.data.categoryName -eq "Smoke 制度文档 $suffix" -and @($v53DocDetail.Json.data.tags).Count -eq 2 -and $v53DocDetail.Json.data.fileType -eq "office" -and $v53DocDetail.Json.data.canEdit -eq $true) "document detail returns doc no category tags type and access" ("status=$($v53DocDetail.Status) content=$($v53DocDetail.Content)")
+$v53List = Invoke-Api -Method GET -Path "/api/doc/documents?pageIndex=1&pageSize=10&keyword=Smoke%20制度文档%20$suffix&categoryId=$v53CategoryId&tagId=$v53Tag1Id" -Token $adminToken
+Assert-True ($v53List.Status -eq 200 -and $v53List.Json.data.total -ge 1 -and @($v53List.Json.data.items | Where-Object { $_.id -eq $v53DocId }).Count -eq 1) "document list filters by keyword category and tag" ("status=$($v53List.Status) content=$($v53List.Content)")
+$v53CatLogs = Invoke-Api -Method GET -Path "/api/doc/categories/$v53CategoryId/logs" -Token $adminToken
+Assert-True ($v53CatLogs.Status -eq 200 -and @($v53CatLogs.Json.data | Where-Object { $_.action -eq "create" }).Count -ge 1) "category modification logs recorded" ("content=$($v53CatLogs.Content)")
+$v53CatUpdate = Invoke-Api -Method PUT -Path "/api/doc/categories/$v53CategoryId" -Token $adminToken -Body @{
+    parentId = [long]$v53OfficeCat.id; name = "Smoke 制度文档B $suffix"; code = "smoke_doc_cat_$suffix"; color = "#722ed1"; sortNo = 6; description = "updated"
+}
+$v53CatLogs2 = Invoke-Api -Method GET -Path "/api/doc/categories/$v53CategoryId/logs" -Token $adminToken
+Assert-True ($v53CatUpdate.Status -eq 200 -and @($v53CatLogs2.Json.data).Count -ge 2) "update category and record modification log" ("status=$($v53CatUpdate.Status) logs=$(@($v53CatLogs2.Json.data).Count)")
+
+$v53NoPermList = Invoke-Api -Method GET -Path "/api/doc/documents?pageIndex=1&pageSize=10&keyword=Smoke%20制度文档%20$suffix" -Token $v49UserToken
+$v53NoPermDetail = Invoke-Api -Method GET -Path "/api/doc/documents/$v53DocId" -Token $v49UserToken
+Assert-True ($v53NoPermList.Status -eq 200 -and $v53NoPermList.Json.data.total -eq 0 -and $v53NoPermDetail.Status -eq 403) "unauthorized user cannot see or read document" ("list=$($v53NoPermList.Json.data.total) detail=$($v53NoPermDetail.Status)")
+$v53PermSave = Invoke-Api -Method POST -Path "/api/doc/documents/$v53DocId/permissions" -Token $adminToken -Body @{
+    subjectType = "user"; subjectId = [long]$v49UserId; canView = $true; canDownload = $true; canEdit = $false; canDelete = $false; canShare = $false
+}
+Assert-True ($v53PermSave.Status -eq 200 -and $v53PermSave.Json.data -gt 0) "grant document permission to user" ("status=$($v53PermSave.Status) content=$($v53PermSave.Content)")
+$v53PermId = [long]$v53PermSave.Json.data
+$v53PermList = Invoke-Api -Method GET -Path "/api/doc/documents/$v53DocId/permissions" -Token $adminToken
+$v53AllowedList = Invoke-Api -Method GET -Path "/api/doc/documents?pageIndex=1&pageSize=10&keyword=Smoke%20制度文档%20$suffix" -Token $v49UserToken
+$v53AllowedDetail = Invoke-Api -Method GET -Path "/api/doc/documents/$v53DocId" -Token $v49UserToken
+Assert-True ($v53PermList.Status -eq 200 -and @($v53PermList.Json.data).Count -eq 1 -and $v53AllowedList.Json.data.total -eq 1 -and $v53AllowedDetail.Status -eq 200 -and $v53AllowedDetail.Json.data.canDownload -eq $true -and $v53AllowedDetail.Json.data.canEdit -eq $false) "granted user sees document with limited permissions" ("permissions=$($v53PermList.Content) list=$($v53AllowedList.Json.data.total) detail=$($v53AllowedDetail.Status)")
+$v53DeletePermission = Invoke-Api -Method DELETE -Path "/api/doc/permissions/$v53PermId" -Token $adminToken
+$v53AfterPermDelete = Invoke-Api -Method GET -Path "/api/doc/documents/$v53DocId" -Token $v49UserToken
+Assert-True ($v53DeletePermission.Status -eq 200 -and $v53AfterPermDelete.Status -eq 403) "removing permission hides document again" ("delete=$($v53DeletePermission.Status) detail=$($v53AfterPermDelete.Status)")
+
+$v53ShareCreate = Invoke-Api -Method POST -Path "/api/doc/documents/$v53DocId/shares" -Token $adminToken -Body @{
+    permission = "download"; password = "Share@123"; expireTime = (Get-Date).AddDays(1).ToString("yyyy-MM-ddTHH:mm:ss")
+}
+Assert-True ($v53ShareCreate.Status -eq 200 -and $v53ShareCreate.Json.data.shareCode.Length -ge 8 -and $v53ShareCreate.Json.data.needPassword -eq $true) "create password protected document share" ("status=$($v53ShareCreate.Status) content=$($v53ShareCreate.Content)")
+$v53ShareId = [long]$v53ShareCreate.Json.data.id
+$v53ShareCode = [string]$v53ShareCreate.Json.data.shareCode
+$v53ShareInfo = Invoke-Api -Method GET -Path "/api/doc/public/$v53ShareCode"
+Assert-True ($v53ShareInfo.Status -eq 200 -and $v53ShareInfo.Json.data.docTitle -eq "Smoke 制度文档 $suffix" -and $v53ShareInfo.Json.data.needPassword -eq $true) "public share info exposes metadata without login" ("status=$($v53ShareInfo.Status) content=$($v53ShareInfo.Content)")
+$v53ShareBadPwd = Invoke-Api -Method GET -Path "/api/doc/public/$v53ShareCode/preview?password=wrong"
+$v53SharePreview = Invoke-Api -Method GET -Path "/api/doc/public/$v53ShareCode/preview?password=Share%40123"
+$v53ShareDownload = Invoke-Api -Method GET -Path "/api/doc/public/$v53ShareCode/download?password=Share%40123"
+Assert-True ($v53ShareBadPwd.Status -eq 400 -and $v53SharePreview.Status -eq 200 -and $v53ShareDownload.Status -eq 200) "public share validates password and serves preview and download" ("bad=$($v53ShareBadPwd.Status) preview=$($v53SharePreview.Status) download=$($v53ShareDownload.Status)")
+$v53ShareList = Invoke-Api -Method GET -Path "/api/doc/documents/$v53DocId/shares" -Token $adminToken
+$v53ShareRow = @($v53ShareList.Json.data | Where-Object { $_.id -eq $v53ShareId }) | Select-Object -First 1
+Assert-True ($v53ShareList.Status -eq 200 -and $null -ne $v53ShareRow -and $v53ShareRow.accessCount -ge 2) "share access count increments" ("content=$($v53ShareList.Content)")
+$v53ShareCancel = Invoke-Api -Method DELETE -Path "/api/doc/shares/$v53ShareId" -Token $adminToken
+$v53ShareAfterCancel = Invoke-Api -Method GET -Path "/api/doc/public/$v53ShareCode"
+Assert-True ($v53ShareCancel.Status -eq 200 -and $v53ShareAfterCancel.Status -eq 400) "cancelled share immediately unavailable" ("cancel=$($v53ShareCancel.Status) info=$($v53ShareAfterCancel.Status)")
+
+$v53DocDownload = Invoke-Api -Method GET -Path "/api/doc/documents/$v53DocId/download" -Token $adminToken
+$v53Stats = Invoke-Api -Method GET -Path "/api/doc/stats" -Token $adminToken
+Assert-True ($v53DocDownload.Status -eq 200 -and $v53Stats.Status -eq 200 -and $v53Stats.Json.data.totalCount -ge 1 -and $v53Stats.Json.data.todayUploads -ge 1 -and $v53Stats.Json.data.todayVisits -ge 1 -and @($v53Stats.Json.data.byType).Count -ge 1) "document download and statistics report" ("download=$($v53DocDownload.Status) stats=$($v53Stats.Content)")
+
+$v53Doc2 = Invoke-Api -Method POST -Path "/api/doc/documents" -Token $adminToken -Body @{
+    title = "Smoke 批量文档 $suffix"; description = "batch"; categoryId = $v53CategoryId; fileId = $v53FileId; status = 0; tagIds = @()
+}
+$v53Doc2Id = [long]$v53Doc2.Json.data
+$v53BatchDownload = Invoke-Api -Method POST -Path "/api/doc/documents/batch/download" -Token $adminToken -Body @{ ids = @($v53DocId, $v53Doc2Id) }
+$v53BatchDelete = Invoke-Api -Method POST -Path "/api/doc/documents/batch/delete" -Token $adminToken -Body @{ ids = @($v53Doc2Id) }
+$v53Recycle = Invoke-Api -Method GET -Path "/api/doc/documents?pageIndex=1&pageSize=10&recycle=true&keyword=Smoke%20批量文档%20$suffix" -Token $adminToken
+$v53Restore = Invoke-Api -Method POST -Path "/api/doc/documents/batch/restore" -Token $adminToken -Body @{ ids = @($v53Doc2Id) }
+$v53AfterRestore = Invoke-Api -Method GET -Path "/api/doc/documents?pageIndex=1&pageSize=10&keyword=Smoke%20批量文档%20$suffix" -Token $adminToken
+Assert-True ($v53Doc2.Status -eq 200 -and $v53BatchDownload.Status -eq 200 -and $v53BatchDelete.Status -eq 200 -and $v53Recycle.Json.data.total -eq 1 -and $v53Restore.Status -eq 200 -and $v53AfterRestore.Json.data.total -eq 1) "document batch download delete restore" ("doc2=$($v53Doc2.Status) zip=$($v53BatchDownload.Status) delete=$($v53BatchDelete.Status) recycle=$($v53Recycle.Json.data.total) restore=$($v53Restore.Status) active=$($v53AfterRestore.Json.data.total)")
+$v53Delete2 = Invoke-Api -Method DELETE -Path "/api/doc/documents/$v53Doc2Id" -Token $adminToken
+$v53Purge2 = Invoke-Api -Method DELETE -Path "/api/doc/documents/$v53Doc2Id/purge" -Token $adminToken
+$v53PurgeAgain = Invoke-Api -Method GET -Path "/api/doc/documents/$v53Doc2Id" -Token $adminToken
+Assert-True ($v53Delete2.Status -eq 200 -and $v53Purge2.Status -eq 200 -and $v53PurgeAgain.Status -eq 404) "document recycle and purge permanently remove record" ("delete=$($v53Delete2.Status) purge=$($v53Purge2.Status) detail=$($v53PurgeAgain.Status)")
+$v53CatInUse = Invoke-Api -Method DELETE -Path "/api/doc/categories/$v53CategoryId" -Token $adminToken
+Assert-True ($v53CatInUse.Status -eq 400) "reject deleting document category in use" ("actual=$($v53CatInUse.Status)")
+Remove-Item -Path $v53FilePath -Force -ErrorAction SilentlyContinue
 
 Invoke-Api -Method DELETE -Path "/api/system/users/$v49UserId" -Token $adminToken | Out-Null
 Invoke-Api -Method DELETE -Path "/api/system/roles/$v49RoleId" -Token $adminToken | Out-Null

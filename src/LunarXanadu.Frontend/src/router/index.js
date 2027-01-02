@@ -43,6 +43,12 @@ const routes = [
     meta: { title: '扫码登录确认' },
   },
   {
+    path: '/doc/share/:code',
+    name: 'DocPublicShare',
+    component: () => import('../views/doc/share/index.vue'),
+    meta: { title: '文档分享' },
+  },
+  {
     path: '/404',
     name: 'NotFound',
     component: () => import('../views/error/404.vue'),
@@ -153,7 +159,7 @@ router.beforeEach(async (to) => {
   const isLogin = to.path === '/login';
   const isExplicit404 = to.path === '/404';
 
-  if (to.path === '/oauth/callback' || to.path === '/qr-confirm') {
+  if (to.path === '/oauth/callback' || to.path === '/qr-confirm' || to.path.startsWith('/doc/share/')) {
     return true;
   }
 

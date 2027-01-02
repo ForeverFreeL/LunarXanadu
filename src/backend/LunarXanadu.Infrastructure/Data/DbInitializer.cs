@@ -117,6 +117,14 @@ public static class DbInitializer
             db.CodeFirst.InitTables<SysApprovalComment>();
             db.CodeFirst.InitTables<SysApprovalCc>();
             db.CodeFirst.InitTables<SysApprovalDelegation>();
+            db.CodeFirst.InitTables<SysDocCategory>();
+            db.CodeFirst.InitTables<SysDocTag>();
+            db.CodeFirst.InitTables<SysDocItem>();
+            db.CodeFirst.InitTables<SysDocTagRel>();
+            db.CodeFirst.InitTables<SysDocPermission>();
+            db.CodeFirst.InitTables<SysDocShare>();
+            db.CodeFirst.InitTables<SysDocVisitLog>();
+            db.CodeFirst.InitTables<SysDocCategoryLog>();
             db.CodeFirst.InitTables<SysFormDef>();
             db.CodeFirst.InitTables<SysFormData>();
             db.CodeFirst.InitTables<SysPayOrder>();
@@ -533,7 +541,7 @@ public static class DbInitializer
                     ("业务模块", "/system/business", "AppstoreOutlined", 4, new[]
                     {
                         "/approval/flow", "/approval/instance", "/approval/doc-flow", "/approval/start", "/approval/mine",
-                        "/approval/todo", "/approval/done", "/approval/cc", "/system/form", "/system/pay", "/system/print"
+                        "/approval/todo", "/approval/done", "/approval/cc", "/system/form", "/system/doc", "/system/pay", "/system/print"
                     }),
                     ("开发与扩展", "/system/develop", "CodeOutlined", 5, new[]
                     {
@@ -1028,6 +1036,17 @@ public static class DbInitializer
                 await AddButtonAsync(docFlowMenu, "新增配置", PermissionCodes.Approval.DocFlowCreate, 1);
                 await AddButtonAsync(docFlowMenu, "编辑配置", PermissionCodes.Approval.DocFlowUpdate, 2);
                 await AddButtonAsync(docFlowMenu, "删除配置", PermissionCodes.Approval.DocFlowDelete, 3);
+            }
+
+            // 文档中心菜单：分类树、标签、文档列表/卡片/回收站、权限与分享维护。
+            if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Document.List && !x.IsDeleted))
+            {
+                var docMenu = await AddMenuAsync("文档中心", "/system/doc", "system/doc/index", PermissionCodes.Document.List, "FolderOpenOutlined", 27);
+                await AddButtonAsync(docMenu, "上传文档", PermissionCodes.Document.Create, 1);
+                await AddButtonAsync(docMenu, "编辑文档", PermissionCodes.Document.Update, 2);
+                await AddButtonAsync(docMenu, "删除文档", PermissionCodes.Document.Delete, 3);
+                await AddButtonAsync(docMenu, "文档权限", PermissionCodes.Document.Permission, 4);
+                await AddButtonAsync(docMenu, "文档分享", PermissionCodes.Document.Share, 5);
             }
 
             if (!await db.Queryable<SysMenu>().AnyAsync(x => x.PermissionCode == PermissionCodes.Form.List && !x.IsDeleted))

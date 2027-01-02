@@ -519,6 +519,25 @@ public static class PermissionCodes
         public const string CcList = "approval:cc:list";
     }
 
+    /// <summary>
+    /// 文档中心权限码分组（system:doc:*），覆盖文档列表、创建、编辑、删除、权限授予与分享管理。
+    /// </summary>
+    public static class Document
+    {
+        /// <summary>查看文档中心列表、详情与统计的权限码。</summary>
+        public const string List = "system:doc:list";
+        /// <summary>上传并创建文档元数据的权限码。</summary>
+        public const string Create = "system:doc:create";
+        /// <summary>编辑文档信息、标签、分类与发布状态的权限码。</summary>
+        public const string Update = "system:doc:update";
+        /// <summary>删除文档进入回收站、恢复与彻底删除的权限码。</summary>
+        public const string Delete = "system:doc:delete";
+        /// <summary>管理文档访问权限的权限码。</summary>
+        public const string Permission = "system:doc:permission";
+        /// <summary>创建、取消文档分享链接的权限码。</summary>
+        public const string Share = "system:doc:share";
+    }
+
     // 在线表单权限组：用于控制表单设计、填报与数据查看。
     /// <summary>
     /// 在线表单权限码分组（system:form:*），覆盖表单定义维护、数据提交与提交数据查看。

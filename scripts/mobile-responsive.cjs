@@ -47,6 +47,7 @@ const ROUTES = [
   '/system/robot', '/system/form', '/system/pay', '/system/print', '/system/ecosystem', '/system/api-key',
   '/system/plugin-market', '/system/db-view', '/system/contacts', '/approval/flow', '/approval/instance',
   '/approval/doc-flow', '/approval/start', '/approval/mine', '/approval/todo', '/approval/done', '/approval/cc',
+  '/system/doc',
   '/screen', '/system/ip-location', '/system/extension', '/message', '/monitor/online',
   '/monitor/server', '/monitor/task', '/monitor/backup', '/monitor/event', '/tools', '/log/archive', '/about',
 ];

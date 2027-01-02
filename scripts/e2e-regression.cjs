@@ -240,6 +240,7 @@ async function clickRowAction(page, anchorRow, action) {
     ['/system/sms', '短信发送'],
     ['/system/robot', '机器人通知'],
     ['/system/form', '在线表单'],
+    ['/system/doc', '文档中心'],
     ['/system/pay', '支付管理'],
     ['/system/print', '打印模板'],
     ['/system/ecosystem', '生态集成'],
@@ -2975,6 +2976,56 @@ async function clickRowAction(page, anchorRow, action) {
     check((await page.locator('tbody tr', { hasText: initiatorSelectTitle }).count()) >= 1, 'initiator selected approval appears in my started list');
   } catch (error) {
     fail('approval initiator select UI scenario', error.message);
+  }
+
+  // V53 文档中心：分类树与统计、上传文档、分享、回收站恢复
+  try {
+    const e2eDocTitle = `E2E 文档 ${Date.now()}`;
+    await page.goto(`${frontendUrl}/system/doc`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(800);
+    check(
+      (await page.locator('[data-testid="doc-stats"]').count()) === 1 &&
+        (await page.locator('[data-testid="doc-category-add"]').count()) === 1,
+      'document center renders stats and category tree',
+    );
+    await page.locator('[data-testid="doc-create"]').click();
+    const docModal = page.locator('.ant-modal:visible', { hasText: '上传文档' }).last();
+    await docModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="doc-title"]').fill(e2eDocTitle);
+    await docModal.locator('input[type="file"]').setInputFiles({
+      name: 'e2e-doc.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('E2E document center content'),
+    });
+    await docModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    check(await waitToast('上传成功'), 'document uploaded from document center UI');
+    await page.waitForTimeout(800);
+    const docRow = page.locator('tbody tr', { hasText: e2eDocTitle }).first();
+    await docRow.waitFor({ state: 'visible', timeout: 8000 });
+    check((await docRow.innerText()).includes('已发布'), 'uploaded document appears in list');
+    await clickRowAction(page, docRow, '分享');
+    const shareModal = page.locator('.ant-modal:visible', { hasText: '文档分享' }).last();
+    await shareModal.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="doc-share-create"]').click();
+    check(await waitToast('分享创建成功'), 'document share link created from UI');
+    await page.waitForTimeout(400);
+    await shareModal.locator('.ant-modal-close').click();
+    await shareModal.waitFor({ state: 'hidden', timeout: 5000 });
+    await page.waitForTimeout(400);
+    const docRow2 = page.locator('tbody tr', { hasText: e2eDocTitle }).first();
+    await clickRowAction(page, docRow2, '删除');
+    await page.locator('.ant-modal-confirm .ant-btn-dangerous').click();
+    check(await waitToast('已移入回收站'), 'document moved to recycle bin via UI');
+    await page.waitForTimeout(500);
+    await page.locator('[data-testid="doc-recycle-toggle"]').click();
+    await page.waitForTimeout(800);
+    const recycleRow = page.locator('tbody tr', { hasText: e2eDocTitle }).first();
+    await recycleRow.waitFor({ state: 'visible', timeout: 8000 });
+    await clickRowAction(page, recycleRow, '恢复');
+    await page.locator('.ant-modal-confirm .ant-btn-primary').last().click();
+    check(await waitToast('已恢复'), 'document restored from recycle bin via UI');
+  } catch (error) {
+    fail('document center UI scenario', error.message);
   }
 
   // 租户单据流程配置页：新增配置并验证条件字段来自菜单绑定表/视图字段
