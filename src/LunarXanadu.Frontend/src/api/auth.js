@@ -29,6 +29,11 @@ export const getPublicBranding = () => http.get('/auth/branding', { skipErrorMes
  */
 export const changePassword = (data) => http.post('/auth/change-password', data);
 /**
+ * 获取当前生效的密码策略（匿名只读），用于修改密码弹窗展示复杂度与密码历史防复用提示。
+ * @returns {Promise<object>} 密码策略对象：最小长度、字符类别要求、历史次数与强制改密开关
+ */
+export const getPasswordPolicy = () => http.get('/auth/password-policy', { skipErrorMessage: true });
+/**
  * 使用刷新令牌换取新的访问令牌（通常在 http 拦截器自动刷新之外的手动调用场景使用）。
  * @param {object} data 包含 refreshToken 的请求体
  */

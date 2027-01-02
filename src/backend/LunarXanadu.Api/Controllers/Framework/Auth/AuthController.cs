@@ -299,6 +299,16 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
+    /// 获取当前生效的密码策略（匿名只读）：返回最小长度、大小写字母/数字/特殊字符要求、历史防复用次数与首次登录强制改密开关，
+    /// 供修改密码弹窗展示规则提示；不返回任何密文或敏感配置。
+    /// </summary>
+    /// <returns>当前密码策略 DTO。</returns>
+    [HttpGet("password-policy")]
+    [AllowAnonymous]
+    public ApiResult<PasswordPolicyDto> PasswordPolicy()
+        => ApiResult<PasswordPolicyDto>.Ok(_authService.GetPasswordPolicy());
+
+    /// <summary>
     /// 初始化或重新生成 TOTP 两步验证绑定信息：要求已登录，若已启用则拒绝；服务生成 20 字节随机 Base32 密钥并保存为未启用状态，
     /// 返回密钥与 otpauth 协议 URI 供认证器扫码或手动录入，后续需调用启用接口完成验证。
     /// </summary>

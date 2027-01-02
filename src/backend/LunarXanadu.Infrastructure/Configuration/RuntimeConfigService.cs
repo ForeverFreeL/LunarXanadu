@@ -125,8 +125,16 @@ public class RuntimeConfigService
             F("RootPath", "插件根目录"), F("MaxPackageBytes", "单包字节上限", "int")]),
         new("Pdf", "PDF 导出", "服务端 PDF 导出字体路径。", typeof(PdfSettings), [F("FontPath", "中文字体文件路径")]),
         new("Sharding", "领域事件分表", "领域事件是否按月自动分表。", typeof(ShardingSettings), [F("Enabled", "启用按月分表", "bool")]),
-        new("Security", "安全策略", "密码过期、脱敏、在线会话、登录锁定与登录限流策略。", typeof(SecuritySettings), [
-            F("Password.ExpireDays", "密码过期天数（0 永不过期）", "int"), F("Masking.Enabled", "启用敏感字段脱敏", "bool"),
+        new("Security", "安全策略", "密码策略（复杂度、历史防复用、首次登录强制改密、有效期）、脱敏、在线会话、登录锁定与登录限流策略。", typeof(SecuritySettings), [
+            F("Password.ExpireDays", "密码过期天数（0 永不过期）", "int"),
+            F("Password.MinLength", "密码最小长度", "int", false, "默认 8，小于 1 按 1 处理"),
+            F("Password.RequireUppercase", "必须包含大写字母", "bool"),
+            F("Password.RequireLowercase", "必须包含小写字母", "bool"),
+            F("Password.RequireDigit", "必须包含数字", "bool"),
+            F("Password.RequireSpecialChar", "必须包含特殊字符", "bool"),
+            F("Password.HistoryCount", "密码历史防重复次数", "int", false, "默认 5，0 表示关闭历史校验与记录"),
+            F("Password.ForceChangeOnFirstLogin", "首次登录/重置后强制改密", "bool", false, "开启后新建用户或重置密码，下次登录将提示强制修改密码"),
+            F("Masking.Enabled", "启用敏感字段脱敏", "bool"),
             F("Online.IdleMinutes", "在线空闲超时分钟", "int"), F("Login.MaxFailedAttempts", "最大登录失败次数", "int"),
             F("Login.LockoutMinutes", "锁定时长分钟", "int"), F("Login.CaptchaExpireSeconds", "验证码有效期秒数", "int"),
             F("RateLimit.LoginPermitLimit", "登录限流次数", "int"), F("RateLimit.WindowSeconds", "登录限流窗口秒数", "int")]),

@@ -85,11 +85,11 @@ npm run dev
 - JWT 认证 + 后端按钮权限校验
 - 动态菜单路由
 - 图形验证码（可配置开关）
-- 账号与密码仅校验必填（不做长度与字符复杂度限制）
+- 安全策略中心：`Security:Password` 配置密码最小长度、大小写字母/数字/特殊字符复杂度、密码历史防重复次数、有效期与首次登录/重置密码强制改密；支持运行配置中心可视化调整并热生效、公开密码策略提示接口、修改密码弹窗动态规则提示，新建/重置/修改三条链路统一执行策略校验
 - 登录失败次数锁定（默认 5 次 / 15 分钟）
 - 登录接口按 IP 限流
 - 安全响应头（CSP、X-Frame-Options 等）
-- 用户自行修改密码（成功后强制重新登录）
+- 用户自行修改密码（成功后强制重新登录，并校验密码复杂度、历史防复用与首次登录强制改密）
 - 用户管理（分页、新增、编辑、删除、重置密码、分配角色、分配职位、启用/停用、数据范围过滤、Excel 导出导入）
 - 角色管理（新增、编辑、删除、分配菜单权限、角色数据范围与自定义机构）
 - 职位管理（新增、编辑、删除）
@@ -189,13 +189,13 @@ npm run dev
 powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.ps1
 ```
 
-- 接口冒烟：720 项全部通过
+- 接口冒烟：739 项全部通过
 - 安全基线扫描：19 项全部通过
 - 移动端 uni-app 工程结构校验：26 项全部通过
 - 浏览器 E2E：346 项全部通过，无控制台报错
 - 手机端响应式回归：160 项全部通过（390×844 与 360×740 视口，全站 42 个页面、标签页、弹窗与设计器）
-- 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过（44 个迁移脚本）
-- 合计 1271 项断言全部通过
+- 迁移脚本方言静态检查：SQLite / PostgreSQL / MySQL / SQL Server 全部通过（45 个迁移脚本）
+- 合计 1290 项断言全部通过
 - 后端 Release 构建与前端生产构建通过
 - 源码注释（强制约定见 `AGENTS.md`、`docs/05`、`docs/06`）：后续所有新增/修改代码必须手写说明真实业务含义的中文注释，禁止批量模板占位注释；控制器须说明模块职责与每个接口的业务动作，服务/前端页面须说明职责、状态与方法的具体业务作用；Swagger 已接入 XML 注释展示；提交前执行 `node scripts/check-code-comments.cjs` 审计缺失职责说明或占位注释（只检查不改写）
 - 详细测试说明见 `docs/10-测试与验收清单.md`
@@ -205,7 +205,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - 后端 Debug/Release 构建：0 error，0 warning
 - 后端 NuGet 漏洞检查：无已知漏洞
 - 前端 `npm run build`：通过
-- `scripts/smoke-test.ps1`：720 项接口冒烟测试全部通过
+- `scripts/smoke-test.ps1`：739 项接口冒烟测试全部通过
 - `scripts/security-scan.ps1`：19 项安全基线扫描全部通过
 - `scripts/check-mobile-project.cjs`：26 项移动端工程结构校验全部通过
 - `scripts/e2e-regression.cjs`：346 项浏览器回归全部通过
@@ -213,7 +213,7 @@ powershell -ExecutionPolicy Bypass -File D:\LunarXanadu\scripts\full-regression.
 - SQL Server 独立租户库真实实例浏览器点击联调：10 项全部通过（界面配置 SQLServer 连接→测试连接→一键初始化基础表→独立库管理员登录→新增/发布公告→主库数据隔离，SQL Server 侧核验表与数据写入成功）
 - 真实数据库/缓存与运行配置深度补测：170 项全部通过（便携 MySQL 8.0.28、PostgreSQL 16.4、Redis 5.0.14 真实实例独立租户库/独立缓存联调，以及本地模拟服务验证 SMTP 真实发信、短信 HTTP 网关、钉钉/企业微信机器人、OAuth、MQTT、LDAP、钉钉与企业微信通讯录、K3Cloud、ReZero、微信支付/支付宝 Real 模式、安全策略、扫码登录、文件存储 MinIO Provider、领域事件分表与 Elasticsearch）
 - `LunarXanadu.Api.dll --check-migration-dialects`：四种数据库方言迁移脚本静态检查全部通过
-- 全量回归合计 1271 项断言全部通过
+- 全量回归合计 1290 项断言全部通过
 - `scripts/full-regression.ps1`：全流程通过
 
 > 前端开发服务器首次启动会因 Ant Design Vue 表格的 ResizeObserver 产生一条无害日志，不影响功能；浏览器控制台无应用错误。

@@ -3837,6 +3837,78 @@ if ($bindRuntimeDataId) { [void](Invoke-Api -Method DELETE -Path "/api/system/fo
 if ($bindMenuId) { [void](Invoke-Api -Method DELETE -Path "/api/system/menus/$bindMenuId" -Token $adminToken) }
 if ($bindFormId) { [void](Invoke-Api -Method DELETE -Path "/api/system/forms/$bindFormId" -Token $adminToken) }
 
+# V048: 安全策略中心（密码复杂度、首次登录强制改密、密码历史防复用、运行配置动态热更新）
+$securitySchema = Invoke-Api -Method GET -Path "/api/system/runtime-config/schema" -Token $adminToken
+$securitySection = @($securitySchema.Json.data | Where-Object { $_.key -eq "Security" }) | Select-Object -First 1
+$securityFieldKeys = @($securitySection.fields | ForEach-Object { $_.key })
+Assert-True ($securitySchema.Status -eq 200 -and $null -ne $securitySection -and
+    $securityFieldKeys -contains "Password.MinLength" -and
+    $securityFieldKeys -contains "Password.RequireUppercase" -and
+    $securityFieldKeys -contains "Password.RequireLowercase" -and
+    $securityFieldKeys -contains "Password.RequireDigit" -and
+    $securityFieldKeys -contains "Password.RequireSpecialChar" -and
+    $securityFieldKeys -contains "Password.HistoryCount" -and
+    $securityFieldKeys -contains "Password.ForceChangeOnFirstLogin") "security runtime config schema includes password policy fields" ("content=$($securitySchema.Content)")
+$publicPolicy = Invoke-Api -Method GET -Path "/api/auth/password-policy"
+Assert-True ($publicPolicy.Status -eq 200 -and $publicPolicy.Json.data.minLength -ge 8 -and $publicPolicy.Json.data.requireUppercase -eq $true -and $publicPolicy.Json.data.historyCount -ge 1 -and $publicPolicy.Json.data.forceChangeOnFirstLogin -eq $true) "public password policy endpoint returns active policy" ("content=$($publicPolicy.Content)")
+
+$weakAccount = "weak_policy_$suffix"
+$weakCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $weakAccount; password = "123456"; name = "Weak Policy User"; gender = 0; status = 1
+    orgId = [long]$hqOrgId; roleIds = @(); positionIds = @()
+}
+Assert-True ($weakCreate.Status -eq 400 -and $weakCreate.Json.message -match "密码不符合安全策略") "reject weak password on user create" ("status=$($weakCreate.Status) message=$($weakCreate.Json.message)")
+
+$policyAccount = "policy_user_$suffix"
+$policyPass1 = "Policy@123456"
+$policyPass2 = "Policy@654321"
+$policyPass3 = "Policy@987654"
+$policyCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = $policyAccount; password = $policyPass1; name = "Policy Smoke User"; gender = 0; status = 1
+    orgId = [long]$hqOrgId; roleIds = @(); positionIds = @()
+}
+$policyUserId = [long]$policyCreate.Json.data
+Assert-True ($policyCreate.Status -eq 200 -and $policyUserId -gt 0) "create strong password user" ("status=$($policyCreate.Status) content=$($policyCreate.Content)")
+$policyLogin1 = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $policyAccount; password = $policyPass1 }
+Assert-True ($policyLogin1.Status -eq 200 -and $policyLogin1.Json.data.passwordExpired -eq $true) "new user first login requires password change" ("status=$($policyLogin1.Status) content=$($policyLogin1.Content)")
+$policyToken1 = $policyLogin1.Json.data.accessToken
+
+$weakChange = Invoke-Api -Method POST -Path "/api/auth/change-password" -Token $policyToken1 -Body @{ oldPassword = $policyPass1; newPassword = "123456" }
+Assert-True ($weakChange.Status -eq 400 -and $weakChange.Json.message -match "密码不符合安全策略") "reject weak password on change password" ("status=$($weakChange.Status) message=$($weakChange.Json.message)")
+$goodPolicyChange = Invoke-Api -Method POST -Path "/api/auth/change-password" -Token $policyToken1 -Body @{ oldPassword = $policyPass1; newPassword = $policyPass2 }
+Assert-True ($goodPolicyChange.Status -eq 200) "change password satisfies policy" ("status=$($goodPolicyChange.Status) content=$($goodPolicyChange.Content)")
+$policyLogin2 = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $policyAccount; password = $policyPass2 }
+Assert-True ($policyLogin2.Status -eq 200 -and $policyLogin2.Json.data.passwordExpired -eq $false) "changed password clears forced change flag" ("status=$($policyLogin2.Status) content=$($policyLogin2.Content)")
+$policyToken2 = $policyLogin2.Json.data.accessToken
+$reuseOldChange = Invoke-Api -Method POST -Path "/api/auth/change-password" -Token $policyToken2 -Body @{ oldPassword = $policyPass2; newPassword = $policyPass1 }
+Assert-True ($reuseOldChange.Status -eq 400 -and $reuseOldChange.Json.message -match "最近 5 次") "reject reused historical password" ("status=$($reuseOldChange.Status) message=$($reuseOldChange.Json.message)")
+$secondGoodChange = Invoke-Api -Method POST -Path "/api/auth/change-password" -Token $policyToken2 -Body @{ oldPassword = $policyPass2; newPassword = $policyPass3 }
+Assert-True ($secondGoodChange.Status -eq 200) "change password to new non historical password" ("status=$($secondGoodChange.Status) content=$($secondGoodChange.Content)")
+$resetSame = Invoke-Api -Method POST -Path "/api/system/users/$policyUserId/reset-password" -Token $adminToken -Body @{ newPassword = $policyPass3 }
+Assert-True ($resetSame.Status -eq 400 -and $resetSame.Json.message -match "最近 5 次") "reject reset password equal to recent password" ("status=$($resetSame.Status) message=$($resetSame.Json.message)")
+$resetNew = Invoke-Api -Method POST -Path "/api/system/users/$policyUserId/reset-password" -Token $adminToken -Body @{ newPassword = "Reset@123456" }
+Assert-True ($resetNew.Status -eq 200) "reset password satisfies policy" ("status=$($resetNew.Status) content=$($resetNew.Content)")
+$policyLoginReset = Invoke-Api -Method POST -Path "/api/auth/login" -Body @{ account = $policyAccount; password = "Reset@123456" }
+Assert-True ($policyLoginReset.Status -eq 200 -and $policyLoginReset.Json.data.passwordExpired -eq $true) "reset password requires change on next login" ("status=$($policyLoginReset.Status) content=$($policyLoginReset.Content)")
+
+$policySave = Invoke-Api -Method PUT -Path "/api/system/runtime-config/Security" -Token $adminToken -Body @{ values = @{ "Password.MinLength" = "12" } }
+Assert-True ($policySave.Status -eq 200) "save runtime password min length" ("status=$($policySave.Status) content=$($policySave.Content)")
+$publicPolicyAfter = Invoke-Api -Method GET -Path "/api/auth/password-policy"
+Assert-True ($publicPolicyAfter.Status -eq 200 -and $publicPolicyAfter.Json.data.minLength -eq 12) "runtime password policy takes effect immediately" ("content=$($publicPolicyAfter.Content)")
+$shortPolicyCreate = Invoke-Api -Method POST -Path "/api/system/users" -Token $adminToken -Body @{
+    account = "short_policy_$suffix"; password = "Short@1234"; name = "Short Policy User"; gender = 0; status = 1
+    orgId = [long]$hqOrgId; roleIds = @(); positionIds = @()
+}
+Assert-True ($shortPolicyCreate.Status -eq 400 -and $shortPolicyCreate.Json.message -match "长度不能少于 12 位") "reject password shorter than runtime min length" ("status=$($shortPolicyCreate.Status) message=$($shortPolicyCreate.Json.message)")
+$policyReset = Invoke-Api -Method POST -Path "/api/system/runtime-config/Security/reset" -Token $adminToken
+Assert-True ($policyReset.Status -eq 200) "reset runtime security policy" ("status=$($policyReset.Status) content=$($policyReset.Content)")
+$publicPolicyRestored = Invoke-Api -Method GET -Path "/api/auth/password-policy"
+Assert-True ($publicPolicyRestored.Status -eq 200 -and $publicPolicyRestored.Json.data.minLength -eq 8) "reset password policy restores deployment default" ("content=$($publicPolicyRestored.Content)")
+if ($policyUserId -gt 0) {
+    $deletePolicyUser = Invoke-Api -Method DELETE -Path "/api/system/users/$policyUserId" -Token $adminToken
+    Assert-True ($deletePolicyUser.Status -eq 200) "cleanup policy user" ("status=$($deletePolicyUser.Status)")
+}
+
 if ($dangerFilePath) {
     Remove-Item $dangerFilePath -Force -ErrorAction SilentlyContinue
 }

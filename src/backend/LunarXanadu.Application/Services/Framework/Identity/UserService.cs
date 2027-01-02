@@ -54,6 +54,8 @@ public class UserService
     private readonly ITenantDirectory _tenantDirectory;
     /// <summary>账号密码组合全局唯一校验服务：新增用户与重置密码前防止同账号跨租户使用相同密码。</summary>
     private readonly AccountUniquenessService _accountUniqueness;
+    /// <summary>密码策略统一服务：负责密码复杂度校验、密码历史防复用校验与密码历史记录维护。</summary>
+    private readonly PasswordPolicyService _passwordPolicyService;
     /// <summary>租户单据流程服务：检查用户管理菜单是否绑定启用的系统菜单单据审批流程，用于新增用户先审批后生效。</summary>
     private readonly DocApprovalFlowService _docApprovalFlowService;
     /// <summary>审批服务：新增用户命中系统菜单审批流程时创建待生效记录并发起审批实例。</summary>
@@ -81,7 +83,8 @@ public class UserService
         ITenantDirectory tenantDirectory,
         AccountUniquenessService accountUniqueness,
         DocApprovalFlowService docApprovalFlowService,
-        ApprovalService approvalService)
+        ApprovalService approvalService,
+        PasswordPolicyService passwordPolicyService)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -95,6 +98,7 @@ public class UserService
         _accountUniqueness = accountUniqueness;
         _docApprovalFlowService = docApprovalFlowService;
         _approvalService = approvalService;
+        _passwordPolicyService = passwordPolicyService;
     }
 
     /// <summary>
@@ -255,6 +259,8 @@ public class UserService
         {
             throw new BusinessException("密码不能为空");
         }
+        // 按运行配置中心安全策略统一校验新用户初始密码的复杂度与长度
+        _passwordPolicyService.ValidatePassword(request.Password);
         // 账号在同一租户内唯一（包含已软删除账号，与 (tenant_id, account) 唯一索引口径一致）；跨租户允许重复。
         var exists = await _db.Queryable<SysUser>().AnyAsync(x => x.Account == account);
         if (exists)
@@ -275,6 +281,8 @@ public class UserService
             Account = account,
             PasswordHash = passwordHash,
             PasswordChangedTime = DateTime.Now,
+            // 管理员创建用户后按安全策略决定是否强制用户在首次登录时修改初始密码
+            MustChangePassword = _securitySettings.Password.ForceChangeOnFirstLogin,
             Name = request.Name.Trim(),
             Email = TrimToNull(request.Email),
             Phone = TrimToNull(request.Phone),
@@ -301,6 +309,8 @@ public class UserService
             userId = await _db.Insertable(user).ExecuteReturnBigIdentityAsync();
             await ReplaceUserRolesAsync(userId, roleIds);
             await ReplaceUserPositionsAsync(userId, positionIds);
+            // 初始密码写入密码历史，后续修改密码时按历史次数策略阻止复用
+            await _passwordPolicyService.RecordHistoryAsync(userId, passwordHash, currentAccount);
         });
 
         return userId;
@@ -328,6 +338,8 @@ public class UserService
         {
             Account = user.Account,
             PasswordHash = user.PasswordHash,
+            // 随审批单保存首次登录强制改密标记，审批通过生效后沿用该标记
+            MustChangePassword = user.MustChangePassword,
             Name = user.Name,
             Email = user.Email,
             Phone = user.Phone,
@@ -462,6 +474,8 @@ public class UserService
             Account = account,
             PasswordHash = payload.PasswordHash,
             PasswordChangedTime = now,
+            // 兼容升级前创建的审批单：缺少标记时按当前安全策略决定是否需要首次登录改密
+            MustChangePassword = payload.MustChangePassword || _securitySettings.Password.ForceChangeOnFirstLogin,
             Name = payload.Name.Trim(),
             Email = TrimToNull(payload.Email),
             Phone = TrimToNull(payload.Phone),
@@ -480,6 +494,7 @@ public class UserService
             userId = await _db.Insertable(user).ExecuteReturnBigIdentityAsync();
             await ReplaceUserRolesAsync(userId, roleIds);
             await ReplaceUserPositionsAsync(userId, positionIds);
+            await _passwordPolicyService.RecordHistoryAsync(userId, payload.PasswordHash, operatorAccount);
         });
         return userId;
     }
@@ -494,6 +509,8 @@ public class UserService
         public string Account { get; set; } = string.Empty;
         /// <summary>PBKDF2 密码哈希（不含明文密码）。</summary>
         public string PasswordHash { get; set; } = string.Empty;
+        /// <summary>首次登录是否强制修改密码。</summary>
+        public bool MustChangePassword { get; set; }
         /// <summary>用户姓名。</summary>
         public string Name { get; set; } = string.Empty;
         /// <summary>邮箱，可为空。</summary>
@@ -660,11 +677,17 @@ public class UserService
         {
             throw new BusinessException("新密码不能为空");
         }
+        // 按当前安全策略校验新密码复杂度，并阻止复用当前密码或最近历史密码
+        _passwordPolicyService.ValidatePassword(request.NewPassword);
+        await _passwordPolicyService.EnsureNotReusedAsync(user.Id, user.PasswordHash, request.NewPassword);
         // 重置密码后同样要保证“账号+密码”组合全租户唯一，排除当前用户自身后检查其他租户同名账号。
         await _accountUniqueness.EnsureUniqueAsync(user.Account, request.NewPassword, user.TenantId, user.Id);
 
-        user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        var newPasswordHash = _passwordHasher.Hash(request.NewPassword);
+        user.PasswordHash = newPasswordHash;
         user.PasswordChangedTime = DateTime.Now;
+        // 按安全策略要求管理员重置密码后用户下次登录必须修改密码
+        user.MustChangePassword = _securitySettings.Password.ForceChangeOnFirstLogin;
         // 管理员重置密码视为账号解锁：清空连续失败计数与锁定截止时间
         user.FailedLoginCount = 0;
         user.LockoutEndTime = null;
@@ -674,6 +697,7 @@ public class UserService
         await _db.ExecuteInTransactionAsync(async () =>
         {
             await _db.Updateable(user).ExecuteCommandAsync();
+            await _passwordPolicyService.RecordHistoryAsync(id, newPasswordHash, currentAccount);
             await RevokeUserTokensAsync(id);
         });
     }

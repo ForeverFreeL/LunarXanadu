@@ -303,7 +303,7 @@ async function onSubmit() {
     // 后端标记密码已过期时写入本地标记，后续路由守卫/页面据此强制提示修改密码。
     if (data?.passwordExpired) {
       localStorage.setItem('lunarxanadu_force_password_change', '1');
-      message.warning('密码已过期，请及时修改密码');
+      message.warning('密码已过期或需要首次修改，请及时修改密码');
     }
     message.success(t('login.success'));
     // 仅接受以 “/” 开头的站内路径作为回跳目标，防止开放重定向；否则回首页。

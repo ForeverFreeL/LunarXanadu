@@ -13,7 +13,7 @@ namespace LunarXanadu.Core.Common;
 public class SecuritySettings
 {
     /// <summary>
-    /// 密码有效期配置（Password 子节），仅用于判断登录时密码是否过期并提示修改，不再限制密码长度与字符复杂度。
+    /// 密码策略配置（Password 子节），控制密码过期、复杂度、历史防复用与首次登录强制改密。
     /// </summary>
     public PasswordSecurityOptions Password { get; set; } = new();
 
@@ -64,8 +64,9 @@ public class MaskingSecurityOptions
 }
 
 /// <summary>
-/// 密码有效期策略。
-/// 已移除密码长度、空白字符与字符类别等复杂度限制，账号和密码只保留必填校验；本配置仅用于判定密码是否过期。
+/// 密码策略配置（Security:Password 子节）：统一控制密码有效期、密码复杂度、密码历史防复用与首次登录强制改密。
+/// 默认值采用常见企业安全基线（至少 8 位且包含大小写字母、数字、特殊字符，保留最近 5 次密码，首次登录/重置后强制改密），
+/// 可在运行配置中心安全策略节中动态调整并立即生效。
 /// </summary>
 public class PasswordSecurityOptions
 {
@@ -73,6 +74,42 @@ public class PasswordSecurityOptions
     /// 密码过期天数，0 表示永不过期（默认值）；大于 0 时超过该天数的密码需要在登录或后续操作中强制修改。
     /// </summary>
     public int ExpireDays { get; set; }
+
+    /// <summary>
+    /// 密码最小长度，默认 8；小于等于 0 时不限制最小长度。超出上限的配置按至少 1 位处理，避免关闭全部长度校验后允许空密码。
+    /// </summary>
+    public int MinLength { get; set; } = 8;
+
+    /// <summary>
+    /// 是否要求密码包含至少一个大写字母，默认 true。
+    /// </summary>
+    public bool RequireUppercase { get; set; } = true;
+
+    /// <summary>
+    /// 是否要求密码包含至少一个小写字母，默认 true。
+    /// </summary>
+    public bool RequireLowercase { get; set; } = true;
+
+    /// <summary>
+    /// 是否要求密码包含至少一个数字，默认 true。
+    /// </summary>
+    public bool RequireDigit { get; set; } = true;
+
+    /// <summary>
+    /// 是否要求密码包含至少一个特殊字符（非字母且非数字），默认 true。
+    /// </summary>
+    public bool RequireSpecialChar { get; set; } = true;
+
+    /// <summary>
+    /// 密码历史防重复次数，默认 5：新密码不能与当前密码及最近 HistoryCount-1 次历史密码相同；0 表示关闭历史校验与记录。
+    /// </summary>
+    public int HistoryCount { get; set; } = 5;
+
+    /// <summary>
+    /// 管理员创建用户或重置密码后，是否要求用户首次登录必须修改密码，默认 true；
+    /// 开启时登录响应 PasswordExpired=true，前端自动弹出修改密码窗口，用户修改成功后该标记清除。
+    /// </summary>
+    public bool ForceChangeOnFirstLogin { get; set; } = true;
 }
 
 /// <summary>

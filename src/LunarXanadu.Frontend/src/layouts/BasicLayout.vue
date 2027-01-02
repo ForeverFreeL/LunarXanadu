@@ -455,6 +455,8 @@
         />
       </a-form-item>
     </a-form>
+    <!-- 密码策略提示：修改密码弹窗打开时异步读取当前安全策略并展示复杂度与历史防复用规则 -->
+    <div v-if="passwordPolicyText" class="password-tip password-policy-tip" data-testid="password-policy-tip">{{ passwordPolicyText }}</div>
     <div class="password-tip">{{ t('layout.passwordTip') }}</div>
   </a-modal>
 
@@ -585,7 +587,7 @@ import { useNotificationStore } from '../stores/notification';
 import { useThemeStore, themePresets, sidebarPresets, sidebarTextPresets } from '../stores/theme';
 import { useLocaleStore } from '../stores/locale';
 import { useBrandingStore } from '../stores/branding';
-import { changePassword, disableTotp, enableTotp, getTotpStatus, heartbeat, setupTotp } from '../api/auth';
+import { changePassword, disableTotp, enableTotp, getPasswordPolicy, getTotpStatus, heartbeat, setupTotp } from '../api/auth';
 import { TENANT_ID_KEY } from '../api/http';
 import { getTenants } from '../api/operations';
 import { getRuntimeFormButtons } from '../api/system';
@@ -1288,8 +1290,62 @@ const passwordForm = reactive({
   newPassword: '',
   confirmPassword: '',
 });
+// 当前生效的服务端密码策略（公开只读）：用于在修改密码弹窗展示动态规则提示，避免前后端规则理解不一致。
+const passwordPolicy = reactive({
+  loaded: false,
+  minLength: 8,
+  requireUppercase: true,
+  requireLowercase: true,
+  requireDigit: true,
+  requireSpecialChar: true,
+  historyCount: 5,
+  forceChangeOnFirstLogin: true,
+});
+// 密码策略提示文案：根据服务端返回规则拼接中文/英文提示；未加载或无需限制时返回空字符串。
+const passwordPolicyText = computed(() => {
+  if (!passwordPolicy.loaded) return '';
+  const rules = [];
+  if (localeStore.isEnglish) {
+    rules.push(`At least ${passwordPolicy.minLength} characters`);
+    if (passwordPolicy.requireUppercase) rules.push('uppercase letter');
+    if (passwordPolicy.requireLowercase) rules.push('lowercase letter');
+    if (passwordPolicy.requireDigit) rules.push('digit');
+    if (passwordPolicy.requireSpecialChar) rules.push('special character');
+    if (passwordPolicy.historyCount > 0) rules.push(`cannot reuse last ${passwordPolicy.historyCount} passwords`);
+    return rules.length ? `Password policy: ${rules.join(', ')}` : '';
+  }
+  rules.push(`至少 ${passwordPolicy.minLength} 位`);
+  if (passwordPolicy.requireUppercase) rules.push('包含大写字母');
+  if (passwordPolicy.requireLowercase) rules.push('包含小写字母');
+  if (passwordPolicy.requireDigit) rules.push('包含数字');
+  if (passwordPolicy.requireSpecialChar) rules.push('包含特殊字符');
+  if (passwordPolicy.historyCount > 0) rules.push(`不能与最近 ${passwordPolicy.historyCount} 次密码重复`);
+  return rules.length ? `密码策略：${rules.join('、')}` : '';
+});
 
-// 修改密码表单校验规则：原密码/新密码仅校验必填，不做长度与复杂度限制（与后端规则保持一致），确认密码需与新密码一致；文案随语言切换响应式翻译。
+/**
+ * 获取当前生效的服务端密码策略并写入提示状态；请求失败保持静默，不阻塞修改密码弹窗打开。
+ */
+async function loadPasswordPolicy() {
+  try {
+    const data = await getPasswordPolicy();
+    if (!data) return;
+    Object.assign(passwordPolicy, {
+      loaded: true,
+      minLength: Number(data.minLength) > 0 ? Number(data.minLength) : 8,
+      requireUppercase: !!data.requireUppercase,
+      requireLowercase: !!data.requireLowercase,
+      requireDigit: !!data.requireDigit,
+      requireSpecialChar: !!data.requireSpecialChar,
+      historyCount: Number(data.historyCount) >= 0 ? Number(data.historyCount) : 0,
+      forceChangeOnFirstLogin: !!data.forceChangeOnFirstLogin,
+    });
+  } catch {
+    // 策略提示仅用于辅助说明，获取失败不影响用户提交修改密码
+  }
+}
+
+// 修改密码表单校验规则：原密码/新密码仅校验必填，具体长度与复杂度由后端安全策略统一强制校验并在失败时返回明确提示，确认密码需与新密码一致；文案随语言切换响应式翻译。
 const passwordRules = computed(() => ({
   oldPassword: [{ required: true, message: t('layout.oldPasswordRequired'), trigger: 'blur' }],
   newPassword: [{ required: true, message: t('layout.newPasswordRequired'), trigger: 'blur' }],
@@ -1318,6 +1374,8 @@ function openChangePassword() {
   passwordForm.confirmPassword = '';
   passwordModal.open = true;
   nextTick(() => passwordFormRef.value?.clearValidate());
+  // 打开弹窗时刷新当前服务端密码策略提示，保证运行配置中心修改策略后前端立即同步展示
+  loadPasswordPolicy();
 }
 
 /**

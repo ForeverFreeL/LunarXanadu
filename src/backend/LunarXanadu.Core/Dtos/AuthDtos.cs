@@ -94,6 +94,28 @@ public class ChangePasswordRequest
 }
 
 /// <summary>
+/// 当前生效的密码策略（公开只读）：供登录后修改密码弹窗展示复杂度与历史防复用提示，
+/// 让用户在提交前了解规则，减少因不符合策略导致的失败；不包含任何敏感配置。
+/// </summary>
+public class PasswordPolicyDto
+{
+    /// <summary>密码最小长度。</summary>
+    public int MinLength { get; set; }
+    /// <summary>是否要求包含大写字母。</summary>
+    public bool RequireUppercase { get; set; }
+    /// <summary>是否要求包含小写字母。</summary>
+    public bool RequireLowercase { get; set; }
+    /// <summary>是否要求包含数字。</summary>
+    public bool RequireDigit { get; set; }
+    /// <summary>是否要求包含特殊字符。</summary>
+    public bool RequireSpecialChar { get; set; }
+    /// <summary>密码历史防重复次数（包含当前密码，0 表示关闭）。</summary>
+    public int HistoryCount { get; set; }
+    /// <summary>新建用户/重置密码后是否强制首次登录修改密码。</summary>
+    public bool ForceChangeOnFirstLogin { get; set; }
+}
+
+/// <summary>
 /// 刷新登录令牌请求体，对应 <c>POST api/auth/refresh</c>（匿名接口）。
 /// 服务端按哈希查找未撤销且未过期的刷新令牌，校验用户启用且对应在线会话未撤销后，
 /// 以条件更新原子撤销旧令牌（防止并发重放），再沿用原会话签发新的访问令牌与刷新令牌。

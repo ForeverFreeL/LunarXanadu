@@ -168,6 +168,13 @@ public class SysUser : EntityBase
     /// </summary>
     [SugarColumn(ColumnName = "password_changed_time", IsNullable = true)]
     public DateTime? PasswordChangedTime { get; set; }
+
+    /// <summary>
+    /// 是否需要强制修改密码：管理员新建用户或重置密码且安全策略开启 ForceChangeOnFirstLogin 时置为 true，
+    /// 用户登录成功后返回 PasswordExpired=true 触发前端强制改密，并在修改密码成功时清零。
+    /// </summary>
+    [SugarColumn(ColumnName = "must_change_password", IsNullable = false)]
+    public bool MustChangePassword { get; set; }
 }
 
 /// <summary>

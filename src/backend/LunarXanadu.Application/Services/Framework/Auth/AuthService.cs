@@ -50,6 +50,8 @@ public class AuthService
     private readonly ITenantDirectory _tenantDirectory;
     /// <summary>账号密码组合全局唯一校验服务：修改密码前确保新密码不与其它租户同名账号重复。</summary>
     private readonly AccountUniquenessService _accountUniqueness;
+    /// <summary>密码策略统一服务：修改密码前校验复杂度与密码历史防复用，修改成功后记录历史哈希。</summary>
+    private readonly PasswordPolicyService _passwordPolicyService;
     /// <summary>当前登录用户身份：用于识别平台超级管理员，在切换租户后从主库加载其本人账号。</summary>
     private readonly ICurrentUser _currentUser;
     /// <summary>租户品牌配置服务：公开登录页品牌读取与个人资料中水印开关/水印文本来源。</summary>
@@ -75,8 +77,10 @@ public class AuthService
         ITenantDirectory tenantDirectory,
         AccountUniquenessService accountUniqueness,
         ICurrentUser currentUser,
-        BrandingService brandingService)
+        BrandingService brandingService,
+        PasswordPolicyService passwordPolicyService)
     {
+        _passwordPolicyService = passwordPolicyService;
         _eventBus = eventBus;
         _totpService = totpService;
         _tenantMenuScope = tenantMenuScope;
@@ -107,6 +111,25 @@ public class AuthService
     /// 每个租户唯一一条品牌记录，不存在时由 BrandingService 自动创建默认品牌。
     /// </summary>
     public async Task<BrandingDto> GetBrandingAsync() => await _brandingService.GetCurrentAsync();
+
+    /// <summary>
+    /// 获取当前生效的密码策略（公开只读），供登录后修改密码弹窗展示复杂度与历史防复用提示。
+    /// 返回运行配置中心实时生效的 Security:Password 配置值。
+    /// </summary>
+    public PasswordPolicyDto GetPasswordPolicy()
+    {
+        var policy = _securitySettings.Password;
+        return new PasswordPolicyDto
+        {
+            MinLength = Math.Max(1, policy.MinLength),
+            RequireUppercase = policy.RequireUppercase,
+            RequireLowercase = policy.RequireLowercase,
+            RequireDigit = policy.RequireDigit,
+            RequireSpecialChar = policy.RequireSpecialChar,
+            HistoryCount = Math.Max(0, policy.HistoryCount),
+            ForceChangeOnFirstLogin = policy.ForceChangeOnFirstLogin
+        };
+    }
 
     /// <summary>
     /// 本地账号密码登录。按顺序执行：账号去空白、图形验证码校验、用户查找、锁定过期重置与锁定拦截、
@@ -321,6 +344,11 @@ public class AuthService
     /// </summary>
     private bool IsPasswordExpired(SysUser user)
     {
+        // 首次登录/管理员重置密码后强制改密：仅当安全策略开启 ForceChangeOnFirstLogin 时生效
+        if (_securitySettings.Password.ForceChangeOnFirstLogin && user.MustChangePassword)
+        {
+            return true;
+        }
         var expireDays = _securitySettings.Password.ExpireDays;
         if (expireDays <= 0) return false;
         var changedAt = user.PasswordChangedTime ?? user.CreateTime;
@@ -371,17 +399,27 @@ public class AuthService
         {
             throw new BusinessException("新密码不能与原密码相同");
         }
+        // 按安全策略校验新密码复杂度与历史防复用（当前密码或最近 HistoryCount 次历史密码均不可复用）
+        _passwordPolicyService.ValidatePassword(request.NewPassword);
+        await _passwordPolicyService.EnsureNotReusedAsync(user.Id, user.PasswordHash, request.NewPassword);
 
         // 账号可跨租户重复，但“账号+密码”组合必须全租户唯一，改密前需排除自身后校验其他租户同名账号。
         await _accountUniqueness.EnsureUniqueAsync(user.Account, request.NewPassword, user.TenantId, user.Id);
 
-        user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        var newPasswordHash = _passwordHasher.Hash(request.NewPassword);
+        user.PasswordHash = newPasswordHash;
         user.PasswordChangedTime = DateTime.Now;
+        // 修改成功后清除首次登录/管理员重置密码产生的强制改密标记
+        user.MustChangePassword = false;
         user.FailedLoginCount = 0;
         user.LockoutEndTime = null;
         user.UpdateBy = user.Account;
         user.UpdateTime = DateTime.Now;
-        await _db.Updateable(user).ExecuteCommandAsync();
+        await _db.ExecuteInTransactionAsync(async () =>
+        {
+            await _db.Updateable(user).ExecuteCommandAsync();
+            await _passwordPolicyService.RecordHistoryAsync(user.Id, newPasswordHash, user.Account);
+        });
 
         // 修改密码后撤销全部刷新令牌与在线会话，要求重新登录。
         await RevokeAllRefreshTokensAsync(userId);
